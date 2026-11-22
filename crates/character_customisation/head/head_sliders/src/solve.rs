@@ -233,6 +233,9 @@ impl Evaluator {
                 }
             }
         }
+        if crate::nose_sym::on() && self.set.sliders.iter().any(|s| s.zone == "nose") {
+            crate::nose_sym::apply(&mut p, &self.triangles);
+        }
         if let Some((pr, slot)) = &self.press {
             pr.apply_some(&mut p, slot);
         }

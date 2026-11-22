@@ -216,6 +216,12 @@ impl SliderSet {
                 s.add_to(&mut p, v);
             }
         }
+        // a set with nose sliders makes the nose mirror-symmetrical again (`nose_sym`, decision 79), before the press as the solver does
+        if crate::nose_sym::on() && self.sliders.iter().any(|s| s.zone == "nose") {
+            if let Some(mesh) = MESH.get().filter(|m| m.keep.len() == p.len()) {
+                crate::nose_sym::apply(&mut p, &mesh.triangles);
+            }
+        }
         // a set with eye sliders ends with the lids' edges pressed onto the eyeballs (`eye_curves::press`)
         if self.sliders.iter().any(|s| s.zone == "eyes") {
             crate::eye_curves::press(&mut p, start);
