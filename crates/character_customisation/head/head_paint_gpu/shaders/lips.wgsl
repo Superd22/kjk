@@ -120,6 +120,48 @@ fn lips_lines(u: f32, f: f32, lower: bool) -> f32 {
     return min(sum, 1.0);
 }
 
+// The lips' fine creases at (u, f): soft vertical grooves about 1.1 mm apart, a third of them left out, that fan out a little toward the border, each with its own
+// place, strength, length and lean from a hash. x is the groove's darkness and y the light on the ridge just beside it, both from 0 to 1.
+fn lips_creases(u: f32, f: f32, lower: bool) -> vec2<f32> {
+    let spacing = 1.1;
+    let t = (u * (1.0 - 0.18 * f)) / spacing;
+    let k = i32(floor(t));
+    let lip = select(3, 2, lower);
+    var groove = 0.0;
+    var ridge = 0.0;
+    for (var j = -1; j <= 1; j = j + 1) {
+        let h = hash3(k + j, lip, 31, LIPS_SEED);
+        if (hash_unit(h, 0u) < 0.33) {
+            continue;
+        }
+        let lean = 0.5 * (hash_unit(h, 8u) - 0.5) * (f - 0.5);
+        let centre = f32(k + j) + 0.5 + 0.8 * (hash_unit(h, 16u) - 0.5) + lean;
+        let sr = hash_unit(h, 32u);
+        let strength = 0.2 + 0.8 * sr * sr;
+        let start = 0.03 * hash_unit(h, 48u);
+        let end = 0.5 + 0.5 * hash_unit(hash3(k + j, lip, 37, LIPS_SEED), 0u);
+        let width = 0.14 + 0.14 * hash_unit(hash3(k + j, lip, 41, LIPS_SEED), 0u);
+        let along = smooth_step(start, start + 0.1, f) * (1.0 - smooth_step(end - 0.15, end, f));
+        let x = (t - centre) * spacing;
+        groove = groove + strength * along * gauss(x, width);
+        ridge = ridge + strength * along * gauss(x - 2.0 * width, 1.2 * width);
+    }
+    return vec2<f32>(min(groove, 1.0), min(ridge, 1.0));
+}
+
+// Smooth value noise at (u, v) on a grid `cell` mm across, from -1 to 1, with its own seed `k`.
+fn lips_noise(p: vec2<f32>, cell: f32, k: i32) -> f32 {
+    let q = p / cell;
+    let i = vec2<i32>(floor(q));
+    let fr = q - floor(q);
+    let s = fr * fr * (3.0 - 2.0 * fr);
+    let a = hash_unit(hash3(i.x, i.y, k, LIPS_SEED), 0u);
+    let b = hash_unit(hash3(i.x + 1, i.y, k, LIPS_SEED), 0u);
+    let c = hash_unit(hash3(i.x, i.y + 1, k, LIPS_SEED), 0u);
+    let d = hash_unit(hash3(i.x + 1, i.y + 1, k, LIPS_SEED), 0u);
+    return 2.0 * mix(mix(a, b, s.x), mix(c, d, s.x), s.y) - 1.0;
+}
+
 fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     if (lips_params.misc.y == 0.0) {
         return c;
@@ -231,6 +273,20 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     let fine = lips_params.shades.w * (1.0 + 0.6 * gloss) * lines * alpha * front_only * (1.0 - smooth_step(0.75, 1.0, share));
     dark = dark - fine;
     relief = relief - fine;
+    // The creases: each a groove with a lighter ridge beside it, on both lips (40% as deep on the upper lip), fading over the outer 20% of each side. `broken` is how much
+    // of the lips' light survives at the pixel: the creases and soft patches cut the painted light and the gloss into separate streaks.
+    let crease_depth = lips_params.halves.z;
+    var broken = 1.0;
+    if (crease_depth > 0.0) {
+        let cr = select(0.4 * lips_creases(u, f_up, false), lips_creases(u, f_lo, true), m < 0.0);
+        let on_lip = alpha * front_only * (1.0 - smooth_step(0.8, 1.0, share));
+        let groove = crease_depth * cr.x * on_lip;
+        let ridge = 0.5 * crease_depth * cr.y * on_lip;
+        dark = dark - groove + ridge;
+        relief = relief - groove + ridge;
+        let patches = smooth_step(-0.2, 0.6, lips_noise(vec2<f32>(u, v), 1.3, 43));
+        broken = 1.0 - min(crease_depth / 10.0, 1.0) * clamp(0.75 * cr.x + 0.45 * patches, 0.0, 0.85);
+    }
 
     // The form. Each lip is a roll lit from the front and above. The lower lip is lightest a little below its middle and darker toward
     // the opening, its border and the corners. The upper lip faces down, so the darker upper lip slider darkens it as a whole, and a soft
@@ -252,7 +308,7 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     dark = dark + min(form, 0.0);
     out = shift_lightness(out, dark, 0.0);
     if (form > 0.0) {
-        out = shift_lightness(out, form, 0.15);
+        out = shift_lightness(out, form * broken, 0.15);
     }
 
     // KOTOR's baked lower lip, from the line down: a wet band about 2 mm tall starting 1 mm under the line that shows the lip's redder, darker inner side, then a
@@ -268,9 +324,20 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     // under the Cupid's bow.
     let lower_light = gauss(below - 4.0, 1.6) * lower_only * (0.25 + 0.75 * gauss(share, 0.3)) * (1.0 - smooth_step(0.5, 0.9, share));
     let upper_light = 0.35 * gauss(f_up - 0.8, 0.12) * is_up * alpha * front_only * (0.4 + 0.6 * gauss(share, 0.25)) * (1.0 - smooth_step(0.5, 0.9, share));
-    let painted_light = lips_params.extra.w * (lower_light + upper_light);
+    let painted_light = lips_params.extra.w * (lower_light + upper_light) * broken;
     if (painted_light > 0.0) {
         out = shift_lightness(out, painted_light, 0.8);
+    }
+
+    // The mottling: soft patches about 1.5 mm and 0.6 mm across, each a little lighter or darker, and redder or paler by as much.
+    let mottle = lips_params.halves.w;
+    if (mottle > 0.0) {
+        let p = vec2<f32>(u, v);
+        let n_l = 0.65 * lips_noise(p, 1.5, 47) + 0.35 * lips_noise(p, 0.6, 53);
+        let n_a = 0.65 * lips_noise(p, 1.5, 59) + 0.35 * lips_noise(p, 0.6, 61);
+        let k = mottle * alpha * front_only * (1.0 - smooth_step(0.8, 1.0, share));
+        let ml = srgb_to_lab(encode3(out));
+        out = decode3(lab_to_srgb(vec3<f32>(max(ml.x + k * n_l, 0.0), ml.y + k * n_a, ml.z + 0.5 * k * n_a)));
     }
 
     // The gloss: whitish light where the lower lip's fullest part faces the viewer, mostly on either side of the middle, broken up by the
@@ -295,7 +362,7 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
         // The streaks and specks grow faster than the broad light, so a little gloss is a soft sheen and only a wet lip sparkles.
         let sharp = gloss * gloss;
         let wet = 40.0 * gloss * (zone_lo * (0.45 + 0.9 * sharp * streak_lo + 0.45 * sharp * speck) + zone_up * (0.45 + 0.6 * sharp * streak_up + 0.3 * sharp * speck));
-        let spec = wet * alpha * front_only * (1.0 - to_corner) * select(1.0, maps_params.kept.y, maps);
+        let spec = wet * broken * alpha * front_only * (1.0 - to_corner) * select(1.0, maps_params.kept.y, maps);
         if (spec > 0.0) {
             out = shift_lightness(out, spec, 0.4 + 0.3 * gloss);
         }

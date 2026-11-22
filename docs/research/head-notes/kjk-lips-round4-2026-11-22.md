@@ -380,6 +380,52 @@ LIPS_KEEP=p_bastilah $B lips ownfit $D $D/web/lips/sliders_r2.json $D/web/lips/p
 python3 -I S/recipes_from_own.py <recipes before> S/w/own_all.rows.json <recipes after>
 ```
 
+## Step 12: the lips' surface, first fault (round 6, on the stack only, not folded)
+
+At about 23:40 David looked at step 11's sheet and said: "lol they're so bad the lips". He meant how our painted lips look next to KOTOR's at his zoom, not the fit. The HQ read the sheet this way, and asked for the surface to be worked one fault at a time on Bastila and Carth:
+1. Our lips are an even, glossy wash. KOTOR's are broken up by fine vertical creases that catch the light one by one, by patches of colour, and by a highlight that breaks off rather than running on.
+2. Ours read fuller and rounder than KOTOR's, which may be our smooth shading rather than the shape.
+3. Carth's lip reads as a sticker. Our beard stops in a clean band round the mouth, where KOTOR's runs up to and over the lip's border.
+4. Our corners end in an even dark point, where KOTOR's are darker, warmer and fade.
+
+**A finding.** The lip paint has had five folds today, and its borders are now close to KOTOR's. Its look is still far off. So the distance left is in the lips' surface treatment, not in anything about their outline.
+
+**The measure (`S/breakup.py`).** It reads the lip in a front close-up as the pixels redder than the skin around them. It reports four numbers. The spread of the fine lightness, which is L* minus its blur over 8 px. The same for redness, a*. The mean lightness change across x, which is the vertical detail, the creases. The mean lightness change across y. Before this step, at David's zoom:
+
+| Lip | Fine L* spread | Vertical detail |
+|---|---|---|
+| Bastila, ours | 2.00 | 2.20 |
+| Bastila, KOTOR's head | 3.77 | 3.04 |
+| Carth, ours | 4.80 | 2.56 |
+| Carth, KOTOR's head | 5.09 | 4.30 |
+| pfha02, ours | 2.80 | 2.26 |
+| pfha02, KOTOR's head | 3.84 | 5.81 |
+| pmha04, ours | 4.05 | 1.99 |
+| pmha04, KOTOR's head | 3.59 | 4.05 |
+
+On every head KOTOR's lips carry about twice our vertical detail.
+
+**Two new lip paint controls**, both 0 by default so every head paints as before (`head_paint/src/lips.rs`, shader `lips.wgsl`, uniform slots 10.z and 10.w, which were unused):
+- **Lip creases** (`creases`, 0 to 20 L*). Soft vertical grooves about 1.1 mm apart, a third of them left out, each with a lighter ridge beside it and its own length, strength and lean. They fan out a little toward the border and are 40% as deep on the upper lip. They also cut the lips' light into streaks. Where a crease or a soft patch about 1.3 mm across lies, the painted lower lip light, the bright part of the lips' roll and the gloss are dimmed, by up to 85%.
+- **Lip mottling** (`mottle`, 0 to 10 L*). Soft patches about 1.5 mm and 0.6 mm across. Each patch is a little lighter or darker, and redder or paler by as much.
+
+A first try had the grooves 0.7 mm apart, sharp, and as deep on the upper lip. It looked combed, and its vertical detail was 8.9, against KOTOR's 3.0 to 4.3. That is why the creases are now wider apart and softer.
+
+**Trial, on the stack only.** Bastila and Carth each have Lip creases 8 and Lip mottling 4, in the stack's recipes. The stack's module is at g84-lips6d. The results:
+
+| Lip | Fine L* spread | Vertical detail |
+|---|---|---|
+| Bastila, trial | 2.92 | 4.64 |
+| Bastila, KOTOR's head | 3.77 | 3.04 |
+| Carth, trial | 5.05 | 4.50 |
+| Carth, KOTOR's head | 5.09 | 4.30 |
+
+In the pictures, Bastila's lower lip highlight is now broken into streaks, as KOTOR's is, rather than one smooth glow. Carth's lip has creases. Neither fixes the rounder, fuller look or Carth's beard margin, which are the next faults.
+
+Pictures, four columns (before, after, KOTOR's skin on our shape, KOTOR's head), at `closeUp(0.22, 0)`, hair off: `/private/tmp/claude-501/-Users-david-perso-kjk/1d8ddcc4-df31-4c26-b01e-3378d0995dfb/scratchpad/lips_surface_trial1.png`. Live on the stack: http://127.0.0.1:8773/viewer2/index.html?head=p_bastilah&hair=none
+
+**Next**, after David has looked: fit the two controls' strength per head to KOTOR's own head with the break-up measure, then fold. Then fault 3, Carth's beard margin, then faults 2 and 4.
+
 ## Changed
 
 - `head_paint/src/lips.rs`: the two paint controls.

@@ -51,7 +51,7 @@ pub struct Slider {
 }
 
 /// The lip sliders, in the order of the fields of `Lips`.
-pub const SLIDERS: [Slider; 28] = [
+pub const SLIDERS: [Slider; 30] = [
     Slider { id: "blood", label: "Lip redness", min: 0.0, max: 1.0, default: 0.25, step: 0.002, unit: "", help: "How much more blood the lips have than the skin. The natural lip colour is the skin's own pigments with this much more blood, so it follows the skin tone. More blood makes the lips both redder and darker, so a light pink lip needs a negative lip darkness too. At 0 the lips are the skin's colour." },
     Slider { id: "darkness", label: "Lip darkness", min: -30.0, max: 45.0, default: -6.0, step: 0.1, unit: "L*", help: "How much darker the natural lip colour is than the redness alone makes it, in L*. A negative value makes the lips paler." },
     Slider { id: "tint_degrees", label: "Lip tint", min: -40.0, max: 40.0, default: -12.0, step: 0.5, unit: "degrees", help: "Turns the natural lip colour's hue. A negative value makes the lips pinker, and a positive value browner or more orange." },
@@ -80,6 +80,8 @@ pub const SLIDERS: [Slider; 28] = [
     Slider { id: "taper_up", label: "Upper lip taper", min: 0.0, max: 0.9, default: 0.0, step: 0.01, unit: "", help: "From this share of the way to each corner outward, the upper lip's paint narrows smoothly to a point at the corner. 0.55 starts the taper a little past the middle of each side. At 0 the upper lip keeps its own rounded end." },
     Slider { id: "taper_lo", label: "Lower lip taper", min: 0.0, max: 0.9, default: 0.0, step: 0.01, unit: "", help: "From this share of the way to each corner outward, the lower lip's paint narrows smoothly to a point at the corner, so the lower lip reads as a V. At 0 the lower lip keeps its own rounded end." },
     Slider { id: "bow_peaks", label: "Cupid's bow peaks", min: 0.0, max: 0.6, default: 0.0, step: 0.01, unit: "", help: "Where the two peaks of the Cupid's bow sit, as a share of the way from the middle to each corner. The border's own bow is replaced by a smooth line with two peaks there, raised by the Cupid's bow slider, with a dip half as deep in the middle. At 0 the border keeps its own bow." },
+    Slider { id: "creases", label: "Lip creases", min: 0.0, max: 20.0, default: 0.0, step: 0.1, unit: "L*", help: "How deep the lips' fine vertical creases are, in L*. The creases lie about 1.1 mm apart, each a soft dark groove with a lighter ridge beside it, of its own length and strength, and 40% as deep on the upper lip. They also break up the lips' light into separate streaks, as KOTOR paints them. At 0 the lips have none." },
+    Slider { id: "mottle", label: "Lip mottling", min: 0.0, max: 10.0, default: 0.0, step: 0.1, unit: "L*", help: "How much the lips' colour varies in soft patches about 1.5 mm and 0.6 mm across, in L*. Each patch is a little lighter or darker, and redder or paler by as much. At 0 the lips' colour is even." },
 ];
 
 /// The lip sliders. Their meaning, ranges and defaults are in `SLIDERS`.
@@ -113,6 +115,8 @@ pub struct Lips {
     pub taper_up: f64,
     pub taper_lo: f64,
     pub bow_peaks: f64,
+    pub creases: f64,
+    pub mottle: f64,
 }
 
 impl Lips {
@@ -146,6 +150,8 @@ impl Lips {
         taper_up: 0.0,
         taper_lo: 0.0,
         bow_peaks: 0.0,
+        creases: 0.0,
+        mottle: 0.0,
     };
 
     /// Lips that paint nothing: no extra colour and no light or shade. The shape sliders keep their defaults.
@@ -156,8 +162,8 @@ impl Lips {
         self.blood == 0.0 && self.darkness == 0.0 && self.tint_degrees == 0.0 && self.stick == 0.0 && self.upper_shade == 0.0 && self.highlight == 0.0 && self.shadow == 0.0 && self.mouth_line == 0.0 && self.liner == 0.0 && self.white_roll == 0.0 && self.lines == 0.0
     }
 
-    pub fn values(&self) -> [f64; 28] {
-        [self.blood, self.darkness, self.tint_degrees, self.stick, self.stick_lightness, self.stick_chroma, self.stick_hue, self.softness_mm, self.upper_mm, self.lower_mm, self.width_mm, self.bow_mm, self.lopsided_mm, self.upper_shade, self.highlight, self.gloss, self.shadow, self.mouth_line, self.liner, self.white_roll, self.lines, self.bow_width_mm, self.corner_point_mm, self.wet_band, self.painted_light, self.taper_up, self.taper_lo, self.bow_peaks]
+    pub fn values(&self) -> [f64; 30] {
+        [self.blood, self.darkness, self.tint_degrees, self.stick, self.stick_lightness, self.stick_chroma, self.stick_hue, self.softness_mm, self.upper_mm, self.lower_mm, self.width_mm, self.bow_mm, self.lopsided_mm, self.upper_shade, self.highlight, self.gloss, self.shadow, self.mouth_line, self.liner, self.white_roll, self.lines, self.bow_width_mm, self.corner_point_mm, self.wet_band, self.painted_light, self.taper_up, self.taper_lo, self.bow_peaks, self.creases, self.mottle]
     }
 
     pub fn field(&mut self, k: usize) -> &mut f64 {
@@ -189,7 +195,9 @@ impl Lips {
             24 => &mut self.painted_light,
             25 => &mut self.taper_up,
             26 => &mut self.taper_lo,
-            _ => &mut self.bow_peaks,
+            27 => &mut self.bow_peaks,
+            28 => &mut self.creases,
+            _ => &mut self.mottle,
         }
     }
 
