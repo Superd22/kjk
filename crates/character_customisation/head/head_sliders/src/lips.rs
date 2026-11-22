@@ -1679,8 +1679,14 @@ pub mod tools {
                     let mut l = fitted;
                     set(&mut l, best);
                     let (before, gaps_before) = cost(&l);
-                    if !gaps_before[1].is_finite() { ranges[3] = (0.0, 0.0); }
-                    if gaps_before[2] > 10.0 { ranges[2] = (fitted.width_mm, fitted.width_mm); }
+                    // the corners are only pointed, never blunted: a blunter end looked boxy on every head tried, and the heads that
+                    // asked for one, such as Carth, had their painted lower border misread on a shade inside the lip. A head whose lower
+                    // border is more than 0.3 of its depth off keeps its corners for the same reason.
+                    ranges[3] = (0.0, ranges[3].1);
+                    if !gaps_before[1].is_finite() || gaps_before[1] > 0.3 { ranges[3] = (0.0, 0.0); }
+                    // the painted width stays as it is unless `LIPS_FIT_WIDTH` is set: a painted corner inside the shape's corner leaves
+                    // the end of the shape's lips bare, as it did on pmhc04 when the width was fitted to KOTOR's corners
+                    if gaps_before[2] > 10.0 || std::env::var("LIPS_FIT_WIDTH").is_err() { ranges[2] = (fitted.width_mm, fitted.width_mm); }
                     let mut bc = before;
                     // a coarse search of the bow's width with its height, then steps on each value that halve down to 0.05
                     for bw in (-8..=16).map(|i| i as f64 * 0.5) {

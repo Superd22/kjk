@@ -74,7 +74,7 @@ pub const SLIDERS: [Slider; 23] = [
     Slider { id: "white_roll", label: "Light rim", min: 0.0, max: 15.0, default: 2.0, step: 0.1, unit: "L*", help: "How much lighter the thin ridge of skin just outside the border is, in L*. Real lips have this pale rim, most of all along the upper lip." },
     Slider { id: "lines", label: "Lip lines", min: 0.0, max: 15.0, default: 3.0, step: 0.1, unit: "L*", help: "How dark the fine vertical lines across the lips are, in L*. They are about 1 mm apart and are most visible on the lower lip." },
     Slider { id: "bow_width_mm", label: "Cupid's bow width", min: -4.0, max: 8.0, default: 0.0, step: 0.05, unit: "mm", help: "Moves the two peaks of the Cupid's bow away from the middle by this many millimetres, and widens the dip between them to match. A negative value brings the peaks closer together. At 0 each peak sits at 22% of the way from the middle to the corner." },
-    Slider { id: "corner_point_mm", label: "Pointed corners", min: -2.0, max: 4.0, default: 0.0, step: 0.05, unit: "mm", help: "Pulls both painted borders toward the line between the lips over the outer 40% of each side, by up to this many millimetres, so the lips thin into pointed ends. A negative value makes the ends fuller and blunter." },
+    Slider { id: "corner_point_mm", label: "Pointed corners", min: -2.0, max: 4.0, default: 0.0, step: 0.05, unit: "mm", help: "Pulls both painted borders toward the line between the lips over the outer 40% of each side, by up to this many millimetres from 85% of the way to the corner, so the lips thin into pointed ends. A negative value makes the ends fuller and blunter." },
 ];
 
 /// The lip sliders. Their meaning, ranges and defaults are in `SLIDERS`.
@@ -592,9 +592,17 @@ impl LipShape {
             let k = ((0.22 + lips.bow_width_mm / h) / 0.22).clamp(0.25, 3.5);
             0.8 * (-((s - 0.22 * k) / (0.2 * k)).powi(2)).exp() - (-(s / (0.14 * k)).powi(2)).exp()
         };
-        // The pull toward the line over the outer 40% of each half: 0 up to 60% of the half width, the full amount at 80%, and back to
-        // 0 at the corner, where the borders already meet.
-        let point = |s: f64| if s <= 0.6 { 0.0 } else { lips.corner_point_mm * (std::f64::consts::PI * ((s - 0.6) / 0.4).min(1.0)).sin().powi(2) };
+        // The pull toward the line over the outer 40% of each half. A pull grows smoothly from 0 at 60% of the half width to the full
+        // amount at 85%, and the borders stop short of the opening, so they run into a point. A push away from the line is full at 80%
+        // and back to 0 at the corner, so the corner itself stays where it is.
+        let point = |s: f64| {
+            if lips.corner_point_mm >= 0.0 {
+                let t = ((s - 0.6) / 0.25).clamp(0.0, 1.0);
+                lips.corner_point_mm * t * t * (3.0 - 2.0 * t)
+            } else {
+                lips.corner_point_mm * (std::f64::consts::PI * ((s - 0.6) / 0.4).clamp(0.0, 1.0)).sin().powi(2)
+            }
+        };
         // The lopsidedness changes smoothly across the middle, over 8 mm on each side, so the middle has no step.
         let lop = |u: f64| { let t = ((u + 8.0) / 16.0).clamp(0.0, 1.0); lips.lopsided_mm * (2.0 * t * t * (3.0 - 2.0 * t) - 1.0) };
         let side_half = |u: f64| if u < 0.0 { half[0] } else { half[1] };
