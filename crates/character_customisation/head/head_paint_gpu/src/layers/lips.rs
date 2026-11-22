@@ -26,7 +26,7 @@ use head_paint::pigment::SpectralModel;
 pub struct LipLayer {
     model: Option<SpectralModel>,
     /// What the storage buffer was made from: the head's curves and the shape sliders.
-    key: Option<(Vec<u64>, [u64; 7])>,
+    key: Option<(Vec<u64>, [u64; 10])>,
     shape: Option<LipShape>,
 }
 
@@ -47,7 +47,7 @@ impl GpuLayer for LipLayer {
             self.key = None;
             return LayerWords { uniform: vec![0; 48], storage };
         };
-        let key = (head_key(head), [lips.upper_mm, lips.lower_mm, lips.width_mm, lips.bow_mm, lips.lopsided_mm, lips.bow_width_mm, lips.corner_point_mm].map(f64::to_bits));
+        let key = (head_key(head), [lips.upper_mm, lips.lower_mm, lips.width_mm, lips.bow_mm, lips.lopsided_mm, lips.bow_width_mm, lips.corner_point_mm, lips.taper_up, lips.taper_lo, lips.bow_peaks].map(f64::to_bits));
         let mut storage = None;
         if input.new_head || self.key.as_ref() != Some(&key) {
             let shape = LipShape::new(lips, head);
