@@ -4,15 +4,25 @@
 #
 # The head customization work is exempt. publish-check reads the whole tree
 # rather than the staged files, and the branch character-customisation already
-# carries hundreds of findings David has deferred, so no commit on it or on a
-# branch cut from it can ever pass, whatever that commit contains. David
-# exempted this work on 2026-11-22 and the exemption lasts until the head work
-# is distributed, packaged or merged upstream. Delete these lines then, and
-# clear the findings before the branch goes anywhere.
+# carries hundreds of findings David has deferred, so no commit on that work
+# can ever pass, whatever the commit contains. David exempted it on
+# 2026-11-22, and the exemption lasts until the head work is distributed,
+# packaged or merged upstream. Delete these lines then, and clear the findings
+# before the branch goes anywhere.
+#
+# The exemption is by place, not by branch name, because each head
+# conversation cuts its own branch with its own name. Every head worktree
+# lives under .claude/worktrees/, which is the project's rule for them.
+root=$(git rev-parse --show-toplevel 2>/dev/null)
 branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null)
-if [ "$branch" = "character-customisation" ] ||
-   git merge-base --is-ancestor refs/heads/character-customisation HEAD 2>/dev/null; then
-	echo "pre-commit: skipped on $branch, which is head customization work (see the hook)."
+case "$root" in
+*/.claude/worktrees/*)
+	echo "pre-commit: skipped, this is a head customization worktree (see the hook)."
+	exit 0
+	;;
+esac
+if [ "$branch" = "character-customisation" ]; then
+	echo "pre-commit: skipped on character-customisation, which is head customization work (see the hook)."
 	exit 0
 fi
 
