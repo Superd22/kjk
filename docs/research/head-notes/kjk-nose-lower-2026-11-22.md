@@ -44,3 +44,41 @@ All in the scratchpad `/private/tmp/claude-501/-Users-david-perso-kjk/47091ae1-1
 - The stack's `viewer2.js` on port 8774 is a copy of the shared one, not a link. It adds `noseCloseUp(d, yaw, pitch, up)`, which puts the camera d metres from a point above the mouth, and exposes `sceneK` and `kotorGroup`. The shared viewer 2 is untouched.
 - `depth.js` is the probe that casts the rays. Its output for each head is in `depth/<head>.json`.
 - `pit.py`, `zone.py`, `count.py`, `where.py` and `pitpic.py` read the depth grids. They are light Python. If the measure is kept, it moves to Rust.
+
+## A fault in my own pictures, found and fixed
+
+At 22:23 the nose's shared files moved to `sliders_r4_root.json`. My stack had been seeded at 21:59 without that file. Viewer 2 then fell back to the smoothed fit head, and said so only in its status line. The first version of `ours_top_vs_clean.png` was made at 22:29 and showed fit heads. The Kreia and Bastila sheets (22:02 to 22:04) and the first 57-head depth run (22:10 to 22:19) came before the fold and read the slider heads. I copied the r4 files into the stack, and `shoot.mjs` now stops when viewer 2 is not showing the slider-built head. Every stack seeded before 22:23 has the same silent fallback.
+
+The 57 heads were read again on the slider heads with a 0.5 mm grid (`depth2/`, results in `zone2.txt`). The same 14 heads read 0.15 mm or more. On KOTOR, three heads do: Terena Adare at 0.66 mm, Bao-Dur at 0.49 mm and Elder A male at 0.42 mm.
+
+## The cause: Tip width's narrow end
+
+On Kreia and Bastila, each of the 18 nose sliders was set back to its zero in turn, and the hollow was read again. Only Tip width removes it. On Kreia the hollow falls from 0.67 mm to -0.42 mm, and on Bastila from 0.30 mm to -0.16 mm. No other single slider moves it by more than 0.2 mm.
+
+Sweeping Tip width over its range shows the same thing on every head tried (Kreia, pmhc04 and pmha01), with their presets and with every other nose slider at zero. From -3 upward there is no hollow. Below about -4 it starts, and at the range's end of -6.7 it is 0.7 to 1.1 mm deep. Kreia's Tip width is -5.92 and Bastila's is -5.37, the two narrowest of all 57 heads, which is why David saw it on exactly those two.
+
+The reason is the blind spot the HQ suspected. Tip width is made from bumps on the tip alone, and the maker holds the 14 other proportions and the 3 outlines still while it narrows the tip. Nothing it holds reads the front of the lower nose between the tip and the wing. So the cheapest narrowing pulls the sides of the tip in and leaves the skin in front of the wings behind, and that step is the dimple.
+
+The 14 heads fall into two groups:
+- Six heads have a narrow Tip width, from -2.5 to -5.9: Kreia, Bastila, Bao-Dur, Malak as a Jedi, the improved Bastila and Jaesa. This is the fault David saw.
+- Five heads have a Tip projection at the far low end, from -11 to -13: pfha02, pmha06, pmha04, Terena Adare and Elder A male. Their hollow has another cause, and pmha06 also shows a slit above the tip. Tip projection's low end is already on the board as a fold fault. It is not part of this step yet.
+
+## The prototype: hold the hollow while Tip width is made
+
+`nose.rs` now has `tip_hollow`, the same reading as the Python one, done on the measure's own surface with level cuts. It is the 15th proportion only when `NOSE_HOLLOW=1`, so nothing changes for anyone else (commit fc09691e). With the flag on, the maker holds it still like the other proportions.
+
+The prototype works in the stack's own data folder `hq/parallel/nose/data`. It has its own `nose/marks.json` with a 15th entry, and its scale is a quarter of `spread_proportions[14]` (the mark value itself is not used by the maker's holds). `SLIDERS_ONLY=width_tip` remakes Tip width into `nose/sliders_try.json`. `scratchpad/merge.py` puts it into a copy of `sliders_r4_root.json` in place of the live Tip width. The live file is kept as `nose/sliders_r4_root.orig.json`, and the run scripts always copy it back afterwards.
+
+Loop 1, with a hold scale of 0.125 mm, roughly halved the hollow at the narrow end. Kreia went from 0.50 mm (the same slider remade without the hold) to 0.24 mm, Bastila to 0.12 mm, and pmhc04 with every other nose slider at zero from 0.51 to 0.19 mm. The remade slider reaches -5.90 to 8.05, against live's -6.73 to 8.04, because the maker's span comes from KOTOR's spread. Beyond its last key a slider holds the last key's shape.
+
+Loop 2 uses a hold scale of 0.03 mm.
+
+### Loop 2's result, and why the step stops here
+
+With the hold scale at 0.03 mm, the hollow at Tip width's narrow end is 0.05 mm on Bastila's preset, 0.02 mm on pmhc04's and 0.23 mm on Kreia's. Live reads 0.94 mm on Kreia and 0.68 mm on pmhc04 at the same setting. With every other nose slider at zero, Kreia reads 0.07 mm. The presets were not solved again, so each head keeps its live values with the new Tip width under them.
+
+The pictures do not show a clear win. They are in `/private/tmp/claude-501/-Users-david-perso-kjk/47091ae1-1a94-47a6-8891-c63b99eaaa1b/scratchpad/pics/loop2_game.png` and `/private/tmp/claude-501/-Users-david-perso-kjk/47091ae1-1a94-47a6-8891-c63b99eaaa1b/scratchpad/pics/loop2_clay.png`. Each row is one head, Kreia, Bastila, pmhc04 and Bao-Dur. For the front, the three-quarter view and the view from below, the row shows KOTOR, then live, then loop 2. The notch beside the tip is a little softer on Bastila. On Kreia it is still plainly there. On every head our tip is still a pinched, pointed wedge from the front, where KOTOR's Kreia and Bastila have a round ball of a tip.
+
+My reading of why: KOTOR's Kreia and Bastila do not have narrow tips from the front. Their tips are round balls that narrow behind the front, and Tip width reads its width 4 mm behind the front, seen from below, so it calls them narrow. Our slider then narrows the whole tip, which makes the wedge and the notches. Holding the hollow only stops the notch from getting deeper. It cannot turn the wedge into a ball. If this is right, the repair is a measure of the tip's shape from the front, such as its outline or how round it is, and a slider or a change to Tip width that makes a round tip. That changes what is being built, so it goes to the HQ and David before a third loop. It has not been proved yet. The next check is to read KOTOR's tips from the front on all 57 heads.
+
+How to undo the prototype: nothing live has changed. `hq/parallel/nose/data/web/nose/sliders_r4_root.json` is the live file again (the run scripts copy `nose/sliders_r4_root.orig.json` back). The Rust reading is off unless `NOSE_HOLLOW=1`.
