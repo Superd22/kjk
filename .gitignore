@@ -21,3 +21,4 @@ sl.*.so
 sl.*.lib
 dlss_*.dll
 dlss_*.so
+/target-*/
