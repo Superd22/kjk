@@ -1461,6 +1461,74 @@ pub mod tools {
             }
             // the mouth's inside (opening height, lower lip roll, upper lip roll) on KOTOR's meshes and on the heads of a page, in the
             // middle and 5 and 10 mm to each side, as JSON: `inside <data> <sliders.json> <page.json> <out.json>`
+            // the Cupid's bow's width and the shape of the lower lip's ends, on KOTOR's painted lips and shape and on the heads of a
+            // page, painted (with each head's paint values) and shaped, as JSON: `bowends <data> <sliders.json> <page.json> <prep dir>
+            // <out.json>`. Per side: the bow's peak, the x of the upper border's highest place 1.5 mm out to 60% of the half width;
+            // and the end's fullness, the lower lip's depth at 75% of the half width over its depth at 50%. A straight run to the
+            // corner gives 0.5, a lip that bulges out to a blunt end more, one that sweeps in to a point less.
+            "bowends" => {
+                let live = live_lips(input, data, &args[4]);
+                let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[5]).unwrap()).unwrap();
+                let table: std::collections::HashMap<String, Vec<f64>> = d["heads"].as_array().unwrap().iter().filter_map(|h| {
+                    let v = h.get("values").or_else(|| h["solved"]["full"]["counts"].as_object()?.values().last()?.get("values"))?;
+                    Some((h["name"].as_str()?.to_string(), serde_json::from_value(v.clone()).ok()?))
+                }).collect();
+                let prep = Path::new(&args[6]);
+                let index: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(prep.join("index.json")).unwrap()).unwrap();
+                let n = SLIDERS.len();
+                let heads = live.names.clone();
+                // per side: peak x and end fullness, from a border's points (x, depth from the line, positive away from it)
+                let features = |up: &[[f64; 2]], down: &[[f64; 2]], halves: [f64; 2]| -> serde_json::Value {
+                    let sides: Vec<serde_json::Value> = [1.0f64, -1.0].iter().zip(halves).map(|(&s, h)| {
+                        let at = |pts: &[[f64; 2]], x: f64| -> f64 {
+                            let mut best = f64::NAN;
+                            let mut bd = 0.6;
+                            for p in pts { if (p[0] - s * x).abs() < bd { bd = (p[0] - s * x).abs(); best = p[1]; } }
+                            best
+                        };
+                        let peak = up.iter().filter(|p| p[0] * s >= 1.5 && p[0] * s <= 0.6 * h && p[1].is_finite()).max_by(|a, b| a[1].total_cmp(&b[1])).map(|p| p[0].abs());
+                        let full = at(down, 0.75 * h) / at(down, 0.5 * h);
+                        json!({ "peak": peak, "end": if full.is_finite() { Some(full) } else { None } })
+                    }).collect();
+                    json!(sides)
+                };
+                let rows: Vec<serde_json::Value> = parallel(heads.len(), threads(), |q| {
+                    let name = &heads[q];
+                    let Ok(k) = kotor(input, name) else { return json!({ "name": name }) };
+                    let line = |cols: &[Column], x: f64| cols.iter().min_by(|a, b| (a.x.abs() - x.abs()).abs().total_cmp(&(b.x.abs() - x.abs()).abs())).map_or(f64::NAN, |c| c.line[1]);
+                    let shape_pts = |l: &Lips, up: bool| -> Vec<[f64; 2]> { l.columns.iter().flatten().map(|c| [c.x, if up { c.border_up - c.line[1] } else { c.line[1] - c.border_down }]).collect() };
+                    let k_shape = features(&shape_pts(&k, true), &shape_pts(&k, false), k.halves);
+                    // KOTOR's painted borders, read off its own texture in every column
+                    let read = |ext: &str| -> Vec<f64> { std::fs::read(prep.join(format!("{name}.{ext}.f32"))).unwrap_or_default().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64).collect() };
+                    let frame = crate::measure::Frame::head();
+                    let pos: Vec<V3> = read("pos").chunks_exact(3).map(|p| frame.local([p[0], p[1], p[2]])).collect();
+                    let uv: Vec<[f64; 2]> = read("uv").chunks_exact(2).map(|p| [p[0], p[1]]).collect();
+                    let k_paint = index[name.as_str()]["texture"].as_str().and_then(|t| image::open(t).ok()).map(|tex| {
+                        let tex = tex.to_rgb8();
+                        let pc = PaintedCut { pos: &pos, uv: &uv, tex: &tex };
+                        let (mut up, mut down) = (Vec::new(), Vec::new());
+                        for c in k.columns.iter().flatten() {
+                            if let Some(b) = pc.border(c.x, c.line[1], k.nose[1] - 1.0, 2.0) { up.push([c.x, b - c.line[1]]); }
+                            if let Some(b) = pc.border(c.x, c.line[1], k.fold[1], 2.0) { down.push([c.x, c.line[1] - b]); }
+                        }
+                        features(&up, &down, k.halves)
+                    });
+                    let p = live.with(name, &table.get(name).cloned().unwrap_or(vec![0.0; n]));
+                    let o = measure_ours(&p, &live.mesh.triangles).ok();
+                    let o_shape = o.as_ref().map(|o| features(&shape_pts(o, true), &shape_pts(o, false), o.halves));
+                    let o_paint = o.as_ref().and_then(|o| {
+                        let [u, l] = our_paint_curves(name, &p, true)?;
+                        let cols: Vec<Column> = o.columns.iter().flatten().copied().collect();
+                        let up: Vec<[f64; 2]> = u.iter().map(|q| [q[0], q[1] - line(&cols, q[0])]).collect();
+                        let down: Vec<[f64; 2]> = l.iter().map(|q| [q[0], line(&cols, q[0]) - q[1]]).collect();
+                        let halves = [u.iter().map(|q| q[0]).fold(f64::NEG_INFINITY, f64::max), -u.iter().map(|q| q[0]).fold(f64::INFINITY, f64::min)];
+                        Some(features(&up, &down, halves))
+                    });
+                    json!({ "name": name, "kotor_shape": k_shape, "kotor_paint": k_paint, "ours_shape": o_shape, "ours_paint": o_paint })
+                });
+                std::fs::write(&args[7], serde_json::to_string_pretty(&json!({ "heads": rows })).unwrap()).unwrap();
+                true
+            }
             "inside" => {
                 let live = live_lips(input, data, &args[4]);
                 let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[5]).unwrap()).unwrap();
@@ -1764,29 +1832,40 @@ pub mod tools {
         })
     }
 
-    /// Our head's painted upper border, as the lip paint draws it on `local` (mm, frame of the eyes) with the head's paint values, but
-    /// with the paint's Cupid's bow and width at 0: those two belong to the paint, and the shape only has to carry the lip.
-    pub fn our_painted_upper(name: &str, local: &[V3]) -> Option<impl Fn(f64) -> f64 + Sync> {
+    /// Our head's painted upper and lower borders, as the lip paint draws them on `local` (mm, frame of the eyes) with the head's
+    /// paint values, from one corner to the other, as (x, height) in the frame of the eyes. With `whole` false, the paint's Cupid's
+    /// bow and width are taken as 0.
+    pub fn our_paint_curves(name: &str, local: &[V3], whole: bool) -> Option<[Vec<[f64; 2]>; 2]> {
         let frame = crate::measure::Frame::head();
         let world: Vec<[f64; 3]> = local.iter().map(|&p| frame.world(p)).collect();
         let (tris, vmap) = paint_layout();
         let head = head_paint::lips::LipHead::new(&world, tris, vmap)?;
-        let values = head_paint::lips::Lips { bow_mm: 0.0, width_mm: 0.0, ..paint_values().get(name).copied().unwrap_or(head_paint::lips::Lips::DEFAULT) };
+        let fitted = paint_values().get(name).copied().unwrap_or(head_paint::lips::Lips::DEFAULT);
+        let values = if whole { fitted } else { head_paint::lips::Lips { bow_mm: 0.0, width_mm: 0.0, ..fitted } };
         let shape = head_paint::lips::LipShape::new(&values, &head);
         let m = head.frame;
         let r = head_paint::lips::RADIUS_MM;
-        // the curve runs on 8 mm past each corner; only the part between the corners is the border
-        let pts: Vec<[f64; 2]> = shape.upper.iter().enumerate().filter_map(|(i, &v)| {
-            let u = shape.u0 + i as f64 * head_paint::lips::STEP_MM;
-            if u < shape.corners[0][0] || u > shape.corners[1][0] {
-                return None;
-            }
-            let (x, z) = (r * (u / r).sin(), r * (u / r).cos() - r);
-            let p: V3 = [0, 1, 2].map(|k| (m.origin[k] + m.across[k] * x + m.forward[k] * z + m.up[k] * v) / 1000.0);
-            let q = frame.local(p);
-            Some([q[0], q[1]])
-        }).collect();
-        Some(table(pts))
+        // the curves run on 8 mm past each corner; only the part between the corners is the border
+        let curve = |c: &[f64]| -> Vec<[f64; 2]> {
+            c.iter().enumerate().filter_map(|(i, &v)| {
+                let u = shape.u0 + i as f64 * head_paint::lips::STEP_MM;
+                if u < shape.corners[0][0] || u > shape.corners[1][0] {
+                    return None;
+                }
+                let (x, z) = (r * (u / r).sin(), r * (u / r).cos() - r);
+                let p: V3 = [0, 1, 2].map(|k| (m.origin[k] + m.across[k] * x + m.forward[k] * z + m.up[k] * v) / 1000.0);
+                let q = frame.local(p);
+                Some([q[0], q[1]])
+            }).collect()
+        };
+        Some([curve(&shape.upper), curve(&shape.lower)])
+    }
+
+    /// Our head's painted upper border, as the lip paint draws it on `local` with the head's paint values, but with the paint's
+    /// Cupid's bow and width at 0: those two belong to the paint, and the shape only has to carry the lip.
+    pub fn our_painted_upper(name: &str, local: &[V3]) -> Option<impl Fn(f64) -> f64 + Sync> {
+        let [u, _] = our_paint_curves(name, local, false)?;
+        Some(table(u))
     }
 
     /// One of our heads measured as its KOTOR target is: with its painted upper border when `uses_painted`, the shape's otherwise.

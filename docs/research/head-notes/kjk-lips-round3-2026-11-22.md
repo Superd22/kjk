@@ -4,7 +4,7 @@ This note was written on 2026-11-22 by the lips round 3 conversation, started by
 
 ## Where it stands
 
-Steps 1, 2 and 4 are done. Fault 1 has a repair staged on port 8772 and not folded. Fault 2 waits for David's answer on decision 5. Both faults come from the same place. The shape measure of round 2 targets the lip's geometric border, and on KOTOR's heads the lip that a person sees is the painted one, which is smaller. Fixing Bastila needs either a change of target (open decision 5) or changes to the lip paint's values (decision 4 says the paint fit waits).
+Loops 1 and 2 are in viewer 2's default: pmhc04's lower lip (17:13) and the split target (17:42). Loop 3 measured the bow's width and the lower lip's ends and stopped for a fresh conversation; its "Next" list is the plan. Both faults come from the same place. The shape measure of round 2 targets the lip's geometric border, and on KOTOR's heads the lip that a person sees is the painted one, which is smaller. Fixing Bastila needs either a change of target (open decision 5) or changes to the lip paint's values (decision 4 says the paint fit waits).
 
 The medians below are over 55 heads. mod_kyle_katarn and mod_kenobi are out of the lip test set, by David's decision.
 
@@ -160,6 +160,52 @@ So our mouths open 1.25 mm less than KOTOR's, and our lower lip rounds into the 
 - sith_app: an opening of 2.75 against 4.75 mm, and a roll of 2.75 against 5.00 mm.
 
 No slider sets either one yet.
+## Loop 3: the bow's width and the lower lip's ends, measured (not built)
+
+David named two new faults after loop 2. The first is that the Cupid's bow has no width control: KOTOR's bow is two distinct narrow peaks, and ours is one soft wide arc. The second is that Bastila's lower lip ends are concave on KOTOR and convex on ours. Both were measured before anything was built. This conversation stopped here because its context reached about 520,000 tokens. The next conversation starts from this note.
+
+### The measure (`lips bowends`)
+
+`sliders lips bowends <data> <sliders.json> <page.json> <prep dir> <out.json>` reads both features on four sources: KOTOR's painted lips (off its own texture), KOTOR's shape, our painted lips (the paint's curves with each head's paint values) and our shape.
+- **The bow's peak** is, on each side, the place of the upper border's highest point from 1.5 mm out to 60% of the half width. Its distance from the middle is the bow's half width.
+- **The end's fullness** is the lower lip's depth at 75% of the half width over its depth at 50%. A lip that runs straight to the corner gives 0.5. A lip that bulges out to a blunt end gives more, and one that sweeps in to a point gives less.
+
+### What it found, over 55 heads (44 for KOTOR's paint)
+
+| Reading | KOTOR paint | Ours paint | KOTOR shape | Ours shape |
+|---|---|---|---|---|
+| Bow peak, median mm from the middle (10th to 90th) | 7.25 (2.75 to 13.25) | 5.72 (1.73 to 7.04) | 7.00 (4.25 to 12.00) | 9.50 (2.00 to 14.50) |
+| End fullness, median (10th to 90th) | 0.70 (0.50 to 0.91) | 0.74 (0.69 to 0.80) | 0.83 (0.70 to 0.94) | 0.87 (0.81 to 0.95) |
+
+Bastila, right and left sides:
+- Bow peak: KOTOR paint 9.5 and 11.5 mm, ours paint 2.9 and 6.4 mm, KOTOR shape 8.5 and 9.0 mm.
+- End fullness: KOTOR paint 0.51 and 0.56, ours paint 0.67 and 0.71, KOTOR shape 0.64 and 0.67, ours shape 0.83 and 0.87.
+
+### Shape or paint
+
+- **The bow's width is mostly paint.** Our painted bow has one fixed shape: the paint's `bow()` puts its peaks at 22% of the half width on every head. So our painted peaks spread only from 1.7 to 7.0 mm, against KOTOR's 2.75 to 13.25 mm. The shape's Cupid's bow slider also has a fixed place and brings the lip forward rather than up, so the shape's peaks are not what shows.
+- **The lower lip's end is both.** Our paint has no control for it, so our painted ends spread only from 0.69 to 0.80, against KOTOR's 0.50 to 0.91. Our shape is fuller at the ends than KOTOR's at the median (0.87 against 0.83), and much fuller on Bastila (0.83 against 0.64). No shape slider sets it: the corner sliders move the corner as one piece.
+
+### The checks so far
+
+| Reading | Left vs right | Two heads | Ratio |
+|---|---|---|---|
+| Bow peak, KOTOR paint | 1.50 mm | 3.50 mm | 2.3 |
+| End fullness, KOTOR paint | 0.05 | 0.16 | 3.6 |
+| End fullness, KOTOR shape | 0.04 | 0.10 | 2.6 |
+
+Check 1 passes only weakly. The peak is the highest place of a noisy border, so it jumps. Before fitting anything to it, read the peak as the centre of the border's raised part (for example, the weighted middle of the border above its middle value), and read the end on the border smoothed over 2 mm. Checks 2 to 4 are not done.
+
+## Next
+
+In this order, as the HQ set on 2026-11-22.
+1. **Prove the two readings above**, with the smoother peak and end.
+2. **Paint controls, in a private copy.** Give the paint two new controls in `head_paint/src/lips.rs` (`LipShape::new`): a bow width, which moves the `bow()` peaks from 22% of the half width, and a corner point, which pulls both borders toward the opening over the outer 40% of each half, so the lip thins to a pointed, concave end. Add both to the cache key in `head_paint_gpu/src/layers/lips.rs`. Build the paint's browser module into the stack (replace the stack's `wasm/head_paint_gpu` symlink with a copy), and copy the paint data the stack serves (`served/paint` is a symlink to the shared `hq/paint`).
+3. **Fit the paint's bow height, bow width, width and corner point** against KOTOR's bake in our layout. Use a border that reads the redness, not the full colour, because a lip's edge can be as light as the skin. `lip_fit`'s own border reading uses the full colour and fails on glossy and pale lips. Do not rerun the whole paint fit (decision 4). Change only these keys in a copy of `paint/lips/fit.json`.
+4. **A shape control for the lower lip's ends**, if the paint alone does not reach Bastila's 0.64.
+5. **Sliders for the opening's height and the lower lip's roll.** Both measures pass check 1, and both have a target: ours open 1.25 mm less than KOTOR's, and our roll is 4.25 mm against KOTOR's 3.00 mm.
+6. **Not this step:** the Mouth width end repair. Bastila's missing 5.5 mm of width waits for it.
+
 ## Changed so far
 
 - `head_sliders/src/lips.rs`: the live-head loader read the nose from `web/` and now reads it from `web/nose/`, where the nose moved on 2026-11-22. Two new commands, `lips painted` and `lips heights`, and `LIPS_HOLD` for `lips solve`, which holds the listed sliders at 0. No slider or measure changed.
