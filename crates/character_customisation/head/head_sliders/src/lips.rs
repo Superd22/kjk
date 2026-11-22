@@ -453,7 +453,7 @@ pub fn reading_gap(a: &Lips, b: &Lips, r: usize) -> Option<f64> {
 }
 
 /// The lip sliders: name, the proportion it sets, its hint, and its group.
-pub const SLIDERS: [(&str, &str, &str); 10] = [
+pub const SLIDERS: [(&str, &str, &str); 11] = [
     ("Mouth width", "width", "How wide the mouth is, from one corner to the other. The lips stretch to the corners."),
     ("Mouth corner depth", "corner_depth", "How far back the corners of the mouth sink into the cheeks."),
     ("Mouth corner height", "corner_height", "How high the corners of the mouth sit. High corners turn the mouth up, low corners turn it down."),
@@ -464,18 +464,19 @@ pub const SLIDERS: [(&str, &str, &str); 10] = [
     ("Cupid's bow", "bow", "How high the two peaks of the upper lip rise above the dip between them."),
     ("Mouth opening", "opening", "How deep the groove where the lips meet is. A high value makes both lips turn into the mouth further from the line between them, so the mouth looks more open."),
     ("Lower lip roll", "lower_roll", "How gently the lower lip rounds over into the mouth. A high value gives a soft, rounded edge, and a low value a sharp one."),
+    ("Lower lip ends", "lower_ends", "How thin the lower lip gets toward the corners. A high value makes the lip sweep in to a point, and a low value keeps it full and round out to the corners."),
 ];
 
 /// The ranges the solve may use, before the KOTOR fits set them.
-pub const RANGES: [(f64, f64); 10] = [(-3.0, 6.0), (-6.0, 6.0), (-4.0, 4.0), (-4.0, 5.0), (-4.0, 5.0), (-6.0, 6.0), (-6.0, 6.0), (-2.0, 3.0), (-2.0, 3.0), (-2.0, 2.0)];
+pub const RANGES: [(f64, f64); 11] = [(-3.0, 6.0), (-6.0, 6.0), (-4.0, 4.0), (-4.0, 5.0), (-4.0, 5.0), (-6.0, 6.0), (-6.0, 6.0), (-2.0, 3.0), (-2.0, 3.0), (-2.0, 2.0), (-1.0, 1.0)];
 /// The ranges a player gets: the values the 57 solved heads use (round 2, loop 2) with 0.5 more on each side, within the ends that
 /// were drawn clean. Mouth width's ends are the solve's own, since narrowing past -3 and widening past 6 turn triangles at the corners.
 /// Mouth opening's top is the highest value a preset uses (round 4): pfhb04 turns 1 triangle from somewhere between 1.5 and 1.75.
 /// Lower lip roll is clean on every target head from -2 to 1.5, and its top is cut to 1 where mod_kyle_katarn is clean too.
-pub const PLAYER_RANGES: [(f64, f64); 10] = [(-3.0, 6.0), (-1.13, 5.28), (-4.0, 3.94), (-1.17, 1.63), (-0.92, 1.91), (-5.0, 4.62), (-2.0, 6.0), (-1.84, 2.6), (-2.0, 1.72), (-2.0, 1.0)];
+pub const PLAYER_RANGES: [(f64, f64); 11] = [(-3.0, 6.0), (-1.13, 5.28), (-4.0, 3.94), (-1.17, 1.63), (-0.92, 1.91), (-5.0, 4.62), (-2.0, 6.0), (-1.84, 2.6), (-2.0, 1.72), (-2.0, 1.0), (-1.0, 1.0)];
 /// The sliders whose movement is added after the build's smoothing (kind "after"): the smoothing spreads a corner's move along the
 /// lips and erases a bump as narrow as the bow.
-pub const AFTER: [bool; 10] = [true, false, false, false, false, false, false, true, false, false];
+pub const AFTER: [bool; 11] = [true, false, false, false, false, false, false, true, false, false, false];
 
 /// How far round each corner the corner fields move the skin as one piece, in mm.
 const FLAT: f64 = 6.0;
@@ -667,6 +668,13 @@ pub mod fields {
                 let t = if v < 0.0 && cl > 0.0 { (-v / cl).min(1.5) } else { 0.0 };
                 let h = (std::f64::consts::PI * (1.0 - t).clamp(0.0, 1.0)).sin().powi(2);
                 [0.0, 0.0, -(1.0 - w) * core * past * h]
+            }
+            // the lower lip's ends: from 45% of the way to the corner outward, the lower border rises 1 mm toward the line, as Lower
+            // lip height lowers it, so the lip thins into its corners; the line itself stays
+            10 => {
+                let ends = smoothstep((a - 0.45) / 0.4) * past;
+                let h = if v >= 0.0 { 0.0 } else if -v <= bl { -v / bl } else { 1.0 - smoothstep((-v - bl) / (fl - bl)) };
+                [0.0, (1.0 - w) * ends * h, 0.0]
             }
             _ => [0.0; 3],
         }
