@@ -195,6 +195,38 @@ Each line names the head, the reading, today's value, the new value, and how muc
 
 Working files, in this conversation's scratchpad `w/`: `final_set.json`, `page_r2.step6.json`, `presets11.json`, `solve11b.json`, `g_old.json` and `g11.json` (outlines before and after), `report11.py`, `report11.txt` and `verify11.txt`.
 
+## Step 7: David's three paint faults on Bastila (paint repair in viewer 2's default since 22:18)
+
+David accepted the width ("on the lips, width is better"), then zoomed into Bastila's mouth corner. His words: "Paint shape i still find ugly, particularly on the top lip. The paint stops before the end, top lip is still not tall enough, and idk, the curve themselves are just not as sexy in ours than in kotor." Each fault was settled the way Bastila's bow was: our paint on our shape, KOTOR's own skin on our shape (the viewer's Skin "KOTOR's" button), and KOTOR's own head, from one camera at his zoom (`closeUp(0.2, 50)` for the corner, `closeUp(0.22, 0)` for the front).
+
+**1. The paint stopped before the end of the slit.** The width fold was not the cause. The painted corners are tied to points on the mesh, so they follow the shape. They reach the slit's end, or past it, at Bastila's values both before and after the fold (`lips paintcorner`), and her old values show the same fault. KOTOR's skin on our shape runs to the point, so the shape carries it. There were two causes in the paint.
+- The shader doubled the border's blend over the outer 45% of each side while the band between the borders narrowed to a point. The cover on the slit fell to 0.89 at 90% of the way to the corner, 0.69 at 95% and 0.43 at the corner.
+- Pointed corners, fitted in step 3, pulled the painted lower border inside the shape's lip near the corner, so the lip showed bare as a pale wedge. pmhc04, at 4.0, showed it worst. The fit could not see this, because it compares the lower border as a shape scaled by its own depth, not where it sits. The new Lower lip ends slider now points the lip in the shape itself.
+
+**2. The top lip was not tall enough.** Neither the border's height nor the shape is short. Measured from the same line, our painted upper border on Bastila sits 8.50 mm above the line in the middle, against KOTOR's 8.70 mm, and our bow's peaks are higher than KOTOR's. Down the middle of the front pictures, both lips' colour starts at the same row. The cause was colour. The shader faded the lip colour to 50% over the top 40% of the upper lip. Just under the border, ours read at lightness 77 and redness 12, against KOTOR's 65 and 22, so the top 1.5 mm of the upper lip looked like skin. (The first reading, 7.31 against 8.70 mm, was taken from the paint's own opening curve, not the line, and was wrong.)
+
+**3. The curves.** With KOTOR's skin on our shape, the curves read right, so what is left is paint. Our border was a 1.2 mm blur where KOTOR's is crisp, and KOTOR has a pale rim above the upper border. Still open: KOTOR's painted-in shading. Its upper lip goes from lighter at the border to darker at the slit, its lower lip has a bright highlight band, and a wet red band lies just under the slit. Ours is an even wash.
+
+**The repair** (shader `lips.wgsl`, for every head):
+- the border's blend keeps its width to the corners;
+- a band of lip colour runs along the opening to each corner's point, over the outer 30% of each side;
+- the light rim fades over the outer 20% of each side, and is a fifth as strong on the lower lip;
+- the upper lip's colour fades 15% at its border, as the lower lip's does, not 50%.
+
+Recipes: Pointed corners at 0 on the 10 heads that had it. Bastila only: Border softness 1.2 to 0.6 mm, Light rim 2 to 7, Lower lip light 14 to 16.
+
+Pictures, four columns each (before, after, KOTOR's skin on our shape, KOTOR's head):
+- corner `/private/tmp/claude-501/-Users-david-perso-kjk/e5dc5cb7-dac4-45da-bed0-a850747c9d74/scratchpad/bastila_corner_repair.png`
+- front `/private/tmp/claude-501/-Users-david-perso-kjk/e5dc5cb7-dac4-45da-bed0-a850747c9d74/scratchpad/bastila_front_repair.png`
+
+pmhc04 after, with no wedge: `/var/folders/sw/l_t3dnys0t7cwtp6ptyx279m0000gn/T/claude-chrome-screenshots-2JtnLw/screenshot-1795382273759-64.png`.
+
+The module is at g81. To undo, copy the four files in `$TMPDIR/kjk-lips-round5-paint-backup-2026-11-22/` back (the module's two files to `hq/wasm/head_paint_gpu/`, `gpu_version.js` to `hq/paint/`, `recipes.json` to `likeness-fit-data/paint/live/`) and set `GPU_MODULE` to g82.
+
+New tools: `lips paintcorner` (the painted corners against the slit's end, the cover along the slit, the painted heights), `lips upperfit` (fits Upper lip size to KOTOR's painted upper border's height above its line, with nothing lined up first; `LIPS_UPPER_PROFILE=1` prints both profiles). `upperfit` was not used: on Bastila the gap was colour, not height. Its per-head results are in the scratchpad (`w/upperfit.txt`) and show gaps of 1 to 4.6 mm on some heads, which need pictures before anyone trusts them.
+
+The lip tools now stop when a list of lip values does not match the lip sliders' count. `LIPS_PAD=1` pads a shorter list on purpose. This guards against what happened to the nose-to-brow conversation after the 21:57 fold.
+
 ## Changed
 
 - `head_paint/src/lips.rs`: the two paint controls.
