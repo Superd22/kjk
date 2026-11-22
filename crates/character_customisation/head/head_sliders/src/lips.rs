@@ -1799,7 +1799,7 @@ pub mod tools {
     }
 
     /// How far a lip must fall back behind its own crest, toward the line between the lips, to count as turned into the mouth, in mm.
-    pub const TURNED: f64 = 2.0;
+    pub const TURNED: f64 = 1.0;
 
     /// The mouth's inside at the cut `x` of a column: the opening's height, the lower lip's roll and the upper lip's roll, in mm.
     /// Going from each lip's crest toward the line between the lips, the lip is turned into the mouth where its surface first lies
