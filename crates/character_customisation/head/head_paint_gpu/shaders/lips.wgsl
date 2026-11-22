@@ -255,6 +255,20 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
         out = shift_lightness(out, form, 0.15);
     }
 
+    // KOTOR's baked lower lip, from the line down: a wet band about 2 mm tall starting 1 mm under the line that shows the lip's redder, darker inner side, then a
+    // nearly white painted band of light about 4 mm under the line, palest in the middle. Both fade toward the corners. At 0 neither paints.
+    let below = -m;
+    let lower_only = (1.0 - is_up) * alpha * front_only;
+    let wet = lips_params.extra.z * gauss(below - 1.8, 0.9) * lower_only * (1.0 - smooth_step(0.6, 0.95, share));
+    if (wet > 0.0) {
+        let wl = srgb_to_lab(encode3(out));
+        out = decode3(lab_to_srgb(vec3<f32>(max(wl.x - 0.8 * wet, 0.0), wl.y + 0.6 * wet, wl.z + 0.5 * wet)));
+    }
+    let painted_light = lips_params.extra.w * gauss(below - 4.0, 1.0) * lower_only * (1.0 - smooth_step(0.5, 0.9, share)) * (0.6 + 0.4 * gauss(share, 0.3));
+    if (painted_light > 0.0) {
+        out = shift_lightness(out, painted_light, 0.9);
+    }
+
     // The gloss: whitish light where the lower lip's fullest part faces the viewer, mostly on either side of the middle, broken up by the
     // lip lines into thin vertical streaks and small bright specks, and a weaker light on the upper lip's roll. At 0 the lips are matte.
     if (gloss > 0.0) {
