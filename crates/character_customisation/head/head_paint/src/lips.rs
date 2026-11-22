@@ -51,7 +51,7 @@ pub struct Slider {
 }
 
 /// The lip sliders, in the order of the fields of `Lips`.
-pub const SLIDERS: [Slider; 21] = [
+pub const SLIDERS: [Slider; 23] = [
     Slider { id: "blood", label: "Lip redness", min: 0.0, max: 1.0, default: 0.25, step: 0.002, unit: "", help: "How much more blood the lips have than the skin. The natural lip colour is the skin's own pigments with this much more blood, so it follows the skin tone. More blood makes the lips both redder and darker, so a light pink lip needs a negative lip darkness too. At 0 the lips are the skin's colour." },
     Slider { id: "darkness", label: "Lip darkness", min: -30.0, max: 45.0, default: -6.0, step: 0.1, unit: "L*", help: "How much darker the natural lip colour is than the redness alone makes it, in L*. A negative value makes the lips paler." },
     Slider { id: "tint_degrees", label: "Lip tint", min: -40.0, max: 40.0, default: -12.0, step: 0.5, unit: "degrees", help: "Turns the natural lip colour's hue. A negative value makes the lips pinker, and a positive value browner or more orange." },
@@ -73,6 +73,8 @@ pub const SLIDERS: [Slider; 21] = [
     Slider { id: "liner", label: "Lip liner", min: 0.0, max: 30.0, default: 3.0, step: 0.1, unit: "L*", help: "How much darker a thin band just inside the border is, in L*, like a lip liner. At 0 there is none." },
     Slider { id: "white_roll", label: "Light rim", min: 0.0, max: 15.0, default: 2.0, step: 0.1, unit: "L*", help: "How much lighter the thin ridge of skin just outside the border is, in L*. Real lips have this pale rim, most of all along the upper lip." },
     Slider { id: "lines", label: "Lip lines", min: 0.0, max: 15.0, default: 3.0, step: 0.1, unit: "L*", help: "How dark the fine vertical lines across the lips are, in L*. They are about 1 mm apart and are most visible on the lower lip." },
+    Slider { id: "bow_width_mm", label: "Cupid's bow width", min: -4.0, max: 8.0, default: 0.0, step: 0.05, unit: "mm", help: "Moves the two peaks of the Cupid's bow away from the middle by this many millimetres, and widens the dip between them to match. A negative value brings the peaks closer together. At 0 each peak sits at 22% of the way from the middle to the corner." },
+    Slider { id: "corner_point_mm", label: "Pointed corners", min: -2.0, max: 4.0, default: 0.0, step: 0.05, unit: "mm", help: "Pulls both painted borders toward the line between the lips over the outer 40% of each side, by up to this many millimetres, so the lips thin into pointed ends. A negative value makes the ends fuller and blunter." },
 ];
 
 /// The lip sliders. Their meaning, ranges and defaults are in `SLIDERS`.
@@ -99,6 +101,8 @@ pub struct Lips {
     pub liner: f64,
     pub white_roll: f64,
     pub lines: f64,
+    pub bow_width_mm: f64,
+    pub corner_point_mm: f64,
 }
 
 impl Lips {
@@ -125,6 +129,8 @@ impl Lips {
         liner: 3.0,
         white_roll: 2.0,
         lines: 3.0,
+        bow_width_mm: 0.0,
+        corner_point_mm: 0.0,
     };
 
     /// Lips that paint nothing: no extra colour and no light or shade. The shape sliders keep their defaults.
@@ -135,8 +141,8 @@ impl Lips {
         self.blood == 0.0 && self.darkness == 0.0 && self.tint_degrees == 0.0 && self.stick == 0.0 && self.upper_shade == 0.0 && self.highlight == 0.0 && self.shadow == 0.0 && self.mouth_line == 0.0 && self.liner == 0.0 && self.white_roll == 0.0 && self.lines == 0.0
     }
 
-    pub fn values(&self) -> [f64; 21] {
-        [self.blood, self.darkness, self.tint_degrees, self.stick, self.stick_lightness, self.stick_chroma, self.stick_hue, self.softness_mm, self.upper_mm, self.lower_mm, self.width_mm, self.bow_mm, self.lopsided_mm, self.upper_shade, self.highlight, self.gloss, self.shadow, self.mouth_line, self.liner, self.white_roll, self.lines]
+    pub fn values(&self) -> [f64; 23] {
+        [self.blood, self.darkness, self.tint_degrees, self.stick, self.stick_lightness, self.stick_chroma, self.stick_hue, self.softness_mm, self.upper_mm, self.lower_mm, self.width_mm, self.bow_mm, self.lopsided_mm, self.upper_shade, self.highlight, self.gloss, self.shadow, self.mouth_line, self.liner, self.white_roll, self.lines, self.bow_width_mm, self.corner_point_mm]
     }
 
     pub fn field(&mut self, k: usize) -> &mut f64 {
@@ -161,7 +167,9 @@ impl Lips {
             17 => &mut self.mouth_line,
             18 => &mut self.liner,
             19 => &mut self.white_roll,
-            _ => &mut self.lines,
+            20 => &mut self.lines,
+            21 => &mut self.bow_width_mm,
+            _ => &mut self.corner_point_mm,
         }
     }
 
@@ -579,11 +587,31 @@ impl LipShape {
         // The share of the half width, 0 at the middle and 1 at the corner, of an original u.
         let share = |u: f64| (u / if u < 0.0 { half[0] } else { half[1] }).abs().min(1.0);
         let taper = |s: f64| (1.0 - s.powf(2.5)).max(0.0);
-        let bow = |s: f64| 0.8 * (-((s - 0.22) / 0.2).powi(2)).exp() - (-(s / 0.14).powi(2)).exp();
+        // The bow's peaks sit at 22% of the half width, moved out by `bow_width_mm`, and the dip and the peaks widen with them.
+        let bow = |s: f64, h: f64| {
+            let k = ((0.22 + lips.bow_width_mm / h) / 0.22).clamp(0.25, 3.5);
+            0.8 * (-((s - 0.22 * k) / (0.2 * k)).powi(2)).exp() - (-(s / (0.14 * k)).powi(2)).exp()
+        };
+        // The pull toward the line over the outer 40% of each half: 0 up to 60% of the half width, the full amount at 80%, and back to
+        // 0 at the corner, where the borders already meet.
+        let point = |s: f64| if s <= 0.6 { 0.0 } else { lips.corner_point_mm * (std::f64::consts::PI * ((s - 0.6) / 0.4).min(1.0)).sin().powi(2) };
         // The lopsidedness changes smoothly across the middle, over 8 mm on each side, so the middle has no step.
         let lop = |u: f64| { let t = ((u + 8.0) / 16.0).clamp(0.0, 1.0); lips.lopsided_mm * (2.0 * t * t * (3.0 - 2.0 * t) - 1.0) };
-        let upper: Vec<[f64; 2]> = head.upper.iter().map(|&p| { let s = share(p[0]); stretch([p[0], p[1] + (lips.upper_mm + lop(p[0])) * taper(s) + lips.bow_mm * bow(s)]) }).collect();
-        let lower: Vec<[f64; 2]> = head.lower.iter().map(|&p| { let s = share(p[0]); stretch([p[0], p[1] - (lips.lower_mm + lop(p[0])) * taper(s)]) }).collect();
+        let side_half = |u: f64| if u < 0.0 { half[0] } else { half[1] };
+        // A border pulled toward the opening stops 0.3 mm short of it.
+        let opening_at = |u: f64| hermite(&head.opening, u);
+        let upper: Vec<[f64; 2]> = head.upper.iter().map(|&p| {
+            let s = share(p[0]);
+            let v = p[1] + (lips.upper_mm + lop(p[0])) * taper(s) + lips.bow_mm * bow(s, side_half(p[0]));
+            let pulled = if point(s) > 0.0 { (v - point(s)).max(opening_at(p[0]) + 0.3).min(v) } else { v - point(s) };
+            stretch([p[0], pulled])
+        }).collect();
+        let lower: Vec<[f64; 2]> = head.lower.iter().map(|&p| {
+            let s = share(p[0]);
+            let v = p[1] - (lips.lower_mm + lop(p[0])) * taper(s);
+            let pulled = if point(s) > 0.0 { (v + point(s)).min(opening_at(p[0]) - 0.3).max(v) } else { v + point(s) };
+            stretch([p[0], pulled])
+        }).collect();
         let opening: Vec<[f64; 2]> = head.opening.iter().map(|&p| stretch(p)).collect();
         let (upper, lower, opening) = (rising(upper), rising(lower), rising(opening));
         let new_corners = [upper[0], upper[n - 1]];
