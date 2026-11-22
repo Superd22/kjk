@@ -24,7 +24,7 @@ window.HeadSliders = (function () {
   const FEATURES = [
     { key: "nose", title: "Nose", sliders: "nose/sliders_r3_nostril.json", page: "nose/page_r3_nostril.json" },
     { key: "jaw", title: "Jaw and chin", sliders: "jaw/sliders.json", page: "jaw/page_throat.json" },
-    { key: "brow", title: "Brow and forehead", sliders: "brow/sliders.json", page: "brow/page_fold.json" },
+    { key: "brow", title: "Brow and forehead", sliders: "brow/sliders.json", page: "brow/page_nbf.json" },
     { key: "cheeks", title: "Cheekbones and cheeks", sliders: "cheeks/sliders.json", page: "cheeks/page_curve.json" },
     { key: "eyes", title: "Eyes", sliders: "eyes/sliders_curve.json", page: "eyes/page_curve.json" },
     { key: "lips", title: "Lip shape", sliders: "lips/sliders_r2.json", page: "lips/page_r2.json" },
