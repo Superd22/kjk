@@ -65,9 +65,11 @@ pub fn bumps(feature: &dyn Feature, mesh: &HeadMesh, zone: &Zone, base: &Measure
                 .iter()
                 .enumerate()
                 .map(|(v, &p)| {
-                    let (a, b) = (g(p, c), if midline { 0.0 } else { g(p, mirror) });
+                    // A midline bump's centre sits up to 1 mm off the midline, on whichever vertex it was placed, so it is averaged with
+                    // its mirror image. Without that, it moves one side of the face up to 30% more than the other.
+                    let (a, b) = (g(p, c), g(p, mirror));
                     let mut d = [0.0; 3];
-                    d[axis] = if axis == 0 { a - b } else { a + b };
+                    d[axis] = if midline { 0.5 * (a + b) } else if axis == 0 { a - b } else { a + b };
                     let d = to_world(scale(d, zone.weight[v]));
                     if length(d) < 1e-7 { [0.0; 3] } else { d }
                 })

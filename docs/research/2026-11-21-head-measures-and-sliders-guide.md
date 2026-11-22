@@ -418,3 +418,14 @@ A clearly better result goes straight into viewer 2's default, with no URL optio
 ### Pair corners need repair, not caps
 
 At the far corners of two sliders, the solved presets are often far away, and folds hide there. Tonight's caps either barely helped or moved presets by up to 9 mm. Report the corners for David, and repair the slider ends as their own step.
+
+### Something just outside a threshold, handled quietly
+
+Look for code that sorts a case by a threshold and then handles one side of it without saying so. A case that lands just outside the threshold is then treated differently, and nobody is told.
+
+Why: these faults do not show as errors. They show as a head that looks slightly wrong, and every reading downstream is built on them.
+
+Examples, all from 2026-11-22:
+- The slider maker mirrors each bump onto the other side of the face, except a bump whose centre lies within 1 mm of the midline, which is left unmirrored. Its Gaussian stays centred on its own vertex. The nose tip's only midline bump sits 0.71 mm to one side, so it moved one side of the tip 30% more than the other. Our tips differed left to right by a median of 1.15 mm, against KOTOR's 0.18 mm, and were the worse of the two on 54 of the 57 heads. The base head and the fit were both symmetrical. David saw it in a sheet before any measure had read it.
+- Viewer 2 falls back to the smoothed fit head when it cannot load the slider files, and says so only in its status line. A parallel stack seeded before the nose's slider file was renamed silently showed fit heads, and one picture sent to the HQ showed the wrong heads. Headless picture and measure tools must check that the slider-built head is showing and stop when it is not.
+- A tool that pads a short list of slider values with zeros, or reads values from a dump taken before a slider was added, shifts every later value onto the wrong slider. One head moved 36 mm before it was caught. A tool that builds from a saved dump must refuse to run when the slider counts differ.
