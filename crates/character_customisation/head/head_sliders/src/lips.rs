@@ -561,14 +561,9 @@ pub mod fields {
                 // the width's move spreads further up and down and past the corner than the other fields, so a wide move shears
                 // the cheek gently
                 let e = 1.0 - smoothstep((v.abs() - 6.0) / 22.0);
-                // the lips stretch evenly from the middle toward the corners (a move after the smoothing keeps that shape), easing into
-                // a corner's tip that moves as one piece, and the cheek past the corners gives way over 32 mm. A stretch that ran on to
-                // the corner turned the slivers of the slit at the tip, on Bastila from a width of 1.2; one that stopped sharply 3 mm
-                // short of it folded the triangles at the stop on Carth
-                let t = ax / (b.corner - 2.0);
-                let soft = 0.15;
-                let ease = |t: f64| 0.5 * (t + 1.0 - ((t - 1.0).powi(2) + soft * soft).sqrt());
-                let m = ((ease(t) - ease(0.0)) / (ease(10.0) - ease(0.0))).max(0.0) * (1.0 - smoothstep((ax - b.corner - FLAT) / 32.0));
+                // the lips stretch evenly from the middle to the corners (a move after the smoothing keeps that shape), and the
+                // cheek past the corners gives way over 32 mm
+                let m = (ax / b.corner).min(1.0) * (1.0 - smoothstep((ax - b.corner - FLAT) / 32.0));
                 // the face's turn backward, read over 4 mm and held from 3 mm short of the corner on, so the corner's tip moves as
                 // one piece and its thin triangles do not turn over
                 let a0 = ax.min(b.corner - 3.0).max(2.0);
@@ -1198,15 +1193,25 @@ pub mod tools {
                 for i in std::env::var("LIPS_HOLD").unwrap_or_default().split(',').filter_map(|v| v.parse::<usize>().ok()) {
                     ranges[i] = (0.0, 0.0);
                 }
+                // LIPS_FROM=<page.json> starts each head from its values in that page (today's default), and the guard then refuses
+                // any outline worse than at those values, not only worse than the head without lips
+                let from_page: std::collections::HashMap<String, Vec<f64>> = std::env::var("LIPS_FROM").ok().map(|f| {
+                    let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+                    d["heads"].as_array().unwrap().iter().filter_map(|h| {
+                        let v = h.get("values").or_else(|| h["solved"]["full"]["counts"].as_object()?.values().last()?.get("values"))?;
+                        Some((h["name"].as_str()?.to_string(), serde_json::from_value(v.clone()).ok()?))
+                    }).collect()
+                }).unwrap_or_default();
                 let all: Vec<u32> = (0..live.mesh.base.len() as u32).collect();
                 let rows: Vec<serde_json::Value> = parallel(heads.len(), threads(), |q| {
                     let name = &heads[q];
                     let Ok(k) = kotor_lips(input, name) else { return json!({"name": name, "error": "KOTOR's lips cannot be read"}) };
                     // where KOTOR's lower lip runs into the chin with no fold under it (pmhc04), its lower border cannot be read, and
                     // only its paint shows the lip: the shape then keeps its lower lip's height, or the paint stretches down the chin
+                    let start = from_page.get(name.as_str()).cloned().unwrap_or(vec![0.0; n]);
                     let mut ranges = ranges.clone();
                     if !k.proportions[2].is_finite() {
-                        ranges[6] = (0.0, 0.0);
+                        ranges[6] = (start[6], start[6]);
                     }
                     let zero = live.with(name, &vec![0.0; n]);
                     let zw: Vec<V3> = zero.iter().map(|&p| live.frame.world(p)).collect();
@@ -1214,7 +1219,8 @@ pub mod tools {
                     let Ok(m0) = our_lips(name, &zero, &live.mesh.triangles) else { return json!({"name": name, "error": "our lips cannot be read"}) };
                     // LIPS_STRICT=1 counts every turned triangle, those inside the slit too
                     let sl = if std::env::var("LIPS_STRICT").is_ok() { vec![false; live.mesh.triangles.len()] } else { slit(&zero, &live.mesh.triangles, &m0) };
-                    let live_gaps: Vec<Option<f64>> = (0..3).map(|r| reading_gap(&k, &m0, r)).collect();
+                    let m_start = our_lips(name, &live.with(name, &start), &live.mesh.triangles).unwrap_or_else(|_| m0.clone());
+                    let live_gaps: Vec<Option<f64>> = (0..3).map(|r| match (reading_gap(&k, &m0, r), reading_gap(&k, &m_start, r)) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) }).collect();
                     let parts = |x: &[f64]| -> (f64, usize, Option<Lips>) {
                         let p = live.with(name, x);
                         let folds = folds(&checker, &p.iter().map(|&q| live.frame.world(q)).collect::<Vec<_>>(), &sl).iter().filter(|r| **r).count();
@@ -1228,7 +1234,7 @@ pub mod tools {
                             Err(_) => (1e9, folds, None),
                         }
                     };
-                    let mut x = vec![0.0; n];
+                    let mut x = start.clone();
                     let mut best = parts(&x).0;
                     // a coarse look at each slider over its range, then finer steps
                     for _ in 0..2 {
@@ -1259,23 +1265,23 @@ pub mod tools {
                     // the guard: of the tries below, the cheapest with no turned triangle outside the slit, no outline worse than live
                     // and no lip height past KOTOR's from the side today's head is on. The tries are shares of the move, each also
                     // with the two lip heights left out, and the whole move with one slider left out.
-                    let g0 = gaps(&m0);
+                    let g0 = live_gaps.clone();
                     let solved = x.clone();
                     let mut share = 0.0;
                     let mut tries: Vec<(f64, Vec<usize>)> = [1.0, 0.875, 0.75, 0.625, 0.5, 0.375, 0.25, 0.125].iter().flat_map(|&sh| [(sh, vec![]), (sh, vec![5, 6])]).collect();
                     tries.extend((0..n).map(|i| (1.0, vec![i])));
                     let mut best_try = f64::INFINITY;
                     for (sh, out) in tries {
-                        let mut y: Vec<f64> = solved.iter().map(|v| v * sh).collect();
+                        let mut y: Vec<f64> = solved.iter().zip(&start).map(|(v, s)| s + (v - s) * sh).collect();
                         for &i in &out {
-                            y[i] = 0.0;
+                            y[i] = start[i];
                         }
                         let (c, f, m) = parts(&y);
                         let Some(m) = m else { continue };
                         let g = gaps(&m);
                         let mut worse = g.iter().zip(&g0).any(|(a, b)| match (a, b) { (Some(a), Some(b)) => *a > *b, (None, Some(_)) => true, _ => false });
                         for i in [1, 2] {
-                            let (kv, lv, sv) = (k.proportions[i], m0.proportions[i], m.proportions[i]);
+                            let (kv, lv, sv) = (k.proportions[i], m_start.proportions[i], m.proportions[i]);
                             if (lv <= kv && sv > kv) || (lv >= kv && sv < kv) {
                                 worse = true;
                             }
@@ -1287,7 +1293,7 @@ pub mod tools {
                         }
                     }
                     if share == 0.0 {
-                        x = vec![0.0; n];
+                        x = start.clone();
                     }
                     let (c1, f1, m1) = parts(&x);
                     let m1 = m1.unwrap();
@@ -1451,6 +1457,39 @@ pub mod tools {
                     format!("{name:22} turned outside slit {outside} anywhere {} faults {} worse {worse} {}", any.len(), checker.faults(&pw).total(), at.join(" "))
                 });
                 for r in rows { println!("{r}"); }
+                true
+            }
+            // the mouth's inside (opening height, lower lip roll, upper lip roll) on KOTOR's meshes and on the heads of a page, in the
+            // middle and 5 and 10 mm to each side, as JSON: `inside <data> <sliders.json> <page.json> <out.json>`
+            "inside" => {
+                let live = live_lips(input, data, &args[4]);
+                let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[5]).unwrap()).unwrap();
+                let table: std::collections::HashMap<String, Vec<f64>> = d["heads"].as_array().unwrap().iter().filter_map(|h| {
+                    let v = h.get("values").or_else(|| h["solved"]["full"]["counts"].as_object()?.values().last()?.get("values"))?;
+                    Some((h["name"].as_str()?.to_string(), serde_json::from_value(v.clone()).ok()?))
+                }).collect();
+                let n = SLIDERS.len();
+                let heads = live.names.clone();
+                let read = |s: &Surface, l: &Lips| -> serde_json::Value {
+                    let cols: Vec<serde_json::Value> = [0.0, 5.0, -5.0, 10.0, -10.0].iter().filter_map(|&x| {
+                        let side = if x >= 0.0 { 0 } else { 1 };
+                        let col = l.columns[side].iter().min_by(|a, b| (a.x - x).abs().total_cmp(&(b.x - x).abs())).filter(|c| (c.x - x).abs() < 0.3)?;
+                        let v = inside(s, col.x, col);
+                        Some(json!({ "x": x, "opening": v[0], "lower_roll": v[1], "upper_roll": v[2] }))
+                    }).collect();
+                    json!(cols)
+                };
+                let rows: Vec<serde_json::Value> = parallel(heads.len(), threads(), |q| {
+                    let name = &heads[q];
+                    let (v, f, _) = kotor_bare(input, name);
+                    let ks = local(&v, &f);
+                    let k = kotor(input, name).ok();
+                    let p = live.with(name, &table.get(name).cloned().unwrap_or(vec![0.0; n]));
+                    let os = local(&p, &live.mesh.triangles);
+                    let o = measure_ours(&p, &live.mesh.triangles).ok();
+                    json!({ "name": name, "kotor": k.map(|k| read(&ks, &k)), "ours": o.map(|o| read(&os, &o)) })
+                });
+                std::fs::write(&args[6], serde_json::to_string_pretty(&json!({ "heads": rows })).unwrap()).unwrap();
                 true
             }
             // one head's turned triangles at given lip values, each with its corners before and after, the move of each corner, and
@@ -1757,6 +1796,26 @@ pub mod tools {
         }
         let Some(f) = our_painted_upper(name, local) else { return measure_ours(local, triangles) };
         measure_painted(&tools::local(local, triangles), Some(opening_height(local)), Some(&f))
+    }
+
+    /// How far a lip must fall back behind its own crest, toward the line between the lips, to count as turned into the mouth, in mm.
+    pub const TURNED: f64 = 2.0;
+
+    /// The mouth's inside at the cut `x` of a column: the opening's height, the lower lip's roll and the upper lip's roll, in mm.
+    /// Going from each lip's crest toward the line between the lips, the lip is turned into the mouth where its surface first lies
+    /// `TURNED` behind its crest. The opening is the height between the two lips' turned places. A lip's roll is the height from its
+    /// crest to its turned place: a lip that rounds over slowly has a tall roll, one with a sharp edge a short one. A cut that sees no
+    /// surface between parted lips is filled as a deep V by `raw_cut`, so a parted mouth's gap counts in full.
+    pub fn inside(surface: &Surface, x: f64, col: &Column) -> [f64; 3] {
+        let c = raw_cut(surface, x).blurred(0.25);
+        let turned = |crest: [f64; 2]| -> f64 {
+            let (from, to) = (c.index(crest[1]), c.index(col.line[1]));
+            let ks: Vec<usize> = if to >= from { (from..=to).collect() } else { (to..=from).rev().collect() };
+            ks.into_iter().find(|&k| c.z[k] <= crest[0] - TURNED).map_or(f64::NAN, |k| c.u(k))
+        };
+        let up = turned(col.upper);
+        let down = turned(col.lower);
+        [up - down, down - col.lower[1], col.upper[1] - up]
     }
 
     /// Other places the lower lip's border could be read, on the cut at `x` blurred by 1 mm, below the lower crest: the steepest
