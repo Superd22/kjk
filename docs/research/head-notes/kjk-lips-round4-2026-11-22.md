@@ -426,6 +426,35 @@ Pictures, four columns (before, after, KOTOR's skin on our shape, KOTOR's head),
 
 **Next**, after David has looked: fit the two controls' strength per head to KOTOR's own head with the break-up measure, then fold. Then fault 3, Carth's beard margin, then faults 2 and 4.
 
+## Step 13: Lip creases and Lip mottling fitted (in viewer 2's default since 00:22 on 2026-11-23), and Carth's beard margin found
+
+David approved the direction of step 12: "i mean the lips ARE better". He named the next fault on Carth: "carth lower lips omfg the shape of the paint is atrocious".
+
+**The fit.** It is run in the page itself (`hq/parallel/lips/served/viewer2/lab/lipfit.js`, with `?keep=1`, an option of the stack's own `index.html` that makes the canvas keep its pixels). For each of the 55 target heads, the script does this at `closeUp(0.22, 0)`:
+- It sets Lip creases to 0, 3, 6, 9 and 12, with Lip mottling at half of each.
+- It waits for the paint and reads the canvas with step 12's measure.
+- It reads KOTOR's own head in the same window.
+
+The value taken is the one whose fine vertical detail comes closest to KOTOR's. The rules:
+- A head takes creases only for a gain of at least 0.1, the reading's noise.
+- A head is left out when either lip covers fewer than 30,000 pixels, because there the lip is not what is read. Those heads are comm_a_f2, n_mastkavarh, n_zezkaiellh, old_b_m, p_baodurh and p_kreiah.
+- The values are capped at 8. At 12, pmba01 and pfhb04 looked combed.
+- Narve (mod_narve_canderous) and pmba01 stay at 0. The pictures show that their KOTOR readings, 6.4 and 10.2, come from stubble and a moustache, not from lip creases. Narve's KOTOR lip is nearly smooth.
+
+Results: 21 heads take creases. Bastila's value is now 4.05, which brings her down from the trial's overshoot. The other 20 are mod_hp_pfha01, mod_hp_pfhb02, mod_improved_bastila, mod_tcs_bastila, n_admoffh, n_dodonnah, n_zherronh, old_a_f, old_a_m, p_carthh (7.8), pfha02, pfha05, pfhb04, pfhc02, pmha01, pmha02, pmha04, pmha05, pmha06 and sith_app. Many of KOTOR's commoners have smoother lips than ours even at 0, and they keep 0.
+
+Decision 72: every head that moved lowers its own gap in vertical detail. No border, shape or slider moves. The measure has no proven pass mark yet, so the tolerance cannot be put as a share of one. The heads whose fine lightness spread moves further from KOTOR's are n_zherronh (1.75 to 1.85 against 1.73), pmha04 (2.51 to 2.66 at 8 against 2.58) and pmha06 (2.66 to 2.77 against 2.45).
+
+**Folded at 00:22.** The module went from g84 to g85, and only `lips_creases` and `lips_mottle` changed in the recipes, on the 21 heads. The fold is logged in the shared changes file. To undo it, copy the four files in `$TMPDIR/kjk-lips-round6-surface-backup-2026-11-23/` back (a second copy is in `S/surface-backup/`) and set GPU_MODULE to g86. Port 8765 loads g85 with Bastila at 4.05.
+
+**Carth's lower lip, separated into its two parts.**
+1. *The painted lip's size.* `lips lipmargin` prints where the beard's grid stops (the head's own lip borders, `LipHead`) against the painted borders (`LipShape`). On Carth the paint runs past the shape's lip by 3.8 to 4.3 mm on the lower lip over the middle 40%, and by 2.2 to 3.3 mm on the upper. The cause is his Lower lip size of 4.1 mm and Upper lip size of 2.9 mm. Set both to 0 in the viewer, his lower lip becomes much thinner and closer to KOTOR's thin lip. In step 11, KOTOR's own Carth read his lower border 1.9 mm shallower than ours, and that reading sits about 2 mm low on him, in the reddish shadow under his lip. So the paint's lower lip is about 3.5 to 4 mm too deep on Carth. Bastila (4.8 mm in the middle) and pmba01 (5.2 mm) have the same overreach.
+2. *The bare ring.* It is drawn by the beard, not the lips. With the lip layer switched off, Carth's beard still leaves bare wedges beside both corners and a pale band under the lower lip. In `head_paint/src/facial_hair.rs`, the soul patch region fades to 0 between 4.5 mm and 1 mm under `lower_y`, the height of the lower lip's border in the middle. The chin region does the same between 6 mm and 1 mm under it. So no stubble grows in a band under the whole lower lip, and the band widens toward the corners, where the border rises. Beside the corners, the moustache stops at the nasolabial fold, which reaches the corner only at 3 mm past it, and the jaw region starts outside the corner, which leaves the wedges. KOTOR's stubble runs up to and over the lip's border. The HQ's guess holds in part: the bare band reads as more lip.
+
+The beard's regions are shared by every bearded head and belong to the facial hair work, so the change there is waiting on the HQ. A repair would fade the soul patch and the chin by the distance to the lip's own border (`lips_mm`, 0 to 1 mm) instead of by height under `lower_y`, and would let the moustache and chin reach the corners.
+
+Pictures of Carth: as he is, with lip sizes at 0, and with the lip layer off: `/var/folders/sw/l_t3dnys0t7cwtp6ptyx279m0000gn/T/claude-chrome-screenshots-XP9pc3/screenshot-1795389879114-63.png`, `-64.png` and `screenshot-1795389879115-65.png`.
+
 ## Changed
 
 - `head_paint/src/lips.rs`: the two paint controls.

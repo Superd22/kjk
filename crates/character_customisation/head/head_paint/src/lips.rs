@@ -562,6 +562,11 @@ pub struct LipShape {
     pub corners: [[f64; 2]; 2],
 }
 
+/// `v` on a polyline at `u`, as the paint reads its curves, for tools that compare them.
+pub fn hermite_at(pts: &[[f64; 2]], u: f64) -> f64 {
+    hermite(pts, u)
+}
+
 /// `v` on a polyline at `u`, by a cubic Hermite curve with slopes that keep it monotone between points, and straight on past its ends.
 fn hermite(pts: &[[f64; 2]], u: f64) -> f64 {
     let n = pts.len();

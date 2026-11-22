@@ -2211,6 +2211,30 @@ pub mod tools {
                 eprintln!("wrote {}", args[5]);
                 true
             }
+            // where the facial hair's grid stops round the mouth against where the paint draws the lips, per head, in the mouth's frame
+            // (mm). The grid's hard edge is the head's own lip borders (`LipHead`), before the paint's sliders; the painted borders are
+            // `LipShape`'s. A positive gap is skin between the two that neither the lip colour nor a hair root covers:
+            // `lipmargin <data> <sliders.json> <page.json> <head>...`
+            "lipmargin" => {
+                let live = live_lips(input, data, &args[4]);
+                let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[5]).unwrap()).unwrap();
+                let presets = page_presets(&d);
+                for name in &args[6..] {
+                    let p = live.with(name, presets.get(name.as_str()).unwrap_or_else(|| panic!("{name} has no values in {}", args[5])));
+                    let head = our_lip_head(&p).unwrap_or_else(|| panic!("{name}: no lip head"));
+                    let shape = head_paint::lips::LipShape::new(&paint_of(name), &head);
+                    let at = |pts: &[[f64; 2]], u: f64| head_paint::lips::hermite_at(pts, u);
+                    let painted = |c: &[f64], u: f64| { let i = ((u - shape.u0) / head_paint::lips::STEP_MM).round().max(0.0) as usize; c[i.min(c.len() - 1)] };
+                    let half = 0.5 * (shape.corners[1][0] - shape.corners[0][0]);
+                    let mut row = Vec::new();
+                    for s in [-0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8] {
+                        let u = s * half;
+                        row.push(format!("{s:+.1}: up {:+.1} lo {:+.1}", at(&head.upper, u) - painted(&shape.upper, u), painted(&shape.lower, u) - at(&head.lower, u)));
+                    }
+                    println!("{name:20} grid edge outside the paint by (mm, + = bare skin): {}", row.join(" | "));
+                }
+                true
+            }
             // KOTOR's own head seen from the front at the mouth (0.1 mm a pixel, its own texture, no light), with its painted borders as
             // read drawn on it: the upper in green, the lower in red, the shape's lower border in blue and the line between the lips in
             // yellow. `LIPS_LOOK_PROFILE=x,x,...` prints the colour down those columns: `ownlook <data> <sliders.json> <solve.json>
