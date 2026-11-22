@@ -227,6 +227,32 @@ New tools: `lips paintcorner` (the painted corners against the slit's end, the c
 
 The lip tools now stop when a list of lip values does not match the lip sliders' count. `LIPS_PAD=1` pads a shorter list on purpose. This guards against what happened to the nose-to-brow conversation after the 21:57 fold.
 
+## Step 8: the lips' painted-in shading (in viewer 2's default since 22:25)
+
+The open half of David's third fault. KOTOR's skin on our shape, read down the middle of the front picture, shows two things on the lower lip that ours lacked. Just under the slit there is a wet band about 1.7 mm tall, darker and very red (lightness 39 to 54, redness 33 to 43, against our 55 to 63 and 24). Below it, about 4 mm under the slit, there is a nearly white highlight (lightness 88 to 94, redness 6 to 10, against our peak of 74 to 81). The viewer's own gloss could not make that highlight, because it mostly feeds the viewer's lighting, while KOTOR's is painted into the texture.
+
+Two new lip paint controls (`head_paint/src/lips.rs`, shader `lips.wgsl`, uniform slots 11.z and 11.w), both 0 by default, so every other head paints exactly as before:
+- "Wet inner lip" (`wet_band`, 0 to 30): a band about 2 mm tall starting 1 mm under the line, darker (0.8 L* per unit), redder and yellower, fading toward the corners.
+- "Painted lower lip light" (`painted_light`, 0 to 30 L*): a soft, nearly white glow about 4 mm under the line, brightest in the middle, and a third as much along the top of the upper lip, most under the Cupid's bow.
+
+Bastila: Wet inner lip 20, Painted lower lip light 25, Lip redness 0.231 to 0.35, Lip lines 3 to 1.5.
+
+Judging, with two blind Fable judges per round, each seeing A and B against KOTOR's skin on our shape and KOTOR's head:
+- Round 1: both scored the shading 6 out of 10, against 4 for the 22:18 repair.
+- Round 2: both scored the darker upper lip (Lip darkness 14.1, Darker upper lip 4) 6 out of 10, against 5 for a lighter trial (Lip darkness 8, Darker upper lip 0). The darker one was kept.
+- Left for David: the lower lip's highlight is too smooth and even, where KOTOR's is broken up; the light along the top edge of the upper lip is faint; the fine lip lines read as painted streaks; and the corners end in a hard dark point where KOTOR's fade.
+
+Pictures:
+- front `/private/tmp/claude-501/-Users-david-perso-kjk/e5dc5cb7-dac4-45da-bed0-a850747c9d74/scratchpad/bastila_front_shading.png`
+- corner `/private/tmp/claude-501/-Users-david-perso-kjk/e5dc5cb7-dac4-45da-bed0-a850747c9d74/scratchpad/bastila_corner_shading.png`
+- three-quarter `/private/tmp/claude-501/-Users-david-perso-kjk/e5dc5cb7-dac4-45da-bed0-a850747c9d74/scratchpad/bastila_threequarter_shading.png`
+
+The module is at g82. To undo, copy the four files in `$TMPDIR/kjk-lips-round5-shading-backup-2026-11-22/` back and set `GPU_MODULE` to g83.
+
+Next: fit Wet inner lip and Painted lower lip light on every head from KOTOR's skin on our shape, which is the same middle-column reading used here. Do it only after David has seen Bastila.
+
+The lip tools now read every feature's slider and page files from viewer 2's own `sliders.js` (`feature_files`). They had named the nose's r3_nostril pair after viewer 2 moved to r4_root at 22:23. All results before 22:23 used the files viewer 2 used at that time.
+
 ## Changed
 
 - `head_paint/src/lips.rs`: the two paint controls.
