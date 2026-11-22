@@ -82,3 +82,35 @@ The pictures do not show a clear win. They are in `/private/tmp/claude-501/-User
 My reading of why: KOTOR's Kreia and Bastila do not have narrow tips from the front. Their tips are round balls that narrow behind the front, and Tip width reads its width 4 mm behind the front, seen from below, so it calls them narrow. Our slider then narrows the whole tip, which makes the wedge and the notches. Holding the hollow only stops the notch from getting deeper. It cannot turn the wedge into a ball. If this is right, the repair is a measure of the tip's shape from the front, such as its outline or how round it is, and a slider or a change to Tip width that makes a round tip. That changes what is being built, so it goes to the HQ and David before a third loop. It has not been proved yet. The next check is to read KOTOR's tips from the front on all 57 heads.
 
 How to undo the prototype: nothing live has changed. `hq/parallel/nose/data/web/nose/sliders_r4_root.json` is the live file again (the run scripts copy `nose/sliders_r4_root.orig.json` back). The Rust reading is off unless `NOSE_HOLLOW=1`.
+
+## David's answer, and the tip's asymmetry (2026-11-22, late)
+
+David approved a rebuild of the tip. His condition is that measures which catch the fault come first. The holding patch stays in the branch and will not be folded. He also saw that the tip is asymmetrical on most of our noses and symmetrical on KOTOR's.
+
+### How big the asymmetry is
+
+Each tip was read on the 0.5 mm depth grids (`depth2/`, `asym2.py`). Each mesh is mirrored about its own best vertical line, found by a search over 6 mm in steps of 0.1 mm. The difference between the tip and its mirror image is then read over the tip, 11 mm to each side and 5 mm above and below its front point, down to 6 mm behind the front. The 95th percentile of that difference is the head's asymmetry.
+
+KOTOR's median is 0.18 mm and ours is 1.15 mm. Ours is the worse of the two on 54 of the 57 heads.
+
+### Where it comes from
+
+Four builds of each head were read in viewer 2's own builder (`src.js`). The probe needs two extra calls, `buildFrom` and `startOf`, so the stack now serves its own copy of `sliders.js`.
+- The base head alone reads 0.29 mm. That is the reading's own noise floor on our mesh, so the base head is symmetrical.
+- Each head's start shape alone, which is the fit with every feature's shape taken out, reads 0.29 to 0.45 mm. So the fit is not the cause.
+- The base head with only the head's nose slider values reads 1.12 to 1.53 mm on Kreia, pmha05, Bastila and Commoner B male. That is the whole asymmetry of the head as shown.
+
+So the nose sliders move the two sides by different amounts. On the base head, one slider at a time (`one.js`, on Kreia's values and at each range end), the asymmetric sliders are:
+- Tip width: 1.48 mm at Kreia's -5.92, 1.87 mm at -6.73 and 1.00 mm at 8.04.
+- Tip bluntness: 1.16 mm at Kreia's 0.86, 1.63 mm at -4.70 and 8.9 mm at 3.18.
+- Tip projection at its low end of -13.33: 2.36 mm.
+- Nose length at its ends: 1.30 and 1.06 mm. Wing height at its ends: 1.39 and 1.03 mm. Bridge height at -13.02: 1.56 mm.
+- Every root slider, every bridge slider at Kreia's values, Root place, Upper bridge and Root width stay at the 0.29 mm floor.
+
+### The cause in the code
+
+The maker builds sliders from bumps (`maker.rs`, `bumps`). A bump off the midline is mirrored onto the other side of the face. A bump whose centre lies within 1 mm of the midline is treated as a midline bump and is not mirrored. Its Gaussian stays centred wherever its vertex happens to be. On the nose (`examples/bump_centres.rs`), the tip's only midline bump sits at x = -0.71 mm. The base's three sit at -0.41, -0.47 and +0.91 mm, the bridge's at +0.99, and the root's two at +0.91 and +0.93. A bump 4 mm wide centred 0.71 mm off the midline moves a point 3 mm to one side by 0.85 of its peak and the point 3 mm to the other side by 0.65. That is a 30% difference between the two sides of the tip.
+
+This is in the shared kit, not in the nose. The base head and the fit are clean. The same code builds the bumps of every feature made by the maker, so the jaw, the brow, the cheeks and the lips may carry the same fault along their own midlines. That has not been measured.
+
+The repair is to make a midline bump symmetrical: move the y and z with the mean of the Gaussian at its centre and at the centre's mirror image, and move x with their difference. Every slider made from bumps then has to be made again, and every preset solved again. The change has not been made, because `maker.rs` is a shared file.
