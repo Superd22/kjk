@@ -2211,6 +2211,118 @@ pub mod tools {
                 eprintln!("wrote {}", args[5]);
                 true
             }
+            // fits the lip paint's Cupid's bow peaks (with Cupid's bow) and its two tapers per head to KOTOR's skin on our own shape:
+            // KOTOR's texture baked into our layout (the viewer's "KOTOR's" skin), read on our live head. Both lips' painted borders are
+            // compared as heights above or below the line between the lips, in mm, with nothing lined up first. A head only takes
+            // values that lower its own gap, and a lip whose border reads in fewer than 20 columns keeps its values:
+            // `bakefit <data> <sliders.json> <solve.json> <bake dir> <fit.json in> <fit.json out> [head...]`
+            "bakefit" => {
+                let live = live_lips(input, data, &args[4]);
+                let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[5]).unwrap()).unwrap();
+                let presets: std::collections::HashMap<String, Vec<f64>> = d["heads"].as_array().unwrap().iter().filter_map(|h| Some((h["name"].as_str()?.to_string(), serde_json::from_value(h["values"].clone()).ok()?))).collect();
+                let bakes = Path::new(&args[6]);
+                let mut fit: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[7]).unwrap()).unwrap();
+                let n = live.set.sliders.len() - live.lips_first;
+                let heads: Vec<String> = if args.len() > 9 { args[9..].to_vec() } else { live.names.iter().filter(|h| !NOT_TARGETS.contains(&h.as_str())).cloned().collect() };
+                let layout = Path::new("/Users/david/.claude/tools/likeness-fit/hq/paint/live/layout");
+                let u32s = |f: &str| -> Vec<u32> { std::fs::read(layout.join(f)).unwrap().chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect() };
+                let (ltris, vmap) = (u32s("tris.u32"), u32s("vmap.u32"));
+                let flip = std::env::var("LIPS_UV_FLIP").is_ok();
+                let luv: Vec<[f64; 2]> = std::fs::read(layout.join("uv.f64")).unwrap().chunks_exact(16).map(|c| { let u = f64::from_le_bytes(c[0..8].try_into().unwrap()); let v = f64::from_le_bytes(c[8..16].try_into().unwrap()); [u, if flip { 1.0 - v } else { v }] }).collect();
+                let rows: Vec<serde_json::Value> = parallel(heads.len(), threads(), |q| {
+                    let name = &heads[q];
+                    let Ok(tex) = image::open(bakes.join(format!("{name}_ours.jpg"))) else { return json!({ "name": name, "error": "no bake" }) };
+                    let tex = tex.to_rgb8();
+                    let p = live.with(name, &presets.get(name).cloned().unwrap_or(vec![0.0; n]));
+                    let Ok(o) = measure_ours(&p, &live.mesh.triangles) else { return json!({ "name": name, "error": "ours unread" }) };
+                    // the layout's triangles round the mouth, unindexed, on our live head
+                    let line0 = o.columns[0][0].line[1];
+                    let (mut pos, mut uv) = (Vec::new(), Vec::new());
+                    for t in ltris.chunks_exact(3) {
+                        let c: Vec<V3> = t.iter().map(|&i| p[vmap[i as usize] as usize]).collect();
+                        if c.iter().any(|q| q[0].abs() > 40.0 || (q[1] - line0).abs() > 25.0) { continue; }
+                        for &i in t { pos.push(p[vmap[i as usize] as usize]); uv.push(luv[i as usize]); }
+                    }
+                    let pc = PaintedCut { pos: &pos, uv: &uv, tex: &tex };
+                    let cols: Vec<Column> = o.columns.iter().flatten().copied().collect();
+                    let (mut k_up, mut k_lo) = (Vec::new(), Vec::new());
+                    for c in &cols {
+                        if let Some(b) = pc.border(c.x, c.line[1], o.nose[1] - 1.0, 2.0) { k_up.push([c.x, b - c.line[1]]); }
+                        if c.border_down.is_finite() { if let Some(b) = pc.border_body(c.x, c.line[1], c.border_down, o.fold[1], 2.0) { k_lo.push([c.x, c.line[1] - b]); } }
+                    }
+                    let line = |x: f64| cols.iter().min_by(|a, b| (a.x - x).abs().total_cmp(&(b.x - x).abs())).map_or(f64::NAN, |c| c.line[1]);
+                    let Some(lh) = our_lip_head(&p) else { return json!({ "name": name, "error": "no lip head" }) };
+                    let fitted = paint_values().get(name).copied().unwrap_or(head_paint::lips::Lips::DEFAULT);
+                    let (ku, kl) = (table(k_up.clone()), table(k_lo.clone()));
+                    let (up_ok, lo_ok) = (k_up.len() >= 20, k_lo.len() >= 20);
+                    // each lip's gap over the columns where both read, in mm: the mean of the gaps once their mean is taken out (the
+                    // border's shape, which these three controls set), and that mean (the border's height, which Upper and Lower lip size
+                    // set and which is reported, not fitted, here)
+                    let gaps4 = |l: &head_paint::lips::Lips| -> [f64; 4] {
+                        let [u, lo] = paint_curves_on(&lh, l);
+                        let g = |pts: &[[f64; 2]], k: &dyn Fn(f64) -> f64, sign: f64| -> [f64; 2] {
+                            let v: Vec<f64> = pts.iter().filter_map(|q| { let kv = k(q[0]); let ours = sign * (q[1] - line(q[0])); (kv.is_finite() && ours.is_finite()).then(|| ours - kv) }).collect();
+                            if v.len() < 8 { return [f64::NAN; 2] }
+                            let m = v.iter().sum::<f64>() / v.len() as f64;
+                            [v.iter().map(|d| (d - m).abs()).sum::<f64>() / v.len() as f64, m]
+                        };
+                        let (a, b) = (g(&u, &ku, 1.0), g(&lo, &kl, -1.0));
+                        [a[0], b[0], a[1], b[1]]
+                    };
+                    let gaps = |l: &head_paint::lips::Lips| -> [f64; 2] { let g = gaps4(l); [g[0], g[1]] };
+                    let cost = |g: [f64; 2]| f64::from(u8::from(up_ok)) * g[0].min(9.0) + f64::from(u8::from(lo_ok)) * g[1].min(9.0);
+                    // LIPS_BAKE_PROFILE=1 prints both lips' heights across the mouth, ours and KOTOR's skin's
+                    if std::env::var("LIPS_BAKE_PROFILE").is_ok() {
+                        let [u, lo] = paint_curves_on(&lh, &fitted);
+                        let at = |pts: &[[f64; 2]], x: f64, sign: f64| pts.iter().min_by(|a, b| (a[0] - x).abs().total_cmp(&(b[0] - x).abs())).map_or(f64::NAN, |q| sign * (q[1] - line(q[0])));
+                        for x in [-22.0, -18.0, -14.0, -10.0, -6.0, -3.0, 0.0, 3.0, 6.0, 10.0, 14.0, 18.0, 22.0] {
+                            eprintln!("{name} x {x:6.1}: upper ours {:5.2} KOTOR {:5.2} | lower ours {:5.2} KOTOR {:5.2}", at(&u, x, 1.0), ku(x), at(&lo, x, -1.0), kl(x));
+                        }
+                    }
+                    let before = gaps(&fitted);
+                    let mut best = fitted;
+                    let mut bc = cost(before);
+                    let mut l = fitted;
+                    // a coarse search of the bow's peaks with its height, and of each taper
+                    if up_ok {
+                        for sp in (0..=13).map(|i| if i == 0 { 0.0 } else { 0.2 + 0.025 * (i - 1) as f64 }) {
+                            for bm in (0..=8).map(|i| i as f64 * 0.2) {
+                                l.bow_peaks = sp; l.bow_mm = if sp == 0.0 { fitted.bow_mm } else { bm };
+                                let c = cost(gaps(&l));
+                                if c < bc { bc = c; best = l; }
+                            }
+                        }
+                        l = best;
+                        for tu in (0..=13).map(|i| if i == 0 { 0.0 } else { 0.2 + 0.05 * (i - 1) as f64 }) {
+                            l.taper_up = tu;
+                            let c = cost(gaps(&l));
+                            if c < bc { bc = c; best = l; }
+                        }
+                    }
+                    l = best;
+                    if lo_ok {
+                        for tl in (0..=15).map(|i| if i == 0 { 0.0 } else { 0.1 + 0.05 * (i - 1) as f64 }) {
+                            l.taper_lo = tl;
+                            let c = cost(gaps(&l));
+                            if c < bc { bc = c; best = l; }
+                        }
+                    }
+                    let after = gaps(&best);
+                    let (h0, h1) = (gaps4(&fitted), gaps4(&best));
+                    json!({ "name": name, "values": { "bow_peaks": best.bow_peaks, "bow_mm": (best.bow_mm * 100.0).round() / 100.0, "taper_up": best.taper_up, "taper_lo": best.taper_lo },
+                        "before": before, "after": after, "up_read": k_up.len(), "lo_read": k_lo.len(), "height_before": [h0[2], h0[3]], "height_after": [h1[2], h1[3]],
+                        "kotor_mid": [ku(0.0), kl(0.0)] })
+                });
+                for r in &rows {
+                    let name = r["name"].as_str().unwrap();
+                    if let Some(v) = r["values"].as_object() { for (k, x) in v { fit["heads"][name][k] = x.clone(); } }
+                    let g = |w: &str, i: usize| r[w][i].as_f64().map_or("  -  ".into(), |v| format!("{v:5.2}"));
+                    println!("{name:22} {} | shape upper {} -> {} lower {} -> {} | height upper {} -> {} lower {} -> {} | read {} {} {}", r["values"], g("before", 0), g("after", 0), g("before", 1), g("after", 1), g("height_before", 0), g("height_after", 0), g("height_before", 1), g("height_after", 1), r["up_read"], r["lo_read"], r["error"].as_str().unwrap_or(""));
+                }
+                std::fs::write(&args[8], serde_json::to_string_pretty(&fit).unwrap()).unwrap();
+                std::fs::write(Path::new(&args[8]).with_extension("rows.json"), serde_json::to_string_pretty(&json!({ "heads": rows })).unwrap()).unwrap();
+                true
+            }
             // fits the lip paint's Upper lip size (`upper_mm`) per head so that our painted upper border stands as high above the line
             // between the lips as KOTOR's painted border stands above its line, over the middle 60% of each side, in mm. Nothing is
             // lined up first: the height itself is what is compared. Every other paint value stays as in the fit file:

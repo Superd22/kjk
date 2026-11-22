@@ -284,6 +284,25 @@ The module is at g83. To undo, copy the four files in `$TMPDIR/kjk-lips-round5-f
 
 **Next.** Fit the three new controls, and the shading of step 8, on every other head from the same picture reading against KOTOR's own head, after David has seen Bastila.
 
+## Step 10: fitting the three new controls on every head (not folded)
+
+David approved Bastila's repair at 22:49 and said: "kotor skin on our shape is moore than okay, so it's mostly our paint that i really dislike". So the mouth's shape is signed off, and the standing target for the paint is KOTOR's skin on our own shape, not KOTOR's own head.
+
+**The fit (`lips bakefit`).** It reads KOTOR's painted borders on our own live head, with KOTOR's texture baked into our layout. That texture is the viewer's "KOTOR's" skin, `tex/v2/<head>_ours.jpg` in the viewer's data folder. Our mesh is laid out from `hq/paint/live/layout` (`tris.u32`, `vmap.u32`, `uv.f64`, in the texture's own orientation; flipped, it reads almost nothing). Our painted borders are compared as heights above or below the line in mm. The three controls set the border's shape, so each lip's gap is scored with its mean taken out, and that mean is reported as the border's height. A head only takes values that lower its own gap. Results: scratchpad `w/bakefit.txt` and `w/fit_bake.json`.
+
+**Why it was not folded.** `LIPS_BAKE_PROFILE=1` prints both lips across the mouth, and it shows that the reading of KOTOR's skin is not yet sound:
+- The lower border is misread in the middle. On Bastila it reads 6.75 mm under the line in the middle against 11.5 mm at 10 mm out: the redness reading stops at KOTOR's bright highlight and wet band instead of the lip's lower border.
+- Near the corners the upper border reads nonsense (13 and 19 mm at 22 mm out).
+- Several heads show shape gaps of 3 to 11 mm (comm_b_f, p_carthh, old_a_m, n_zezkaiellh) that the pictures do not show.
+- On Bastila, whom David had just approved, the fit would move the peaks to 0.5 and drop the upper taper to 0.2.
+
+**One finding that may be real.** Where the reading is clean, Bastila's painted upper border sits about 3 mm above KOTOR's skin's painted border: 11.0 against 7.9 mm in the middle, and 12.0 against 9.5 mm at 10 mm out. In the four-column sheet, our repaired upper lip does look taller than the KOTOR's-skin column. Step 9 matched it to KOTOR's own head, which reads 9.5 mm from colour to slit, and David approved that. So the two targets disagree on the upper lip's height, and choosing between them is for David.
+
+**Next.**
+1. Make the border reading of KOTOR's skin on our shape sound before fitting from it. The lower border needs a criterion that is not fooled by the highlight and the wet band, for example the outermost row where the lip colour gives way to skin, read from below. Columns past 85% of the half width should be left out. Check it with `LIPS_BAKE_PROFILE` on Bastila, pfha05, Carth and pmhc04, and draw the read borders on the pictures before trusting a number.
+2. Then fit bow peaks and the two tapers, with the height reported apart, and fold under decision 72. Show the four columns on two or three heads other than Bastila.
+3. Then the parked paint faults, one at a time, at David's zoom: the lower lip's highlight is too smooth, the light along the upper lip's top edge is faint, the lip lines look painted on, the corners end in a hard dark point, and the lips are about 1 mm fuller than KOTOR's near the corners.
+
 ## Changed
 
 - `head_paint/src/lips.rs`: the two paint controls.
