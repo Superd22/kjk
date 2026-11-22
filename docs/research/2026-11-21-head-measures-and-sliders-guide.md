@@ -418,3 +418,11 @@ A clearly better result goes straight into viewer 2's default, with no URL optio
 ### Pair corners need repair, not caps
 
 At the far corners of two sliders, the solved presets are often far away, and folds hide there. Tonight's caps either barely helped or moved presets by up to 9 mm. Report the corners for David, and repair the slider ends as their own step.
+
+### Lining two curves up can throw away the very fault you are looking for
+
+Before you line two curves up to compare their shapes, ask what the lining up throws away. Then keep that thrown-away quantity as a measure of its own.
+
+Why: a comparison lined up on one point cannot see how far apart the curves are at that point. If that distance is the fault, the fit can match the shape perfectly and never notice it.
+
+Example: the lip paint's fit (`lips paintfit`, rounds 3 and 4, 2026-11-22) compared our painted upper border with KOTOR's after lining the two up at the middle of the mouth. It matched the curve of the border, but it could not see that the whole border sat too low. On Bastila our painted upper border sat 7.31 mm above the line between the lips, against KOTOR's 8.70 mm. David said twice, two rounds apart, that the top lip was not tall enough, and the fit answered both times that it matched. The height only showed when KOTOR's own skin was laid on our shape at David's zoom, and when the painted border's height above the line was read as a number of its own. This is the same family as the ray trap above and the eyelid measures that both read from the front: a measure that cannot see its own fault.
