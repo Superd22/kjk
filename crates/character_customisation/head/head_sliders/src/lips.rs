@@ -396,7 +396,7 @@ pub fn reading_gap(a: &Lips, b: &Lips, r: usize) -> Option<f64> {
 }
 
 /// The lip sliders: name, the proportion it sets, its hint, and its group.
-pub const SLIDERS: [(&str, &str, &str); 8] = [
+pub const SLIDERS: [(&str, &str, &str); 9] = [
     ("Mouth width", "width", "How wide the mouth is, from one corner to the other. The lips stretch to the corners."),
     ("Mouth corner depth", "corner_depth", "How far back the corners of the mouth sink into the cheeks."),
     ("Mouth corner height", "corner_height", "How high the corners of the mouth sit. High corners turn the mouth up, low corners turn it down."),
@@ -405,16 +405,17 @@ pub const SLIDERS: [(&str, &str, &str); 8] = [
     ("Upper lip height", "upper_height", "How tall the upper lip is, from the line between the lips to its border."),
     ("Lower lip height", "lower_height", "How tall the lower lip is, from the line between the lips to its border."),
     ("Cupid's bow", "bow", "How high the two peaks of the upper lip rise above the dip between them."),
+    ("Lower lip ends", "lower_ends", "How thin the lower lip gets toward the corners. A high value makes the lip sweep in to a point, and a low value keeps it full and round out to the corners."),
 ];
 
 /// The ranges the solve may use, before the KOTOR fits set them.
-pub const RANGES: [(f64, f64); 8] = [(-3.0, 6.0), (-6.0, 6.0), (-4.0, 4.0), (-4.0, 5.0), (-4.0, 5.0), (-6.0, 6.0), (-6.0, 6.0), (-2.0, 3.0)];
+pub const RANGES: [(f64, f64); 9] = [(-3.0, 6.0), (-6.0, 6.0), (-4.0, 4.0), (-4.0, 5.0), (-4.0, 5.0), (-6.0, 6.0), (-6.0, 6.0), (-2.0, 3.0), (-2.0, 4.0)];
 /// The ranges a player gets: the values the 57 solved heads use (round 2, loop 2) with 0.5 more on each side, within the ends that
 /// were drawn clean. Mouth width's ends are the solve's own, since narrowing past -3 and widening past 6 turn triangles at the corners.
-pub const PLAYER_RANGES: [(f64, f64); 8] = [(-3.0, 6.0), (-1.13, 5.28), (-4.0, 3.94), (-1.17, 1.63), (-0.92, 1.91), (-5.0, 4.62), (-2.0, 6.0), (-1.84, 2.6)];
+pub const PLAYER_RANGES: [(f64, f64); 9] = [(-3.0, 6.0), (-1.13, 5.28), (-4.0, 3.94), (-1.17, 1.63), (-0.92, 1.91), (-5.0, 4.62), (-2.0, 6.0), (-1.84, 2.6), (-2.0, 4.0)];
 /// The sliders whose movement is added after the build's smoothing (kind "after"): the smoothing spreads a corner's move along the
 /// lips and erases a bump as narrow as the bow.
-pub const AFTER: [bool; 8] = [true, false, false, false, false, false, false, true];
+pub const AFTER: [bool; 9] = [true, false, false, false, false, false, false, true, false];
 
 /// How far round each corner the corner fields move the skin as one piece, in mm.
 const FLAT: f64 = 6.0;
@@ -598,6 +599,13 @@ pub mod fields {
                 let g = (-((v - bu) / 3.0).powi(2)).exp();
                 [0.0, 0.0, w * bow * g]
             }
+            // the lower lip's ends: from 45% of the way to the corner outward, the lower border rises 1 mm toward the line, as Lower
+            // lip height lowers it, so the lip thins into its corners; the line itself stays
+            8 => {
+                let ends = smoothstep((a - 0.45) / 0.4) * past;
+                let h = if v >= 0.0 { 0.0 } else if -v <= bl { -v / bl } else { 1.0 - smoothstep((-v - bl) / (fl - bl)) };
+                [0.0, (1.0 - w) * ends * h, 0.0]
+            }
             _ => [0.0; 3],
         }
     }
@@ -778,6 +786,8 @@ pub mod tools {
             let mut v = self.values[self.index(name)].clone();
             v.truncate(self.lips_first);
             v.extend_from_slice(lips);
+            // a page solved before a lip slider was added leaves the new ones at 0
+            v.resize(self.set.sliders.len(), 0.0);
             self.build(name, &v).iter().map(|&x| self.frame.local(x)).collect()
         }
 
@@ -1208,8 +1218,16 @@ pub mod tools {
                     let Ok(k) = kotor_lips(input, name) else { return json!({"name": name, "error": "KOTOR's lips cannot be read"}) };
                     // where KOTOR's lower lip runs into the chin with no fold under it (pmhc04), its lower border cannot be read, and
                     // only its paint shows the lip: the shape then keeps its lower lip's height, or the paint stretches down the chin
-                    let start = from_page.get(name.as_str()).cloned().unwrap_or(vec![0.0; n]);
+                    let mut start = from_page.get(name.as_str()).cloned().unwrap_or(vec![0.0; n]);
+                    start.resize(n, 0.0);
                     let mut ranges = ranges.clone();
+                    // LIPS_ONLY=8 solves only those sliders (by their place in `SLIDERS`) and holds the others at their start
+                    if let Ok(only) = std::env::var("LIPS_ONLY") {
+                        let only: Vec<usize> = only.split(',').filter_map(|v| v.parse().ok()).collect();
+                        for i in (0..n).filter(|i| !only.contains(i)) {
+                            ranges[i] = (start[i], start[i]);
+                        }
+                    }
                     if !k.proportions[2].is_finite() {
                         ranges[6] = (start[6], start[6]);
                     }
