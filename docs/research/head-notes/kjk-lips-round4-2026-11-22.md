@@ -4,10 +4,12 @@ This note was written on 2026-11-22 by the lips round 4 conversation, started by
 
 ## Where it stands
 
-- The lip paint has two new controls, "Cupid's bow width" and "Pointed corners". They are fitted on every head where KOTOR's painted border can be read, in a private copy of the paint's fit and recipes. They are only in this stack, not in viewer 2's default.
+- The lip paint has two new controls, "Cupid's bow width" and "Pointed corners". They are fitted on every head where KOTOR's painted border can be read. They are in viewer 2's default since 21:23 on 2026-11-22, after David approved them.
 - Two new shape sliders, "Mouth opening" and "Lower lip roll", are in viewer 2's default since 18:41 on 2026-11-22. 16 heads took new values.
 - A shape slider for the lower lip's ends was built, tried and removed. The outlines do not ask for it at Bastila's current width, and it turned triangles at ±1 (see step 4).
-- The paint part was not folded. The paint's module, recipes and fit belong to the paint track. Folding needs the shared paint module rebuilt and the shared recipes changed, so the HQ should decide it with David after looking at the pictures.
+- The paint part was first left out of the default, because the paint's module and recipes belong to the paint track. David looked at the before, after and KOTOR picture and approved the fold. He had no paint session open, so this conversation did the paint fold itself (see step 3).
+- Next: the Mouth width slider's far end is repaired as a step of its own, so that Bastila reaches KOTOR's width. Then the Lower lip ends slider from commit 9a0cd2a8 is tried again at the new width.
+- The next real gap in the paint is the shading, not the borders. At mouth distance, KOTOR's lip textures carry painted-in shading: a hard dark line between the lips and a bright highlight on the lower lip. Our lips are an even wash of colour. That belongs to the paint track.
 
 ## Step 1: proving the two readings
 
@@ -58,6 +60,8 @@ Results:
 
 Before, after and KOTOR, mouth view, live paint, viewer 2 light, hair off, at one camera, for Bastila, pmhc04 and pfha05: `/private/tmp/claude-501/-Users-david-perso-kjk/e5dc5cb7-dac4-45da-bed0-a850747c9d74/scratchpad/paint_before_after_kotor.png`. The change is small at this distance. Bastila's upper border gets a soft bow with two peaks, pmhc04's lower lip points into its corners, and pfha05's bow is sharper. Bastila's lower lip still ends rounder than KOTOR's, because her shape is round there and her mouth is 5.5 mm narrower.
 
+**Folded at 21:23**, by decision 72, after David approved it. The shared module `~/.claude/tools/likeness-fit/hq/wasm/head_paint_gpu` was rebuilt from this branch. Before the build, the branch's `head_paint` and `head_paint_gpu` were checked against `character-customisation`: they differ only by these two controls, and the eye rim work of the live g79 module is on the branch. The module's version went from g79 to g80 in `hq/paint/gpu_version.js`. The shared `~/.claude/tools/likeness-fit-data/paint/live/recipes.json` took this stack's recipes, which differ from the old ones only in `lips_bow_mm`, `lips_bow_width_mm` and `lips_corner_point_mm`. The change is logged in `$TMPDIR/kjk-slider-kit-shared-changes.md`. Viewer 2 on port 8765 loads g80 and shows Bastila's mouth exactly as this stack does: `/var/folders/sw/l_t3dnys0t7cwtp6ptyx279m0000gn/T/claude-chrome-screenshots-2JtnLw/screenshot-1795379031569-30.jpg`.
+
 ## Step 4: a shape slider for the lower lip's ends (tried, removed)
 
 "Lower lip ends" raised the lower lip's border toward the line, 1 mm per unit, from 45% of the way to the corner outward.
@@ -103,12 +107,12 @@ Close-ups in viewer 2's light, hair off, of pfha05, pmhc01 and old_w_m, closed a
 - `head_paint_gpu/src/layers/lips.rs`: the cache key.
 - `head_sliders/src/lips.rs`: `bowends` reads the steadier numbers and draws `bowends_<head>.png`; `PaintedCut::border_body`; the new `paintfit` command; `our_lip_head` and `paint_curves_on`; `LIPS_PAINT_FIT` names another paint fit; `Lips::inside` and its cost; Mouth opening and Lower lip roll; the guard on the inside readings; `LIPS_ONLY` for `lips solve`; `Live::with` leaves sliders missing from an older page at 0; `lips try` prints the inside readings.
 - The stack: `wasm/head_paint_gpu` is this branch's build, and `paint/` is a folder of links to the shared `hq/paint` with its own `gpu_version.js` and `live/recipes.json`.
-- Shared: `web/lips/sliders_r2.json` and `page_r2.json`, the fold.
+- Shared: `web/lips/sliders_r2.json` and `page_r2.json`, the shape fold. `hq/wasm/head_paint_gpu`, `hq/paint/gpu_version.js` and `likeness-fit-data/paint/live/recipes.json`, the paint fold.
 
 ## How to undo
 
 - The fold: copy `$TMPDIR/kjk-lips-round4-backup-2026-11-22/sliders_r2.before_r4.json` and `page_r2.before_r4.json` over `sliders_r2.json` and `page_r2.json` in `~/.claude/tools/likeness-fit-data/sliders/web/lips/`. Second copies are in this conversation's scratchpad, `/private/tmp/claude-501/-Users-david-perso-kjk/e5dc5cb7-dac4-45da-bed0-a850747c9d74/scratchpad/sliders_r2.before_r4.json` and `page_r2.before_r4.json`.
-- The paint: nothing shared was changed. Deleting the stack, or running `serve_feature.sh lips` again, removes it.
+- The paint fold: copy the four files in `$TMPDIR/kjk-lips-round4-paint-backup-2026-11-22/` back. The module's two files go to `~/.claude/tools/likeness-fit/hq/wasm/head_paint_gpu/`, `gpu_version.js` goes to `hq/paint/`, and `recipes.json` goes to `~/.claude/tools/likeness-fit-data/paint/live/`. Then set `GPU_MODULE` to a new value, such as g81, so that browsers load the old module again. At 0 the two controls paint exactly as before, so setting the three recipe keys to their old values also undoes the look.
 
 ## Commands
 
