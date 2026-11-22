@@ -256,17 +256,21 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     }
 
     // KOTOR's baked lower lip, from the line down: a wet band about 2 mm tall starting 1 mm under the line that shows the lip's redder, darker inner side, then a
-    // nearly white painted band of light about 4 mm under the line, palest in the middle. Both fade toward the corners. At 0 neither paints.
+    // nearly white painted light about 4 mm under the line, palest in the middle. Both fade toward the corners. At 0 neither paints.
     let below = -m;
     let lower_only = (1.0 - is_up) * alpha * front_only;
-    let wet = lips_params.extra.z * gauss(below - 1.8, 0.9) * lower_only * (1.0 - smooth_step(0.6, 0.95, share));
+    let wet = lips_params.extra.z * gauss(below - 1.8, 1.1) * lower_only * (1.0 - smooth_step(0.6, 0.95, share));
     if (wet > 0.0) {
         let wl = srgb_to_lab(encode3(out));
         out = decode3(lab_to_srgb(vec3<f32>(max(wl.x - 0.8 * wet, 0.0), wl.y + 0.6 * wet, wl.z + 0.5 * wet)));
     }
-    let painted_light = lips_params.extra.w * gauss(below - 4.0, 1.0) * lower_only * (1.0 - smooth_step(0.5, 0.9, share)) * (0.6 + 0.4 * gauss(share, 0.3));
+    // The light is a broad soft glow, brightest in the middle. A third as much lies along the upper lip just inside its border, most
+    // under the Cupid's bow.
+    let lower_light = gauss(below - 4.0, 1.6) * lower_only * (0.25 + 0.75 * gauss(share, 0.3)) * (1.0 - smooth_step(0.5, 0.9, share));
+    let upper_light = 0.35 * gauss(f_up - 0.8, 0.12) * is_up * alpha * front_only * (0.4 + 0.6 * gauss(share, 0.25)) * (1.0 - smooth_step(0.5, 0.9, share));
+    let painted_light = lips_params.extra.w * (lower_light + upper_light);
     if (painted_light > 0.0) {
-        out = shift_lightness(out, painted_light, 0.9);
+        out = shift_lightness(out, painted_light, 0.8);
     }
 
     // The gloss: whitish light where the lower lip's fullest part faces the viewer, mostly on either side of the middle, broken up by the

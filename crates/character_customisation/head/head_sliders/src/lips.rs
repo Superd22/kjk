@@ -776,14 +776,25 @@ pub mod tools {
         pub lips_first: usize,
     }
 
-    const FILES: [(&str, &str); 6] = [
-        ("nose/sliders_r3_nostril.json", "nose/page_r3_nostril.json"),
-        ("jaw/sliders.json", "jaw/page_throat.json"),
-        ("brow/sliders.json", "brow/page_fold.json"),
-        ("cheeks/sliders.json", "cheeks/page_curve.json"),
-        ("eyes/sliders_curve.json", "eyes/page_curve.json"),
-        ("skull/sliders.json", "skull/page.json"),
-    ];
+    /// Viewer 2's feature list, which names each feature's slider and page files, read from the live page itself so that a feature
+    /// that moves to new files is followed at once.
+    const VIEWER_SLIDERS_JS: &str = "/Users/david/.claude/tools/likeness-fit/hq/viewer2/sliders.js";
+
+    /// The slider and page files of every feature viewer 2 builds, the lips left out (they are added by `with_lips`).
+    fn feature_files() -> Vec<(String, String)> {
+        let text = std::fs::read_to_string(VIEWER_SLIDERS_JS).unwrap_or_else(|e| panic!("{VIEWER_SLIDERS_JS}: {e}"));
+        let field = |line: &str, key: &str| -> Option<String> {
+            let at = line.find(&format!("{key}: \""))? + key.len() + 3;
+            Some(line[at..].split('"').next()?.to_string())
+        };
+        let files: Vec<(String, String)> = text
+            .lines()
+            .filter(|l| l.contains("key: \"") && l.contains("sliders: \"") && !l.contains("key: \"lips\""))
+            .filter_map(|l| Some((field(l, "sliders")?, field(l, "page")?)))
+            .collect();
+        assert!(files.len() >= 6, "{VIEWER_SLIDERS_JS}: only {} features read", files.len());
+        files
+    }
 
     impl Live {
         pub fn load(input: &Input, data: &Path) -> Self {
@@ -794,7 +805,8 @@ pub mod tools {
             let names: Vec<String> = heads.as_array().unwrap().iter().map(|h| h["name"].as_str().unwrap().to_string()).collect();
             let mut sets = Vec::new();
             let mut values = vec![Vec::new(); names.len()];
-            for (sf, pf) in FILES {
+            for (sf, pf) in feature_files() {
+                let (sf, pf) = (sf.as_str(), pf.as_str());
                 let text = read(sf);
                 let set: crate::set::SliderSet = serde_json::from_str(&text).unwrap();
                 let raw: serde_json::Value = serde_json::from_str(&text).unwrap();
