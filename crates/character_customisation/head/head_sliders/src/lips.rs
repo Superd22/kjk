@@ -62,6 +62,10 @@ pub struct Lips {
     /// Each reading's outline on the +x and -x sides (the middle profile only in the first place), lined up on the nose's base.
     pub outlines: Vec<[Option<Vec<[f64; 2]>>; 2]>,
     pub proportions: Vec<f64>,
+    /// The mouth's inside: the opening's height and the lower lip's roll (`inside`), each the median over the columns in the middle and
+    /// 5 and 10 mm to each side that read, in mm, or NaN.
+    #[serde(default)]
+    pub inside: [f64; 2],
 }
 
 fn cut(surface: &Surface, x: f64) -> Cut {
@@ -263,6 +267,26 @@ pub fn measure_with(surface: &Surface, guide: Option<f64>) -> Result<Lips, &'sta
     measure_painted(surface, guide, None)
 }
 
+/// How far a lip must fall back behind its own crest, toward the line between the lips, to count as turned into the mouth, in mm.
+pub const TURNED: f64 = 1.0;
+
+/// The mouth's inside at the cut `x` of a column: the opening's height, the lower lip's roll and the upper lip's roll, in mm.
+/// Going from each lip's crest toward the line between the lips, the lip is turned into the mouth where its surface first lies
+/// `TURNED` behind its crest. The opening is the height between the two lips' turned places. A lip's roll is the height from its
+/// crest to its turned place: a lip that rounds over slowly has a tall roll, one with a sharp edge a short one. A cut that sees no
+/// surface between parted lips is filled as a deep V by `raw_cut`, so a parted mouth's gap counts in full.
+pub fn inside(surface: &Surface, x: f64, col: &Column) -> [f64; 3] {
+    let c = raw_cut(surface, x).blurred(0.25);
+    let turned = |crest: [f64; 2]| -> f64 {
+        let (from, to) = (c.index(crest[1]), c.index(col.line[1]));
+        let ks: Vec<usize> = if to >= from { (from..=to).collect() } else { (to..=from).rev().collect() };
+        ks.into_iter().find(|&k| c.z[k] <= crest[0] - TURNED).map_or(f64::NAN, |k| c.u(k))
+    };
+    let up = turned(col.upper);
+    let down = turned(col.lower);
+    [up - down, down - col.lower[1], col.upper[1] - up]
+}
+
 /// The upper lip's painted border, as its height at a given `x` (both in mm in the frame of the eyes), or NaN where it cannot be read.
 pub type PaintedUpper<'a> = &'a (dyn Fn(f64) -> f64 + Sync);
 
@@ -360,7 +384,24 @@ pub fn measure_painted(surface: &Surface, guide: Option<f64>, upper: Option<Pain
         m.valley.min(LINE_CAP),
     ];
     let halves = columns.clone().map(|c| c.last().map_or(f64::NAN, |c| c.x.abs()));
-    Ok(Lips { nose, fold, anchor, halves, columns, outlines, proportions })
+    let inside_at: Vec<[f64; 3]> = [0.0, 5.0, -5.0, 10.0, -10.0]
+        .iter()
+        .filter_map(|&x: &f64| {
+            let side = usize::from(x < 0.0);
+            let col = columns[side].iter().min_by(|a, b| (a.x - x).abs().total_cmp(&(b.x - x).abs())).filter(|c| (c.x - x).abs() < 0.3)?;
+            Some(inside(surface, col.x, col))
+        })
+        .collect();
+    let median = |k: usize| -> f64 {
+        let mut v: Vec<f64> = inside_at.iter().map(|r| r[k]).filter(|v| v.is_finite()).collect();
+        if v.len() < 3 {
+            return f64::NAN;
+        }
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let inside = [median(0), median(1)];
+    Ok(Lips { nose, fold, anchor, halves, columns, outlines, proportions, inside })
 }
 
 /// The pass mark of each reading's outline gap, in mm: the gap between the 5% most alike pairs of KOTOR's heads (checks of
@@ -376,6 +417,22 @@ pub const PROPORTION_WEIGHTS: [f64; 9] = [1.0, 0.25, 0.25, 0.25, 0.25, 0.25, 1.0
 
 /// How far `ours` is from `kotor`, as one number: each reading's gap and each proportion's miss over its mark, squared and summed.
 pub fn cost(kotor: &Lips, ours: &Lips) -> f64 {
+    let mut c = 0.0;
+    for k in 0..2 {
+        let d = kotor.inside[k] - ours.inside[k];
+        if d.is_finite() {
+            c += (d / INSIDE_MARKS[k]).powi(2);
+        }
+    }
+    c + outline_cost(kotor, ours)
+}
+
+/// The pass mark of the mouth's inside readings (`Lips::inside`), in mm: a quarter of KOTOR's spread (10th to 90th percentile, round
+/// 3): the opening's height spreads from 4.00 to 7.00 mm, and the lower lip's roll from 1.75 to 6.75 mm.
+pub const INSIDE_MARKS: [f64; 2] = [0.75, 1.25];
+
+/// The cost of the outlines and the proportions alone.
+fn outline_cost(kotor: &Lips, ours: &Lips) -> f64 {
     let mut c = 0.0;
     for r in 0..READINGS.len() {
         c += 2.0 * (reading_gap(kotor, ours, r).unwrap_or(if kotor.outlines[r].iter().any(|o| o.is_some()) { 5.0 } else { 0.0 }) / OUTLINE_MARKS[r]).powi(2);
@@ -396,7 +453,7 @@ pub fn reading_gap(a: &Lips, b: &Lips, r: usize) -> Option<f64> {
 }
 
 /// The lip sliders: name, the proportion it sets, its hint, and its group.
-pub const SLIDERS: [(&str, &str, &str); 9] = [
+pub const SLIDERS: [(&str, &str, &str); 10] = [
     ("Mouth width", "width", "How wide the mouth is, from one corner to the other. The lips stretch to the corners."),
     ("Mouth corner depth", "corner_depth", "How far back the corners of the mouth sink into the cheeks."),
     ("Mouth corner height", "corner_height", "How high the corners of the mouth sit. High corners turn the mouth up, low corners turn it down."),
@@ -405,17 +462,20 @@ pub const SLIDERS: [(&str, &str, &str); 9] = [
     ("Upper lip height", "upper_height", "How tall the upper lip is, from the line between the lips to its border."),
     ("Lower lip height", "lower_height", "How tall the lower lip is, from the line between the lips to its border."),
     ("Cupid's bow", "bow", "How high the two peaks of the upper lip rise above the dip between them."),
-    ("Lower lip ends", "lower_ends", "How thin the lower lip gets toward the corners. A high value makes the lip sweep in to a point, and a low value keeps it full and round out to the corners."),
+    ("Mouth opening", "opening", "How deep the groove where the lips meet is. A high value makes both lips turn into the mouth further from the line between them, so the mouth looks more open."),
+    ("Lower lip roll", "lower_roll", "How gently the lower lip rounds over into the mouth. A high value gives a soft, rounded edge, and a low value a sharp one."),
 ];
 
 /// The ranges the solve may use, before the KOTOR fits set them.
-pub const RANGES: [(f64, f64); 9] = [(-3.0, 6.0), (-6.0, 6.0), (-4.0, 4.0), (-4.0, 5.0), (-4.0, 5.0), (-6.0, 6.0), (-6.0, 6.0), (-2.0, 3.0), (-2.0, 4.0)];
+pub const RANGES: [(f64, f64); 10] = [(-3.0, 6.0), (-6.0, 6.0), (-4.0, 4.0), (-4.0, 5.0), (-4.0, 5.0), (-6.0, 6.0), (-6.0, 6.0), (-2.0, 3.0), (-2.0, 3.0), (-2.0, 2.0)];
 /// The ranges a player gets: the values the 57 solved heads use (round 2, loop 2) with 0.5 more on each side, within the ends that
 /// were drawn clean. Mouth width's ends are the solve's own, since narrowing past -3 and widening past 6 turn triangles at the corners.
-pub const PLAYER_RANGES: [(f64, f64); 9] = [(-3.0, 6.0), (-1.13, 5.28), (-4.0, 3.94), (-1.17, 1.63), (-0.92, 1.91), (-5.0, 4.62), (-2.0, 6.0), (-1.84, 2.6), (-2.0, 4.0)];
+/// Mouth opening's top is the highest value a preset uses (round 4): pfhb04 turns 1 triangle from somewhere between 1.5 and 1.75.
+/// Lower lip roll is clean on every target head from -2 to 1.5, and its top is cut to 1 where mod_kyle_katarn is clean too.
+pub const PLAYER_RANGES: [(f64, f64); 10] = [(-3.0, 6.0), (-1.13, 5.28), (-4.0, 3.94), (-1.17, 1.63), (-0.92, 1.91), (-5.0, 4.62), (-2.0, 6.0), (-1.84, 2.6), (-2.0, 1.72), (-2.0, 1.0)];
 /// The sliders whose movement is added after the build's smoothing (kind "after"): the smoothing spreads a corner's move along the
 /// lips and erases a bump as narrow as the bow.
-pub const AFTER: [bool; 9] = [true, false, false, false, false, false, false, true, false];
+pub const AFTER: [bool; 10] = [true, false, false, false, false, false, false, true, false, false];
 
 /// How far round each corner the corner fields move the skin as one piece, in mm.
 const FLAT: f64 = 6.0;
@@ -599,12 +659,14 @@ pub mod fields {
                 let g = (-((v - bu) / 3.0).powi(2)).exp();
                 [0.0, 0.0, w * bow * g]
             }
-            // the lower lip's ends: from 45% of the way to the corner outward, the lower border rises 1 mm toward the line, as Lower
-            // lip height lowers it, so the lip thins into its corners; the line itself stays
-            8 => {
-                let ends = smoothstep((a - 0.45) / 0.4) * past;
-                let h = if v >= 0.0 { 0.0 } else if -v <= bl { -v / bl } else { 1.0 - smoothstep((-v - bl) / (fl - bl)) };
-                [0.0, (1.0 - w) * ends * h, 0.0]
+            // the opening: the skin within about 2 mm of the line goes back 1 mm at the line, on both lips, fading toward the corners
+            8 => [0.0, 0.0, -core * past * (-(v / 2.0).powi(2)).exp()],
+            // the lower lip's roll: the lower lip between its crest and the line goes back 1 mm half way between them. Its crest, the
+            // most forward place, then moves down away from the line, and the lip takes longer to turn into the mouth from it
+            9 => {
+                let t = if v < 0.0 && cl > 0.0 { (-v / cl).min(1.5) } else { 0.0 };
+                let h = (std::f64::consts::PI * (1.0 - t).clamp(0.0, 1.0)).sin().powi(2);
+                [0.0, 0.0, -(1.0 - w) * core * past * h]
             }
             _ => [0.0; 3],
         }
@@ -1221,7 +1283,7 @@ pub mod tools {
                     let mut start = from_page.get(name.as_str()).cloned().unwrap_or(vec![0.0; n]);
                     start.resize(n, 0.0);
                     let mut ranges = ranges.clone();
-                    // LIPS_ONLY=8 solves only those sliders (by their place in `SLIDERS`) and holds the others at their start
+                    // LIPS_ONLY=8,9 solves only those sliders (by their place in `SLIDERS`) and holds the others at their start
                     if let Ok(only) = std::env::var("LIPS_ONLY") {
                         let only: Vec<usize> = only.split(',').filter_map(|v| v.parse().ok()).collect();
                         for i in (0..n).filter(|i| !only.contains(i)) {
@@ -1304,6 +1366,13 @@ pub mod tools {
                                 worse = true;
                             }
                         }
+                        // the mouth's inside may not move further from KOTOR's than at the start
+                        for i in 0..2 {
+                            let (kv, lv, sv) = (k.inside[i], m_start.inside[i], m.inside[i]);
+                            if kv.is_finite() && lv.is_finite() && (!sv.is_finite() || (sv - kv).abs() > (lv - kv).abs() + 1e-9) {
+                                worse = true;
+                            }
+                        }
                         if f == 0 && !worse && c < best_try {
                             best_try = c;
                             share = sh;
@@ -1382,6 +1451,7 @@ pub mod tools {
                     }
                 }
                 println!("kotor {:?}\nours  {:?}", k.proportions.iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>(), m.proportions.iter().map(|v| (v * 100.0).round() / 100.0).collect::<Vec<_>>());
+                println!("inside (opening, lower roll): kotor {:.2} {:.2}, ours {:.2} {:.2}", k.inside[0], k.inside[1], m.inside[0], m.inside[1]);
                 true
             }
             // one sheet per head: KOTOR, today's head and ours in clay, front and side, each with KOTOR's outlines in red and its own
@@ -2111,26 +2181,6 @@ pub mod tools {
         }
         let Some(f) = our_painted_upper(name, local) else { return measure_ours(local, triangles) };
         measure_painted(&tools::local(local, triangles), Some(opening_height(local)), Some(&f))
-    }
-
-    /// How far a lip must fall back behind its own crest, toward the line between the lips, to count as turned into the mouth, in mm.
-    pub const TURNED: f64 = 1.0;
-
-    /// The mouth's inside at the cut `x` of a column: the opening's height, the lower lip's roll and the upper lip's roll, in mm.
-    /// Going from each lip's crest toward the line between the lips, the lip is turned into the mouth where its surface first lies
-    /// `TURNED` behind its crest. The opening is the height between the two lips' turned places. A lip's roll is the height from its
-    /// crest to its turned place: a lip that rounds over slowly has a tall roll, one with a sharp edge a short one. A cut that sees no
-    /// surface between parted lips is filled as a deep V by `raw_cut`, so a parted mouth's gap counts in full.
-    pub fn inside(surface: &Surface, x: f64, col: &Column) -> [f64; 3] {
-        let c = raw_cut(surface, x).blurred(0.25);
-        let turned = |crest: [f64; 2]| -> f64 {
-            let (from, to) = (c.index(crest[1]), c.index(col.line[1]));
-            let ks: Vec<usize> = if to >= from { (from..=to).collect() } else { (to..=from).rev().collect() };
-            ks.into_iter().find(|&k| c.z[k] <= crest[0] - TURNED).map_or(f64::NAN, |k| c.u(k))
-        };
-        let up = turned(col.upper);
-        let down = turned(col.lower);
-        [up - down, down - col.lower[1], col.upper[1] - up]
     }
 
     /// Other places the lower lip's border could be read, on the cut at `x` blurred by 1 mm, below the lower crest: the steepest
