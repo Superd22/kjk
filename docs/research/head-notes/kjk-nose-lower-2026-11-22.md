@@ -114,3 +114,28 @@ The maker builds sliders from bumps (`maker.rs`, `bumps`). A bump off the midlin
 This is in the shared kit, not in the nose. The base head and the fit are clean. The same code builds the bumps of every feature made by the maker, so the jaw, the brow, the cheeks and the lips may carry the same fault along their own midlines. That has not been measured.
 
 The repair is to make a midline bump symmetrical: move the y and z with the mean of the Gaussian at its centre and at the centre's mirror image, and move x with their difference. Every slider made from bumps then has to be made again, and every preset solved again. The change has not been made, because `maker.rs` is a shared file.
+
+### The maker fix is right but small, and the main cause is the mesh's vertex layout (2026-11-23)
+
+The fix to `maker.rs` was checked in viewer 2 on five heads. The 14 bump-made nose sliders were made again with it (`nose/all14_fixed.json` in the stack) and without it (`all14_prefix.json`), and each was put in place of the live ones. The tip's asymmetry with only the nose's values on the base head barely moved:
+- Kreia: 1.61 mm before the fix, 1.58 mm after.
+- Bastila: 1.11 to 0.96 mm.
+- pmha05: 1.15 to 0.99 mm.
+- Commoner B male: 0.93 to 0.97 mm.
+- pmhc04: 0.81 to 0.70 mm.
+
+`examples/nose_symmetry.rs` then read the tip's asymmetry on the measure's own surface, before and after the build's smoothing:
+- The base head reads 0.44 mm before the smoothing and 0.35 mm after.
+- Tip width at -5.9 reads 2.09 mm before the smoothing and 1.45 mm after, with the fix. So the smoothing is not the cause. It reduces the asymmetry.
+- Single bumps on the tip, each moved 3 mm, read up to 1.2 mm, mirrored ones included.
+- The zone's weights and the hidden vertices are symmetrical near the tip: 4 hidden vertices on each side, and mean weights of 0.987 and 0.981.
+- The layout is not. Within 15 mm of the tip there are 64 merged vertices on one side and 69 on the other. A vertex's mirror image lies a median of 1.18 mm from the nearest real vertex, and up to 2.78 mm.
+
+The decisive test was a field that is symmetrical by construction: a Gaussian centred on the midline at the tip, 3 mm high. Moving the skin forward (z) with it leaves the tip symmetrical, at 0.43 mm against the base's 0.44 mm, whether the Gaussian is 2, 4 or 8 mm wide. Moving the skin up (y) with a 4 mm Gaussian reads 1.05 mm. When a slider slides skin along the surface, the triangles between the moved vertices make a shape that depends on where the vertices lie. Our layout is not mirror-symmetrical, so the two sides come out different. The nose's tip sliders slide a lot of skin, which is why they are the worst.
+
+So the main cause is the head mesh's vertex layout, under sliders that slide skin. The maker fix removes a real but small part.
+
+Ways out, none of them tried:
+- Give the head mesh a mirror-symmetrical layout, at least on the face. That is the real fix, and it is a large change. The mesh's layout carries the texture places, the rig's weights, the lid edges, the hidden flags and every feature's fields.
+- Refine the mesh where sliders slide skin, so the triangles are small next to the bumps. That makes the error smaller without removing it.
+- Build sliders that move skin forward and back rather than sliding it. That restricts the sliders.
