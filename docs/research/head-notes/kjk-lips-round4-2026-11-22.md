@@ -253,6 +253,37 @@ Next: fit Wet inner lip and Painted lower lip light on every head from KOTOR's s
 
 The lip tools now read every feature's slider and page files from viewer 2's own `sliders.js` (`feature_files`). They had named the nose's r3_nostril pair after viewer 2 moved to r4_root at 22:23. All results before 22:23 used the files viewer 2 used at that time.
 
+## Step 9: David's three faults again (in viewer 2's default since 22:49)
+
+At 22:25 David said all three faults were still there: "The upper lip still doesn't look tall enough, the cupid bow still look way too narrow, and our paint still does not tapper/point enough at the edge i'd say." Steps 7 and 8 had answered two of them with numbers from the paint's own curves, and those numbers could not see what he sees.
+
+**The reading that sees it.** Each front picture at his zoom (`closeUp(0.22, 0)`, all shots in one window) is read per column: where the lip colour starts (redness past a threshold), the darkest row (the line between the lips), and where the colour ends (`w/readlips.py` in the scratchpad; `LIPS_TOP=5` for crops with the mouth near the top). Mouths are compared as shares of their width, or in mm with ours at 52.0 mm and KOTOR's at 53.5 mm. `w/overlay2.py` draws KOTOR's own head's outline on our picture, scaled to the slit's tips. KOTOR's skin on our shape is not exactly lined up with our shape (its painted line and right corner sit off our slit), so it shows the look but is not a millimetre target.
+
+| On Bastila | Live at 22:25 | Repaired | KOTOR's head |
+|---|---|---|---|
+| Upper lip height, middle | 6.0 mm | 9.1 mm | 9.5 mm |
+| Upper lip height, at the peaks | 7.5 mm | 10.7 mm | 10.0 mm |
+| Bow peaks apart | 15.2 mm (29%) | 18.8 mm (36%) | 18.4 mm (34%) |
+| Upper / lower lip at 75% out | 7.4 / 8.8 mm | 7.0 / 7.1 mm | 5.2 / 6.3 mm |
+
+**1. Height.** The paint-curve reading of step 7 (8.50 against 8.70 mm, measured from the shape's line) was wrong as a reading of what is seen. A person reads the lip from where its colour starts down to the dark band between the lips, and the old bow's dip cut into the middle. Fix: Upper lip size 1.2 to 3.6 mm.
+
+**2. Bow.** Raising Cupid's bow width from 5.7 to its top of 8 moved the visible peaks 0 mm. The visible peaks come from the paint's base border (the median of KOTOR's bakes), which has its own bump about 6 mm from the middle. The bow control's wide peaks rise on top of it, and its dip lowers the middle by up to 0.76 of its height. New control "Cupid's bow peaks" (`bow_peaks`). When set, it replaces the base border over the middle 60% of each side: the border is held at the middle's height out to the peaks, then falls smoothly to its own height at 60%. The peaks rise by Cupid's bow at the chosen share, and the middle dips half as much. The old bow and its width are then unused. Bastila: 0.32, bow 0.7.
+
+**3. Taper.** Pointed corners, set to 0 at 22:18, never made a taper. It pinched both borders onto the slit from 85% of the way out, so the lip ended in a blunt pinched end with the shape's lip bare beside it. New controls "Upper lip taper" and "Lower lip taper" (`taper_up`, `taper_lo`). From the chosen share of the way to each corner, the lip's painted height above (below) the opening is held under a straight line to 0 at the corner. A lip already thinner keeps its own height. Bastila: 0.38 and 0.15, Pointed corners 0. Starting the tapers earlier (0.3 and 0.1) matched KOTOR's corners more closely but made hard corners at the bow's peaks. Both lips stay about 1 mm fuller than KOTOR's at 75% out.
+
+All three controls are 0 by default, so every other head paints as before. Bastila's other recipe values are as at 22:25, with Lower lip size back at 4.56.
+
+Pictures, four columns each (live at 22:25, repaired, KOTOR's skin on our shape, KOTOR's head):
+- front `/private/tmp/claude-501/-Users-david-perso-kjk/e5dc5cb7-dac4-45da-bed0-a850747c9d74/scratchpad/bastila_three_faults_front.png`
+- corner `/private/tmp/claude-501/-Users-david-perso-kjk/e5dc5cb7-dac4-45da-bed0-a850747c9d74/scratchpad/bastila_three_faults_corner.png`
+
+The module is at g83. To undo, copy the four files in `$TMPDIR/kjk-lips-round5-faults-backup-2026-11-22/` back and set `GPU_MODULE` to g84.
+
+**The stack's stale page.** After the nose moved to r4_root at 22:23, the browser kept serving this stack's 17:58 page, which still loaded r3_nostril. It was always the slider-built head, never the fit head. The stack's `served/viewer2/index.html` now has new cache tags, and a fresh page address loads r4_root. Every picture in this step was taken after that. Each shot first checks `headViewer2.state.shape == "sliders"` and that the r4_root files loaded.
+
+**Next.** Fit the three new controls, and the shading of step 8, on every other head from the same picture reading against KOTOR's own head, after David has seen Bastila.
+
 ## Changed
 
 - `head_paint/src/lips.rs`: the two paint controls.
