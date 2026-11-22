@@ -165,9 +165,24 @@ fn column(surface: &Surface, x: f64, near: f64, nose: [f64; 2], fold: [f64; 2]) 
         ks.into_iter().find(|&k| soft.z[k] <= top - 0.5 * fall).map_or(f64::NAN, |k| soft.u(k))
     };
     let bu = half_fall(up.0, 1.0);
-    let bd = half_fall(down.0, -1.0);
+    let bd = lower_border(&soft, down.0);
     let _ = (nose, fold);
     Some(Column { x, line: [lz, ly], upper: [up.1, up.0], lower: [down.1, down.0], border_up: bu, border_down: bd, valley: v })
+}
+
+/// The lower lip's border in a cut blurred by 1 mm, under the lower crest at `crest`: the place where the lip has fallen back half way
+/// from its crest to the fold above the chin. The fold is the deepest place between the crest and the chin's front, the front-most
+/// place 5 to 25 mm under the crest. Round 2 took the deepest place within `HOLLOW` mm instead, and on a chin that slopes back that
+/// place is the end of the window: on 39 of KOTOR's heads the border lay past the fold, and on pmhc04 it lay 12.5 mm under the line,
+/// in the bare patch of his chin, where KOTOR paints his lip 8.5 mm under it.
+fn lower_border(soft: &Cut, crest: f64) -> f64 {
+    let Some(top) = soft.z.get(soft.index(crest)).copied().filter(|z| !z.is_nan()) else { return f64::NAN };
+    let Some(fold) = argmax(soft, crest - 25.0, crest - 5.0).and_then(|chin| argmin(soft, chin.0, crest)) else { return f64::NAN };
+    let fall = top - fold.1;
+    if !(fall >= MIN_FALL) {
+        return f64::NAN;
+    }
+    (soft.index(fold.0)..=soft.index(crest)).rev().find(|&k| soft.z[k] <= top - 0.5 * fall).map_or(f64::NAN, |k| soft.u(k))
 }
 
 /// How far the profiles reach above and below the line between the lips, in mm: past the lips, short of the nose and the chin.
@@ -245,6 +260,16 @@ fn border_at(curve: &[V3], x: f64) -> f64 {
 
 /// Measures the lips of a surface, with the middle's line between the lips searched within `GUIDE_REACH` of `guide` when one is given.
 pub fn measure_with(surface: &Surface, guide: Option<f64>) -> Result<Lips, &'static str> {
+    measure_painted(surface, guide, None)
+}
+
+/// The upper lip's painted border, as its height at a given `x` (both in mm in the frame of the eyes), or NaN where it cannot be read.
+pub type PaintedUpper<'a> = &'a (dyn Fn(f64) -> f64 + Sync);
+
+/// Measures the lips of a surface as `measure_with` does, with the upper border taken from `upper` when it is given: the place the lip
+/// is painted, which is what a person sees, instead of where the lip's shape falls back. On KOTOR's heads the shape's upper border
+/// lies a median of 4.2 mm above the painted one, in the skin under the nose.
+pub fn measure_painted(surface: &Surface, guide: Option<f64>, upper: Option<PaintedUpper>) -> Result<Lips, &'static str> {
     let raw = raw_cut(surface, 0.0);
     let mid = raw.blurred(0.5);
     let (lo, hi) = guide.filter(|g| g.is_finite()).map_or((-92.0, -58.0), |g| (g - GUIDE_REACH, g + GUIDE_REACH));
@@ -290,6 +315,11 @@ pub fn measure_with(surface: &Surface, guide: Option<f64>) -> Result<Lips, &'sta
         for i in 0..cols.len() {
             cols[i].border_up = smooth(&up, i);
             cols[i].border_down = smooth(&down, i);
+        }
+        if let Some(f) = upper {
+            for c in cols.iter_mut() {
+                c.border_up = f(c.x);
+            }
         }
     }
     let m = *columns[0].first().ok_or("the middle column cannot be read")?;
@@ -531,9 +561,14 @@ pub mod fields {
                 // the width's move spreads further up and down and past the corner than the other fields, so a wide move shears
                 // the cheek gently
                 let e = 1.0 - smoothstep((v.abs() - 6.0) / 22.0);
-                // the lips stretch evenly from the middle to the corners (a move after the smoothing keeps that shape), and the
-                // cheek past the corners gives way over 32 mm
-                let m = (ax / b.corner).min(1.0) * (1.0 - smoothstep((ax - b.corner - FLAT) / 32.0));
+                // the lips stretch evenly from the middle toward the corners (a move after the smoothing keeps that shape), easing into
+                // a corner's tip that moves as one piece, and the cheek past the corners gives way over 32 mm. A stretch that ran on to
+                // the corner turned the slivers of the slit at the tip, on Bastila from a width of 1.2; one that stopped sharply 3 mm
+                // short of it folded the triangles at the stop on Carth
+                let t = ax / (b.corner - 2.0);
+                let soft = 0.15;
+                let ease = |t: f64| 0.5 * (t + 1.0 - ((t - 1.0).powi(2) + soft * soft).sqrt());
+                let m = ((ease(t) - ease(0.0)) / (ease(10.0) - ease(0.0))).max(0.0) * (1.0 - smoothstep((ax - b.corner - FLAT) / 32.0));
                 // the face's turn backward, read over 4 mm and held from 3 mm short of the corner on, so the corner's tip moves as
                 // one piece and its thin triangles do not turn over
                 let a0 = ax.min(b.corner - 3.0).max(2.0);
@@ -658,7 +693,7 @@ pub mod tools {
     }
 
     const FILES: [(&str, &str); 6] = [
-        ("sliders_r3_nostril.json", "page_r3_nostril.json"),
+        ("nose/sliders_r3_nostril.json", "nose/page_r3_nostril.json"),
         ("jaw/sliders.json", "jaw/page_throat.json"),
         ("brow/sliders.json", "brow/page_fold.json"),
         ("cheeks/sliders.json", "cheeks/page_curve.json"),
@@ -945,7 +980,7 @@ pub mod tools {
                     let mut fr = crate::render::clay(&v, &f, &FRONT, &[], &[]);
                     let mut sd = crate::render::clay(&v, &f, &SIDE, &[], &[]);
                     let mut text = name.replace('_', " ");
-                    match kotor(input, name) {
+                    match kotor_lips(input, name) {
                         Err(e) => text.push_str(&format!(" {e}")),
                         Ok(k) => {
                             draw_lips(&mut fr, &mut sd, &k, &k, [235, 60, 50], 1, true);
@@ -981,7 +1016,7 @@ pub mod tools {
                 let all = names(input);
                 let rows: Vec<(String, Option<Lips>, Option<Lips>, Vec<Option<Lips>>)> = parallel(all.len(), threads(), |q| {
                     let name = &all[q];
-                    let k = kotor(input, name);
+                    let k = kotor_lips(input, name);
                     if let Err(e) = &k {
                         eprintln!("{name}: {e}");
                     }
@@ -1158,22 +1193,32 @@ pub mod tools {
                 let out = args[5].clone();
                 let heads: Vec<String> = if args[6] == "all" { names(input) } else { args[6..].to_vec() };
                 let n = SLIDERS.len();
-                let ranges = live.lip_ranges();
+                let mut ranges = live.lip_ranges();
+                // LIPS_HOLD=0,6 keeps those sliders (by their place in `SLIDERS`) at 0
+                for i in std::env::var("LIPS_HOLD").unwrap_or_default().split(',').filter_map(|v| v.parse::<usize>().ok()) {
+                    ranges[i] = (0.0, 0.0);
+                }
                 let all: Vec<u32> = (0..live.mesh.base.len() as u32).collect();
                 let rows: Vec<serde_json::Value> = parallel(heads.len(), threads(), |q| {
                     let name = &heads[q];
-                    let Ok(k) = kotor(input, name) else { return json!({"name": name, "error": "KOTOR's lips cannot be read"}) };
+                    let Ok(k) = kotor_lips(input, name) else { return json!({"name": name, "error": "KOTOR's lips cannot be read"}) };
+                    // where KOTOR's lower lip runs into the chin with no fold under it (pmhc04), its lower border cannot be read, and
+                    // only its paint shows the lip: the shape then keeps its lower lip's height, or the paint stretches down the chin
+                    let mut ranges = ranges.clone();
+                    if !k.proportions[2].is_finite() {
+                        ranges[6] = (0.0, 0.0);
+                    }
                     let zero = live.with(name, &vec![0.0; n]);
                     let zw: Vec<V3> = zero.iter().map(|&p| live.frame.world(p)).collect();
                     let checker = crate::check::Checker::from_parts(&live.mesh.triangles, &vec![false; zw.len()], &zw, &all);
-                    let Ok(m0) = measure_ours(&zero, &live.mesh.triangles) else { return json!({"name": name, "error": "our lips cannot be read"}) };
+                    let Ok(m0) = our_lips(name, &zero, &live.mesh.triangles) else { return json!({"name": name, "error": "our lips cannot be read"}) };
                     // LIPS_STRICT=1 counts every turned triangle, those inside the slit too
                     let sl = if std::env::var("LIPS_STRICT").is_ok() { vec![false; live.mesh.triangles.len()] } else { slit(&zero, &live.mesh.triangles, &m0) };
                     let live_gaps: Vec<Option<f64>> = (0..3).map(|r| reading_gap(&k, &m0, r)).collect();
                     let parts = |x: &[f64]| -> (f64, usize, Option<Lips>) {
                         let p = live.with(name, x);
                         let folds = folds(&checker, &p.iter().map(|&q| live.frame.world(q)).collect::<Vec<_>>(), &sl).iter().filter(|r| **r).count();
-                        match measure_ours(&p, &live.mesh.triangles) {
+                        match our_lips(name, &p, &live.mesh.triangles) {
                             Ok(m) => {
                                 let nose = ((m.nose[0] - m0.nose[0]).powi(2) + (m.nose[1] - m0.nose[1]).powi(2)).sqrt();
                                 // an outline worse than today's costs steeply, since the guard refuses it
@@ -1296,17 +1341,17 @@ pub mod tools {
                 let live = live_lips(input, data, &args[4]);
                 let name = &args[5];
                 let x: Vec<f64> = args[6].split(',').map(|v| v.parse().unwrap()).collect();
-                let k = kotor(input, name).unwrap();
+                let k = kotor_lips(input, name).unwrap();
                 let all: Vec<u32> = (0..live.mesh.base.len() as u32).collect();
                 let zero = live.with(name, &vec![0.0; x.len()]);
-                let m0 = measure_ours(&zero, &live.mesh.triangles).unwrap();
+                let m0 = our_lips(name, &zero, &live.mesh.triangles).unwrap();
                 let zw: Vec<V3> = zero.iter().map(|&p| live.frame.world(p)).collect();
                 let checker = crate::check::Checker::from_parts(&live.mesh.triangles, &vec![false; zw.len()], &zw, &all);
-                let sl = slit(&zero, &live.mesh.triangles, &m0);
+                let sl = if std::env::var("LIPS_STRICT").is_ok() { vec![false; live.mesh.triangles.len()] } else { slit(&zero, &live.mesh.triangles, &m0) };
                 let p = live.with(name, &x);
-                let m = measure_ours(&p, &live.mesh.triangles).unwrap();
+                let m = our_lips(name, &p, &live.mesh.triangles).unwrap();
                 let f = folds(&checker, &p.iter().map(|&q| live.frame.world(q)).collect::<Vec<_>>(), &sl).iter().filter(|r| **r).count();
-                println!("gaps {:?} cost {:.2} folds {f}", (0..3).map(|r| reading_gap(&k, &m, r)).collect::<Vec<_>>(), cost(&k, &m));
+                println!("gaps {:?} cost {:.2} folds {f} nose moved {:.2} mm", (0..3).map(|r| reading_gap(&k, &m, r)).collect::<Vec<_>>(), cost(&k, &m), ((m.nose[0] - m0.nose[0]).powi(2) + (m.nose[1] - m0.nose[1]).powi(2)).sqrt());
                 if std::env::var("LIPS_COLS").is_ok() {
                     for c in m.columns[0].iter().step_by(2).take(12) {
                         println!("  x {:4.1} line {:6.2} crest {:6.2} border {:6.2} {:6.2}", c.x, c.line[1], c.upper[1], c.border_up, c.border_down);
@@ -1393,7 +1438,7 @@ pub mod tools {
                     let zero = live.with(name, &vec![0.0; n]);
                     let zw: Vec<V3> = zero.iter().map(|&p| live.frame.world(p)).collect();
                     let checker = crate::check::Checker::from_parts(&live.mesh.triangles, &vec![false; zw.len()], &zw, &all);
-                    let Ok(m0) = measure_ours(&zero, &live.mesh.triangles) else { return format!("{name}: unread") };
+                    let Ok(m0) = our_lips(name, &zero, &live.mesh.triangles) else { return format!("{name}: unread") };
                     let sl = slit(&zero, &live.mesh.triangles, &m0);
                     let p = live.with(name, &x);
                     let pw: Vec<V3> = p.iter().map(|&q| live.frame.world(q)).collect();
@@ -1401,11 +1446,34 @@ pub mod tools {
                     let any: Vec<usize> = marks.iter().enumerate().filter(|(_, r)| **r).map(|(t, _)| t).collect();
                     let outside = any.iter().filter(|&&t| !sl[t]).count();
                     let at: Vec<String> = any.iter().take(4).map(|&t| { let c = live.mesh.triangles[t].map(|i| p[i as usize]); format!("({:.1},{:.1},{:.1}){}", (c[0][0] + c[1][0] + c[2][0]) / 3.0, (c[0][1] + c[1][1] + c[2][1]) / 3.0, (c[0][2] + c[1][2] + c[2][2]) / 3.0, if sl[t] { "s" } else { "" }) }).collect();
-                    let k = kotor(input, name).ok();
-                    let worse = match (&k, measure_ours(&p, &live.mesh.triangles)) { (Some(k), Ok(m)) => (0..3).any(|r| match (reading_gap(k, &m, r), reading_gap(k, &m0, r)) { (Some(a), Some(b)) => a > b + 1e-9, (None, Some(_)) => true, _ => false }), _ => false };
+                    let k = kotor_lips(input, name).ok();
+                    let worse = match (&k, our_lips(name, &p, &live.mesh.triangles)) { (Some(k), Ok(m)) => (0..3).any(|r| match (reading_gap(k, &m, r), reading_gap(k, &m0, r)) { (Some(a), Some(b)) => a > b + 1e-9, (None, Some(_)) => true, _ => false }), _ => false };
                     format!("{name:22} turned outside slit {outside} anywhere {} faults {} worse {worse} {}", any.len(), checker.faults(&pw).total(), at.join(" "))
                 });
                 for r in rows { println!("{r}"); }
+                true
+            }
+            // one head's turned triangles at given lip values, each with its corners before and after, the move of each corner, and
+            // whether the corner is hidden: `turned <data> <sliders.json> <head> <v,v,...>`
+            "turned" => {
+                let live = live_lips(input, data, &args[4]);
+                let name = &args[5];
+                let x: Vec<f64> = args[6].split(',').map(|v| v.parse().unwrap()).collect();
+                let all: Vec<u32> = (0..live.mesh.base.len() as u32).collect();
+                let zero = live.with(name, &vec![0.0; x.len()]);
+                let zw: Vec<V3> = zero.iter().map(|&p| live.frame.world(p)).collect();
+                let checker = crate::check::Checker::from_parts(&live.mesh.triangles, &vec![false; zw.len()], &zw, &all);
+                let p = live.with(name, &x);
+                let marks = checker.marks(&p.iter().map(|&q| live.frame.world(q)).collect::<Vec<_>>());
+                let merged_hidden = |i: usize| live.mesh.hidden[live.mesh.group[i] as usize];
+                for (t, _) in marks.iter().enumerate().filter(|(_, r)| **r) {
+                    let tri = live.mesh.triangles[t];
+                    println!("triangle {t}");
+                    for &i in &tri {
+                        let (a, b) = (zero[i as usize], p[i as usize]);
+                        println!("  v{i:5} group {:5} hidden {} before ({:6.2},{:6.2},{:6.2}) move ({:5.2},{:5.2},{:5.2})", live.mesh.group[i as usize], merged_hidden(i as usize), a[0], a[1], a[2], b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+                    }
+                }
                 true
             }
             // the lip borders of every live head read two ways, from the shading and from the lip paint's border, and how many of
@@ -1416,13 +1484,111 @@ pub mod tools {
                 let rows: Vec<String> = parallel(all.len(), threads(), |q| {
                     let name = &all[q];
                     let p: Vec<V3> = live.live(name).iter().map(|&x| live.frame.local(x)).collect();
-                    let Ok(a) = measure_ours(&p, &live.mesh.triangles) else { return format!("{name}: unread") };
+                    let Ok(a) = our_lips(name, &p, &live.mesh.triangles) else { return format!("{name}: unread") };
                     let share = |l: &Lips, up: bool| { let c: Vec<&Column> = l.columns.iter().flatten().collect(); c.iter().filter(|c| if up { c.border_up } else { c.border_down }.is_finite()).count() as f64 / c.len() as f64 };
-                    let k = kotor(input, name).ok();
+                    let k = kotor_lips(input, name).ok();
                     format!("{name:22} line ours {:6.1} paint {:6.1} kotor {:6.1} guide {:6.1} | borders read kotor {:4.2} {:4.2} ours {:4.2} {:4.2} | heights ours {:5.2} {:5.2} kotor {} | width ours {:4.1} kotor {}",
                         a.columns[0][0].line[1], opening_height(&p), k.as_ref().map_or(f64::NAN, |k| k.columns[0][0].line[1]), guide(input, name).unwrap_or(f64::NAN),
                         k.as_ref().map_or(f64::NAN, |k| share(k, true)), k.as_ref().map_or(f64::NAN, |k| share(k, false)), share(&a, true), share(&a, false),
                         a.proportions[1], a.proportions[2], k.as_ref().map_or("-".into(), |k| format!("{:5.2} {:5.2}", k.proportions[1], k.proportions[2])), a.proportions[0], k.as_ref().map_or("-".into(), |k| format!("{:4.1}", k.proportions[0])))
+                });
+                for r in rows { println!("{r}"); }
+                true
+            }
+            // where KOTOR paints each lip's border against where the shape measure puts it, on KOTOR's own textured mesh, in the
+            // middle and 5 and 10 mm to each side: `painted <data> <prep dir> <out.json> [head...]`. The prep dir holds each
+            // head's `<name>.pos.f32` and `<name>.uv.f32` and an `index.json` naming its texture.
+            "painted" => {
+                let prep = Path::new(&args[4]);
+                let index: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(prep.join("index.json")).unwrap()).unwrap();
+                let heads: Vec<String> = if args.len() > 6 { args[6..].to_vec() } else { names(input) };
+                let rows: Vec<serde_json::Value> = parallel(heads.len(), threads(), |q| {
+                    let name = &heads[q];
+                    let Ok(k) = kotor(input, name) else { return json!({ "name": name, "error": "unread" }) };
+                    let kotor_surface = { let (v, f, _) = kotor_bare(input, name); local(&v, &f) };
+                    let read = |ext: &str| -> Vec<f64> { std::fs::read(prep.join(format!("{name}.{ext}.f32"))).unwrap().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64).collect() };
+                    let frame = crate::measure::Frame::head();
+                    let pos: Vec<V3> = read("pos").chunks_exact(3).map(|p| frame.local([p[0], p[1], p[2]])).collect();
+                    let uv: Vec<[f64; 2]> = read("uv").chunks_exact(2).map(|p| [p[0], p[1]]).collect();
+                    let tex = image::open(index[name]["texture"].as_str().unwrap()).unwrap().to_rgb8();
+                    let painted = PaintedCut { pos: &pos, uv: &uv, tex: &tex };
+                    let columns: Vec<serde_json::Value> = [0.0, 5.0, -5.0, 10.0, -10.0]
+                        .iter()
+                        .filter_map(|&x| {
+                            let side = if x >= 0.0 { 0 } else { 1 };
+                            let col = k.columns[side].iter().min_by(|a, b| (a.x - x).abs().total_cmp(&(b.x - x).abs())).filter(|c| (c.x - x).abs() < 0.3)?;
+                            let line = col.line[1];
+                            let up = painted.border(x, line, k.nose[1] - 1.0, 2.0);
+                            let down = painted.border(x, line, k.fold[1], 2.0);
+                            let (steep, share) = lower_candidates(&kotor_surface, x, col);
+                            Some(json!({ "x": x, "line": line, "shape_up": col.border_up - line, "shape_down": line - col.border_down,
+                                "steep_down": line - steep, "f25_down": line - share[0], "fold_down": line - share[1], "hollow_down": line - share[2],
+                                "paint_up": up.map(|b| b - line), "paint_down": down.map(|b| line - b), "crest_up": col.upper[1] - line, "crest_down": line - col.lower[1] }))
+                        })
+                        .collect();
+                    // the mouth from the front, 64 by 40 mm at 8 pixels per mm, with the shape's borders in red, the paint's in green
+                    // and the line in blue
+                    let line0 = k.columns[0][0].line[1];
+                    let (pw, ph, ppm) = (512u32, 320u32, 8.0);
+                    let mut img = image::RgbImage::from_fn(pw, ph, |i, j| {
+                        let (x, y) = ((i as f64 - pw as f64 / 2.0) / ppm, line0 + (ph as f64 / 2.0 - j as f64) / ppm);
+                        painted.colour(x, y).map_or(image::Rgb([20, 20, 30]), |lab| image::Rgb(head_paint::colour::lab_to_srgb(lab).map(|v| (v * 255.0).round() as u8)))
+                    });
+                    let mut tick = |x: f64, y: f64, c: [u8; 3]| {
+                        let (ci, cj) = ((x * ppm + pw as f64 / 2.0) as i64, ((line0 - y) * ppm + ph as f64 / 2.0) as i64);
+                        for di in -12..=12 {
+                            for dj in 0..2 {
+                                let (i, j) = (ci + di, cj + dj);
+                                if i >= 0 && j >= 0 && i < pw as i64 && j < ph as i64 {
+                                    img.put_pixel(i as u32, j as u32, image::Rgb(c));
+                                }
+                            }
+                        }
+                    };
+                    for c in &columns {
+                        let (x, line) = (c["x"].as_f64().unwrap(), c["line"].as_f64().unwrap());
+                        tick(x, line, [60, 120, 255]);
+                        tick(x, line + c["shape_up"].as_f64().unwrap_or(f64::NAN), [255, 40, 40]);
+                        tick(x, line - c["shape_down"].as_f64().unwrap_or(f64::NAN), [255, 40, 40]);
+                        if let Some(v) = c["paint_up"].as_f64() { tick(x, line + v, [40, 255, 80]); }
+                        if let Some(v) = c["paint_down"].as_f64() { tick(x, line - v, [40, 255, 80]); }
+                    }
+                    let _ = img.save(Path::new(&args[5]).with_file_name(format!("painted_{name}.png")));
+                    json!({ "name": name, "nose": k.nose[1] - line0, "fold": line0 - k.fold[1], "columns": columns })
+                });
+                std::fs::write(&args[5], serde_json::to_string_pretty(&json!({ "heads": rows })).unwrap()).unwrap();
+                for r in &rows {
+                    let c = r["columns"].as_array().and_then(|c| c.first());
+                    let f = |key: &str| c.and_then(|c| c[key].as_f64()).map_or("   -  ".into(), |v| format!("{v:6.2}"));
+                    println!("{:22} middle: upper lip shape {} paint {} | lower lip shape {} paint {}", r["name"].as_str().unwrap(), f("shape_up"), f("paint_up"), f("shape_down"), f("paint_down"));
+                }
+                true
+            }
+            // each head's lip heights in the middle, with and without the lip sliders of a page, read by the shape rule and by the lip
+            // paint's own border curves (which follow the vertices, before the paint's per-head offsets):
+            // `heights <data> <sliders.json> <page.json> [head...]`
+            "heights" => {
+                let live = live_lips(input, data, &args[4]);
+                let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[5]).unwrap()).unwrap();
+                let table: std::collections::HashMap<String, Vec<f64>> = d["heads"].as_array().unwrap().iter().filter_map(|h| {
+                    let v = h.get("values").or_else(|| h["solved"]["full"]["counts"].as_object()?.values().last()?.get("values"))?;
+                    Some((h["name"].as_str()?.to_string(), serde_json::from_value(v.clone()).ok()?))
+                }).collect();
+                let heads: Vec<String> = if args.len() > 6 { args[6..].to_vec() } else { live.names.clone() };
+                let n = SLIDERS.len();
+                let rows: Vec<String> = parallel(heads.len(), threads(), |q| {
+                    let name = &heads[q];
+                    let read = |p: &[V3]| -> String {
+                        let [u, l, o] = our_curves(p);
+                        let line = border_at(&o, 0.0);
+                        let shape = measure_ours(p, &live.mesh.triangles).ok();
+                        format!("shape {:5.2} {:5.2} paint {:5.2} {:5.2} width shape {:4.1} paint {:4.1}",
+                            shape.as_ref().map_or(f64::NAN, |s| s.proportions[1]), shape.as_ref().map_or(f64::NAN, |s| s.proportions[2]),
+                            border_at(&u, 0.0) - line, line - border_at(&l, 0.0),
+                            shape.as_ref().map_or(f64::NAN, |s| s.proportions[0]), o.first().zip(o.last()).map_or(f64::NAN, |(a, b)| (a[0] - b[0]).abs()))
+                    };
+                    let x = table.get(name).cloned().unwrap_or(vec![0.0; n]);
+                    format!("{name:22} without lips {} | with {}", read(&live.with(name, &vec![0.0; n])), read(&live.with(name, &x)))
                 });
                 for r in rows { println!("{r}"); }
                 true
@@ -1468,6 +1634,232 @@ pub mod tools {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// The heads whose painted upper border cannot be trusted: their two sides disagree by more than 2 mm, or a column does not read
+    /// (`painted`, 2026-11-22). They keep the shape's upper border, on KOTOR's side and on ours.
+    pub const UNTRUSTED_UPPER: [&str; 11] = ["comm_a_f2", "comm_b_m", "mod_tcs_bastila", "n_dorakh", "n_zezkaiellh", "old_b_f", "p_baodurh", "p_kreiah", "pfhb04", "pmha06", "sith_app"];
+    /// The heads that are not lip targets, by David's choice on 2026-11-22: our Kyle Katarn's lips are too flat to read, and
+    /// mod_kenobi's beard covers KOTOR's mouth.
+    pub const NOT_TARGETS: [&str; 2] = ["mod_kyle_katarn", "mod_kenobi"];
+
+    /// Where the painted upper border is read from, when `LIPS_PAINTED` names the folder `painted` reads: KOTOR's own textured meshes,
+    /// and for our heads the lip paint's fit of each head.
+    fn painted_dir() -> Option<std::path::PathBuf> {
+        std::env::var("LIPS_PAINTED").ok().map(std::path::PathBuf::from)
+    }
+
+    /// Whether a head is measured with its painted upper border.
+    pub fn uses_painted(name: &str) -> bool {
+        painted_dir().is_some() && !UNTRUSTED_UPPER.contains(&name) && !NOT_TARGETS.contains(&name)
+    }
+
+    /// A border's heights read at some columns, as a function of `x` that interpolates between them, NaN outside or across a gap.
+    fn table(pts: Vec<[f64; 2]>) -> impl Fn(f64) -> f64 + Sync {
+        let mut pts: Vec<[f64; 2]> = pts.into_iter().filter(|p| p[0].is_finite()).collect();
+        pts.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        move |x: f64| {
+            let i = pts.partition_point(|p| p[0] < x);
+            if i == 0 || i == pts.len() {
+                return f64::NAN;
+            }
+            let (a, b) = (pts[i - 1], pts[i]);
+            if b[0] - a[0] > 2.0 {
+                return f64::NAN;
+            }
+            a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1])
+        }
+    }
+
+    /// KOTOR's lips with the upper border where KOTOR paints it, read off its own texture in every column of the shape's measure and
+    /// smoothed along the mouth over 2 mm each way like the shape's borders. Heads in `UNTRUSTED_UPPER` keep the shape's border.
+    pub fn kotor_lips(input: &Input, name: &str) -> Result<Lips, &'static str> {
+        let k = kotor(input, name)?;
+        let Some(dir) = painted_dir().filter(|_| uses_painted(name)) else { return Ok(k) };
+        let index: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("index.json")).map_err(|_| "no painted index")?).map_err(|_| "bad painted index")?;
+        let read = |ext: &str| -> Vec<f64> { std::fs::read(dir.join(format!("{name}.{ext}.f32"))).unwrap_or_default().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f64).collect() };
+        let frame = crate::measure::Frame::head();
+        let pos: Vec<V3> = read("pos").chunks_exact(3).map(|p| frame.local([p[0], p[1], p[2]])).collect();
+        let uv: Vec<[f64; 2]> = read("uv").chunks_exact(2).map(|p| [p[0], p[1]]).collect();
+        let tex = image::open(index[name]["texture"].as_str().ok_or("no texture")?).map_err(|_| "texture")?.to_rgb8();
+        let painted = PaintedCut { pos: &pos, uv: &uv, tex: &tex };
+        let mut pts = Vec::new();
+        for cols in &k.columns {
+            let raw: Vec<f64> = cols.iter().map(|c| painted.border(c.x, c.line[1], k.nose[1] - 1.0, 2.0).unwrap_or(f64::NAN)).collect();
+            for (i, c) in cols.iter().enumerate() {
+                let w: Vec<f64> = raw[i.saturating_sub(4)..(i + 5).min(raw.len())].iter().copied().filter(|v| v.is_finite()).collect();
+                pts.push([c.x, if raw[i].is_finite() && !w.is_empty() { w.iter().sum::<f64>() / w.len() as f64 } else { f64::NAN }]);
+            }
+        }
+        let f = table(pts);
+        let (v, t, _) = kotor_bare(input, name);
+        measure_painted(&local(&v, &t), guide(input, name), Some(&f))
+    }
+
+    /// The lip paint's layout, to build a head's lips the way the paint does: its triangles and the mesh vertex of each layout vertex.
+    fn paint_layout() -> &'static (Vec<[u32; 3]>, Vec<usize>) {
+        static LAYOUT: std::sync::OnceLock<(Vec<[u32; 3]>, Vec<usize>)> = std::sync::OnceLock::new();
+        LAYOUT.get_or_init(|| {
+            let dir = Path::new("/Users/david/.claude/tools/likeness-fit/hq/paint/live/layout");
+            let u32s = |f: &str| -> Vec<u32> { std::fs::read(dir.join(f)).unwrap().chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect() };
+            (u32s("tris.u32").chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect(), u32s("vmap.u32").into_iter().map(|v| v as usize).collect())
+        })
+    }
+
+    /// Each head's lip paint values from the paint's fit.
+    fn paint_values() -> &'static std::collections::HashMap<String, head_paint::lips::Lips> {
+        static VALUES: std::sync::OnceLock<std::collections::HashMap<String, head_paint::lips::Lips>> = std::sync::OnceLock::new();
+        VALUES.get_or_init(|| {
+            let text = std::fs::read_to_string("/Users/david/.claude/tools/likeness-fit-data/paint/lips/fit.json").unwrap();
+            let fit: serde_json::Value = serde_json::from_str(&text).unwrap();
+            fit["heads"].as_object().unwrap().iter().map(|(name, h)| {
+                let mut l = head_paint::lips::Lips::DEFAULT;
+                for (k, s) in head_paint::lips::SLIDERS.iter().enumerate() {
+                    if let Some(v) = h[s.id].as_f64() {
+                        *l.field(k) = v;
+                    }
+                }
+                (name.clone(), l)
+            }).collect()
+        })
+    }
+
+    /// Our head's painted upper border, as the lip paint draws it on `local` (mm, frame of the eyes) with the head's paint values, but
+    /// with the paint's Cupid's bow and width at 0: those two belong to the paint, and the shape only has to carry the lip.
+    pub fn our_painted_upper(name: &str, local: &[V3]) -> Option<impl Fn(f64) -> f64 + Sync> {
+        let frame = crate::measure::Frame::head();
+        let world: Vec<[f64; 3]> = local.iter().map(|&p| frame.world(p)).collect();
+        let (tris, vmap) = paint_layout();
+        let head = head_paint::lips::LipHead::new(&world, tris, vmap)?;
+        let values = head_paint::lips::Lips { bow_mm: 0.0, width_mm: 0.0, ..paint_values().get(name).copied().unwrap_or(head_paint::lips::Lips::DEFAULT) };
+        let shape = head_paint::lips::LipShape::new(&values, &head);
+        let m = head.frame;
+        let r = head_paint::lips::RADIUS_MM;
+        // the curve runs on 8 mm past each corner; only the part between the corners is the border
+        let pts: Vec<[f64; 2]> = shape.upper.iter().enumerate().filter_map(|(i, &v)| {
+            let u = shape.u0 + i as f64 * head_paint::lips::STEP_MM;
+            if u < shape.corners[0][0] || u > shape.corners[1][0] {
+                return None;
+            }
+            let (x, z) = (r * (u / r).sin(), r * (u / r).cos() - r);
+            let p: V3 = [0, 1, 2].map(|k| (m.origin[k] + m.across[k] * x + m.forward[k] * z + m.up[k] * v) / 1000.0);
+            let q = frame.local(p);
+            Some([q[0], q[1]])
+        }).collect();
+        Some(table(pts))
+    }
+
+    /// One of our heads measured as its KOTOR target is: with its painted upper border when `uses_painted`, the shape's otherwise.
+    pub fn our_lips(name: &str, local: &[V3], triangles: &[[u32; 3]]) -> Result<Lips, &'static str> {
+        if !uses_painted(name) {
+            return measure_ours(local, triangles);
+        }
+        let Some(f) = our_painted_upper(name, local) else { return measure_ours(local, triangles) };
+        measure_painted(&tools::local(local, triangles), Some(opening_height(local)), Some(&f))
+    }
+
+    /// Other places the lower lip's border could be read, on the cut at `x` blurred by 1 mm, below the lower crest: the steepest
+    /// fall toward the hollow under it, and the places where the lip has fallen back 25% and 35% of the way to the hollow, and the
+    /// hollow itself.
+    fn lower_candidates(surface: &Surface, x: f64, col: &Column) -> (f64, [f64; 3]) {
+        let soft = raw_cut(surface, x).blurred(1.0);
+        let crest = col.lower[1];
+        let Some(hollow) = argmin(&soft, crest - HOLLOW, crest) else { return (f64::NAN, [f64::NAN; 3]) };
+        let (from, to) = (soft.index(crest), soft.index(hollow.0));
+        let top = soft.z[from];
+        let fall = top - hollow.1;
+        let ks: Vec<usize> = (to..=from).rev().collect();
+        let steep = ks.windows(2).filter(|w| !soft.z[w[0]].is_nan() && !soft.z[w[1]].is_nan()).max_by(|a, b| (soft.z[a[0]] - soft.z[a[1]]).total_cmp(&(soft.z[b[0]] - soft.z[b[1]]))).map_or(f64::NAN, |w| soft.u(w[1]));
+        let at = |f: f64| ks.iter().find(|&&k| soft.z[k] <= top - f * fall).map_or(f64::NAN, |&k| soft.u(k));
+        // the fold above the chin in this column: the deepest place between the lip's crest and the chin's front, the front-most place
+        // 5 to 25 mm under the crest; and the place half way from the crest down to it
+        let fold_half = argmax(&soft, crest - 25.0, crest - 5.0).and_then(|chin| argmin(&soft, chin.0, crest)).map_or(f64::NAN, |fold| {
+            let fall = top - fold.1;
+            (soft.index(fold.0)..=from).rev().find(|&k| soft.z[k] <= top - 0.5 * fall).map_or(f64::NAN, |k| soft.u(k))
+        });
+        (steep, [at(0.25), fold_half, hollow.0])
+    }
+
+    /// A KOTOR head's own mesh with its texture, cut upright to read the colour KOTOR paints down the face.
+    struct PaintedCut<'a> {
+        /// Unindexed triangles, in the frame of the eyes (mm).
+        pos: &'a [V3],
+        uv: &'a [[f64; 2]],
+        tex: &'a image::RgbImage,
+    }
+
+    impl PaintedCut<'_> {
+        /// The Lab colour of the front-most surface at height `y` on the upright cut at `x`, or `None` where the cut sees nothing.
+        fn colour(&self, x: f64, y: f64) -> Option<[f64; 3]> {
+            let mut best: Option<(f64, [f64; 2])> = None;
+            for (t, uv) in self.pos.chunks_exact(3).zip(self.uv.chunks_exact(3)) {
+                let mut ends: Vec<(V3, [f64; 2])> = Vec::new();
+                for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                    let (p, q) = (t[a], t[b]);
+                    if (p[0] - x) * (q[0] - x) <= 0.0 && p[0] != q[0] {
+                        let s = (x - p[0]) / (q[0] - p[0]);
+                        ends.push((crate::add(p, crate::scale(crate::sub(q, p), s)), [uv[a][0] + s * (uv[b][0] - uv[a][0]), uv[a][1] + s * (uv[b][1] - uv[a][1])]));
+                    }
+                }
+                if ends.len() < 2 {
+                    continue;
+                }
+                let ((p, pu), (q, qu)) = (ends[0], ends[1]);
+                if (p[1] - y) * (q[1] - y) > 0.0 || p[1] == q[1] {
+                    continue;
+                }
+                let s = (y - p[1]) / (q[1] - p[1]);
+                let z = p[2] + s * (q[2] - p[2]);
+                if best.is_none_or(|(bz, _)| z > bz) {
+                    best = Some((z, [pu[0] + s * (qu[0] - pu[0]), pu[1] + s * (qu[1] - pu[1])]));
+                }
+            }
+            let (_, uv) = best?;
+            let (w, h) = (self.tex.width() as f64, self.tex.height() as f64);
+            let px = (uv[0].rem_euclid(1.0) * w).min(w - 1.0) as u32;
+            let py = ((1.0 - uv[1].rem_euclid(1.0)) * h).min(h - 1.0) as u32;
+            let c = self.tex.get_pixel(px, py).0;
+            Some(head_paint::colour::srgb_to_lab(c.map(|v| v as f64 / 255.0)))
+        }
+
+        fn median_lab(&self, x: f64, from: f64, to: f64) -> Option<[f64; 3]> {
+            let n = ((to - from).abs() / 0.1).round() as usize + 1;
+            let c: Vec<[f64; 3]> = (0..n).filter_map(|i| self.colour(x, from + (to - from) * i as f64 / (n - 1).max(1) as f64)).collect();
+            (c.len() * 2 > n).then(|| [0, 1, 2].map(|k| pct(&mut c.iter().map(|p| p[k]).collect::<Vec<_>>(), 0.5)))
+        }
+
+        /// The height of a painted lip border at `x`: coming in from the skin around `skin` (a band `band` mm tall) toward the line
+        /// between the lips at `line`, the first place whose redness (a*) has passed half way from the skin's to the lip's. The
+        /// lip's colour is the reddest 1 mm band between 0.5 mm from the line and half way to the skin, so a lip's gloss or its
+        /// light does not stand for its colour.
+        fn border(&self, x: f64, line: f64, skin: f64, band: f64) -> Option<f64> {
+            let dir = if skin > line { 1.0 } else { -1.0 };
+            let reach = 0.5 * (skin - line).abs();
+            let lip = (0..)
+                .map(|i| 0.5 + 0.25 * i as f64)
+                .take_while(|&d| d + 1.0 <= reach.max(1.5))
+                .filter_map(|d| self.median_lab(x, line + dir * d, line + dir * (d + 1.0)))
+                .max_by(|a, b| a[1].total_cmp(&b[1]))?;
+            let sk = self.median_lab(x, skin - 0.5 * band, skin + 0.5 * band)?;
+            // the redness alone: a lip's edge is often as light as the skin beside it, and its gloss lighter
+            let d = [0.0, lip[1] - sk[1], 0.0];
+            let dd = crate::dot(d, d);
+            if dd < 9.0 {
+                return None;
+            }
+            let mut y = skin;
+            while (y - line) * dir > 0.5 {
+                let c: Vec<[f64; 3]> = [-0.15, 0.0, 0.15].iter().filter_map(|o| self.colour(x, y + o)).collect();
+                if !c.is_empty() {
+                    let m = [0, 1, 2].map(|k| c.iter().map(|p| p[k]).sum::<f64>() / c.len() as f64);
+                    if crate::dot(crate::sub(m, sk), d) / dd >= 0.5 {
+                        return Some(y);
+                    }
+                }
+                y -= dir * 0.1;
+            }
+            None
         }
     }
 
