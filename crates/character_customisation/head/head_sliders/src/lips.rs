@@ -427,6 +427,11 @@ pub fn cost(kotor: &Lips, ours: &Lips) -> f64 {
     c + outline_cost(kotor, ours)
 }
 
+/// Decision 72's bounded tolerance: a measure may read worse by this share of its own pass mark.
+pub const TOLERANCE: f64 = 0.02;
+/// How far a lip height may pass KOTOR's, in mm, when every outline improves at the same time.
+pub const HEIGHT_PAST: f64 = 0.25;
+
 /// The pass mark of the mouth's inside readings (`Lips::inside`), in mm: a quarter of KOTOR's spread (10th to 90th percentile, round
 /// 3): the opening's height spreads from 4.00 to 7.00 mm, and the lower lip's roll from 1.75 to 6.75 mm.
 pub const INSIDE_MARKS: [f64; 2] = [0.75, 1.25];
@@ -477,6 +482,9 @@ pub const PLAYER_RANGES: [(f64, f64); 11] = [(-3.0, 6.0), (-1.13, 5.28), (-4.0, 
 /// The sliders whose movement is added after the build's smoothing (kind "after"): the smoothing spreads a corner's move along the
 /// lips and erases a bump as narrow as the bow.
 pub const AFTER: [bool; 11] = [true, false, false, false, false, false, false, true, false, false, false];
+
+/// How far short of the corner Lower lip ends starts to fade out, in mm. It is gone 1 mm short of the corner.
+const ENDS_TIP: f64 = 4.0;
 
 /// How far round each corner the corner fields move the skin as one piece, in mm.
 const FLAT: f64 = 6.0;
@@ -672,7 +680,10 @@ pub mod fields {
             // the lower lip's ends: from 45% of the way to the corner outward, the lower border rises 1 mm toward the line, as Lower
             // lip height lowers it, so the lip thins into its corners; the line itself stays
             10 => {
-                let ends = smoothstep((a - 0.45) / 0.4) * past;
+                // the move fades out over the last few mm before the corner, where the lip is already thin and its triangles are
+                // too small (a quarter of a mm on old_w_f) to take an uneven move
+                let tip = 1.0 - smoothstep((ax - b.corner + ENDS_TIP) / (ENDS_TIP - 1.0));
+                let ends = smoothstep((a - 0.45) / 0.4) * past * tip;
                 let h = if v >= 0.0 { 0.0 } else if -v <= bl { -v / bl } else { 1.0 - smoothstep((-v - bl) / (fl - bl)) };
                 [0.0, (1.0 - w) * ends * h, 0.0]
             }
@@ -1309,6 +1320,10 @@ pub mod tools {
                     let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
                     d["heads"].as_array().unwrap().iter().filter_map(|h| Some((h["name"].as_str()?.to_string(), serde_json::from_value(h.get("gaps")?.clone()).ok()?))).collect()
                 }).unwrap_or_default();
+                // LIPS_TOLERANCE=1 applies decision 72's bounded tolerance (2026-11-22): an outline or an inside reading may read worse
+                // by up to 2% of its own pass mark, and a lip height may pass KOTOR's by up to 0.25 mm when every outline improves
+                let tolerant = std::env::var("LIPS_TOLERANCE").is_ok();
+                let slack = |r: usize| if tolerant { TOLERANCE * OUTLINE_MARKS[r] } else { 0.0 };
                 let all: Vec<u32> = (0..live.mesh.base.len() as u32).collect();
                 let rows: Vec<serde_json::Value> = parallel(heads.len(), threads(), |q| {
                     let name = &heads[q];
@@ -1346,7 +1361,7 @@ pub mod tools {
                             Ok(m) => {
                                 let nose = ((m.nose[0] - m0.nose[0]).powi(2) + (m.nose[1] - m0.nose[1]).powi(2)).sqrt();
                                 // an outline worse than today's costs steeply, since the guard refuses it
-                                let worse: f64 = (0..3).map(|r| match (reading_gap(&k, &m, r), live_gaps[r]) { (Some(a), Some(b)) => (50.0 * ((a - b).max(0.0) / OUTLINE_MARKS[r]).powi(2)), _ => 0.0 }).sum();
+                                let worse: f64 = (0..3).map(|r| match (reading_gap(&k, &m, r), live_gaps[r]) { (Some(a), Some(b)) => (50.0 * ((a - b - slack(r)).max(0.0) / OUTLINE_MARKS[r]).powi(2)), _ => 0.0 }).sum();
                                 (cost(&k, &m) + worse + (nose / 0.5).powi(2) + 3.0 * folds as f64, folds, Some(m))
                             }
                             Err(_) => (1e9, folds, None),
@@ -1397,17 +1412,20 @@ pub mod tools {
                         let (c, f, m) = parts(&y);
                         let Some(m) = m else { continue };
                         let g = gaps(&m);
-                        let mut worse = g.iter().zip(&g0).any(|(a, b)| match (a, b) { (Some(a), Some(b)) => *a > *b, (None, Some(_)) => true, _ => false });
+                        let mut worse = g.iter().zip(&g0).enumerate().any(|(r, (a, b))| match (a, b) { (Some(a), Some(b)) => *a > *b + slack(r), (None, Some(_)) => true, _ => false });
+                        let improves = g.iter().zip(&g0).all(|(a, b)| match (a, b) { (Some(a), Some(b)) => *a < *b, (None, Some(_)) => false, _ => true });
                         for i in [1, 2] {
                             let (kv, lv, sv) = (k.proportions[i], m_start.proportions[i], m.proportions[i]);
-                            if (lv <= kv && sv > kv) || (lv >= kv && sv < kv) {
+                            let allowed = if tolerant && improves { HEIGHT_PAST } else { 0.0 };
+                            if (lv <= kv && sv > kv + allowed) || (lv >= kv && sv < kv - allowed) {
                                 worse = true;
                             }
                         }
                         // the mouth's inside may not move further from KOTOR's than at the start
                         for i in 0..2 {
                             let (kv, lv, sv) = (k.inside[i], m_start.inside[i], m.inside[i]);
-                            if kv.is_finite() && lv.is_finite() && (!sv.is_finite() || (sv - kv).abs() > (lv - kv).abs() + 1e-9) {
+                            let allowed = if tolerant { TOLERANCE * INSIDE_MARKS[i] } else { 0.0 };
+                            if kv.is_finite() && lv.is_finite() && (!sv.is_finite() || (sv - kv).abs() > (lv - kv).abs() + allowed + 1e-9) {
                                 worse = true;
                             }
                         }

@@ -6,9 +6,9 @@ This note was written on 2026-11-22 by the lips round 4 conversation, started by
 
 - The lip paint has two new controls, "Cupid's bow width" and "Pointed corners". They are fitted on every head where KOTOR's painted border can be read. They are in viewer 2's default since 21:23 on 2026-11-22, after David approved them.
 - Two new shape sliders, "Mouth opening" and "Lower lip roll", are in viewer 2's default since 18:41 on 2026-11-22. 16 heads took new values.
-- A shape slider for the lower lip's ends was built, tried and removed. The outlines do not ask for it at Bastila's current width, and it turned triangles at ±1 (see step 4).
+- A shape slider for the lower lip's ends was built, tried and removed in step 4. It came back in step 6, at Bastila's new width, with its ends repaired.
 - The paint part was first left out of the default, because the paint's module and recipes belong to the paint track. David looked at the before, after and KOTOR picture and approved the fold. He had no paint session open, so this conversation did the paint fold itself (see step 3).
-- The Mouth width slider's far end is repaired, but not folded (step 6). Decision 72 blocks the fold, because 25 heads read up to 0.019 mm worse on the front outline. The HQ is asked whether a small tolerance is allowed.
+- Mouth width's far end is repaired, and Lower lip ends is back. Both are in viewer 2's default since 21:57, by decision 72 with its bounded tolerance (step 6). Bastila's mouth is now 52.0 mm wide, against KOTOR's 53.5 mm and 48.0 mm before.
 - The next real gap in the paint is the shading, not the borders. At mouth distance, KOTOR's lip textures carry painted-in shading: a hard dark line between the lips and a bright highlight on the lower lip. Our lips are an even wash of colour. That belongs to the paint track.
 
 ## Step 1: proving the two readings
@@ -101,22 +101,99 @@ Close-ups in viewer 2's light, hair off, of pfha05, pmhc01 and old_w_m, closed a
 - pfha05 in three-quarter view, after: `/var/folders/sw/l_t3dnys0t7cwtp6ptyx279m0000gn/T/claude-chrome-screenshots-2JtnLw/screenshot-1795368849920-20.png`. Both sliders at 0: `screenshot-1795368849921-21.png`. KOTOR: `screenshot-1795368849922-22.png`, in the same folder.
 - Lip shapes 3 and 4: pfha05 `screenshot-1795368897610-23.png` and `-24.png`, pmhc01 `screenshot-1795368897611-25.png`, old_w_m `screenshot-1795368897612-27.png`, in the same folder.
 
-## Step 6: repairing Mouth width's far end (in progress, not folded)
+## Step 6: repairing Mouth width's far end, and Lower lip ends (in viewer 2's default)
 
-**Why Bastila stays narrow.** At a Mouth width of about 1.2, 2 slivers less than 0.5 mm across turn over at her left mouth corner (`lips turned`). On the base head they lie within 2.3 mm of the corner, which is 23.0 and 23.5 mm from the middle. There the width move is meant to be an even stretch. The three passes of smoothing and the hidden lining of the mouth, which follows the nearest skin, leave it uneven by about 0.02 mm per unit. Her corner triangles are thin enough for that to turn them over. `lips field` prints the move at given vertices.
+**Folded at 21:57**, by decision 72 with its bounded tolerance (the HQ, 2026-11-22). No measure may read worse by more than 2% of its own pass mark. No triangle may turn. A lip height may pass KOTOR's by up to 0.25 mm when all three outlines improve at once. Every head that takes the tolerance is named below.
 
-**The repair (`lips cornerfit`).** Each vertex within 6 mm of a corner of the base head takes the even stretch (an affine move) fitted over its neighbours, weighted as a Gaussian of 1.5 mm (`CORNERFIT_LOCAL=1.5`, blended back to the old move from 6 to 9 mm). Only unevenness finer than about 1.5 mm goes, and the corner's tip still moves as one piece. Only Mouth width's move changes.
+**Bastila's mouth is now 52.0 mm wide. KOTOR's is 53.5 mm. Before this step it was 48.0 mm.** Her three outlines (middle profile, 10 mm profile, front) go from 0.253, 0.388 and 0.637 mm to 0.222, 0.286 and 0.599 mm. Her values: Mouth width 2.77 (was 0.62) and Lower lip ends 1.0.
+
+### Why Bastila stayed narrow
+
+At a Mouth width of about 1.2, 2 slivers less than 0.5 mm across turned over at her left mouth corner (`lips turned`). On the base head they lie within 2.3 mm of the corner, which is 23.0 and 23.5 mm from the middle. There the width move is meant to be an even stretch. The three passes of smoothing and the mouth's hidden lining, which follows the nearest skin, left it uneven by about 0.02 mm per unit. Her corner triangles are thin enough for that to turn them. `lips field` prints a slider's move at given vertices.
+
+### The Mouth width repair (`lips cornerfit`)
+
+Each vertex within 4 mm of a corner of the base head takes the even stretch (an affine move) fitted over its neighbours, weighted as a Gaussian of 2.5 mm (`CORNERFIT_LOCAL=2.5`, blended back to the old move from 4 to 6 mm). Only unevenness finer than a few mm goes, and the corner's tip still moves as one piece. Only Mouth width's move changed.
 - Bastila turns no triangle at any Mouth width from -3 to 6. Before, she turned 2 to 4 from 1.2 on.
-- Over all 57 heads (`lips sweep`, the other lip sliders at 0, every triangle counted), turned triangles at a width of 6 fall from 223 on 49 heads to 26 on 11 heads, and at 4 from 24 on 11 heads to 4 on 3 heads. The ones left are in the mouth's hidden lining or in the slit along the line between the lips.
-- Tried and dropped: one even stretch over the whole corner, within 3 to 6 mm, cleans as much but changes the corner's shape more. The front outline gets worse at the presets on 46 heads, and solving the width alone cannot win that back. Evening only the hidden lining makes things much worse, because the lining then tears against its own deeper neighbours.
+- Over all 57 heads (`lips sweep`, the other lip sliders at 0, every triangle counted), turned triangles at a width of 6 fall from 223 on 49 heads to 27 on 11 heads, and at 4 from 24 on 11 heads to 4 on 3 heads. The ones left are in the mouth's hidden lining or the slit along the line between the lips. No preset reaches them.
+- Tried and dropped:
+  - One even stretch over a whole 3 to 6 mm patch. It changes the corner's shape too much, and solving the width alone cannot win the front outline back on 44 heads.
+  - Evening only the hidden lining. It is much worse, because the lining then tears against its own deeper neighbours.
+  - Fits over 1 to 2 mm, or a 6 to 9 mm patch. These left Jolee turning 1 to 3 slit triangles at his preset (width 6, lower lip height 5.58). His preset sits on a knife edge: even with the old set, setting any one of four of his sliders to 0 turns triangles. The 2.5 mm fit in a 4 to 6 mm patch is the setting that leaves both him and Bastila clean.
 
-**The fold is blocked by decision 72.** The presets were solved on the old move, so any change to it costs a little at them. At today's presets, the 1.5 mm repair makes the front outline a median of 0.002 mm worse. A full solve of all 10 lip sliders (`LIPS_BASE`, the guard compared against today's default outlines, written by `lips gaps`) brings most heads back. 25 heads still read worse on the front outline, by 0.0005 to 0.019 mm. That is at most 2% of the front outline's pass mark of 0.90 mm. The middle and 10 mm outlines are no worse on any head.
+### Lower lip ends (11th lip slider)
 
-**Bastila.** The full solve took only half of her move: width 1.97, mouth 50.0 mm against KOTOR's 53.5 mm. Her full move reaches 53.0 mm with no turned triangle. It was refused because her lower lip's height passes KOTOR's (10.90 against 10.75 mm, from 10.45 today) and her front outline gets worse (0.637 to 0.692 mm). Stretched to KOTOR's width, her round lower lip ends show more in the front outline.
+From 45% of the way to the corner outward, the lower border rises 1 mm per unit toward the line, so the lip thins into its corners. Range -1 to 1. It now fades out over the last 4 mm before each corner (`ENDS_TIP`), and it is gone 1 mm short of the corner. In round 4 step 4 its ends turned triangles on 40 heads. Near the corner, old_w_f's triangles are about 0.25 mm across, and a difference of 0.02 mm per unit between neighbours folded them against each other. Limiting how steeply it rises from the line did nothing. With the fade, it is clean on every target head from -1 to 1. It turns triangles only at -2 on pfhb04 and at 1.5 on mod_kyle_katarn, which is not a lip target.
 
-**Lower lip ends at the new width (the HQ's step 2).** Added back as the 11th lip slider from commit 9a0cd2a8, range -1 to 1, and solved on Bastila alone. Its full move has Lower lip ends at 0.97 and reaches 52.5 mm with no turned triangle. All three of her outlines are better than today's: 0.253, 0.388 and 0.637 mm become 0.238, 0.321 and 0.598 mm. So at the new width, the outlines do ask for it. The guard refused it only because both lip heights pass KOTOR's: the upper lip by 0.04 mm (8.86 against 8.82) and the lower lip by 0.20 mm (10.95 against 10.75). Lower lip ends still has its own broken ends (round 4, step 4), which need the same kind of repair before it can be folded.
+At Bastila's new width, the outlines ask for it. Solved on her alone at the old width, the guard refused it on all heads (step 4). At 52 mm, it takes her front outline from 0.692 (the width alone) to 0.599 mm.
 
-Files, in this conversation's scratchpad `w/`: `m_1.5.json` (the repaired set), `solve_m15_all.json`, `g_old.json` (today's default outlines), `g_m15s.json`, `m15_ends.json` (with Lower lip ends) and `solve_bast_ends.json`.
+### The solve
+
+All 11 lip sliders, from the presets of a first 11-slider solve, every triangle counted (`LIPS_STRICT=1`). The guard compared against today's default outlines (`LIPS_BASE`, written by `lips gaps`) with the tolerance on (`LIPS_TOLERANCE=1`). mod_kyle_katarn and mod_kenobi keep their presets, with Lower lip ends at 0.
+- 50 heads moved. No head turns a triangle anywhere, the slit included (`lips verify`).
+- No reading is worse beyond the tolerance.
+- The medians over the target heads: middle profile 0.319 to 0.281 mm, 10 mm profile 0.420 to 0.395 mm, front 0.967 to 0.887 mm.
+- The heads that read worse than with no lip sliders at all fall from 7 to 5: comm_a_m, mod_exile_canon, n_dorakh, n_hussef and pfhc02.
+- Other heads: Carth from 38.5 to 39.5 mm wide (KOTOR 39.5), front outline 1.612 to 1.049 mm. pmhc04 from 52.0 to 53.0 mm (KOTOR 54.0). pfha05 keeps 42.5 mm, which is KOTOR's, and her front outline goes from 0.976 to 0.872 mm.
+
+### Heads that took the tolerance
+
+Each line names the head, the reading, today's value, the new value, and how much worse it is as a share of that reading's pass mark (0.35 mm middle, 0.55 mm 10 mm, 0.90 mm front). Heights are in mm against KOTOR's.
+
+```
+('comm_a_f', 'front', 0.565, 0.5665, '0.2% of mark')
+('comm_a_f2', 'front', 0.7337, 0.7447, '1.2% of mark')
+('comm_a_m', 'middle', 0.3997, 0.4046, '1.4% of mark')
+('comm_a_m', '10 mm', 0.6647, 0.6706, '1.1% of mark')
+('comm_b_f', '10 mm', 0.7295, 0.7349, '1.0% of mark')
+('comm_w_f', 'middle', 0.5164, 0.5225, '1.7% of mark')
+('comm_w_f', '10 mm', 0.5461, 0.5485, '0.4% of mark')
+('mod_exile_canon', 'front', 0.6805, 0.697, '1.8% of mark')
+('mod_improved_bastila', 'middle', 0.2031, 0.2045, '0.4% of mark')
+('mod_improved_bastila', '10 mm', 0.4007, 0.4093, '1.6% of mark')
+('mod_keanu', 'upper height passes KOTOR', 7.69, 7.54, 7.85, 'by 0.16 mm')
+('mod_layne', 'front', 0.7941, 0.7987, '0.5% of mark')
+('mod_meetra', '10 mm', 0.3333, 0.3371, '0.7% of mark')
+('mod_tcs_bastila', '10 mm', 0.2471, 0.2576, '1.9% of mark')
+('n_admoffh', 'middle', 0.2006, 0.2063, '1.6% of mark')
+('n_admoffh', '10 mm', 0.5959, 0.6022, '1.1% of mark')
+('n_dorakh', 'front', 1.54, 1.5408, '0.1% of mark')
+('n_hussef', 'middle', 0.301, 0.3066, '1.6% of mark')
+('n_jedimalek', '10 mm', 0.6523, 0.6587, '1.2% of mark')
+('n_traskh', '10 mm', 0.5014, 0.5116, '1.8% of mark')
+('n_traskh', 'front', 0.9141, 0.9225, '0.9% of mark')
+('n_zherronh', '10 mm', 0.2925, 0.2952, '0.5% of mark')
+('old_a_m', '10 mm', 0.5968, 0.6009, '0.7% of mark')
+('old_b_f', 'middle', 0.2871, 0.2936, '1.8% of mark')
+('old_b_f', '10 mm', 0.4362, 0.4417, '1.0% of mark')
+('old_w_f', 'middle', 0.5104, 0.5145, '1.2% of mark')
+('old_w_f', '10 mm', 0.4779, 0.4862, '1.5% of mark')
+('p_bastilah', 'upper height passes KOTOR', 8.82, 8.78, 8.97, 'by 0.15 mm')
+('p_bastilah', 'lower height passes KOTOR', 10.75, 10.45, 10.9, 'by 0.15 mm')
+('p_carthh', '10 mm', 0.3291, 0.3394, '1.9% of mark')
+('p_joleeh', 'middle', 0.4123, 0.4193, '2.0% of mark')
+('p_joleeh', '10 mm', 0.6244, 0.6338, '1.7% of mark')
+('p_kreiah', 'upper height passes KOTOR', 9.85, 9.9, 9.7, 'by 0.15 mm')
+('pfha02', '10 mm', 0.4572, 0.4639, '1.2% of mark')
+('pfha06', 'front', 0.8614, 0.8683, '0.8% of mark')
+('pfhb04', 'middle', 0.3324, 0.3338, '0.4% of mark')
+('pfhc02', 'front', 1.4001, 1.4112, '1.2% of mark')
+('pmba01', 'middle', 0.4759, 0.4774, '0.4% of mark')
+('pmba01', '10 mm', 0.3181, 0.3229, '0.9% of mark')
+('pmha02', 'front', 0.4683, 0.4686, '0.0% of mark')
+('pmha04', 'middle', 0.3366, 0.3393, '0.8% of mark')
+('pmha05', 'lower height passes KOTOR', 9.0, 9.15, 8.85, 'by 0.15 mm')
+('pmhc01', '10 mm', 0.3727, 0.3837, '2.0% of mark')
+('pmhc03', '10 mm', 0.3917, 0.4017, '1.8% of mark')
+('sith_app', 'front', 0.9633, 0.97, '0.7% of mark')
+```
+
+### Pictures
+
+- Bastila before, after and KOTOR, front and three-quarter, hair off on ours (KOTOR's head carries its own hair): `/private/tmp/claude-501/-Users-david-perso-kjk/e5dc5cb7-dac4-45da-bed0-a850747c9d74/scratchpad/bastila_width_before_after_kotor.png`
+- Three-quarter close-ups after: Carth `/var/folders/sw/l_t3dnys0t7cwtp6ptyx279m0000gn/T/claude-chrome-screenshots-2JtnLw/screenshot-1795381037228-38.png`, pfha05 `-39.png` in the same folder, Jolee `-40.png`, Bastila in lip shape 3 `-41.png`. All clean. Jolee's thin red line at the right end of his slit is in today's default too (`screenshot-1795381071702-42.png` before, `-43.png` after).
+
+Working files, in this conversation's scratchpad `w/`: `final_set.json`, `page_r2.step6.json`, `presets11.json`, `solve11b.json`, `g_old.json` and `g11.json` (outlines before and after), `report11.py`, `report11.txt` and `verify11.txt`.
 
 ## Changed
 
@@ -124,12 +201,14 @@ Files, in this conversation's scratchpad `w/`: `m_1.5.json` (the repaired set), 
 - `head_paint_gpu/src/layers/lips.rs`: the cache key.
 - `head_sliders/src/lips.rs`: `bowends` reads the steadier numbers and draws `bowends_<head>.png`; `PaintedCut::border_body`; the new `paintfit` command; `our_lip_head` and `paint_curves_on`; `LIPS_PAINT_FIT` names another paint fit; `Lips::inside` and its cost; Mouth opening and Lower lip roll; the guard on the inside readings; `LIPS_ONLY` for `lips solve`; `Live::with` leaves sliders missing from an older page at 0; `lips try` prints the inside readings.
 - The stack: `wasm/head_paint_gpu` is this branch's build, and `paint/` is a folder of links to the shared `hq/paint` with its own `gpu_version.js` and `live/recipes.json`.
-- Shared: `web/lips/sliders_r2.json` and `page_r2.json`, the shape fold. `hq/wasm/head_paint_gpu`, `hq/paint/gpu_version.js` and `likeness-fit-data/paint/live/recipes.json`, the paint fold.
+- Shared: `web/lips/sliders_r2.json` and `page_r2.json`, the shape folds of 18:41 and 21:57. `hq/wasm/head_paint_gpu`, `hq/paint/gpu_version.js` and `likeness-fit-data/paint/live/recipes.json`, the paint fold.
 
 ## How to undo
 
 - The fold: copy `$TMPDIR/kjk-lips-round4-backup-2026-11-22/sliders_r2.before_r4.json` and `page_r2.before_r4.json` over `sliders_r2.json` and `page_r2.json` in `~/.claude/tools/likeness-fit-data/sliders/web/lips/`. Second copies are in this conversation's scratchpad, `/private/tmp/claude-501/-Users-david-perso-kjk/e5dc5cb7-dac4-45da-bed0-a850747c9d74/scratchpad/sliders_r2.before_r4.json` and `page_r2.before_r4.json`.
 - The paint fold: copy the four files in `$TMPDIR/kjk-lips-round4-paint-backup-2026-11-22/` back. The module's two files go to `~/.claude/tools/likeness-fit/hq/wasm/head_paint_gpu/`, `gpu_version.js` goes to `hq/paint/`, and `recipes.json` goes to `~/.claude/tools/likeness-fit-data/paint/live/`. Then set `GPU_MODULE` to a new value, such as g81, so that browsers load the old module again. At 0 the two controls paint exactly as before, so setting the three recipe keys to their old values also undoes the look.
+
+- The step 6 fold: copy `$TMPDIR/kjk-lips-round4-step6-backup-2026-11-22/sliders_r2.before_step6.json` and `page_r2.before_step6.json` over `sliders_r2.json` and `page_r2.json` in `~/.claude/tools/likeness-fit-data/sliders/web/lips/`. That restores the state after the 18:41 fold.
 
 ## Commands
 
