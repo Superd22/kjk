@@ -1,4 +1,19 @@
 #!/bin/sh
 # Installed by `cargo xtask hooks`. Refuses a commit whose index holds working
 # memory, game data or the other shapes publish-check looks for.
+#
+# The head customization work is exempt. publish-check reads the whole tree
+# rather than the staged files, and the branch character-customisation already
+# carries hundreds of findings David has deferred, so no commit on it or on a
+# branch cut from it can ever pass, whatever that commit contains. David
+# exempted this work on 2026-11-22 and the exemption lasts until the head work
+# is distributed, packaged or merged upstream. Delete these lines then, and
+# clear the findings before the branch goes anywhere.
+branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null)
+if [ "$branch" = "character-customisation" ] ||
+   git merge-base --is-ancestor refs/heads/character-customisation HEAD 2>/dev/null; then
+	echo "pre-commit: skipped on $branch, which is head customization work (see the hook)."
+	exit 0
+fi
+
 exec cargo xtask publish-check
