@@ -77,8 +77,8 @@ pub const SLIDERS: [Slider; 28] = [
     Slider { id: "corner_point_mm", label: "Pointed corners", min: -2.0, max: 4.0, default: 0.0, step: 0.05, unit: "mm", help: "Pulls both painted borders toward the line between the lips over the outer 40% of each side, by up to this many millimetres from 85% of the way to the corner, so the lips thin into pointed ends. A negative value makes the ends fuller and blunter." },
     Slider { id: "wet_band", label: "Wet inner lip", min: 0.0, max: 30.0, default: 0.0, step: 0.1, unit: "", help: "How strongly the band of the lower lip just under the line between the lips shows its wet inner side: redder and darker, about 2 mm tall, fading toward the corners. KOTOR paints this band on most heads whose lips part a little. At 0 there is none." },
     Slider { id: "painted_light", label: "Painted lower lip light", min: 0.0, max: 30.0, default: 0.0, step: 0.1, unit: "L*", help: "How much lighter a painted band of light across the top of the lower lip is, in L*, as KOTOR bakes the light into its textures. It lies just under the wet band, is palest in the middle and fades toward the corners. At 0 there is none." },
-    Slider { id: "taper_up", label: "Upper lip taper", min: 0.0, max: 0.9, default: 0.0, step: 0.01, unit: "", help: "From this share of the way to each corner outward, the upper lip's paint narrows in a straight line to a point at the corner. 0.55 starts the taper a little past the middle of each side. At 0 the upper lip keeps its own rounded end." },
-    Slider { id: "taper_lo", label: "Lower lip taper", min: 0.0, max: 0.9, default: 0.0, step: 0.01, unit: "", help: "From this share of the way to each corner outward, the lower lip's paint narrows in a straight line to a point at the corner, so the lower lip reads as a V. At 0 the lower lip keeps its own rounded end." },
+    Slider { id: "taper_up", label: "Upper lip taper", min: 0.0, max: 0.9, default: 0.0, step: 0.01, unit: "", help: "From this share of the way to each corner outward, the upper lip's paint narrows smoothly to a point at the corner. 0.55 starts the taper a little past the middle of each side. At 0 the upper lip keeps its own rounded end." },
+    Slider { id: "taper_lo", label: "Lower lip taper", min: 0.0, max: 0.9, default: 0.0, step: 0.01, unit: "", help: "From this share of the way to each corner outward, the lower lip's paint narrows smoothly to a point at the corner, so the lower lip reads as a V. At 0 the lower lip keeps its own rounded end." },
     Slider { id: "bow_peaks", label: "Cupid's bow peaks", min: 0.0, max: 0.6, default: 0.0, step: 0.01, unit: "", help: "Where the two peaks of the Cupid's bow sit, as a share of the way from the middle to each corner. The border's own bow is replaced by a smooth line with two peaks there, raised by the Cupid's bow slider, with a dip half as deep in the middle. At 0 the border keeps its own bow." },
 ];
 
@@ -683,8 +683,12 @@ impl LipShape {
         let (mut upper, mut lower, opening) = (sample(&upper), sample(&lower), sample(&opening));
         // The tapers: from `taper_up` (`taper_lo`) of the way to each corner outward, the upper (lower) lip's painted height above
         // (below) the opening is held under a straight line that runs from its height there to 0 at the corner, so the lip runs
-        // into a point as KOTOR paints it. A lip already thinner than the line keeps its own height. At 0 there is no taper.
+        // into a point as KOTOR paints it. A lip already thinner than the line keeps its own height. The held height is then
+        // smoothed over 1 mm each way, three times, from 0.75 mm inside the taper's start to the corner, so that no corner shows
+        // where the lip meets the line. The smoothing only ever lowers the height, so it never makes a lip fuller, and it stops
+        // short of a Cupid's bow peak just inside the taper's start. At 0 there is no taper.
         let at_u = |i: usize| u0 + i as f64 * STEP_MM;
+        let reach = (1.0 / STEP_MM).round().max(1.0) as usize;
         for (curve, start, sign) in [(&mut upper, lips.taper_up, 1.0), (&mut lower, lips.taper_lo, -1.0)] {
             if start <= 0.0 {
                 continue;
@@ -694,16 +698,31 @@ impl LipShape {
                 let from = start.min(0.95) * c;
                 let i0 = (((from - u0) / STEP_MM).round().max(0.0) as usize).min(count - 1);
                 let h0 = (sign * (curve[i0] - opening[i0])).max(0.0);
+                let mut h: Vec<f64> = (0..count).map(|i| sign * (curve[i] - opening[i])).collect();
+                let mut zone = Vec::new();
                 for i in 0..count {
                     let u = at_u(i);
-                    if u * c <= 0.0 || u.abs() < from.abs() {
+                    if u * c <= 0.0 || u.abs() > h_end {
                         continue;
                     }
-                    let limit = h0 * ((h_end - u.abs()) / (h_end - from.abs())).max(0.0);
-                    let h = sign * (curve[i] - opening[i]);
-                    if h > limit {
-                        curve[i] = opening[i] + sign * limit;
+                    if u.abs() >= from.abs() - 0.75 {
+                        zone.push(i);
                     }
+                    if u.abs() < from.abs() {
+                        continue;
+                    }
+                    let t = ((u.abs() - from.abs()) / (h_end - from.abs())).clamp(0.0, 1.0);
+                    h[i] = h[i].min(h0 * (1.0 - t));
+                }
+                for _ in 0..3 {
+                    let prev = h.clone();
+                    for &i in &zone {
+                        let w = &prev[i.saturating_sub(reach)..(i + reach + 1).min(count)];
+                        h[i] = h[i].min(w.iter().sum::<f64>() / w.len() as f64);
+                    }
+                }
+                for &i in &zone {
+                    curve[i] = opening[i] + sign * h[i];
                 }
             }
         }

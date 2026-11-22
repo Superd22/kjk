@@ -4,6 +4,7 @@ This note was written on 2026-11-22 by the lips round 4 conversation, started by
 
 ## Where it stands
 
+- Since 23:31 on 2026-11-22, Cupid's bow peaks and the two lip tapers are fitted on 29 heads to KOTOR's own painted borders, and in viewer 2's default (step 11). KOTOR's own head is the paint's target. KOTOR's skin on our shape is a diagnostic only.
 - The lip paint has two new controls, "Cupid's bow width" and "Pointed corners". They are fitted on every head where KOTOR's painted border can be read. They are in viewer 2's default since 21:23 on 2026-11-22, after David approved them.
 - Two new shape sliders, "Mouth opening" and "Lower lip roll", are in viewer 2's default since 18:41 on 2026-11-22. 16 heads took new values.
 - A shape slider for the lower lip's ends was built, tried and removed in step 4. It came back in step 6, at Bastila's new width, with its ends repaired.
@@ -302,6 +303,82 @@ David approved Bastila's repair at 22:49 and said: "kotor skin on our shape is m
 1. Make the border reading of KOTOR's skin on our shape sound before fitting from it. The lower border needs a criterion that is not fooled by the highlight and the wet band, for example the outermost row where the lip colour gives way to skin, read from below. Columns past 85% of the half width should be left out. Check it with `LIPS_BAKE_PROFILE` on Bastila, pfha05, Carth and pmhc04, and draw the read borders on the pictures before trusting a number.
 2. Then fit bow peaks and the two tapers, with the height reported apart, and fold under decision 72. Show the four columns on two or three heads other than Bastila.
 3. Then the parked paint faults, one at a time, at David's zoom: the lower lip's highlight is too smooth, the light along the upper lip's top edge is faint, the lip lines look painted on, the corners end in a hard dark point, and the lips are about 1 mm fuller than KOTOR's near the corners.
+
+## Step 11: the three new controls fitted to KOTOR's own head (round 6, in viewer 2's default since 23:31)
+
+This step was done by the lips round 6 conversation, from this note. Its scratchpad is `/private/tmp/claude-501/-Users-david-perso-kjk/1d8ddcc4-df31-4c26-b01e-3378d0995dfb/scratchpad`, written `S` below.
+
+**The target.** David settled it at about 23:05: "kotor own head is the best by far so far". So KOTOR's own head is the target the paint aims at, and what David judges against. KOTOR's skin baked onto our shape is a diagnostic, not a target. Its one job is to tell whether a fault is in the paint or in the shape. If a fault goes away when KOTOR's texture is laid on our mesh, the fault is in our paint. If it stays, it is in our shape. Nothing is fitted to the bake. Bastila stays as approved at 22:49, with her upper lip matched to KOTOR's 9.5 mm from colour to slit.
+
+**What was wrong with `bakefit`.** Two faults, beside the bake not being the target.
+- It built every head with its lip sliders at 0. The page file keeps a head's values under `solved.full.counts.11.values`, while `bakefit` and `upperfit` read only `values` and quietly used zeros when that was missing. The 3 to 11 mm shape gaps of step 10 come at least partly from this. The lip tools now read the page through `page_presets`, which stops on a head without values.
+- The painted lower border was read walking down from the line (`border_body`). It stops at KOTOR's bright highlight, which is about as un-red as skin. This happens on KOTOR's own head too, not only on the bake. On Bastila it stopped 6 mm under the line in the middle, where her lip ends 13 mm under it.
+
+**The new lower reading (`border_below`).** It walks up from the skin 20 mm under the line. That start is well past the fold above the chin, which on full lower lips such as Bastila's lies inside the lip. The skin's redness is the median over the walk's first 3 mm. The lip's redness is the 90th percentile between there and 1 mm under the line. The border is the first place, coming up, where the redness passes half way from the skin's to the lip's and stays past it for 1 mm. The highlight and the wet band lie above that place, so they cannot stop the walk.
+
+**Checking it on pictures (`lips ownlook`).** The command draws KOTOR's own head from the front at the mouth, with its own texture and no light, at 0.1 mm a pixel. The readings are drawn on it: the upper border in green, the new lower one in magenta, the old lower one in red, the shape's lower border in blue and the line in yellow. The four heads of the brief are at `S/look/ownlook_four.png`, and all 55 target heads are in `S/look/sheet_0.png` to `sheet_4.png`.
+- On Bastila, pfha05 and pmhc04, the new reading sits on the lip's lower border.
+- On Carth it sits about 2 mm low, in a reddish shadow KOTOR paints under male lower lips, but it follows the lip's shape. The fit compares shapes with the mean taken out, so that offset does not matter.
+- Over the 55 heads, the lower reading is right on 27 (`OWN_LOWER_READ`). On the others it stops inside the lip (mod_jaesa, mod_keanu, mod_meetra, n_dodonnah), in a beard, the teeth or an open mouth (p_joleeh, n_hussef, n_dorakh, old_b_m, p_kreiah), or under the lip (comm_b_f, old_w_f, pmha05).
+- The upper reading is right on most heads. It misreads seven (`OWN_UPPER_MISREAD`): comm_a_m, comm_b_f, mod_hp_pfhb02, mod_jaesa, mod_meetra, old_b_m and pmba01. Heads in `UNTRUSTED_UPPER` stay out as before.
+- The corners are left out. Only the middle 85% of each side is read.
+
+**The fit (`lips ownfit`).** It reads KOTOR's own head through the prep folder of `prep_painted.py` (`S_old/painted`, the previous conversation's scratchpad). Both borders are compared as heights on the face, at the same share of each side's half width. That way a mouth narrower than KOTOR's is not asked for KOTOR's millimetres across. Heights off the line would hide the Cupid's bow, because KOTOR's line dips about 1 mm in the middle on many heads. Each lip is scored on its shape, with the mean taken out. The rules:
+- A head only takes values that lower its own gap.
+- A lip takes new values only for a gain of at least 0.05 mm, the reading's noise. Without this rule, 10 more heads took a new bow for gains of 0.03 mm.
+- The border's mean height off the line may not move further from KOTOR's by more than 0.25 mm.
+- A lip read in fewer than 20 columns keeps its values, and `LIPS_KEEP=p_bastilah` keeps Bastila as approved.
+- The paint values now come from the live recipes (`likeness-fit-data/paint/live/recipes.json`), which viewer 2 paints with. The old default, `paint/lips/fit.json`, had no Cupid's bow peaks and still had Bastila's old Upper lip size of 1.2 mm. The five controls added tonight take their own default where a head's recipe leaves them out, as the viewer does. Any other missing value stops the run.
+
+On Bastila, the reading agrees in direction with the picture readings of step 9. Her approved upper border has a deeper Cupid's bow than KOTOR's border shape, and both lips are fuller near the corners. She was kept as approved.
+
+**A fault the pictures found, and the repair.** On Carth and pmha04, Lower lip taper made a hard angle where the taper starts, at 55 to 60% of the way out. Carth's lower lip got a six-sided outline. The taper held the lip under a straight line with a hard minimum. The repair smooths the held height over 1 mm each way, three times, from 0.75 mm inside the taper's start to the corner. The smoothing only ever lowers the height, so it never makes a lip fuller. A first try used a curved taper and smoothed from 2 mm inside the start. It softened Bastila's Cupid's bow peaks and made her lip ends fuller, so it was dropped. With the repair, Bastila's picture differs from the approved one by a mean of 0.06 out of 255 per pixel.
+
+**Results.** 29 of the 55 target heads took new values: comm_w_f, comm_w_m, mod_exile_canon, mod_hp_pfha01, mod_improved_bastila, mod_layne, mod_narve_canderous, n_admoffh, n_daraalah, n_dodonnah, n_jedimalek, n_terenaadareh, n_zherronh, old_a_f, old_a_m, old_w_m, p_carthh, p_handmaidenbb, p_joleeh, pfha02, pfha05, pfha06, pfhb04, pmha02, pmha04, pmha05, pmhc01, pmhc04 and sith_app. Their values and gaps are in `S/w/own_all.txt` and `S/w/own_all.rows.json`.
+
+**Heads that took the tolerance**, by decision 72. No head's border shape gets worse, except by under 0.0001 mm on the lower lip of mod_exile_canon, pfha02 and pmha02. These borders' heights off the line move further from KOTOR's, all within 0.25 mm:
+- comm_w_m: the lower border's height off the line moves 0.18 mm further from KOTOR's (-0.94 to -1.11 mm).
+- mod_exile_canon: the upper border's height off the line moves 0.10 mm further from KOTOR's (+0.00 to -0.10 mm).
+- mod_hp_pfha01: the upper border's height off the line moves 0.07 mm further from KOTOR's (+0.45 to +0.52 mm).
+- mod_improved_bastila: the lower border's height off the line moves 0.20 mm further from KOTOR's (-0.51 to -0.71 mm).
+- mod_layne: the upper border's height off the line moves 0.23 mm further from KOTOR's (-0.32 to -0.54 mm).
+- mod_narve_canderous: the upper border's height off the line moves 0.03 mm further from KOTOR's (+0.16 to -0.18 mm).
+- mod_narve_canderous: the lower border's height off the line moves 0.16 mm further from KOTOR's (-0.81 to -0.97 mm).
+- n_admoffh: the lower border's height off the line moves 0.23 mm further from KOTOR's (-0.83 to -1.06 mm).
+- n_terenaadareh: the lower border's height off the line moves 0.18 mm further from KOTOR's (-0.75 to -0.93 mm).
+- n_zherronh: the upper border's height off the line moves 0.23 mm further from KOTOR's (-1.54 to -1.77 mm).
+- n_zherronh: the lower border's height off the line moves 0.24 mm further from KOTOR's (-1.33 to -1.57 mm).
+- old_w_m: the upper border's height off the line moves 0.24 mm further from KOTOR's (+0.42 to +0.65 mm).
+- p_handmaidenbb: the lower border's height off the line moves 0.12 mm further from KOTOR's (-0.21 to -0.33 mm).
+- p_joleeh: the upper border's height off the line moves 0.24 mm further from KOTOR's (-1.75 to -1.99 mm).
+- pfha06: the lower border's height off the line moves 0.23 mm further from KOTOR's (-0.11 to -0.33 mm).
+- pfhb04: the lower border's height off the line moves 0.18 mm further from KOTOR's (-0.31 to -0.49 mm).
+- pmha04: the upper border's height off the line moves 0.04 mm further from KOTOR's (+0.50 to +0.54 mm).
+- pmha04: the lower border's height off the line moves 0.17 mm further from KOTOR's (-3.55 to -3.72 mm).
+- pmha05: the upper border's height off the line moves 0.24 mm further from KOTOR's (-0.48 to -0.73 mm).
+- pmhc04: the lower border's height off the line moves 0.16 mm further from KOTOR's (+0.61 to -0.77 mm).
+
+**What the pictures show.** The change is small at David's zoom. pfha02 barely changes. Carth's lower lip now runs to its corners in a softer taper. pmha04's Cupid's bow has clearer peaks and his lower lip tapers a little. Our lips still differ from KOTOR's mostly in paint, not in these borders. On pfha02, KOTOR's upper border has a sharp dip in the middle that ours does not show. On Carth, our lower lip is thicker and has a hard dark outline where KOTOR's fades. The width point the HQ raised did not show: nothing looks oversized, because the fit compares shares of the width.
+
+Pictures, four columns each (before, after, KOTOR's skin on our shape, KOTOR's head), at `closeUp(0.22, 0)`, hair off, viewer 2's light, rows pfha02, Carth, pmha04 and Bastila: `/private/tmp/claude-501/-Users-david-perso-kjk/1d8ddcc4-df31-4c26-b01e-3378d0995dfb/scratchpad/lips_fit_three_heads.png`. Each shot first checked that the head was slider-built with the live paint and the hair off. The stack's 14 slider and page files were checked byte for byte against viewer 2's shared ones.
+
+**Folded at 23:31.** The shared module was rebuilt from this branch, whose paint crates differ from `character-customisation` only in the three lip files. GPU_MODULE went from g83 to g84. The shared recipes took the new values on the 29 heads above and on no other key. Port 8765 loads g84, and Carth there matches the stack's after picture. The change is logged in `$TMPDIR/kjk-slider-kit-shared-changes.md`. To undo, copy the four files in `$TMPDIR/kjk-lips-round6-fit-backup-2026-11-22/` back (a second copy is in `S/fit-backup/`) and set GPU_MODULE to g85.
+
+**Next.** The parked paint faults, one at a time, at David's zoom and against KOTOR's own head:
+1. Our lower lip's highlight is too smooth where KOTOR's is broken up.
+2. The light along the top edge of the upper lip is too faint.
+3. The fine vertical lip lines read as painted streaks.
+4. The mouth corners end in a hard dark point where KOTOR's fade.
+5. Bastila's lips are about 1 mm fuller than KOTOR's near the corners. The smoothed taper may now let her tapers start earlier without hard corners at the bow's peaks, but that changes an approved head, so it needs David.
+
+Commands:
+```
+B=./target-lips/release/sliders; D=~/.claude/tools/likeness-fit/hq/parallel/lips/data; P=<old scratchpad>/painted
+$B lips ownlook $D $D/web/lips/sliders_r2.json $D/web/lips/page_r2.json $P <out dir> <head>...      # LIPS_LOOK_PROFILE=0,10 prints columns
+python3 -I S/fit_from_recipes.py ~/.claude/tools/likeness-fit-data/paint/live/recipes.json crates/character_customisation/head/head_paint/src/lips.rs S/w/fit_live.json
+LIPS_KEEP=p_bastilah $B lips ownfit $D $D/web/lips/sliders_r2.json $D/web/lips/page_r2.json $P S/w/fit_live.json S/w/own_all.json   # LIPS_OWN_PROFILE=1
+python3 -I S/recipes_from_own.py <recipes before> S/w/own_all.rows.json <recipes after>
+```
 
 ## Changed
 
