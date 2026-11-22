@@ -22,3 +22,4 @@ sl.*.lib
 dlss_*.dll
 dlss_*.so
 /target-*/
+/crates/character_customisation/tools/viewer-data/
