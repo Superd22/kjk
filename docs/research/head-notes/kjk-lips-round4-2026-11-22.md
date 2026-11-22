@@ -455,6 +455,40 @@ The beard's regions are shared by every bearded head and belong to the facial ha
 
 Pictures of Carth: as he is, with lip sizes at 0, and with the lip layer off: `/var/folders/sw/l_t3dnys0t7cwtp6ptyx279m0000gn/T/claude-chrome-screenshots-XP9pc3/screenshot-1795389879114-63.png`, `-64.png` and `screenshot-1795389879115-65.png`.
 
+## Step 14: the lip sizes refitted, and the beard grown to the lip (in viewer 2's default since 00:30 and 00:34 on 2026-11-23)
+
+**What the step 13 fold rests on.** The fold of Lip creases and Lip mottling at 00:22 rests on pictures, not on a proven pass mark. The break-up measure has not been through the four checks. Its wobble against KOTOR's own subdivided copy has not been measured, so it has no mark. The values were taken where the measure came closest to KOTOR's own head. The cap at 8, and leaving Narve and pmba01 out, came from looking at the pictures. Three heads read slightly further from KOTOR on fine lightness after the fold, and without a mark that cannot be called within or past the tolerance. Proving the measure is open work.
+
+**The lip sizes (00:30).** `lips ownfit` with `LIPS_FIT_SIZE=1` fits Upper lip size and Lower lip size, with the shape controls left as they are. Each lip's size is set so that its border's mean height off the line comes as close as it can to KOTOR's own painted border, read as in step 11. There are three rules:
+- A lip takes a new size only when that brings it at least 0.25 mm closer.
+- A lip may not take a size that makes its border's shape gap worse by more than 0.02 mm. The paint has no proven mark here either, so 0.02 mm stands for 2% of a 1 mm mark.
+- Bastila is kept as approved.
+
+The second rule was added after a first, unconstrained run. That run brought the heights within 0.05 mm of KOTOR's on 38 heads, but made the border's shape worse on 26 of them, by 0.01 to 0.41 mm. The size control moves the border's middle more than its ends, so a big size change bends the border. Refitting the bow and tapers afterwards did not win the shape back.
+
+32 heads moved. No head's border shape is worse by more than 0.02 mm. Every moved lip is at least 0.25 mm closer to KOTOR's height. The values and gaps are in `S/w/size_c.txt` and `S/w/size_c.rows.json`. Some of the moves:
+- Carth's Upper lip size went from 2.86 to 0.55 mm, and his Lower lip size from 4.12 to 3.2 mm. His lower lip still reads 0.76 mm deeper than KOTOR's. The shape rule held it there, and the reading sits about 2 mm low on him besides, so his painted lower lip is still too full.
+- pmha04's lower lip went from -1.0 to -0.1 mm and his upper from 1.0 to 0.35 mm.
+- pfha02's lower lip went from 1.93 to 4.2 mm.
+- pmha02's lower lip went from 2.84 to 5.55 mm and his upper from -1.0 to -1.85 mm.
+- n_daraalah's lower lip went from 4.6 to 0.7 mm.
+
+**Bastila, for David to choose.** The fit would take her Upper lip size from 3.6 to 1.5 mm, which brings her border's height to KOTOR's and her border's shape gap from 1.11 to 0.66 mm. That is the 2 mm the HQ held back at 23:05, because step 9 had matched her upper lip to KOTOR's 9.5 mm read from colour to slit in pictures. The two readings disagree by about 2 mm on her upper lip. She stays as approved until David picks one.
+
+Sheet (before, after the size fit on the stack, KOTOR's head) for Bastila, Carth, pmha04 and pfha02. Bastila's row shows the fit's version, which is not folded: `/private/tmp/claude-501/-Users-david-perso-kjk/1d8ddcc4-df31-4c26-b01e-3378d0995dfb/scratchpad/lips_size_fit.png`. In that sheet Carth's after is the first, unconstrained run (lower 2.3 mm). The folded value is 3.2 mm.
+
+To undo: copy `$TMPDIR/kjk-lips-round6-sizes-backup-2026-11-23/recipes.json` back over the shared recipes. A second copy is in `S/sizes-backup/`.
+
+**The beard grown to the lip (00:34).** The bare ring round bearded mouths was a rule we invented that KOTOR does not follow, the same shape of fault as the eye's invented lining. In `head_paint/src/facial_hair.rs`, the soul patch and chin regions now grow to the lower lip's own border, fading in over the first 1 mm off it (`lips_mm`). The chin also reaches up beside the corners to the mouth's height. Before, they faded out between 1 and 6 mm under the middle of the lower lip's border, which left no stubble in a band under the whole lower lip.
+- The five heads with stubble were checked at David's zoom, before and after: Carth, Narve, comm_b_m, pmha05 and pmba01. The band under the lower lip is gone on Carth and Narve. pmba01 and pmha05 change little, because their stubble is sparse there. No head looks worse.
+- Two smaller gaps are left. There are pale wedges at the very corners on Carth and comm_b_m, where the painted lip does not reach the shape's lip and no hair root may grow. There is a pale strip above comm_b_m's upper lip, which is the lip paint's light rim.
+- The full beard variants (Keanu, Kenobi, Kyle Katarn and pmhc04 `_full_beard`) use the same regions and were not looked at.
+- The module went from g85 to g86. No recipe changed. To undo, copy the three files in `$TMPDIR/kjk-lips-round6-beard-backup-2026-11-23/` back (a second copy is in `S/beard-backup/`) and set GPU_MODULE to g87.
+
+Sheet (before at g85, after at g86, KOTOR's head) for Carth, Narve, comm_b_m, pmha05 and pmba01: `/private/tmp/claude-501/-Users-david-perso-kjk/1d8ddcc4-df31-4c26-b01e-3378d0995dfb/scratchpad/beard_margin.png`
+
+**Next.** Carth's lower lip is still too full. Reading his lower border on KOTOR's own head without the reddish shadow under it, or a size fit judged on pictures, would settle it. Then the corner wedges, then the fuller, rounder look and the hard dark corners.
+
 ## Changed
 
 - `head_paint/src/lips.rs`: the two paint controls.

@@ -2360,7 +2360,30 @@ pub mod tools {
                     // a lip's cost is its shape gap, or nothing when its height moves further from KOTOR's by more than 0.25 mm
                     let cost = |g: [f64; 2], b: [f64; 2]| if g[0].is_finite() && g[1].abs() <= b[1].abs() + 0.25 { g[0] } else { f64::INFINITY };
                     let mut best = fitted;
-                    if up_ok && before[0][0].is_finite() {
+                    // LIPS_FIT_SIZE=1 fits Upper and Lower lip size instead of the border's shape: each lip's size is set so that its
+                    // border's mean height off the line comes as close as it can to KOTOR's, with the shape controls as they are. A lip
+                    // takes its new size only when that brings it at least 0.25 mm closer, and never one that makes its border's shape gap
+                    // worse by more than 0.02 mm, because the size moves the border's middle more than its ends.
+                    let size_only = std::env::var("LIPS_FIT_SIZE").is_ok();
+                    if size_only {
+                        for (lip, ok) in [(0usize, up_ok), (1usize, lo_ok)] {
+                            if !ok || !before[lip][1].is_finite() { continue; }
+                            let range = if lip == 0 { (-4.0, 4.0) } else { (-4.0, 6.0) };
+                            let mut l = best;
+                            let mut found = (before[lip][1].abs(), if lip == 0 { fitted.upper_mm } else { fitted.lower_mm });
+                            let mut x = range.0;
+                            while x <= range.1 + 1e-9 {
+                                if lip == 0 { l.upper_mm = x } else { l.lower_mm = x }
+                                let g = gaps(&l)[lip];
+                                if g[1].is_finite() && g[1].abs() < found.0 && g[0] <= before[lip][0] + 0.02 { found = (g[1].abs(), x); }
+                                x += 0.05;
+                            }
+                            if before[lip][1].abs() - found.0 >= 0.25 {
+                                if lip == 0 { best.upper_mm = (found.1 * 100.0).round() / 100.0 } else { best.lower_mm = (found.1 * 100.0).round() / 100.0 }
+                            }
+                        }
+                    }
+                    if !size_only && up_ok && before[0][0].is_finite() {
                         let mut bc = before[0][0];
                         let mut l = fitted;
                         for sp in (0..=13).map(|i| if i == 0 { 0.0 } else { 0.2 + 0.025 * (i - 1) as f64 }) {
@@ -2375,7 +2398,7 @@ pub mod tools {
                             }
                         }
                     }
-                    if lo_ok && before[1][0].is_finite() {
+                    if !size_only && lo_ok && before[1][0].is_finite() {
                         let mut bc = before[1][0];
                         let mut l = best;
                         for tl in (0..=15).map(|i| if i == 0 { 0.0 } else { 0.1 + 0.05 * (i - 1) as f64 }) {
@@ -2387,8 +2410,8 @@ pub mod tools {
                     // a lip takes its new values only for a gain of at least 0.05 mm, because smaller gains lie under the reading's own
                     // noise and would still change the look
                     let fitted_gaps = gaps(&best);
-                    if !(before[0][0] - fitted_gaps[0][0] >= 0.05) { best.bow_peaks = fitted.bow_peaks; best.bow_mm = fitted.bow_mm; best.taper_up = fitted.taper_up; }
-                    if !(before[1][0] - fitted_gaps[1][0] >= 0.05) { best.taper_lo = fitted.taper_lo; }
+                    if !size_only && !(before[0][0] - fitted_gaps[0][0] >= 0.05) { best.bow_peaks = fitted.bow_peaks; best.bow_mm = fitted.bow_mm; best.taper_up = fitted.taper_up; }
+                    if !size_only && !(before[1][0] - fitted_gaps[1][0] >= 0.05) { best.taper_lo = fitted.taper_lo; }
                     let kept = keep.contains(name);
                     if kept { best = fitted; }
                     let after = gaps(&best);
@@ -2403,8 +2426,8 @@ pub mod tools {
                         }
                     }
                     json!({ "name": name, "kept": kept,
-                        "values": { "bow_peaks": best.bow_peaks, "bow_mm": (best.bow_mm * 100.0).round() / 100.0, "taper_up": (best.taper_up * 1000.0).round() / 1000.0, "taper_lo": (best.taper_lo * 1000.0).round() / 1000.0 },
-                        "was": { "bow_peaks": fitted.bow_peaks, "bow_mm": fitted.bow_mm, "taper_up": fitted.taper_up, "taper_lo": fitted.taper_lo },
+                        "values": if size_only { json!({ "upper_mm": best.upper_mm, "lower_mm": best.lower_mm }) } else { json!({ "bow_peaks": best.bow_peaks, "bow_mm": (best.bow_mm * 100.0).round() / 100.0, "taper_up": (best.taper_up * 1000.0).round() / 1000.0, "taper_lo": (best.taper_lo * 1000.0).round() / 1000.0 }) },
+                        "was": if size_only { json!({ "upper_mm": fitted.upper_mm, "lower_mm": fitted.lower_mm }) } else { json!({ "bow_peaks": fitted.bow_peaks, "bow_mm": fitted.bow_mm, "taper_up": fitted.taper_up, "taper_lo": fitted.taper_lo }) },
                         "shape_before": [before[0][0], before[1][0]], "shape_after": [after[0][0], after[1][0]],
                         "height_before": [before[0][1], before[1][1]], "height_after": [after[0][1], after[1][1]],
                         "up_read": up_n, "lo_read": lo_n })
