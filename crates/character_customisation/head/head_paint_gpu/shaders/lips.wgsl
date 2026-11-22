@@ -157,10 +157,12 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     let depth = lips_front(u, v) - w;
     let between = smooth_step(0.5, 1.5, min(v_up - v, v - v_lo)) * (1.0 - smooth_step(-1.0, 1.0, past));
     let inside = smooth_step(1.0, 3.0, depth) * between;
-    // The border softens toward the corners, to twice its width at the corner, where the lips fade into the skin.
+    // The border keeps its width out to the corners, and a thin band of lip colour runs along the opening right to each corner's point,
+    // where the two borders meet and the band between them is thinner than the border's blend. KOTOR paints its lips to that point.
     let half_w = select(lips_params.halves.y, lips_params.halves.x, u < 0.0);
-    let soft_here = soft * (1.0 + smooth_step(0.55, 1.0, abs(u) / max(half_w, 1.0)));
-    let alpha = max(smooth_step(-0.5 * soft_here, 0.5 * soft_here, d), inside);
+    let out_share = abs(u) / max(half_w, 1.0);
+    let point_band = (1.0 - smooth_step(0.3, 0.7, abs(v - v_op))) * (1.0 - smooth_step(-0.3, 0.3, past)) * smooth_step(0.7, 0.9, out_share);
+    let alpha = max(max(smooth_step(-0.5 * soft, 0.5 * soft, d), inside), point_band);
     lips_cover = alpha;
     if (alpha <= 0.0 && d < -(soft + 3.0) && past > 4.0) {
         return c;
@@ -179,10 +181,11 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     let to_corner = smooth_step(0.4, 0.97, share);
 
     // The colour: the shaded skin colour turned by the natural lip shift, then the lipstick over it. The natural shift fades over the outer
-    // 40% of each lip, to 50% at the upper border and 85% at the lower one, so a natural lip melts into the skin and only a lipstick has a
-    // painted edge. The lipstick keeps half of the shading's change of lightness, so it still shows the lips' form.
+    // 40% of each lip to 85% at its border, so the upper lip keeps its full height of colour, as KOTOR paints it. A fade to 50% at the
+    // upper border made the top 1.5 mm of Bastila's upper lip read as skin. The lipstick keeps half of the shading's change of lightness,
+    // so it still shows the lips' form.
     let lab = srgb_to_lab(encode3(c));
-    let fade = 1.0 - mix(0.15, 0.5, is_up) * smooth_step(0.6, 1.0, f) * front_only;
+    let fade = 1.0 - 0.15 * smooth_step(0.6, 1.0, f) * front_only;
     let natural = decode3(lab_to_srgb(lab + fade * lips_params.natural.xyz));
     let shade = lab.x - srgb_to_lab(encode3(frame.base.xyz)).x;
     let stick = decode3(lab_to_srgb(lips_params.stick.xyz + vec3<f32>(0.5 * shade, 0.0, 0.0)));
@@ -211,8 +214,10 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     let liner = lips_params.shades.y * gauss(d - liner_w, liner_w) * front_only;
     dark = dark - liner;
     relief = relief - liner;
-    // The light rim just outside the border, strongest along the upper lip.
-    let rim = gauss(d + 0.5 * soft + 0.5, 0.45) * select(0.5, 1.0, d_up < d_lo) * taper;
+    // The light rim just outside the border, along the upper lip, and a fifth as strong along the lower lip, where KOTOR paints almost
+    // none.
+    // It fades out over the outer 20% of each side, where the lips thin to a point and a rim would lie over the lip itself.
+    let rim = gauss(d + 0.5 * soft + 0.5, 0.45) * select(0.2, 1.0, d_up < d_lo) * taper * (1.0 - smooth_step(0.8, 1.0, out_share));
     let rim_light = lips_params.shades.z * rim * front_only;
     dark = dark + rim_light;
     relief = relief + rim_light;
