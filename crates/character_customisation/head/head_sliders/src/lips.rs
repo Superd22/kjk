@@ -989,6 +989,27 @@ pub mod tools {
         checker.marks(built_world).iter().zip(slit).map(|(&r, &s)| r && !s).collect()
     }
 
+    /// Solves the 4 by 4 system `m x = b` by elimination with the largest pivot.
+    fn solve4(mut m: [[f64; 4]; 4], mut b: [f64; 4]) -> [f64; 4] {
+        for col in 0..4 {
+            let p = (col..4).max_by(|&i, &j| m[i][col].abs().total_cmp(&m[j][col].abs())).unwrap();
+            m.swap(col, p);
+            b.swap(col, p);
+            for row in col + 1..4 {
+                let f = m[row][col] / m[col][col];
+                for c in col..4 {
+                    m[row][c] -= f * m[col][c];
+                }
+                b[row] -= f * b[col];
+            }
+        }
+        let mut x = [0.0; 4];
+        for row in (0..4).rev() {
+            x[row] = (b[row] - (row + 1..4).map(|c| m[row][c] * x[c]).sum::<f64>()) / m[row][row];
+        }
+        x
+    }
+
     /// The live heads with the lip sliders of `file` (made by `make`) added.
     pub fn live_lips(input: &Input, data: &Path, file: &str) -> Live {
         let mut live = Live::load(input, data);
@@ -1274,6 +1295,12 @@ pub mod tools {
                         Some((h["name"].as_str()?.to_string(), serde_json::from_value(v.clone()).ok()?))
                     }).collect()
                 }).unwrap_or_default();
+                // LIPS_BASE=<gaps.json> (written by `gaps`) sets the outlines the guard compares against for each head: those of
+                // today's default, when the sliders themselves have changed since it was solved
+                let base_gaps: std::collections::HashMap<String, Vec<Option<f64>>> = std::env::var("LIPS_BASE").ok().map(|f| {
+                    let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+                    d["heads"].as_array().unwrap().iter().filter_map(|h| Some((h["name"].as_str()?.to_string(), serde_json::from_value(h.get("gaps")?.clone()).ok()?))).collect()
+                }).unwrap_or_default();
                 let all: Vec<u32> = (0..live.mesh.base.len() as u32).collect();
                 let rows: Vec<serde_json::Value> = parallel(heads.len(), threads(), |q| {
                     let name = &heads[q];
@@ -1300,7 +1327,10 @@ pub mod tools {
                     // LIPS_STRICT=1 counts every turned triangle, those inside the slit too
                     let sl = if std::env::var("LIPS_STRICT").is_ok() { vec![false; live.mesh.triangles.len()] } else { slit(&zero, &live.mesh.triangles, &m0) };
                     let m_start = our_lips(name, &live.with(name, &start), &live.mesh.triangles).unwrap_or_else(|_| m0.clone());
-                    let live_gaps: Vec<Option<f64>> = (0..3).map(|r| match (reading_gap(&k, &m0, r), reading_gap(&k, &m_start, r)) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) }).collect();
+                    let live_gaps: Vec<Option<f64>> = match base_gaps.get(name.as_str()) {
+                        Some(g) => g.clone(),
+                        None => (0..3).map(|r| match (reading_gap(&k, &m0, r), reading_gap(&k, &m_start, r)) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) }).collect(),
+                    };
                     let parts = |x: &[f64]| -> (f64, usize, Option<Lips>) {
                         let p = live.with(name, x);
                         let folds = folds(&checker, &p.iter().map(|&q| live.frame.world(q)).collect::<Vec<_>>(), &sl).iter().filter(|r| **r).count();
@@ -2015,6 +2045,170 @@ pub mod tools {
                     println!("{:5.1} line {:6.1} {:5.1} up {:6.1} {:5.1} down {:6.1} {:5.1} borders {:6.1} {:6.1} valley {:4.1}", c.x, c.line[1], c.line[0], c.upper[1], c.upper[0], c.lower[1], c.lower[0], c.border_up, c.border_down, c.valley);
                 }
                 println!("{:?}", k.proportions);
+                true
+            }
+            // one lip slider's movement per unit at some vertices, with each vertex's place on the smoothed base head and on a head's
+            // live shape, and the base head's corner: `field <data> <sliders.json> <slider> <head> <v,v,...>`
+            "field" => {
+                let live = live_lips(input, data, &args[4]);
+                let k: usize = args[5].parse().unwrap();
+                let name = &args[6];
+                let ids: Vec<u32> = args[7].split(',').map(|v| v.parse().unwrap()).collect();
+                let base: Vec<V3> = live.smoother.smooth(&live.mesh.base, crate::set::SMOOTHING).iter().map(|&p| live.frame.local(p)).collect();
+                let lips = measure(&tools::local(&base, &live.mesh.triangles)).expect("the base head's lips");
+                println!("base corners {:.2} {:.2}", lips.halves[0], lips.halves[1]);
+                let head = live.with(name, &vec![0.0; live.set.sliders.len() - live.lips_first]);
+                let sl = &live.set.sliders[live.lips_first + k];
+                for &i in &ids {
+                    let m = sl.vertices.iter().position(|&v| v == i).map_or([0.0; 3], |j| [0, 1, 2].map(|c| sl.moves[j * 3 + c] as f64 * 1000.0));
+                    let (b, h) = (base[i as usize], head[i as usize]);
+                    println!("v{i:5} base ({:6.2},{:6.2},{:6.2}) {name} ({:6.2},{:6.2},{:6.2}) move ({:5.3},{:5.3},{:5.3})", b[0], b[1], b[2], h[0], h[1], h[2], m[0], m[1], m[2]);
+                }
+                true
+            }
+            // one lip slider's movement made even round each corner of the mouth: within `r0` mm of the base head's corner it becomes
+            // the stretch (an affine move) that best fits it within `r1` mm, and from `r0` to `r1` it blends back into the old one. An
+            // even stretch keeps every triangle's facing, however thin, where the smoothing and the mouth's lining left the old move
+            // uneven by a few hundredths of a mm per unit. Every other slider is copied as it is:
+            // `cornerfit <data> <sliders.json> <out.json> <slider> <r0> <r1>`. With CORNERFIT_HIDDEN=1 the stretch is fitted to the
+            // skin only and replaces only the hidden vertices' move (the mouth's lining), so the skin keeps its move exactly.
+            "cornerfit" => {
+                let hidden_only = std::env::var("CORNERFIT_HIDDEN").is_ok();
+                let live = live_lips(input, data, &args[4]);
+                let mut set: crate::set::SliderSet = serde_json::from_str(&std::fs::read_to_string(&args[4]).unwrap()).unwrap();
+                let k: usize = args[6].parse().unwrap();
+                let (r0, r1): (f64, f64) = (args[7].parse().unwrap(), args[8].parse().unwrap());
+                let base: Vec<V3> = live.smoother.smooth(&live.mesh.base, crate::set::SMOOTHING).iter().map(|&p| live.frame.local(p)).collect();
+                let lips = measure(&tools::local(&base, &live.mesh.triangles)).expect("the base head's lips");
+                let n = base.len();
+                let sl = &mut set.sliders[k];
+                let mut d = vec![[0.0f64; 3]; n];
+                for (j, &v) in sl.vertices.iter().enumerate() {
+                    d[v as usize] = [0, 1, 2].map(|c| sl.moves[j * 3 + c] as f64);
+                }
+                for s in 0..2 {
+                    let last = lips.columns[s].last().expect("a column");
+                    let c = [if s == 0 { 1.0 } else { -1.0 } * lips.halves[s], last.line[1], last.line[0]];
+                    let near: Vec<(usize, f64)> = (0..n).map(|i| (i, crate::length(crate::sub(base[i], c)))).filter(|&(_, r)| r < r1).collect();
+                    // least squares of d = A (p - c) + t over the vertices within r1, one row of A and t per component
+                    let mut ata = [[0.0f64; 4]; 4];
+                    let mut atb = [[0.0f64; 4]; 3];
+                    let hidden = |i: usize| live.mesh.hidden[live.mesh.group[i] as usize];
+                    for &(i, _) in near.iter().filter(|&&(i, _)| !hidden_only || !hidden(i)) {
+                        let q = crate::sub(base[i], c);
+                        let row = [q[0], q[1], q[2], 1.0];
+                        for a in 0..4 {
+                            for b in 0..4 {
+                                ata[a][b] += row[a] * row[b];
+                            }
+                            for comp in 0..3 {
+                                atb[comp][a] += row[a] * d[i][comp];
+                            }
+                        }
+                    }
+                    let beta: Vec<[f64; 4]> = (0..3).map(|comp| solve4(ata, atb[comp])).collect();
+                    let mut worst = 0.0f64;
+                    // CORNERFIT_LOCAL=<h> fits the stretch at each vertex over its neighbours within about h mm instead (weights
+                    // falling off as a Gaussian of width h), so only the unevenness finer than h goes and the corner keeps its shape
+                    if let Some(h) = std::env::var("CORNERFIT_LOCAL").ok().and_then(|v| v.parse::<f64>().ok()) {
+                        let old = d.clone();
+                        for &(i, r) in &near {
+                            let mut ata = [[0.0f64; 4]; 4];
+                            let mut atb = [[0.0f64; 4]; 3];
+                            for (j, p) in base.iter().enumerate() {
+                                let q = crate::sub(*p, base[i]);
+                                let w = (-(crate::length(q) / h).powi(2)).exp();
+                                if w < 1e-4 {
+                                    continue;
+                                }
+                                let row = [q[0], q[1], q[2], 1.0];
+                                for a in 0..4 {
+                                    for b in 0..4 {
+                                        ata[a][b] += w * row[a] * row[b];
+                                    }
+                                    for comp in 0..3 {
+                                        atb[comp][a] += w * row[a] * old[j][comp];
+                                    }
+                                }
+                            }
+                            // a little ridge on the stretch keeps a flat or lone neighbourhood to its weighted mean
+                            for a in 0..3 {
+                                ata[a][a] += 1e-3 * ata[3][3];
+                            }
+                            let fit: V3 = [0, 1, 2].map(|comp| solve4(ata, atb[comp])[3]);
+                            let t = 1.0 - crate::jaw_edge::smoothstep((r - r0) / (r1 - r0));
+                            worst = worst.max(crate::length(crate::sub(fit, old[i])) * t);
+                            d[i] = crate::add(crate::scale(old[i], 1.0 - t), crate::scale(fit, t));
+                        }
+                        eprintln!("side {s}: local fits within {h} mm, {} vertices, largest change {:.4} mm per unit", near.len(), worst * 1000.0);
+                        continue;
+                    }
+                    for &(i, r) in near.iter().filter(|&&(i, _)| !hidden_only || hidden(i)) {
+                        let q = crate::sub(base[i], c);
+                        let fit: V3 = [0, 1, 2].map(|comp| beta[comp][0] * q[0] + beta[comp][1] * q[1] + beta[comp][2] * q[2] + beta[comp][3]);
+                        let t = 1.0 - crate::jaw_edge::smoothstep((r - r0) / (r1 - r0));
+                        worst = worst.max(crate::length(crate::sub(fit, d[i])) * t);
+                        d[i] = crate::add(crate::scale(d[i], 1.0 - t), crate::scale(fit, t));
+                    }
+                    eprintln!("side {s}: corner ({:.2}, {:.2}, {:.2}), {} vertices, largest change {:.4} mm per unit", c[0], c[1], c[2], near.len(), worst * 1000.0);
+                }
+                sl.vertices.clear();
+                sl.moves.clear();
+                for (i, m) in d.iter().enumerate() {
+                    if crate::length(*m) * 1000.0 >= 1e-4 {
+                        sl.vertices.push(i as u32);
+                        sl.moves.extend(m.map(|c| c as f32));
+                    }
+                }
+                std::fs::write(&args[5], serde_json::to_string(&set).unwrap()).unwrap();
+                eprintln!("wrote {}", args[5]);
+                true
+            }
+            // every head at its lip values in a solve's output: the three outline gaps to KOTOR, the proportions and the inside readings,
+            // ours and KOTOR's: `gaps <data> <sliders.json> <solve.json> <out.json>`
+            "gaps" => {
+                let live = live_lips(input, data, &args[4]);
+                let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[5]).unwrap()).unwrap();
+                let table: std::collections::HashMap<String, Vec<f64>> = d["heads"].as_array().unwrap().iter().filter_map(|h| Some((h["name"].as_str()?.to_string(), serde_json::from_value(h["values"].clone()).ok()?))).collect();
+                let n = live.set.sliders.len() - live.lips_first;
+                let heads = live.names.clone();
+                let rows: Vec<serde_json::Value> = parallel(heads.len(), threads(), |q| {
+                    let name = &heads[q];
+                    let x = table.get(name).cloned().unwrap_or(vec![0.0; n]);
+                    let p = live.with(name, &x);
+                    let (Ok(k), Ok(m)) = (kotor_lips(input, name), our_lips(name, &p, &live.mesh.triangles)) else { return serde_json::json!({ "name": name }) };
+                    let gaps: Vec<Option<f64>> = (0..3).map(|r| reading_gap(&k, &m, r)).collect();
+                    serde_json::json!({ "name": name, "gaps": gaps, "ours": m.proportions, "kotor": k.proportions, "inside": m.inside, "inside_kotor": k.inside })
+                });
+                std::fs::write(&args[6], serde_json::to_string_pretty(&serde_json::json!({ "heads": rows })).unwrap()).unwrap();
+                true
+            }
+            // every head's turned triangles, the slit's included, with one lip slider at each of some values and the other lip sliders
+            // at 0: `sweep <data> <sliders.json> <slider> <v,v,...>`
+            "sweep" => {
+                let live = live_lips(input, data, &args[4]);
+                let k: usize = args[5].parse().unwrap();
+                let xs: Vec<f64> = args[6].split(',').map(|v| v.parse().unwrap()).collect();
+                let n = live.set.sliders.len() - live.lips_first;
+                let all: Vec<u32> = (0..live.mesh.base.len() as u32).collect();
+                let heads = live.names.clone();
+                let rows: Vec<String> = parallel(heads.len(), threads(), |q| {
+                    let name = &heads[q];
+                    let zw: Vec<V3> = live.with(name, &vec![0.0; n]).iter().map(|&p| live.frame.world(p)).collect();
+                    let checker = crate::check::Checker::from_parts(&live.mesh.triangles, &vec![false; zw.len()], &zw, &all);
+                    let counts: Vec<String> = xs
+                        .iter()
+                        .map(|&v| {
+                            let mut x = vec![0.0; n];
+                            x[k] = v;
+                            let pw: Vec<V3> = live.with(name, &x).iter().map(|&p| live.frame.world(p)).collect();
+                            format!("{:3}", checker.marks(&pw).iter().filter(|r| **r).count())
+                        })
+                        .collect();
+                    format!("{name:22} {}", counts.join(" "))
+                });
+                println!("{:22} {}", "head", xs.iter().map(|v| format!("{v:3}")).collect::<Vec<_>>().join(" "));
+                for r in rows { println!("{r}"); }
                 true
             }
             // the middle cut's front depth every mm, KOTOR's and live: `probe <data> <head> [x]`
