@@ -5,8 +5,12 @@ This note is the whole state. Nothing about the nose is left only in a conversat
 
 ## Where the work is
 
-Branch `nose-lower`, worktree `.claude/worktrees/nose-lower`. Thirteen commits,
-from 2e5d0466 to 49864873, plus one more that commits the half-finished end repair.
+Branch `nose-lower`, worktree `.claude/worktrees/nose-lower`. Fifteen commits, from
+2e5d0466 to f22a24cb. The last two matter on their own. 6f3fe48b commits the ends
+repair half done, changing no push's shape, and adds two readings to
+`sliders nosetip ends`: `NT_NEAR` says how near each triangle is to turning, and
+`NT_WHERE` gives each fault's place in the model frame so it can be circled on a
+picture. f22a24cb is the hand-over section at the end of the slices note.
 Nothing is folded into viewer 2. Viewer 2's default on port 8765 is untouched and
 still shows the live nose.
 
@@ -74,6 +78,12 @@ on 8 heads. Bao-Dur, Terena Adare and pfha05 turn one even at plus or minus 1, s
 push's shape is wrong on those heads rather than merely too strong. A cap cannot clean
 them. The repair was in progress when this was handed over, and its note says how far
 it got.
+
+The reason a cap cannot clean those three is worth knowing. On Bao-Dur, Terena Adare,
+pfha05 and pmha06 the tip is already nearly folded at the solved values, with cosines
+between -0.24 and 0.22 where a healthy head reads 0.70 or more. Carth and the three
+cheek heads are different: those are true folds made by the push itself. The close-ups
+of the ends were never rendered.
 
 ## The measure, and what it may and may not be used for
 
@@ -144,3 +154,16 @@ slices and their sheets), 8796 and 8799 (the corner controls, `&nose=corner`,
   was fine.
 - A measure that mixes size with shape answers neither question. Scale both outlines
   before comparing.
+
+## Not part of the handed-over work
+
+`crates/character_customisation/head/head_sliders/src/bin/nose_ceiling.rs` appeared
+untracked in the worktree at 13:54 on 2026-11-23, written outside this HQ. Nothing
+here touched it and it is still uncommitted. It answers the vertex question directly:
+it pulls each head's nose onto KOTOR's own surface vertex by vertex with no slider in
+the way, on our mesh as it is and on the same mesh with the nose's triangles split
+once and twice, then scores each with the nose slices shape-only. The gap left on our
+mesh is the most any slider could ever win, and the gap left on the split mesh says
+how much of what remains is the mesh's fault.
+
+The viewers on ports 8796 and 8799 were left running.
