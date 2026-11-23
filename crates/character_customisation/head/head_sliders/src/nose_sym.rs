@@ -1,7 +1,8 @@
 //! The nose's symmetry pass (decision 79). Our head mesh's vertices are not laid out mirror-symmetrically, so a slider that slides
 //! skin along the surface leaves the two sides of the nose different, although every slider is built symmetrical. After the sliders,
 //! this pass moves each vertex of the nose a share of the way, along its normal, toward the mirror image of the other side's surface,
-//! a few times over. It adds no vertices and changes no stored data, and the same values give the same result on any head.
+//! a few times over. Where a round turns a triangle over, as it can in the crease above the wing, the vertices there slide along the
+//! skin until it faces the way it did. It adds no vertices and changes no stored data, and the same values give the same result on any head.
 //!
 //! It runs where the head is built (`SliderSet::build`) and where the solver measures it (`Evaluator::positions`), so the solve
 //! measures the surface that is shown. It is off unless `NOSE_SYM=1` is set when the tools run, or when the browser module is built.
@@ -12,6 +13,8 @@ use crate::{V3, add, cross, dot, length, normalize, scale, sub};
 /// The rounds of the pass, and the share of the gap each round closes.
 const ROUNDS: usize = 4;
 const SHARE: f64 = 0.5;
+/// The most times a round's turned triangles are untangled.
+const UNTANGLE: usize = 40;
 /// Where the pass acts, in mm in the head's frame of the eyes (x across, y up from the eyes, z out): fully within these bounds, fading
 /// to nothing over `FADE` mm beyond them. It stays below the eye line, and above the upper lip.
 const X_FULL: f64 = 22.0;
@@ -22,7 +25,25 @@ const FADE: f64 = 5.0;
 /// The size of the grid's cells that the nearest-triangle search uses (mm).
 const CELL: f64 = 3.0;
 
+#[cfg(not(target_arch = "wasm32"))]
+thread_local! {
+    static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with the pass off on this thread, for a tool that runs the pass itself once on a whole head built from parts.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn held<R>(f: impl FnOnce() -> R) -> R {
+    let was = HELD.with(|h| h.replace(true));
+    let r = f();
+    HELD.with(|h| h.set(was));
+    r
+}
+
 pub fn on() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    if HELD.with(|h| h.get()) {
+        return false;
+    }
     if option_env!("NOSE_SYM_BUILD").is_some() {
         return true;
     }
@@ -95,6 +116,31 @@ pub fn apply(p: &mut [V3], triangles: &[[u32; 3]]) {
     // the triangles the mirrored points are looked up on: those within reach of the moving vertices
     let near = |q: V3| q[0].abs() < X_FULL + FADE + 4.0 && q[1] < Y_TOP + FADE + 4.0 && q[1] > Y_BOTTOM - FADE - 4.0 && q[2] > Z_FRONT - 4.0;
     let region: Vec<[u32; 3]> = triangles.iter().copied().filter(|t| t.iter().any(|&i| near(local[i as usize]))).collect();
+    let face_normal = |t: &[u32; 3], q: &[V3]| {
+        let [a, b, c] = t.map(|i| q[i as usize]);
+        let n = cross(sub(b, a), sub(c, a));
+        if length(n) == 0.0 { n } else { normalize(n) }
+    };
+    let first: Vec<V3> = region.iter().map(|t| face_normal(t, &local)).collect();
+    let mut ring: Vec<Vec<usize>> = vec![Vec::new(); p.len()];
+    for t in &region {
+        for a in 0..3 {
+            let (i, j) = (t[a] as usize, t[(a + 1) % 3] as usize);
+            if !ring[i].contains(&j) {
+                ring[i].push(j);
+                ring[j].push(i);
+            }
+        }
+    }
+    // the pairs of the region's triangles that share an edge and met at under 45 degrees, which must not fold over each other
+    let mut edges: std::collections::HashMap<(u32, u32), Vec<usize>> = std::collections::HashMap::new();
+    for (k, t) in region.iter().enumerate() {
+        for a in 0..3 {
+            let (i, j) = (t[a], t[(a + 1) % 3]);
+            edges.entry((i.min(j), i.max(j))).or_default().push(k);
+        }
+    }
+    let pairs: Vec<[usize; 2]> = edges.values().filter(|f| f.len() == 2 && dot(first[f[0]], first[f[1]]) > 0.707).map(|f| [f[0], f[1]]).collect();
     for _ in 0..ROUNDS {
         // the vertex normals, from the region's triangles
         let mut normal = vec![[0.0; 3]; p.len()];
@@ -154,6 +200,39 @@ pub fn apply(p: &mut [V3], triangles: &[[u32; 3]]) {
             .collect();
         for (i, d) in moves {
             local[i] = add(local[i], d);
+        }
+        // where a round turned a triangle over, its vertices and their neighbours slide along the skin toward their neighbours' middle
+        // until it faces the way it did, which changes the layout there and not the shape
+        for _ in 0..UNTANGLE {
+            let now: Vec<V3> = region.iter().map(|t| face_normal(t, &local)).collect();
+            let mut bad: Vec<usize> = (0..region.len()).filter(|&k| dot(now[k], first[k]) < 0.3).collect();
+            bad.extend(pairs.iter().filter(|&&[a, b]| dot(now[a], now[b]) < 0.0).flat_map(|&[a, b]| [a, b]));
+            if bad.is_empty() {
+                break;
+            }
+            let mut near: Vec<usize> = bad.iter().flat_map(|&k| region[k].iter().flat_map(|&i| std::iter::once(i as usize).chain(ring[i as usize].iter().copied()))).filter(|&i| w[i] > 0.0).collect();
+            near.sort_unstable();
+            near.dedup();
+            let mut normal = vec![[0.0; 3]; p.len()];
+            for t in &region {
+                let n = face_normal(t, &local);
+                for &i in t {
+                    normal[i as usize] = add(normal[i as usize], n);
+                }
+            }
+            let slide: Vec<(usize, V3)> = near
+                .iter()
+                .filter(|&&i| !ring[i].is_empty() && length(normal[i]) > 0.0)
+                .map(|&i| {
+                    let mid = scale(ring[i].iter().fold([0.0; 3], |a, &j| add(a, local[j])), 1.0 / ring[i].len() as f64);
+                    let l = sub(mid, local[i]);
+                    let n = normalize(normal[i]);
+                    (i, scale(sub(l, scale(n, dot(l, n))), 0.5))
+                })
+                .collect();
+            for (i, d) in slide {
+                local[i] = add(local[i], d);
+            }
         }
     }
     for &i in &moving {

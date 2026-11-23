@@ -61,6 +61,56 @@ impl Depth {
     }
 }
 
+/// How lopsided the tip is from the front: the depth map is mirrored about the vertical line within 3 mm of the front-most cell that
+/// matches it best, and the 95th percentile of the depth difference is read within 11 mm to each side and 5 mm above and below the
+/// front-most cell, on skin within 6 mm of the front (mm). It is `asym2.py`'s reading, on the mesh rather than on viewer 2's rays.
+pub fn asymmetry(surface: &Surface, tip: V3) -> f64 {
+    let d = Depth::new(surface, tip);
+    let (mut best, mut at) = (f64::NEG_INFINITY, (0, 0));
+    for r in 0..d.rows {
+        for c in 0..d.cols {
+            let z = d.cell(r, c);
+            let (x, y) = (d.x0 + c as f64 * STEP, d.y0 + r as f64 * STEP);
+            if !z.is_nan() && (x - tip[0]).abs() < 4.0 && (y - tip[1]).abs() < 4.0 && z > best {
+                best = z;
+                at = (r, c);
+            }
+        }
+    }
+    let (tx, ty) = (d.x0 + at.1 as f64 * STEP, d.y0 + at.0 as f64 * STEP);
+    let mut pick = None;
+    for k in -30..=30 {
+        let m = tx + 0.1 * k as f64;
+        let mut diffs = Vec::new();
+        for r in 0..d.rows {
+            let y = d.y0 + r as f64 * STEP;
+            if (y - ty).abs() > 5.0 {
+                continue;
+            }
+            for c in 0..d.cols {
+                let x = d.x0 + c as f64 * STEP;
+                let z = d.cell(r, c);
+                if (x - tx).abs() > 11.0 || z.is_nan() || z < best - 6.0 {
+                    continue;
+                }
+                let w = d.at(2.0 * m - x, y);
+                if !w.is_nan() {
+                    diffs.push((z - w).abs());
+                }
+            }
+        }
+        if diffs.len() < 50 {
+            continue;
+        }
+        diffs.sort_by(f64::total_cmp);
+        let med = diffs[diffs.len() / 2];
+        if pick.as_ref().is_none_or(|(b, _): &(f64, Vec<f64>)| med < *b) {
+            pick = Some((med, diffs));
+        }
+    }
+    pick.map_or(f64::NAN, |(_, v)| v[((v.len() - 1) as f64 * 0.95).round() as usize])
+}
+
 /// The tip seen from the front: its front point, its centre and, at each of `DEPTHS`, how far the skin within that depth of the front
 /// reaches from the centre along each of `RAYS` rays (mm). Ray k points at angle 2πk/RAYS from +x toward +y (up).
 #[derive(Clone, Debug, serde::Serialize)]
@@ -175,6 +225,24 @@ fn smooth(t: f64) -> f64 {
 /// out over 5 mm below and 6 mm above. Skin that faces down or sideways, such as the underside of the tip, moves less, by its
 /// normal's share of the forward direction: nothing when the normal points 15% or less forward and full at 65%.
 pub fn fullness_movement(base: &[V3], tris: &[[u32; 3]], tip: V3) -> Vec<V3> {
+    fullness_movement_with(base, tris, tip, &FULLNESS)
+}
+
+/// The bounds of Tip fullness's push (mm, and the normal's forward share): behind the front it rises from `behind[0]` to `behind[1]`
+/// and fades from `behind[2]` to `behind[3]`; across likewise with `across`; it is full from `down[0]` below the front point to `up[0]`
+/// above, fading over `down[1]` and `up[1]`; and it grows with the normal's forward share from `normal[0]` to `normal[1]`.
+#[derive(Clone, Copy, Debug)]
+pub struct Bounds {
+    pub behind: [f64; 4],
+    pub across: [f64; 4],
+    pub down: [f64; 2],
+    pub up: [f64; 2],
+    pub normal: [f64; 2],
+}
+
+pub const FULLNESS: Bounds = Bounds { behind: [2.0, 5.5, 9.0, 14.0], across: [0.5, 3.0, 8.0, 13.0], down: [4.0, 5.0], up: [2.0, 6.0], normal: [0.15, 0.65] };
+
+pub fn fullness_movement_with(base: &[V3], tris: &[[u32; 3]], tip: V3, b: &Bounds) -> Vec<V3> {
     let frame = Frame::head();
     let normals = crate::checks::vertex_normals(base, tris);
     let forward = frame.axes[2];
@@ -183,13 +251,13 @@ pub fn fullness_movement(base: &[V3], tris: &[[u32; 3]], tip: V3) -> Vec<V3> {
         .map(|(&p, n)| {
             let q = frame.local(p);
             let behind = tip[2] - q[2];
-            let wb = smooth((behind - 2.0) / 3.5) * (1.0 - smooth((behind - 9.0) / 5.0));
-            let ax = q[0].abs();
-            let wx = smooth((ax - 0.5) / 2.5) * (1.0 - smooth((ax - 8.0) / 5.0));
+            let ramp = |x: f64, e: &[f64; 4]| smooth((x - e[0]) / (e[1] - e[0])) * (1.0 - smooth((x - e[2]) / (e[3] - e[2])));
+            let wb = ramp(behind, &b.behind);
+            let wx = ramp(q[0].abs(), &b.across);
             let dy = q[1] - tip[1];
-            let wy = smooth((dy + 9.0) / 5.0) * (1.0 - smooth((dy - 2.0) / 6.0));
+            let wy = smooth((dy + b.down[0] + b.down[1]) / b.down[1]) * (1.0 - smooth((dy - b.up[0]) / b.up[1]));
             let nz = crate::dot(*n, forward);
-            let wn = smooth((nz - 0.15) / 0.5);
+            let wn = smooth((nz - b.normal[0]) / (b.normal[1] - b.normal[0]));
             let w = wb * wx * wy * wn;
             forward.map(|c| c * w / frame.scale)
         })
@@ -213,6 +281,8 @@ pub mod tools {
             "ends" => ends(args, data, input),
             "page" => page(args, data, input),
             "sweep" => sweep(args, data, input),
+            "grade" => grade(args, data, input),
+            "passtest" => passtest(args, data, input),
             _ => return false,
         }
         true
@@ -261,7 +331,14 @@ pub mod tools {
         eprintln!("base head's tip mark {tip:.2?}");
         let mut set: crate::set::SliderSet = serde_json::from_str(&std::fs::read_to_string(&args[4]).unwrap()).unwrap();
         assert!(set.sliders.iter().all(|s| s.name != "Tip fullness"), "the live set already has Tip fullness");
-        let mut s = crate::set::Slider::from_movement("Tip fullness", "proportion", "mm", &fullness_movement(&mesh.base, &mesh.triangles, tip));
+        // NT_BOUNDS: 14 numbers in place of FULLNESS (behind 4, across 4, down 2, up 2, normal 2), for trying other bounds
+        let bounds = std::env::var("NT_BOUNDS").ok().map_or(FULLNESS, |t| {
+            let v: Vec<f64> = t.split(',').map(|x| x.parse().unwrap()).collect();
+            assert_eq!(v.len(), 14, "NT_BOUNDS needs 14 numbers");
+            Bounds { behind: [v[0], v[1], v[2], v[3]], across: [v[4], v[5], v[6], v[7]], down: [v[8], v[9]], up: [v[10], v[11]], normal: [v[12], v[13]] }
+        });
+        eprintln!("Tip fullness bounds {bounds:?}");
+        let mut s = crate::set::Slider::from_movement("Tip fullness", "proportion", "mm", &fullness_movement_with(&mesh.base, &mesh.triangles, tip, &bounds));
         s.group = "tip".into();
         s.low = env_or("NT_LOW", -3.0);
         s.high = env_or("NT_HIGH", 4.0);
@@ -354,6 +431,73 @@ pub mod tools {
         out.push(num(o.crease_top, k.crease_top, MARK_CREASE));
     }
 
+    /// The pass mark of the fine side profile's scores in decision 72's tolerance (mm), `nose_profile`'s own.
+    const PROFILE_MARK: f64 = 0.4;
+    /// How strongly the solve pushes back a measure that reads worse than live's (decision 72), per mark of excess.
+    const HINGE: f64 = 20.0;
+
+    /// The measures decision 72 holds a head to, with their pass marks, in the order of `measure_values`: the gap to KOTOR of the
+    /// kit's proportions and outlines, the fine side profile's scores, the base's lines from below and the side, and the tip's
+    /// outline from the front.
+    fn measure_names(f: &dyn crate::feature::Feature, marks: &crate::feature::Scale) -> Vec<(String, f64)> {
+        let mut out: Vec<(String, f64)> = f.proportions().iter().zip(&marks.proportions).map(|(p, &k)| (p.key.to_string(), k)).collect();
+        out.extend(f.outlines().iter().zip(&marks.outlines).map(|(o, &k)| (format!("outline {}", o.key), k)));
+        for n in ["profile bridge", "profile whole", "profile swing"] {
+            out.push((n.into(), PROFILE_MARK));
+        }
+        for (n, k) in [("base lower", MARK_LOWER), ("base below", MARK_BELOW), ("base above", MARK_ABOVE), ("base wing", MARK_WING_LINE), ("base wing low", MARK_WING_LOW), ("base crease top", MARK_CREASE)] {
+            out.push((n.into(), k));
+        }
+        out.push(("tip outline".into(), MARK_OUTLINE));
+        out
+    }
+
+    fn line_gap(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
+        let g: Vec<f64> = a.iter().filter(|k| !k[1].is_nan()).filter_map(|k| b.iter().find(|o| (o[0] - k[0]).abs() < 0.01 * OUTLINE_STEP).map(|o| (o[1] - k[1]).abs())).filter(|x| !x.is_nan()).collect();
+        if g.is_empty() { f64::NAN } else { g.iter().sum::<f64>() / g.len() as f64 }
+    }
+
+    /// Each measure of `measure_names` for our head against the target's KOTOR head (mm or the proportion's unit); NaN where either
+    /// side cannot be read.
+    fn measure_values(f: &dyn crate::feature::Feature, marks: &crate::feature::Scale, t: &Target, kit: Option<&crate::feature::Measured>, fine: Option<&nose_profile::Fine>, base: Option<&Base>, tip: Option<&Outline>) -> Vec<f64> {
+        let mut out: Vec<f64> = (0..f.proportions().len()).map(|i| kit.map_or(f64::NAN, |k| (k.proportions[i] - t.kit.proportions[i]).abs())).collect();
+        for (o, def) in f.outlines().iter().enumerate() {
+            out.push(match kit {
+                Some(k) if !t.kit.outlines[o].is_empty() && !k.outlines[o].is_empty() => {
+                    let g = crate::feature::outline_gaps(def, &t.kit.outlines[o], &k.outlines[o], marks.references[o]);
+                    (g.iter().map(|x| x * x).sum::<f64>() / def.points as f64).sqrt()
+                }
+                _ => f64::NAN,
+            });
+        }
+        match fine {
+            Some(x) => {
+                let (g, b) = nose_profile::gaps(t.fine, x);
+                let sc = nose_profile::scores(&g, &b);
+                out.extend([sc[0], sc[1], sc[3]]);
+            }
+            None => out.extend([f64::NAN; 3]),
+        }
+        match base {
+            Some(o) => {
+                let k = t.base;
+                out.extend([line_gap(&k.lower, &o.lower), line_gap(&k.below, &o.below), line_gap(&k.above, &o.above), line_gap(&k.wing, &o.wing), (o.wing_low - k.wing_low).abs(), (o.crease_top - k.crease_top).abs()]);
+            }
+            None => out.extend([f64::NAN; 6]),
+        }
+        out.push(tip.map_or(f64::NAN, |o| gap(t.tip, o)));
+        out
+    }
+
+    /// `measure_values` of a whole head.
+    fn measured_on(f: &dyn crate::feature::Feature, marks: &crate::feature::Scale, t: &Target, full: &[V3], tris: &[[u32; 3]], frame: &Frame, window: &crate::measure::Window) -> Vec<f64> {
+        let kit = f.measure(&Surface::within(full, tris, frame, window)).ok();
+        let fine = nose_profile::read(&nose_base::surface(full, tris)).ok();
+        let base = nose_base::read(full, tris).ok();
+        let tip = read_tip(full, tris);
+        measure_values(f, marks, t, kit.as_ref(), fine.as_ref(), base.as_ref(), tip.as_ref().map(|x| &x.0))
+    }
+
     /// The tip's rows: the outline's gap on every ray of every depth, and the hollow beyond `allow`.
     fn tip_rows(k: &Outline, o: &Outline, hollow: f64, allow: f64, out: &mut Vec<f64>) {
         let w = 1.0 / (MARK_OUTLINE * (RAYS as f64).sqrt());
@@ -367,14 +511,20 @@ pub mod tools {
     struct Shown {
         base: Vec<V3>,
         zero: Vec<V3>,
+        triangles: Vec<[u32; 3]>,
     }
 
+    /// With the pass on, `sh.base` and `sh.zero` must be built without it, and it runs once here on the whole head, as viewer 2 runs it.
     fn shown(ev: &crate::solve::Evaluator, sh: &Shown, v: &[f64]) -> Vec<V3> {
         let mut full = sh.base.clone();
-        for ((&i, p), z) in ev.vertices.iter().zip(ev.positions(v)).zip(&sh.zero) {
+        for ((&i, p), z) in ev.vertices.iter().zip(crate::nose_sym::held(|| ev.positions(v))).zip(&sh.zero) {
             for c in 0..3 {
                 full[i as usize][c] += p[c] - z[c];
             }
+        }
+        // viewer 2 runs the symmetry pass on the whole built head, after every feature
+        if crate::nose_sym::on() {
+            crate::nose_sym::apply(&mut full, &sh.triangles);
         }
         full
     }
@@ -385,6 +535,8 @@ pub mod tools {
         base: &'a Base,
         tip: &'a Outline,
         allow: f64,
+        /// With `LIVE_DUMP`: live's value of each measure of `measure_names` and their marks, which the solve keeps from reading worse.
+        live: Option<(&'a [f64], &'a [(String, f64)])>,
     }
 
     fn rows(ev: &crate::solve::Evaluator, sh: &Shown, tris: &[[u32; 3]], t: &Target, marks: &crate::feature::Scale, v: &[f64], spread: &[f64]) -> Option<Vec<f64>> {
@@ -400,6 +552,14 @@ pub mod tools {
         r.extend(g.iter().map(|x| x * k));
         base_rows(t.base, &b, &mut r);
         tip_rows(t.tip, &o, hollow, t.allow, &mut r);
+        if let Some((live, names)) = t.live {
+            let now = measure_values(ev.feature, marks, t, Some(&kit), Some(&fine), Some(&b), Some(&o));
+            for ((x, l), (_, mark)) in now.iter().zip(live).zip(names) {
+                if !l.is_nan() {
+                    r.push(if x.is_nan() { HINGE } else { HINGE * (x - l - 0.01 * mark).max(0.0) / mark });
+                }
+            }
+        }
         r.extend(v.iter().zip(spread).map(|(x, s)| PRIOR.sqrt() * x / s));
         Some(r)
     }
@@ -473,7 +633,9 @@ pub mod tools {
     }
 
     /// `sliders nosetip solve <data> <out.json>` with `SLIDERS_SET` (the nose set with Tip fullness), `LIVE_SET` (viewer 2's nose set),
-    /// `NOSE_VALUES` (viewer 2's values, as `dump.mjs` writes them, nose first), `NB_VIEWER` (viewer 2's heads with the nose at 0) and
+    /// `NOSE_VALUES` (viewer 2's values, as `dump.mjs` writes them, nose first), `NB_VIEWER` (viewer 2's heads with the nose at 0, built
+    /// without the symmetry pass, which `shown` runs on the whole head when `NOSE_SYM=1`), optionally `LIVE_DUMP` (viewer 2's live heads,
+    /// which then hold every measure to decision 72) and
     /// optionally `NT_HEADS=a,b` and `NT_FREE=a,b` (the sliders that may move, by name; by default those of `LOWER_GROUPS`). Each head is solved from its
     /// live values against the kit's nose rows, the fine side profile, the base's rows and the tip's outline from the front, with the
     /// hollow beside the tip held as a guard: it costs only where it is deeper than the base head's or the live head's, whichever is
@@ -511,6 +673,11 @@ pub mod tools {
         assert_eq!(viewer.len(), world.heads.len() * vc * 3, "NB_VIEWER does not hold 57 heads of {vc} vertices");
         let tris = world.mesh.triangles.clone();
         let base_hollow = read_tip(&set.build(&world.smoother, &world.mesh.base, &vec![0.0; set.sliders.len()]), &tris).expect("the base head's tip").1;
+        let live_dump = std::env::var("LIVE_DUMP").ok().map(|p| read_f32(&p));
+        if let Some(d) = &live_dump {
+            assert_eq!(d.len(), world.heads.len() * vc * 3, "LIVE_DUMP does not hold 57 heads of {vc} vertices");
+        }
+        let names = measure_names(f, &m.marks);
         eprintln!("base head's hollow {base_hollow:.3} mm");
         let t0 = std::time::Instant::now();
         let out = crate::heads::parallel(world.heads.len(), crate::heads::threads(), |i| {
@@ -525,11 +692,27 @@ pub mod tools {
             let live_vals: Vec<f64> = v["values"][&h.name].as_array().unwrap()[..nose_count].iter().map(|x| x.as_f64().unwrap()).collect();
             let start: Vec<f64> = set.sliders.iter().map(|s| live_set.sliders.iter().position(|l| l.name == s.name).map_or(0.0, |j| live_vals[j])).collect();
             let ev = crate::solve::Evaluator::with(f, &set, &smoothed, &world.smoother, &h.start, &tris, h.frame);
-            let sh = Shown { base: built(&viewer, i, vc), zero: ev.positions(&vec![0.0; set.sliders.len()]) };
-            let live_full = shown(&ev, &sh, &start);
+            let sh = Shown { base: built(&viewer, i, vc), zero: crate::nose_sym::held(|| ev.positions(&vec![0.0; set.sliders.len()])), triangles: tris.to_vec() };
+            // with LIVE_DUMP, live is viewer 2's own live head, which the result is held to measure by measure (decision 72)
+            let real_live = live_dump.as_ref().map(|d| built(d, i, vc));
+            let live_full = real_live.clone().unwrap_or_else(|| shown(&ev, &sh, &start));
             let (ltip, lhollow) = read_tip(&live_full, &tris)?;
             let allow = base_hollow.max(lhollow.min(khollow.max(base_hollow)));
-            let target = Target { kit: &h.kotor, fine: &kfine, base: &kbase, tip: &ktip, allow };
+            // NT_SHOWN_CHECK: how far the solve's head at live's values lies from viewer 2's (a dump at those values), within the nose's window
+            if let Ok(p) = std::env::var("NT_SHOWN_CHECK") {
+                let ours = shown(&ev, &sh, &start);
+                let theirs = built(&read_f32(&p), i, vc);
+                let mut d: Vec<(f64, usize)> = (0..vc).filter(|&q| window.contains(h.frame.local(theirs[q]))).map(|q| (crate::length(crate::sub(ours[q], theirs[q])) * 1000.0, q)).collect();
+                d.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let worst = d[d.len() - 1];
+                let at = Frame::head().local(theirs[worst.1]);
+                let in_pass = d.iter().filter(|x| { let q = Frame::head().local(theirs[x.1]); q[1] < -15.0 && q[1] > -61.0 && q[0].abs() < 27.0 }).map(|x| x.0).fold(0.0, f64::max);
+                eprintln!("{:22} shown against viewer 2: median {:.4} mm, 95% {:.4} mm, largest {:.4} mm at ({:.1}, {:.1}, {:.1}), largest in the pass's reach {:.4} mm", h.name, d[d.len() / 2].0, d[d.len() * 95 / 100].0, worst.0, at[0], at[1], at[2], in_pass);
+                return None;
+            }
+            let t0 = Target { kit: &h.kotor, fine: &kfine, base: &kbase, tip: &ktip, allow, live: None };
+            let live_m: Option<Vec<f64>> = real_live.as_ref().map(|lf| measured_on(f, &m.marks, &t0, lf, &tris, &ev.frame, &window));
+            let target = Target { live: live_m.as_deref().map(|l| (l, names.as_slice())), ..t0 };
             let mut starts = vec![start.clone()];
             if let Some(j) = jf.filter(|&j| free[j]) {
                 for x in [0.5 * set.sliders[j].high, 0.5 * set.sliders[j].low] {
@@ -565,10 +748,47 @@ pub mod tools {
             let row_gaps = |meas: &crate::feature::Measured| -> Vec<f64> {
                 (0..np).map(|k| ((meas.proportions[k] - h.kotor.proportions[k]) / m.marks.proportions[k]).abs()).map(|x| if x.is_nan() { 0.0 } else { x }).collect()
             };
-            let (lk, lfine, lcost, ltipg, lfolds) = grade(&start);
+            let (lk, lfine, lcost, ltipg, mut lfolds) = grade(&start);
             let mut chosen = None;
             let mut tried = Vec::new();
-            for share in [1.0, 0.75, 0.5, 0.25] {
+            let mut violations = Vec::new();
+            if let (Some(lm), Some(lf)) = (&live_m, &real_live) {
+                // decision 72: no measure worse than live's by more than 2% of its mark, no more folded triangles than viewer 2's live head,
+                // and a hollow no deeper than its allowance plus 0.05 mm. Share 0 keeps live's values, which with the pass is still a change.
+                lfolds = checker.faults(lf).total();
+                let mut best: Option<(f64, f64, Vec<f64>, Vec<serde_json::Value>)> = None;
+                for share in [1.0, 0.75, 0.5, 0.25, 0.0] {
+                    let vals: Vec<f64> = start.iter().zip(&fit.values).map(|(a, b)| a + share * (b - a)).collect();
+                    let full = shown(&ev, &sh, &vals);
+                    let now = measured_on(f, &m.marks, &target, &full, &tris, &ev.frame, &window);
+                    let worse: Vec<serde_json::Value> = now
+                        .iter()
+                        .zip(lm)
+                        .zip(&names)
+                        .filter(|((x, l), (_, mark))| !l.is_nan() && (x.is_nan() || **x > **l + 0.02 * mark))
+                        .map(|((x, l), (n, mark))| serde_json::json!({"measure": n, "live": l, "now": x, "worse": x - l, "share_of_mark": (x - l) / mark}))
+                        .collect();
+                    let nfolds = checker.faults(&full).total();
+                    let hollow = read_tip(&full, &tris).map_or(f64::NAN, |t| t.1);
+                    let hollow_ok = hollow <= allow.max(lhollow) + 0.05;
+                    let excess: f64 = worse.iter().map(|w| w["share_of_mark"].as_f64().unwrap_or(1.0)).sum::<f64>() + nfolds.saturating_sub(lfolds) as f64 + if hollow_ok { 0.0 } else { 1.0 };
+                    let pass = worse.is_empty() && nfolds <= lfolds && hollow_ok;
+                    tried.push(serde_json::json!({"share": share, "folds": nfolds, "worse": worse, "hollow": hollow, "pass": pass}));
+                    if pass {
+                        chosen = Some((share, vals));
+                        break;
+                    }
+                    if best.as_ref().is_none_or(|b| excess < b.0) {
+                        best = Some((excess, share, vals, worse));
+                    }
+                }
+                if chosen.is_none() {
+                    let (_, share, vals, worse) = best.unwrap();
+                    violations = worse;
+                    chosen = Some((share, vals));
+                }
+            }
+            for share in if live_m.is_some() { vec![] } else { vec![1.0, 0.75, 0.5, 0.25] } {
                 let vals: Vec<f64> = start.iter().zip(&fit.values).map(|(a, b)| a + share * (b - a)).collect();
                 let (nk, nfine, ncost, ntip, nfolds) = grade(&vals);
                 let worse: Vec<usize> = match (&nk, &lk) {
@@ -602,7 +822,7 @@ pub mod tools {
             Some((h.name.clone(), serde_json::json!({
                 "share": share, "values": values, "solved": fit.values, "live": start, "cost": fit.cost,
                 "live_tip": ltipg, "tip": ftip, "kotor_hollow": khollow, "allow": allow, "live_base_cost": lcost, "base_cost": fcost,
-                "live_profile": lfine, "profile": ffine, "live_folds": lfolds, "folds": ffolds, "tried": tried,
+                "live_profile": lfine, "profile": ffine, "live_folds": lfolds, "folds": ffolds, "tried": tried, "violations": violations,
             })))
         });
         let heads: serde_json::Map<String, serde_json::Value> = out.into_iter().flatten().collect();
@@ -635,6 +855,17 @@ pub mod tools {
             let mut zero = vals.clone();
             zero[j] = 0.0;
             let f0 = c.faults(&set.build(&world.smoother, &h.start, &zero)).total();
+            // NT_WHERE: where the faults lie at the low end and at 0, in mm in the head's frame, relative to the base head's tip mark
+            if std::env::var("NT_WHERE").is_ok() {
+                let tip = base_tip(input);
+                let at = |v: &[f64]| c.faults(&set.build(&world.smoother, &h.start, v)).at.iter().map(|&p| {
+                    let q = h.frame.local(p);
+                    format!("({:.1},{:.1},{:.1})", q[0] - tip[0], q[1] - tip[1], q[2] - tip[2])
+                }).collect::<Vec<_>>().join(" ");
+                let mut low = vals.clone();
+                low[j] = sl.low;
+                eprintln!("{} at 0: {}\n{} at the low end: {}", h.name, at(&zero), h.name, at(&low));
+            }
             let at = [sl.low, vals[j], sl.high].map(|x| {
                 vals[j] = x;
                 let b = set.build(&world.smoother, &h.start, &vals);
@@ -698,7 +929,7 @@ pub mod tools {
                 }
             }
             let ev = crate::solve::Evaluator::with(world.feature, &set, &smoothed, &world.smoother, &h.start, tris, h.frame);
-            let sh = Shown { base: built(&viewer, i, vc), zero: ev.positions(&vec![0.0; set.sliders.len()]) };
+            let sh = Shown { base: built(&viewer, i, vc), zero: crate::nose_sym::held(|| ev.positions(&vec![0.0; set.sliders.len()])), triangles: tris.to_vec() };
             let (k, kh) = read_tip(&h.kotor_v, &h.kotor_f).expect("KOTOR's tip");
             println!("{name}: half-width / reach down at {DEPTHS:?} mm behind the front");
             println!("  KOTOR        {}  hollow {kh:5.2}", fmt(&k));
@@ -711,6 +942,113 @@ pub mod tools {
                 println!("  fullness {x:5.2} {}  hollow {hl:5.2}  gap {:4.2}", fmt(&o), gap(&k, &o));
             }
         }
+    }
+
+    /// `sliders nosetip passtest <data> <heads.bin> <out.bin>`: the symmetry pass run on each head of a dump built without it, as
+    /// viewer 2 runs it on the whole head, for trying the pass's settings without rebuilding the browser module.
+    fn passtest(args: &[String], _data: &Path, input: &Input) {
+        let mesh = input.head_mesh();
+        let vc = mesh.base.len();
+        let flat = read_f32(&args[4]);
+        let n = flat.len() / (vc * 3);
+        let out = crate::heads::parallel(n, crate::heads::threads(), |i| {
+            let mut p = built(&flat, i, vc);
+            crate::nose_sym::apply(&mut p, &mesh.triangles);
+            Some(p)
+        });
+        let bytes: Vec<u8> = out.into_iter().flatten().flatten().flat_map(|q| q.map(|c| (c as f32).to_le_bytes())).flatten().collect();
+        std::fs::write(&args[5], bytes).unwrap();
+        eprintln!("wrote {} heads to {}", n, args[5]);
+    }
+
+    /// `sliders nosetip grade <data> <heads.bin> <out.json>`: every nose measure of each of the 57 heads of a dump that `dump.mjs` wrote
+    /// (viewer 2's own build), next to KOTOR's: the kit's proportions and outlines, the fine side profile's scores, the base's lines
+    /// from below and the side, the tip's outline gap, the hollow beside the tip, the tip's lopsidedness and the folded triangles near
+    /// the nose. Compare two of these files to see which heads a change makes worse.
+    fn grade(args: &[String], data: &Path, input: &Input) {
+        let world = crate::heads::World::load(input, crate::feature::by_key("nose").unwrap());
+        let f = world.feature;
+        let m = crate::checks::Marks::read(&data.join(f.files().marks));
+        let flat = read_f32(&args[4]);
+        let vc = world.mesh.base.len();
+        assert_eq!(flat.len(), world.heads.len() * vc * 3, "{} does not hold 57 heads of {vc} vertices", args[4]);
+        let tris = world.mesh.triangles.clone();
+        let window = f.window();
+        let against = std::env::var("GRADE_AGAINST").ok().map(|p| read_f32(&p));
+        let mean_abs = |a: &[[f64; 2]], b: &[[f64; 2]]| {
+            let g: Vec<f64> = a.iter().filter(|k| !k[1].is_nan()).filter_map(|k| b.iter().find(|o| (o[0] - k[0]).abs() < 0.01 * OUTLINE_STEP).map(|o| (o[1] - k[1]).abs())).filter(|x| !x.is_nan()).collect();
+            if g.is_empty() { f64::NAN } else { g.iter().sum::<f64>() / g.len() as f64 }
+        };
+        let out = crate::heads::parallel(world.heads.len(), crate::heads::threads(), |i| {
+            let h = &world.heads[i];
+            let full = built(&flat, i, vc);
+            let kit = f.measure(&Surface::within(&full, &tris, &h.frame, &window)).ok();
+            let outl: Vec<f64> = kit.as_ref().map_or(vec![f64::NAN; f.outlines().len()], |k| {
+                f.outlines()
+                    .iter()
+                    .enumerate()
+                    .map(|(o, def)| {
+                        if h.kotor.outlines[o].is_empty() || k.outlines[o].is_empty() {
+                            return f64::NAN;
+                        }
+                        let g = crate::feature::outline_gaps(def, &h.kotor.outlines[o], &k.outlines[o], m.marks.references[o]);
+                        (g.iter().map(|x| x * x).sum::<f64>() / def.points as f64).sqrt()
+                    })
+                    .collect()
+            });
+            let kfine = nose_profile::read(&nose_base::surface(&h.kotor_v, &h.kotor_f)).ok();
+            let fine = nose_profile::read(&nose_base::surface(&full, &tris)).ok();
+            let profile = match (&kfine, &fine) {
+                (Some(k), Some(o)) => {
+                    let (g, b) = nose_profile::gaps(k, o);
+                    Some(nose_profile::scores(&g, &b))
+                }
+                _ => None,
+            };
+            let base = match (nose_base::read(&h.kotor_v, &h.kotor_f).ok(), nose_base::read(&full, &tris).ok()) {
+                (Some(k), Some(o)) => serde_json::json!({
+                    "lower": mean_abs(&k.lower, &o.lower), "below": mean_abs(&k.below, &o.below), "above": mean_abs(&k.above, &o.above),
+                    "wing": mean_abs(&k.wing, &o.wing), "wing_low": (o.wing_low - k.wing_low).abs(), "crease_top": (o.crease_top - k.crease_top).abs(),
+                }),
+                _ => serde_json::Value::Null,
+            };
+            let ktip = read_tip(&h.kotor_v, &h.kotor_f);
+            let tip = read_tip(&full, &tris);
+            let s = kit_surface(&full, &tris);
+            let lopsided = crate::measure::measure(&s).ok().map(|me| asymmetry(&s, me.marks.tip));
+            let ks = kit_surface(&h.kotor_v, &h.kotor_f);
+            let klopsided = crate::measure::measure(&ks).ok().map(|me| asymmetry(&ks, me.marks.tip));
+            let depth_gaps = match (&ktip, &tip) {
+                (Some(k), Some(o)) => Some(k.0.radii.iter().zip(&o.0.radii).map(|(a, b)| a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f64>() / a.len() as f64).collect::<Vec<_>>()),
+                _ => None,
+            };
+            let before = world.smoother.smooth(&h.start, crate::set::SMOOTHING);
+            let near: Vec<u32> = (0..before.len() as u32).filter(|&q| window.contains(h.frame.local(before[q as usize]))).collect();
+            let checker = crate::check::Checker::new(&world.mesh, &before, &near);
+            let folds = checker.faults(&full).total();
+            // GRADE_AGAINST: the triangles that are faults in this dump and not in that one, where they lie in the head's frame (mm)
+            let new_faults: Vec<String> = against.as_ref().map_or(Vec::new(), |o| {
+                let (a, b) = (checker.marks(&full), checker.marks(&built(o, i, vc)));
+                (0..tris.len()).filter(|&k| a[k] && !b[k]).map(|k| {
+                    let c = tris[k].iter().fold([0.0; 3], |s, &q| crate::add(s, crate::scale(full[q as usize], 1.0 / 3.0)));
+                    let q = Frame::head().local(c);
+                    format!("{k}:({:.1},{:.1},{:.1})", q[0], q[1], q[2])
+                }).collect()
+            });
+            Some((h.name.clone(), serde_json::json!({
+                "proportions": kit.as_ref().map(|k| k.proportions.clone()), "kotor_proportions": h.kotor.proportions, "outlines": outl,
+                "profile": profile, "base": base, "tip_gap": match (&ktip, &tip) { (Some(k), Some(o)) => Some(gap(&k.0, &o.0)), _ => None },
+                "tip_depth_gaps": depth_gaps, "hollow": tip.as_ref().map(|t| t.1), "kotor_hollow": ktip.as_ref().map(|t| t.1),
+                "lopsided": lopsided, "kotor_lopsided": klopsided, "folds": folds, "new_faults": new_faults,
+            })))
+        });
+        let heads: serde_json::Map<String, serde_json::Value> = out.into_iter().flatten().collect();
+        let doc = serde_json::json!({
+            "proportions": f.proportions().iter().map(|p| p.key).collect::<Vec<_>>(), "outlines": f.outlines().iter().map(|o| o.key).collect::<Vec<_>>(),
+            "marks": m.marks, "heads": heads,
+        });
+        std::fs::write(&args[5], serde_json::to_string(&doc).unwrap()).unwrap();
+        eprintln!("graded {} heads into {}", doc["heads"].as_object().unwrap().len(), args[5]);
     }
 
     /// `sliders nosetip page <data> <live page.json> <solve.json> <out page.json>`: the live page with each head's values taken from
