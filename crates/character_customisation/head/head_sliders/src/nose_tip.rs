@@ -341,6 +341,8 @@ pub mod tools {
             "corners" => corners(args, data, input),
             "wingpower" => wing_power(args, data, input),
             "wingmake" => wing_make(args, data, input),
+            "wingholds" => wing_holds(args, data, input),
+            "wingdof" => wing_dof(args, data, input),
             _ => return false,
         }
         true
@@ -948,6 +950,139 @@ pub mod tools {
         set.sliders.push(s);
         std::fs::write(&args[5], serde_json::to_string(&set).unwrap()).unwrap();
         eprintln!("wrote {} with {} sliders", args[5], set.sliders.len());
+    }
+
+    /// `sliders nosetip wingholds <data> <out.json>` with `SLIDERS_SET` (a set with Upper wing width), `LIVE_SET`, `NOSE_VALUES`,
+    /// `NB_VIEWER` and `WH_VALUES` (a `wingpower` output): for every head, viewer 2's head at live's values with Upper wing width at 0,
+    /// at the value `WH_VALUES` solved for it (with every other slider at that solve's values), and at -2 and +2 with every other
+    /// slider at live's. For each it reads the kit's widest wing row (its height and width), the width at live's widest row, Wing flare,
+    /// the wing's lower edge (`nose_base`), and the tip's front point.
+    fn wing_holds(args: &[String], data: &Path, input: &Input) {
+        use crate::heads::World;
+        use crate::set::SliderSet;
+        let world = World::load(input, crate::feature::by_key("nose").unwrap());
+        let f = world.feature;
+        let set: SliderSet = serde_json::from_str(&std::fs::read_to_string(var("SLIDERS_SET")).unwrap()).unwrap();
+        let live_set: SliderSet = serde_json::from_str(&std::fs::read_to_string(var("LIVE_SET")).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(var("NOSE_VALUES")).unwrap()).unwrap();
+        let solved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(var("WH_VALUES")).unwrap()).unwrap();
+        let nose_count = v["sliders"][0]["count"].as_u64().unwrap() as usize;
+        assert_eq!(nose_count, live_set.sliders.len(), "the dump's nose has {nose_count} sliders and LIVE_SET has {}", live_set.sliders.len());
+        let j = set.sliders.iter().position(|s| s.name == "Upper wing width").expect("Upper wing width in SLIDERS_SET");
+        let viewer = read_f32(&var("NB_VIEWER"));
+        let smoothed = crate::solve::Smoothed::new(&set, &world.smoother);
+        let vc = world.mesh.base.len();
+        let tris = world.mesh.triangles.clone();
+        let window = f.window();
+        let flare_k = crate::feature::proportion_index(f, "flare");
+        let width_k = crate::feature::proportion_index(f, "width_wings");
+        let out = crate::heads::parallel(world.heads.len(), crate::heads::threads(), |i| {
+            let h = &world.heads[i];
+            let live_vals: Vec<f64> = v["values"][&h.name].as_array().unwrap()[..nose_count].iter().map(|x| x.as_f64().unwrap()).collect();
+            let start: Vec<f64> = set.sliders.iter().map(|s| live_set.sliders.iter().position(|l| l.name == s.name).map_or(0.0, |k| live_vals[k])).collect();
+            let ev = crate::solve::Evaluator::with(f, &set, &smoothed, &world.smoother, &h.start, &tris, h.frame);
+            let sh = Shown { base: built(&viewer, i, vc), zero: crate::nose_sym::held(|| ev.positions(&vec![0.0; set.sliders.len()])), triangles: tris.to_vec() };
+            let read = |vals: &[f64], old_row: Option<f64>| -> serde_json::Value {
+                let full = shown(&ev, &sh, vals);
+                let s = Surface::within(&full, &tris, &ev.frame, &window);
+                let Ok(n) = crate::measure::measure(&s) else { return serde_json::Value::Null };
+                let kit = f.measure(&s).ok();
+                let b = nose_base::read(&full, &tris).ok();
+                serde_json::json!({
+                    "row_y": n.marks.wings[0][1], "row_width": kit.as_ref().map(|k| k.proportions[width_k]),
+                    "width_at_old_row": old_row.and_then(|y| crate::measure::wing_width_at(&s, y)),
+                    "flare": kit.as_ref().map(|k| k.proportions[flare_k]), "wing_low": b.as_ref().map(|b| b.wing_low), "tip": n.marks.tip,
+                })
+            };
+            let live = read(&start, None);
+            let old = live["row_y"].as_f64();
+            let live = read(&start, old);
+            let live_full = shown(&ev, &sh, &start);
+            // how far the skin of the wings' sides at live's widest row really moves across: the largest sideways move of a vertex
+            // within 1 mm of that height and more than 5 mm from the midline (mm)
+            let push_at_old_row = |vals: &[f64]| -> Option<f64> {
+                let y = old?;
+                let full = shown(&ev, &sh, vals);
+                live_full
+                    .iter()
+                    .zip(&full)
+                    .map(|(a, b)| (ev.frame.local(*a), ev.frame.local(*b)))
+                    .filter(|(a, _)| (a[1] - y).abs() <= 1.0 && a[0].abs() > 5.0)
+                    .map(|(a, b)| (b[0] - a[0]).abs())
+                    .fold(None, |m: Option<f64>, d| Some(m.map_or(d, |m| m.max(d))))
+            };
+            let mut at = serde_json::Map::new();
+            for x in [-2.0, 2.0] {
+                let mut w = start.clone();
+                w[j] = x;
+                let mut r = read(&w, old);
+                r["push_at_old_row"] = push_at_old_row(&w).into();
+                at.insert(format!("{x}"), r);
+            }
+            let sv = solved["heads"][&h.name]["values"].as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap()).collect::<Vec<f64>>());
+            let solved_read = sv.as_ref().filter(|s| s.len() == set.sliders.len()).map(|s| {
+                let mut r = read(s, old);
+                r["push_at_old_row"] = push_at_old_row(s).into();
+                (s[j], r)
+            });
+            (h.name.clone(), serde_json::json!({"live": live, "at": at, "solved_value": solved_read.as_ref().map(|s| s.0), "solved": solved_read.map(|s| s.1)}))
+        });
+        let doc = serde_json::json!({"heads": out.into_iter().collect::<serde_json::Map<_, _>>()});
+        std::fs::write(&args[4], serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+        eprintln!("wrote {}", args[4]);
+    }
+
+    /// `sliders nosetip wingdof <data> <out.json>` with `SLIDERS_SET`, `LIVE_SET`, `NOSE_VALUES`, `NB_VIEWER` and `NT_HEADS`: for each
+    /// head, the wings slice's outline of viewer 2's head at live's values, of KOTOR's head, and with each nose slider in turn moved by a
+    /// fifth of its range (down when that would pass its high end), for counting what the sliders can change in that outline.
+    fn wing_dof(args: &[String], _data: &Path, input: &Input) {
+        use crate::heads::World;
+        use crate::nose_slices::{level_index, read_levels};
+        use crate::set::SliderSet;
+        let world = World::load(input, crate::feature::by_key("nose").unwrap());
+        let f = world.feature;
+        let set: SliderSet = serde_json::from_str(&std::fs::read_to_string(var("SLIDERS_SET")).unwrap()).unwrap();
+        let live_set: SliderSet = serde_json::from_str(&std::fs::read_to_string(var("LIVE_SET")).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(var("NOSE_VALUES")).unwrap()).unwrap();
+        let nose_count = v["sliders"][0]["count"].as_u64().unwrap() as usize;
+        assert_eq!(nose_count, live_set.sliders.len(), "the dump's nose has {nose_count} sliders and LIVE_SET has {}", live_set.sliders.len());
+        let only: Vec<String> = var("NT_HEADS").split(',').map(String::from).collect();
+        let viewer = read_f32(&var("NB_VIEWER"));
+        let smoothed = crate::solve::Smoothed::new(&set, &world.smoother);
+        let vc = world.mesh.base.len();
+        let tris = world.mesh.triangles.clone();
+        let window = f.window();
+        let wi = level_index("wings");
+        let out = crate::heads::parallel(world.heads.len(), crate::heads::threads(), |i| {
+            let h = &world.heads[i];
+            if !only.contains(&h.name) {
+                return None;
+            }
+            let live_vals: Vec<f64> = v["values"][&h.name].as_array().unwrap()[..nose_count].iter().map(|x| x.as_f64().unwrap()).collect();
+            let start: Vec<f64> = set.sliders.iter().map(|s| live_set.sliders.iter().position(|l| l.name == s.name).map_or(0.0, |k| live_vals[k])).collect();
+            let ev = crate::solve::Evaluator::with(f, &set, &smoothed, &world.smoother, &h.start, &tris, h.frame);
+            let sh = Shown { base: built(&viewer, i, vc), zero: crate::nose_sym::held(|| ev.positions(&vec![0.0; set.sliders.len()])), triangles: tris.to_vec() };
+            let outline = |vals: &[f64]| {
+                let full = shown(&ev, &sh, vals);
+                read_levels(&Surface::within(&full, &tris, &ev.frame, &window)).and_then(|l| l[wi].as_ref().map(|s| s.outline()))
+            };
+            let moved: Vec<serde_json::Value> = set
+                .sliders
+                .iter()
+                .enumerate()
+                .map(|(j, s)| {
+                    let step = 0.2 * (s.high - s.low);
+                    let mut w = start.clone();
+                    w[j] = if w[j] + step <= s.high { w[j] + step } else { w[j] - step };
+                    serde_json::json!({"slider": s.name, "by": w[j] - start[j], "outline": outline(&w)})
+                })
+                .collect();
+            let k = read_levels(&Surface::within(&h.kotor_v, &h.kotor_f, &h.frame, &window)).and_then(|l| l[wi].as_ref().map(|s| s.outline()));
+            Some((h.name.clone(), serde_json::json!({"live": outline(&start), "kotor": k, "moved": moved})))
+        });
+        let doc = serde_json::json!({"heads": out.into_iter().flatten().collect::<serde_json::Map<_, _>>()});
+        std::fs::write(&args[4], serde_json::to_string(&doc).unwrap()).unwrap();
+        eprintln!("wrote {}", args[4]);
     }
 
     /// `sliders nosetip wingpower <data> <out.json>`: whether the nose sliders can reach KOTOR's wings slice (`nose_slices`, the tip's

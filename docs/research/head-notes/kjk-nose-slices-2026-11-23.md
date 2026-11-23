@@ -343,3 +343,117 @@ The stack `hq/parallel/noseslices` on port 8785 is now a full stack of its own. 
 ### How to undo it
 
 Nothing live changed. Upper wing width lives only in the stack's `sliders_wing.json`. Deleting that file and `page_wing.json` removes it, and reverting commit 46f114b5 removes the code.
+
+## Round 5: shape against size, the wing's corners, and what blocks Upper wing width (2026-11-23)
+
+David's words: "aren't we missing a couple curve? our curve has one control, kotor seems to have 3. Again, the goal isn't just how far are we in area, it's in SHAPE." The HQ also asked whether the cost that blocks Upper wing width is real or an artefact of the measure. Nothing was built, folded or changed in the live sliders.
+
+### What is still broken, first
+
+- **No slider sets the corner where the tip turns into the wing.** KOTOR's corner is sharper than ours and sits further out. Our sliders can reach that shape, but only in mixes that also move the nose's other views.
+- **Upper wing width does not hold the widest row or Wing flare by its own shape.** It holds them only on the base head's layout. See the second part below.
+- **Six measures cross from pass to fail in Upper wing width's free solve, on five heads.** The heads and measures are listed below.
+- **The shape-only score is in Python** (`shape.py`). It has to be ported to Rust before anything is fitted to it (decision 53).
+
+### Shape against size
+
+`shape.py` gives a shape-only gap. Our outline is scaled about its front point to the size of KOTOR's outline before the two are compared. Size is the area between the outline and the slice's depth line. Three guards stop the scaling from cheating. The scale is held between 0.75 and 1.33. Both outlines are compared only down to the shallower of their two depths. The scale itself is reported apart.
+
+The shape-only score passes check 1 at every height: a head's two sides against two different heads, at ratios of 5.0 to 7.6.
+
+Medians over the 57 heads, live:
+
+| Slice | Gap (mm) | Shape-only gap (mm) | Scale (ours to KOTOR's) |
+|---|---|---|---|
+| Root | 0.40 | 0.34 | 1.02 |
+| Upper bridge | 0.29 | 0.28 | 1.01 |
+| Middle of the bridge | 0.38 | 0.33 | 0.93 |
+| Lower bridge | 0.64 | 0.51 | 0.91 |
+| Tip | 0.43 | 0.40 | 1.00 |
+| Below the tip | 0.63 | 0.56 | 0.97 |
+| Wings | 0.49 | 0.45 | 1.00 |
+| Base, not proven | 1.25 | 1.15 | 0.85 (19 heads at a bound) |
+
+**Our wings are the wrong shape, not a right shape on a wider nose.** At the wings, taking size out changes the gap from 0.49 to only 0.45 mm. On the worst heads, ours is only 3 to 8% larger (scale 0.92 to 0.97), and the shape gap stays at 0.63 to 0.98 mm. Upper wing width changes the shape, not only the size: Kenobi's shape gap goes from 0.67 to 0.30 mm, and the Sith apprentice's from 0.72 to 0.41 mm.
+
+**The lower bridge is partly size.** Ours is about 10% larger across (scale 0.91), and a shape gap of 0.51 mm remains.
+
+### The wing's breaks at the tip's height
+
+`breaks.py` resamples each half of the outline every 0.25 mm. It reads the turn over 0.75 mm on each side of each point, and calls a peak turn of more than 20 degrees a break. A break is called real if it falls in the same place across many heads, and faceting if it wanders. That is the test the eyelid's fold line was settled by. Read on KOTOR's 45 game heads:
+
+- **One real convex corner per side.** It falls 30% to 50% of the way from the front to the slice's depth, on 42 of the 45 heads (21 heads in each of the two tenths). This is where the tip's front turns into the wing's side. Its median turn is 26 degrees.
+- **A concave shoulder further out, on about a third of the heads.** With the threshold lowered to 12 degrees, it falls 70% to 90% of the way out on 13 heads. This is where the wing steps out to the cheek, as on Jolee. At 20 degrees, no tenth has it on more than 5 heads.
+- **Nothing else holds a place across the heads.** The median is one break per side at 20 degrees.
+
+So KOTOR's wing at this slice has one sharp corner on nearly every head and a shoulder on some, not three breaks.
+
+Ours, live:
+- Its bends are softer, a median of 17 degrees against 26.
+- They sit nearer the front, mostly 20% to 30% of the way out.
+- At 20 degrees, half of our sides (45 of 90) have no break at all.
+- The concave shoulder appears on no more than 3 heads in any tenth.
+
+### What our curve can express
+
+`sliders nosetip wingdof` nudges each nose slider in turn by a fifth of its range on viewer 2's head, on the 45 game heads, and reads the wings slice. `dof.py` reads each outline as 24 radii per side, measured from the mirror line at the slice's depth. It then counts the independent changes and fits KOTOR's outline with a linear mix.
+
+- 19 sliders move this slice. They make a median of 4 independent changes per head, with a range of 2 to 6, counting a change when its strength is at least 10% of the strongest.
+- The median radius gap to KOTOR is 0.67 mm live.
+- The best mix of every slider, kept within each slider's range, brings it to 0.20 mm. The live sliders alone, without Upper wing width, bring it to 0.22 mm.
+- The strong changes alone bring it to 0.31 mm.
+
+**So the curve can already express KOTOR's wing at this slice.** Expressive power is not what is missing. What blocks a fit is that every mix which matches this slice also moves the nose's other views: the profile, the width at the widest row, the base. That is what the round 3 search found.
+
+**What is missing.** No slider sets the corner where the tip turns into the wing, its place and its sharpness, while holding the rest of the nose. A player would read the candidates as follows:
+- **Tip corner.** How sharply the front of the tip turns into the sides of the wings, seen from below. A high value gives KOTOR's crisp corner. A low value gives our soft, rounded one.
+- **Tip corner place.** How far out from the middle that corner sits.
+- **Wing shoulder.** Whether the wing steps out to the cheek in a shoulder, as on Jolee, or runs smoothly into it. About a third of KOTOR's heads have one.
+
+This is a recommendation, not a build. Upper wing width already covers the deep part of the wing, 8 to 14 mm behind the front.
+
+### Is Upper wing width blocked by a real cost or a measurement artefact?
+
+The kit finds the widest row by searching for it. It reads the steepest sides every 0.5 mm, from 1.5 mm above the base to 4 mm above the tip, and averages each row over the five rows around it. So the artefact the HQ suspected can happen. It does happen, but most of the cost is real.
+
+`sliders nosetip wingholds` builds viewer 2's head at live values and with Upper wing width moved. The new helper `measure::wing_width_at` reads the width at a fixed row the way the kit reads its rows. The tool also reports the largest sideways move of the skin within 1 mm of the old widest row. The seven heads that pay on the width at the widest row, at their solved values:
+
+| Head | Value | Widest row, live then solved (mm below the eye line) | Kit width (mm) | Width read at the old row (mm) | Largest skin move at the old row, one side (mm) |
+|---|---|---|---|---|---|
+| pfha06 | +0.98 | 45.50 then 39.00 | 33.50 then 35.55 | 33.50 then 33.90 | 0.55 |
+| pmha04 | -1.36 | 36.00 then 38.00 | 33.80 then 31.75 | 33.80 then 23.80 | 1.22 |
+| Kenobi (mod) | -2.97 | 37.00 then 40.00 | 33.90 then 32.25 | 33.90 then 30.90 | 1.93 |
+| the Handmaiden | -1.68 | 39.75 then 39.75 | 32.60 then 31.60 | 32.60 then 31.60 | 0.94 |
+| pmha06 | +0.96 | 36.25 then 36.25 | 38.15 then 39.10 | 38.15 then 39.10 | 0.86 |
+| Dorak | +0.91 | 40.25 then 38.75 | 37.05 then 37.90 | 37.05 then 37.55 | 0.47 |
+| Sith apprentice | -1.92 | 37.75 then 38.75 | 35.15 then 34.10 | 35.15 then 33.65 | 0.99 |
+
+- **The skin at the old widest row really moves**, by 0.47 to 1.93 mm per side on these seven heads. On all 57 heads at a value of -2, it moves a median of 1.35 mm, and only 2 heads move less than 0.1 mm. The reason is that the slider's hold sits at the base head's widest row, 4.3 mm below the tip. On most heads the kit's widest row lies higher, inside the push.
+- **The widest row also moves.** At -2 it shifts 1 mm or more on 34 of 57 heads, and on pfha06 by 6.5 mm. pfha06's kit width rises 2.05 mm mostly because of that shift, while the width at its old row rises only 0.40 mm.
+- **On pmha04, part of the reading is an artefact.** Its old-row width drops 10 mm while its skin moves at most 1.22 mm per side. At -2, HP pfha01 reads 19.4 mm less, and the push can change the width by at most 4 mm. The steepest-sides reading jumps to another edge on such heads.
+
+Whether each of the four holds lives in the slider's own shape, read on all 57 heads with Upper wing width at -2 and at +2 and every other slider at live:
+- **The tip's front point is held by the shape.** It moves at most 0.008 mm in depth and 0.012 mm in height.
+- **The wing's lower edge is held by the shape.** It moves a median of 0.02 to 0.05 mm, and at most 0.51 mm.
+- **The widest row is not held by the shape on most heads**, as shown above.
+- **Wing flare is not held, and cannot be.** The kit reads flare as the width at the widest row minus the mean width of the rows above it, up to 4 mm above the tip. Those rows are the ones the slider moves. At -2, flare changes by a median of 1.04 mm and by up to 6.26 mm. Round 3's specification promised a hold that the definition of flare rules out.
+
+The measures that paid a quarter of a mark or more in the free solve, with whether each passed its mark before and after:
+- Kenobi: the width at the widest row 0.10 then 1.75 (mark 3.20), the tip's width 0.79 then 2.03 (mark 3.18) and flare 0.27 then 1.23 (mark 3.04). All three still pass.
+- Dorak: the width at the widest row, 0.20 then 1.05. It still passes.
+- Terena Adare: the tip's projection 0.11 then 0.87 (mark 1.97), still passing. The base from below goes from 2.58 to 2.90 (mark 1.13), and it already failed.
+- the Handmaiden: the width at the widest row, 0.05 then 1.05. It still passes.
+- **pfha05: the tip's projection goes from 1.48 to 2.03 (mark 1.97) and now fails.**
+- pfha06: the width at the widest row 0.10 then 2.15 and the tip's width 0.42 then 1.39 still pass. **The base outline goes from 0.89 to 1.33 (mark 1.08) and now fails.**
+- **pmha04: the width at the widest row goes from 1.40 to 3.45 and now fails**, partly because of the reading's jump. **Its projection goes from 1.90 to 2.71 and now fails.**
+- **pmha06: the width at the widest row goes from 2.80 to 3.75 and now fails.** Its base from below goes from 2.64 to 2.99, and it already failed.
+- **pmhc01: the tip's projection goes from 1.80 to 2.32 and now fails.**
+- Sith apprentice: the width at the widest row, 0.10 then 0.95. It still passes.
+
+So 6 measures cross from pass to fail on 5 heads. The tip's projection crosses on pfha05, pmha04 and pmhc01. The width at the widest row crosses on pmha04 and pmha06. The base outline crosses on pfha06.
+
+### Tools added
+
+- `measure::wing_width_at`, a public helper in the shared kit file.
+- `sliders nosetip wingholds` and `sliders nosetip wingdof`.
+- `shape.py`, `breaks.py` and `dof.py`, beside the other scripts.
