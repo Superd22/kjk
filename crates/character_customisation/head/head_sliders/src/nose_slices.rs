@@ -227,6 +227,46 @@ pub fn lopsided(a: &Slice) -> f64 {
     curve_gap(&a.half(0), &a.half(1))
 }
 
+/// Every level's slice of a surface, at the heights its own tip and base set, or None when the nose's landmarks cannot be read.
+pub fn read_levels(s: &Surface) -> Option<Vec<Option<Slice>>> {
+    let m = crate::measure::measure(s).ok()?;
+    let (tip_y, base_y) = (m.marks.tip[1], m.marks.base[1]);
+    Some(levels().iter().map(|l| read(s, height(l.t, tip_y, base_y), l)).collect())
+}
+
+/// The index of a level by its key.
+pub fn level_index(key: &str) -> usize {
+    levels().iter().position(|l| l.key == key).unwrap_or_else(|| panic!("no slice level {key}"))
+}
+
+/// A line resampled to `n` points evenly along its length.
+pub fn resampled(line: &[[f64; 2]], n: usize) -> Vec<[f64; 2]> {
+    if line.len() < 2 {
+        return Vec::new();
+    }
+    let mut acc = vec![0.0];
+    for w in line.windows(2) {
+        acc.push(acc.last().unwrap() + ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt());
+    }
+    let total = *acc.last().unwrap();
+    let mut j = 0;
+    (0..n)
+        .map(|i| {
+            let d = total * i as f64 / (n - 1) as f64;
+            while j + 2 < acc.len() && acc[j + 1] < d {
+                j += 1;
+            }
+            let t = if acc[j + 1] > acc[j] { ((d - acc[j]) / (acc[j + 1] - acc[j])).clamp(0.0, 1.0) } else { 0.0 };
+            [line[j][0] + t * (line[j + 1][0] - line[j][0]), line[j][1] + t * (line[j + 1][1] - line[j][1])]
+        })
+        .collect()
+}
+
+/// The distance from a point to a line (mm).
+pub fn to_line(p: [f64; 2], line: &[[f64; 2]]) -> f64 {
+    line.windows(2).map(|q| to_segment(p, q[0], q[1])).fold(f64::INFINITY, f64::min)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tools {
     use super::*;

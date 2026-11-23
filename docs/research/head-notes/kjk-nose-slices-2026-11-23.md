@@ -187,3 +187,38 @@ The sheets are in `~/.claude/tools/likeness-fit/hq/parallel/noseslices/served/sl
 ### Scripts added
 
 `wings.py` ranks the heads on one slice and gives the per-side numbers. `shoot.mjs` renders viewer 2 headless and now writes, for a shot with `project`, where given points of the head fall on the picture. `slice_sheet.py` draws the rendered sheets.
+
+## Round 3: can the existing sliders reach KOTOR's wings? (2026-11-23)
+
+David has seen the sheets, and the wide wings are the fault he wants gone. Before anybody builds a slider, the HQ asked whether the live sliders can reach KOTOR's wings slice. This is a power test only. Nothing was folded, no live slider changed and the set was not re-solved.
+
+### What is still broken, first
+
+- **No existing slider reaches the wings without breaking another measure.** On the heads with wide wings, the gap can be closed about halfway at best. Even then, Wing flare, the width at the wings' widest row and the wing's lower edge get worse.
+- **The search ran on 8 heads, not 57.** No result here may be read as a scorecard.
+- **The slice still has no pass mark.** The search used KOTOR's own left-to-right wobble at the wings slice, 0.19 mm, to weigh its rows, and nothing more.
+
+### The answer
+
+The existing sliders cannot reach KOTOR's wings without wrecking other measures, so a control is missing. In the brief's terms, this is the second case on its way to the third.
+- With the wing rows alone, the sliders reach the wings on 5 of 8 heads (0.12 to 0.25 mm). They do it only by wrecking the nose. Kenobi's Wing width goes from +2.9 to -7.9, which takes the width at the widest row 8.7 mm from KOTOR's. Zez-Kai Ell's tip turns to -18 degrees. The side profile, the tip's projection, the nose's length and the base's lines all get worse by 1 to 30 marks.
+- With every measure of the nose solve and the wing rows, with no hold to live, the wings close about halfway on 4 heads: Bao-Dur from 0.96 to 0.44 mm, Jolee from 0.77 to 0.35, the Sith apprentice from 0.92 to 0.41, and Kenobi from 0.86 to 0.46. The price is Wing flare raised to between +1.4 and +2.6, which is up to 1.45 marks worse on flare (4 heads), up to 0.97 marks on the width at the widest row (3 heads), and up to 1.46 marks on the wing's lower edge (3 heads). Zez-Kai Ell moves little (0.69 to 0.64 mm), and pfha05 keeps live, because every share of its move turned triangles.
+- With every measure held to live, as decision 72 asks, the wings barely move: 0.96 to 0.91 mm on Bao-Dur, 0.86 to 0.86 mm on Kenobi.
+
+**The missing control.** Our wings are close to KOTOR's at their widest row, which the kit's Wing width reads, but they are too full higher up, at the tip's height. On four heads, our tip-height slice looks most like KOTOR's slice 2.4 to 4.3 mm lower: the Sith apprentice, the Handmaiden, pfha05 and pmha06. So our wings reach too far up toward the tip. On Kenobi and Jolee, no height of KOTOR's matches well, so the shape of the wing's upper part is wrong as well. A control would have to move the skin of the upper half of the wing, between the tip's height and the widest row, in and out across the face. It would have to hold the widest row, Wing flare, the wing's lower edge and the tip's front. It would push the skin across, not slide it along the surface, so that it does not undo decision 79's symmetry.
+
+### pmha06 needs the pass, not a control
+
+pmha06's wings are lopsided, not wide. The symmetry pass alone takes its wing gap from 0.79 to 0.28 mm with no search, and its sides from +1.1 and -1.6 mm to +0.6 and +0.6 mm. A search with the pass on then reaches 0.11 to 0.25 mm.
+
+### The lower bridge is a separate fault
+
+Over the 57 heads, how much wider our lower bridge is than KOTOR's and how much wider our wings are have a correlation of 0.07, and their gaps 0.07. Only pfha05 and Kenobi are in both top tens. In the searches, moving the wings left the lower bridge where it was, for example Kenobi's 1.67 to 1.53 mm. So it is two faults, not one zone too broad.
+
+### The fold guard
+
+Each head kept the largest share of its move (1, 0.75, 0.5, 0.25 or 0) that turns no more triangles near the nose than the search's own head at live's values. The search's own head is the baseline because a rebuild of viewer 2's head differs from the dump by hundredths of a millimetre, which turns a few triangles either way. Against the dump itself, 6 of 8 heads failed even with no move. The guard kept the full move on 6 of 8 heads in the free search, a quarter on Zez-Kai Ell and none on pfha05.
+
+### How to run it
+
+`sliders nosetip wingpower <data> <out.json>`, with `SLIDERS_SET` the live nose set, `NOSE_VALUES` the live dump's .json, `NB_VIEWER` a dump with the nose at zero built without the pass (`dump.mjs nose0.bin jaw,brow,cheeks,eyes,lips,skull` with `MODULE=curve_nopass`), `LIVE_DUMP` the live dump (`pass.bin` with `NOSE_SYM=1`), `NT_HEADS`, and `WP_MODE` set to `wings`, `free` or `all`. The free sliders are the tip, wings and base groups. A search of 8 heads takes 1 to 15 seconds. `vert.py` compares our tip-height slice with KOTOR's at other heights, read with `NOSE_SLICES_TRY`.

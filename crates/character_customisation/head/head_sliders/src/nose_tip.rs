@@ -287,6 +287,7 @@ pub mod tools {
             "grade" => grade(args, data, input),
             "passtest" => passtest(args, data, input),
             "corners" => corners(args, data, input),
+            "wingpower" => wing_power(args, data, input),
             _ => return false,
         }
         true
@@ -541,10 +542,40 @@ pub mod tools {
         allow: f64,
         /// With `LIVE_DUMP`: live's value of each measure of `measure_names` and their marks, which the solve keeps from reading worse.
         live: Option<(&'a [f64], &'a [(String, f64)])>,
+        /// For the wing power test: KOTOR's wings slice, and whether the wing rows are the only rows.
+        wings: Option<(&'a crate::nose_slices::Slice, bool)>,
+    }
+
+    /// The wings slice's rows: on each side, 40 points along our outline and 40 along KOTOR's, each one's distance to the other
+    /// outline, scaled so that the rows cost as much as one row at `WING_MARK` when the mean distance is `WING_MARK`.
+    const WING_MARK: f64 = 0.19;
+    const WING_POINTS: usize = 40;
+
+    fn wing_rows(k: &crate::nose_slices::Slice, full: &[V3], tris: &[[u32; 3]], frame: &Frame, out: &mut Vec<f64>) {
+        use crate::nose_slices::{level_index, read_levels, resampled, to_line};
+        let nose = crate::feature::by_key("nose").unwrap();
+        let ours = read_levels(&Surface::within(full, tris, frame, &nose.window())).and_then(|l| l[level_index("wings")].clone());
+        let w = 1.0 / (WING_MARK * ((4 * WING_POINTS) as f64).sqrt());
+        for side in 0..2 {
+            let kh = resampled(&k.half(side), WING_POINTS);
+            let oh = ours.as_ref().map(|o| resampled(&o.half(side), WING_POINTS)).unwrap_or_default();
+            if oh.len() < 2 || kh.len() < 2 {
+                out.extend(std::iter::repeat_n(5.0 * w, 2 * WING_POINTS));
+                continue;
+            }
+            out.extend(oh.iter().map(|p| to_line(*p, &kh) * w));
+            out.extend(kh.iter().map(|p| to_line(*p, &oh) * w));
+        }
     }
 
     fn rows(ev: &crate::solve::Evaluator, sh: &Shown, tris: &[[u32; 3]], t: &Target, marks: &crate::feature::Scale, v: &[f64], spread: &[f64]) -> Option<Vec<f64>> {
         let full = shown(ev, sh, v);
+        if let Some((k, true)) = t.wings {
+            let mut r = Vec::new();
+            wing_rows(k, &full, tris, &ev.frame, &mut r);
+            r.extend(v.iter().zip(spread).map(|(x, s)| PRIOR.sqrt() * x / s));
+            return Some(r);
+        }
         let s = nose_base::surface(&full, tris);
         let kit = ev.feature.measure(&Surface::within(&full, tris, &ev.frame, &ev.feature.window())).ok()?;
         let fine = nose_profile::read(&s).ok()?;
@@ -556,6 +587,9 @@ pub mod tools {
         r.extend(g.iter().map(|x| x * k));
         base_rows(t.base, &b, &mut r);
         tip_rows(t.tip, &o, hollow, t.allow, &mut r);
+        if let Some((k, false)) = t.wings {
+            wing_rows(k, &full, tris, &ev.frame, &mut r);
+        }
         if let Some((live, names)) = t.live {
             let now = measure_values(ev.feature, marks, t, Some(&kit), Some(&fine), Some(&b), Some(&o));
             for ((x, l), (_, mark)) in now.iter().zip(live).zip(names) {
@@ -714,7 +748,7 @@ pub mod tools {
                 eprintln!("{:22} shown against viewer 2: median {:.4} mm, 95% {:.4} mm, largest {:.4} mm at ({:.1}, {:.1}, {:.1}), largest in the pass's reach {:.4} mm", h.name, d[d.len() / 2].0, d[d.len() * 95 / 100].0, worst.0, at[0], at[1], at[2], in_pass);
                 return None;
             }
-            let t0 = Target { kit: &h.kotor, fine: &kfine, base: &kbase, tip: &ktip, allow, live: None };
+            let t0 = Target { kit: &h.kotor, fine: &kfine, base: &kbase, tip: &ktip, allow, live: None, wings: None };
             let live_m: Option<Vec<f64>> = real_live.as_ref().map(|lf| measured_on(f, &m.marks, &t0, lf, &tris, &ev.frame, &window));
             let target = Target { live: live_m.as_deref().map(|l| (l, names.as_slice())), ..t0 };
             let mut starts = vec![start.clone()];
@@ -833,6 +867,143 @@ pub mod tools {
         let doc = serde_json::json!({"sliders": set.sliders.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), "base_hollow": base_hollow, "heads": heads});
         std::fs::write(&args[4], serde_json::to_string_pretty(&doc).unwrap()).unwrap();
         eprintln!("solved in {:.1?}; wrote {}", t0.elapsed(), args[4]);
+    }
+
+    /// `sliders nosetip wingpower <data> <out.json>`: whether the nose sliders can reach KOTOR's wings slice (`nose_slices`, the tip's
+    /// height read 14 mm deep). Takes `SLIDERS_SET`, `NOSE_VALUES`, `NB_VIEWER` and `LIVE_DUMP` as `solve` does (`LIVE_DUMP` is the
+    /// live head as shown, with the pass when `NOSE_SYM=1`), `NT_HEADS`, `NT_FREE`, and `WP_MODE`: `wings` searches on the wing rows
+    /// alone, `all` on every row of `solve` plus the wing rows, held to live measure by measure, and `free` on the same rows with no
+    /// hold. Each head keeps the largest share of
+    /// its move (1, 0.75, 0.5, 0.25, 0) whose head turns no more triangles near the nose than live's. Reported per head: the values,
+    /// the wing gap, the folds, every measure of `measure_names` worse than live by more than 2% of its mark, and every slice's gap.
+    fn wing_power(args: &[String], data: &Path, input: &Input) {
+        use crate::heads::World;
+        use crate::nose_slices::{level_index, levels, read_levels, shape_gap};
+        use crate::set::{SMOOTHING, SliderSet};
+        let world = World::load(input, crate::feature::by_key("nose").unwrap());
+        let f = world.feature;
+        let set: SliderSet = serde_json::from_str(&std::fs::read_to_string(var("SLIDERS_SET")).unwrap()).unwrap();
+        let m = crate::checks::Marks::read(&data.join(f.files().marks));
+        let spread: Vec<f64> = set
+            .sliders
+            .iter()
+            .map(|s| if s.measure.is_empty() { 0.25 * (s.high - s.low) } else { m.spread_p[crate::feature::proportion_index(f, &s.measure)] })
+            .collect();
+        let bounds: Vec<[f64; 2]> = set.sliders.iter().map(|s| [s.low, s.high]).collect();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(var("NOSE_VALUES")).unwrap()).unwrap();
+        let nose_count = v["sliders"][0]["count"].as_u64().expect("the dump's slider counts") as usize;
+        assert_eq!(v["sliders"][0]["key"], "nose", "the dump's first feature is not the nose");
+        assert_eq!(nose_count, set.sliders.len(), "the dump's nose has {nose_count} sliders and SLIDERS_SET has {}", set.sliders.len());
+        // `free`: every row and the wing rows, with no hold to live, to show the trade the sliders make
+        let (wings_only, hold) = match std::env::var("WP_MODE").as_deref() {
+            Ok("wings") => (true, false),
+            Ok("all") => (false, true),
+            Ok("free") => (false, false),
+            other => panic!("WP_MODE must be wings, all or free, not {other:?}"),
+        };
+        let only: Option<Vec<String>> = std::env::var("NT_HEADS").ok().map(|s| s.split(',').map(String::from).collect());
+        let free_names: Option<Vec<String>> = std::env::var("NT_FREE").ok().map(|s| s.split(',').map(String::from).collect());
+        let free: Vec<bool> = set.sliders.iter().map(|s| free_names.as_ref().map_or(LOWER_GROUPS.contains(&s.group.as_str()), |n| n.contains(&s.name))).collect();
+        let viewer = read_f32(&var("NB_VIEWER"));
+        let live_dump = read_f32(&var("LIVE_DUMP"));
+        let smoothed = crate::solve::Smoothed::new(&set, &world.smoother);
+        let window = f.window();
+        let vc = world.mesh.base.len();
+        assert_eq!(viewer.len(), world.heads.len() * vc * 3, "NB_VIEWER does not hold 57 heads of {vc} vertices");
+        assert_eq!(live_dump.len(), world.heads.len() * vc * 3, "LIVE_DUMP does not hold 57 heads of {vc} vertices");
+        let tris = world.mesh.triangles.clone();
+        let names = measure_names(f, &m.marks);
+        let wi = level_index("wings");
+        let t0 = std::time::Instant::now();
+        let out = crate::heads::parallel(world.heads.len(), crate::heads::threads(), |i| {
+            let h = &world.heads[i];
+            if only.as_ref().is_some_and(|o| !o.contains(&h.name)) {
+                return None;
+            }
+            let kv = &h.kotor_v;
+            let kfine = nose_profile::read(&nose_base::surface(kv, &h.kotor_f)).ok()?;
+            let kbase = nose_base::read(kv, &h.kotor_f).ok()?;
+            let (ktip, _) = read_tip(kv, &h.kotor_f)?;
+            let kslices = read_levels(&Surface::within(kv, &h.kotor_f, &h.frame, &window))?;
+            let kwing = kslices[wi].clone()?;
+            let start: Vec<f64> = v["values"][&h.name].as_array().unwrap()[..nose_count].iter().map(|x| x.as_f64().unwrap()).collect();
+            let ev = crate::solve::Evaluator::with(f, &set, &smoothed, &world.smoother, &h.start, &tris, h.frame);
+            let sh = Shown { base: built(&viewer, i, vc), zero: crate::nose_sym::held(|| ev.positions(&vec![0.0; set.sliders.len()])), triangles: tris.to_vec() };
+            let live_full = built(&live_dump, i, vc);
+            let t0 = Target { kit: &h.kotor, fine: &kfine, base: &kbase, tip: &ktip, allow: f64::INFINITY, live: None, wings: Some((&kwing, wings_only)) };
+            let live_m = measured_on(f, &m.marks, &t0, &live_full, &tris, &ev.frame, &window);
+            let target = Target { live: if hold { Some((&live_m, names.as_slice())) } else { None }, ..t0 };
+            let fit = descend(&ev, &sh, &tris, &target, &m.marks, &spread, &start, &bounds, &free);
+            let before = world.smoother.smooth(&h.start, SMOOTHING);
+            let near: Vec<u32> = (0..before.len() as u32).filter(|&q| window.contains(h.frame.local(before[q as usize]))).collect();
+            let checker = crate::check::Checker::new(&world.mesh, &before, &near);
+            // the guard compares the search's own head at live's values with its moved heads, since a rebuild of viewer 2's head
+            // differs from the dump by hundredths of a millimetre, which turns a few triangles either way
+            let dump_folds = checker.faults(&live_full).total();
+            let lfolds = checker.faults(&shown(&ev, &sh, &start)).total();
+            let slice_gaps = |full: &[V3]| -> Vec<f64> {
+                let ours = read_levels(&Surface::within(full, &tris, &ev.frame, &window));
+                (0..levels().len())
+                    .map(|l| match (&kslices[l], ours.as_ref().and_then(|o| o[l].as_ref())) {
+                        (Some(k), Some(o)) => shape_gap(o, k),
+                        _ => f64::NAN,
+                    })
+                    .collect()
+            };
+            let live_slices = slice_gaps(&live_full);
+            let mut tried = Vec::new();
+            let mut kept = None;
+            for share in [1.0, 0.75, 0.5, 0.25, 0.0] {
+                let vals: Vec<f64> = start.iter().zip(&fit.values).map(|(a, b)| a + share * (b - a)).collect();
+                let full = shown(&ev, &sh, &vals);
+                let folds = checker.faults(&full).total();
+                let sl = slice_gaps(&full);
+                tried.push(serde_json::json!({"share": share, "folds": folds, "wing_gap": sl[wi]}));
+                if folds <= lfolds && kept.is_none() {
+                    kept = Some((share, vals, full, sl));
+                }
+            }
+            let Some((share, vals, full, sl)) = kept else {
+                eprintln!("{:22} no share of the move, not even 0, keeps the folds at live's {lfolds}; the shown head at live's values differs from viewer 2's", h.name);
+                return Some((h.name.clone(), serde_json::json!({"error": "no share passes the fold guard", "tried": tried})));
+            };
+            let now = measured_on(f, &m.marks, &t0, &full, &tris, &ev.frame, &window);
+            let worse: Vec<serde_json::Value> = now
+                .iter()
+                .zip(&live_m)
+                .zip(&names)
+                .filter(|((x, l), (_, mark))| !l.is_nan() && (x.is_nan() || **x > **l + 0.02 * mark))
+                .map(|((x, l), (n, mark))| serde_json::json!({"measure": n, "live": l, "now": x, "share_of_mark": (x - l) / mark}))
+                .collect();
+            let moved: serde_json::Map<String, serde_json::Value> = set
+                .sliders
+                .iter()
+                .enumerate()
+                .filter(|(j, _)| (vals[*j] - start[*j]).abs() > 1e-6)
+                .map(|(j, s)| (s.name.clone(), serde_json::json!([start[j], vals[j], s.low, s.high])))
+                .collect();
+            eprintln!(
+                "{:22} wings {:.2} -> {:.2} (full move {:.2}), share {share:.2}, folds {lfolds} -> {}, {} measures worse than live",
+                h.name,
+                live_slices[wi],
+                sl[wi],
+                tried[0]["wing_gap"].as_f64().unwrap_or(f64::NAN),
+                checker.faults(&full).total(),
+                worse.len()
+            );
+            Some((h.name.clone(), serde_json::json!({
+                "share": share, "dump_folds": dump_folds, "live_values": start, "values": vals, "solved": fit.values, "moved": moved, "live_folds": lfolds,
+                "tried": tried, "worse": worse, "live_slices": live_slices, "slices": sl,
+            })))
+        });
+        let heads: serde_json::Map<String, serde_json::Value> = out.into_iter().flatten().collect();
+        let doc = serde_json::json!({
+            "mode": std::env::var("WP_MODE").unwrap(), "pass": crate::nose_sym::on(), "sliders": set.sliders.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
+            "free": set.sliders.iter().zip(&free).filter(|(_, f)| **f).map(|(s, _)| s.name.clone()).collect::<Vec<_>>(),
+            "levels": levels().iter().map(|l| l.key).collect::<Vec<_>>(), "heads": heads,
+        });
+        std::fs::write(&args[4], serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+        eprintln!("searched in {:.1?}; wrote {}", t0.elapsed(), args[4]);
     }
 
     /// `sliders nosetip ends <data>` with `SLIDERS_SET` and `NT_SOLVE` (a solve's output): the folded triangles near the nose on all 57

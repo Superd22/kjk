@@ -89,4 +89,5 @@ def main():
     json.dump(found, open(sys.argv[3], "w"), indent=1)
 
 
-main()
+if __name__ == "__main__":
+    main()
