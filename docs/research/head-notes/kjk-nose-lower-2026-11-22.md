@@ -227,3 +227,105 @@ What could change under it:
 
 - A copy of the nose viewer stack, at `~/.claude/tools/likeness-fit/hq/parallel/nosetip/`, served on port 8775. Its slider files match live. It can be deleted, and its server can be stopped.
 - This section of the note. No code, slider data or live file was changed.
+
+## Tip fullness, built and solved (2026-11-23, the conversation `nose-tip-build`)
+
+This part was written by the conversation `nose-tip-build`, started by the Face 3D Features HQ to build the control designed above. The code is in commit 92bb797f, in the new file `crates/character_customisation/head/head_sliders/src/nose_tip.rs`. The only other changes are one line each in `lib.rs` and `bin/sliders.rs`. Nothing live changed. Viewer 2's default on port 8765 still shows the old nose. The result can be seen on the stack on port 8775.
+
+### What is still wrong, first
+
+- **On most heads, the solve does not use Tip fullness the way it was designed.** The notch goes away mainly because the solve undoes Tip width's narrow end. Kreia's Tip width goes from -5.92 to -2.12, and Bastila's from -5.37 to -1.64. The solve then sets Tip fullness below zero on 29 heads, so that the tip is not too wide 4 to 5 mm behind the front. It sets Tip fullness above zero on 16 heads and leaves it at 0 on 12. Six heads sit at the range's low end of -4: Kreia, Malak as a Jedi, the Exile, Hussef, Trask and pmhc03.
+- **No slider narrows the first 2 mm of the tip.** On Kreia, KOTOR's tip is 4.8 mm wide to each side 2 mm behind the front. Ours is 6.4 mm wide at the solved values. The outline gap on Kreia falls only from 1.45 to 1.05 mm. A pointed front is what is still missing, not a fuller side.
+- **Zez-Kai Ell still has a deep hollow.** It falls only from 1.06 to 0.81 mm, because the guard let the head keep a quarter of its move. Bao-Dur (0.18 mm) and Terena Adare (0.20 mm) keep a small hollow.
+- **Terena Adare's and pmha06's tips are still broken.** In viewer 2 there is a slit above the tip and a sharp edge under it, before and after this change. This is the fault at Tip projection's low end, already on the board. At Tip fullness 6, Terena Adare also shows a pale crease along the underside of the tip.
+- **Tip fullness's low end turns triangles.** At -4, 8 heads gain 31 turned triangles over Tip fullness at 0: mod_hp_pfha01 11, Terena Adare 8, old_a_m 4, pmha06 3, pmha04 2, and old_w_m, pfha02 and pmha05 1 each. At 6, Terena Adare and pmha05 gain 1 each. At the solved values, Terena Adare gains 1 over Tip fullness at 0.
+
+### What was built
+
+**The slider.** Tip fullness pushes the skin beside the tip straight forward, out of the face. At 1, the largest push is 1 mm. Behind the front, the push grows from nothing at 2 mm to its full size at 5.5 mm, and fades out from 9 to 14 mm. Across, it grows from nothing at 0.5 mm from the midline to full at 3 mm, and fades out from 8 to 13 mm. Up and down, it is full from 4 mm below the tip's front point to 2 mm above it. It fades out over 5 mm below and 6 mm above. Skin that faces down or sideways moves less, by how much its normal points forward. The skin under the tip therefore does not slide. On the base head, 46 vertices move. The range is -4 to 6.
+
+A first version started the push 0.5 mm behind the front. It widened the outline 2 mm behind the front as much as 5 mm behind it, which is the opposite of KOTOR's cone. The push was moved back to start at 2 mm.
+
+**The measure, in Rust.** `nose_tip::outline` reads the tip's outline from the front on the measure's own surface. It works like `tipcontour.py`, with three changes:
+- The depth map is built from level cuts every 0.25 mm.
+- Each ray stops where the skin falls behind the level, found between samples 1/16 mm apart.
+- The front point is the weighted centre of the skin within 0.5 mm of the front-most skin. It is not the single front-most cell. With the single cell, Bastila's front point jumped when the slider moved, and the reading jumped with it.
+
+Checks 1 and 3 were run again on KOTOR's meshes (`sliders nosetip checks`). A head's left side and right side differ by 0.08 to 0.15 mm. Two heads differ by 1.01 to 1.13 mm. That is a ratio of 7.6 to 12.8 over the four depths, against 5.5 to 7.2 for the Python version. On 43 of the 45 game heads, the mirrored outline is nearest the head's own.
+
+**The solve** (`sliders nosetip solve`) follows `nose_base`'s `solve_all` on viewer 2's own build. The rows are these:
+- the kit's 14 nose proportions and its outlines;
+- the fine side profile;
+- the rows of the base seen from below;
+- the tip's outline at four depths and 48 rays, with a mark of 0.35 mm;
+- the hollow beside the tip, as a guard with a mark of 0.05 mm. It costs only where it is deeper than the base head's (-0.16 mm) or the live head's, whichever is deeper. When KOTOR's own head is deeper, the guard allows KOTOR's depth.
+
+Only the lower nose moves: Tip projection, Tip turn, Tip width, Tip bluntness, Tip roundness, Wing width, Wing flare, Nose length, Wing height and Tip fullness. The root and the bridge keep their live values. A first try that let every slider move changed Root width on Kreia by 5.7, for no gain at the tip.
+
+Each head keeps the largest share of its move (1, 0.75, 0.5 or 0.25) that meets all of these conditions:
+- it has no more turned triangles near the nose than live;
+- fewer than three kit rows are worse than live by more than half their mark;
+- the side profile is no worse;
+- the base's cost from below is at most 5% above live's;
+- the hollow is no deeper than its allowance plus 0.05 mm;
+- the tip outline's gap is at least 0.05 mm smaller than live's.
+
+### The result on the 57 heads
+
+The numbers are from viewer 2's own build:
+- **With Tip fullness,** 46 heads take a move. The median outline gap to KOTOR falls from 0.83 to 0.53 mm. The heads with a hollow of 0.15 mm or more fall from 11 to 3.
+- **With only the 18 live sliders** (the brief's test of the existing sliders, on all 57 heads), 36 heads take a move. The median gap falls to 0.64 mm, and the heads with a hollow fall to 5. Kreia's hollow stays at 0.49 mm, because the guard let her keep only a quarter of her move. With Tip fullness, her hollow falls to -0.06 mm.
+- **Turned triangles.** No head has more turned triangles near the nose at its solved values than live. Terena Adare goes from 17 to 11, and Bao-Dur from 1 to 0. This was counted on the solve's build. The ends were counted with `sliders nosetip ends`, and the numbers are in the list at the top.
+
+The hollow, live then solved:
+- Bao-Dur: 2.18 to 0.18 mm.
+- Kreia: 0.73 to -0.06 mm.
+- Jaesa: 0.66 to -0.05 mm.
+- pmha06: 0.51 to 0.12 mm.
+- The improved Bastila: 0.44 to -0.10 mm.
+- Bastila: 0.32 to -0.06 mm.
+- Carth: 0.24 to -0.17 mm.
+- Malak as a Jedi: 0.20 to -0.07 mm.
+
+### What the pictures show
+
+In viewer 2's light, with the hair off, KOTOR is on the left, live in the middle and the solved head with Tip fullness on the right. The rows are the front, the three-quarter view and the view from below.
+- `/private/tmp/claude-501/-Users-david-perso-kjk/a87611fc-17b9-4246-abd8-5efa6b1a200f/scratchpad/nt/sheet_p_kreiah.png`. Live Kreia has a dark notch on each side of the tip. The new tip runs smoothly into the wings, with no notch in any of the three views. Next to KOTOR's tip, it is broader and softer at the front.
+- `/private/tmp/claude-501/-Users-david-perso-kjk/a87611fc-17b9-4246-abd8-5efa6b1a200f/scratchpad/nt/sheet_p_bastilah.png`. The notches are gone. The tip now widens in one slope into the wings, which is closer to KOTOR's wedge.
+- `/private/tmp/claude-501/-Users-david-perso-kjk/a87611fc-17b9-4246-abd8-5efa6b1a200f/scratchpad/nt/front_others.png`, from the front only. The top row is Bao-Dur, Jaesa and pmha06, and the bottom row is the improved Bastila and Terena Adare. Each group of three is KOTOR, live, then new. Bao-Dur and Jaesa change only a little. The improved Bastila loses its notch. pmha06 and Terena Adare keep the slit above the tip.
+- The sheet of each head is beside these, named `sheet_<head>.png`, and the single pictures are in `pics/`.
+- The ends: `/private/tmp/claude-501/-Users-david-perso-kjk/a87611fc-17b9-4246-abd8-5efa6b1a200f/scratchpad/nt/ends_p_kreiah.png`, `ends_p_bastilah.png` and `ends_n_terenaadareh.png` in the same folder. Each shows Tip fullness at -4, at the head's solved value and at 6. Kreia's solved value is -4, so her first two columns are the same build. At 6, her tip's sides are fuller and show no fold.
+
+### How to run it again, and how to undo it
+
+The tools for this step are in `/private/tmp/claude-501/-Users-david-perso-kjk/a87611fc-17b9-4246-abd8-5efa6b1a200f/scratchpad/nt/`:
+- `dump.mjs` builds the 57 heads the way the stack's viewer 2 builds them. It takes all 7 features from the stack's `sliders.js`.
+- `run57.sh` runs the two solves.
+- `jobs.py` writes the picture jobs for `shoot.mjs`.
+- `sheet.py` makes the sheets.
+
+```
+cd /Users/david/perso/kjk/.claude/worktrees/nose-lower
+CARGO_TARGET_DIR=target-nosetip cargo build --release -p head_sliders --bin sliders
+node $S/dump.mjs $S/live.bin; node $S/dump.mjs $S/nose0.bin jaw,brow,cheeks,eyes,lips,skull
+NT_LOW=-4 NT_HIGH=6 ./target-nosetip/release/sliders nosetip make $D $W/sliders_r4_root.json $S/sliders19.json
+SLIDERS_SET=$S/sliders19.json LIVE_SET=$W/sliders_r4_root.json NOSE_VALUES=$S/live.json NB_VIEWER=$S/nose0.bin ./target-nosetip/release/sliders nosetip solve $D $S/solve19.json
+./target-nosetip/release/sliders nosetip page $D $W/page_r4_root.json $S/solve19.json $W/page_r5_tip.json
+SLIDERS_SET=$S/sliders19.json NT_SOLVE=$S/solve19.json ./target-nosetip/release/sliders nosetip ends $D
+```
+
+Here `D` is `~/.claude/tools/likeness-fit-data/sliders`, and `W` is the stack's `data/web/nose`. The solve of 57 heads takes about 5 minutes.
+
+The stack on port 8775 shows the new nose (`nose/sliders_r5_tip.json` and `nose/page_r5_tip.json`) by default. Add `&nose=live` to the URL for viewer 2's live nose. That switch is in the stack's own copy of `sliders.js`, at its line 25. To undo, drop the two r5 files and that switch. Nothing else outside the branch was changed.
+
+### Traps
+
+- **`shoot.mjs` takes about 70 seconds per job.** A 25-minute timeout stopped the first picture run after 7 of 9 heads.
+- **`pgrep -f` matches its own shell.** A wait loop on `pgrep -f "shoot.mjs jobs_main"` sees the zsh that runs it.
+- **The dump's slider counts must match `LIVE_SET`.** The solve stops if the dump's nose does not have as many sliders as `LIVE_SET`.
+
+### What could come next, for the HQ to decide
+
+- A control for how pointed the tip is in its first 2 mm, seen from the front, is what Kreia still lacks.
+- Tip fullness's low end, or a range ending at -3, could be repaired.
+- Zez-Kai Ell's hollow, and the fault at Tip projection's low end on Terena Adare and pmha06, are still open.
