@@ -22,7 +22,7 @@ window.HeadSliders = (function () {
   const EYE_CURVE_VER = "5";
   const MOD_ROOT = "/wasm/curve";
   const FEATURES = [
-    { key: "nose", title: "Nose", sliders: "nose/sliders_r4_root.json", page: "nose/page_r4_root.json" },
+    { key: "nose", title: "Nose", sliders: "nose/sliders_r5_slide.json", page: "nose/page_r5_slide.json" },
     { key: "jaw", title: "Jaw and chin", sliders: "jaw/sliders.json", page: "jaw/page_throat.json" },
     { key: "brow", title: "Brow and forehead", sliders: "brow/sliders.json", page: "brow/page_nbf.json" },
     { key: "cheeks", title: "Cheekbones and cheeks", sliders: "cheeks/sliders.json", page: "cheeks/page_curve.json" },

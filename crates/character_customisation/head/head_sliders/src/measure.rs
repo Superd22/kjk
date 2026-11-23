@@ -477,6 +477,13 @@ fn across(surface: &Surface, y: f64) -> Cut {
     }
 }
 
+/// The width across the wings at height `y`, read as `measure` reads its rows for the wings' widest row: the steepest sides, averaged
+/// over the five rows 0.5 mm apart around `y`. None when fewer than three of those rows have sides.
+pub fn wing_width_at(surface: &Surface, y: f64) -> Option<f64> {
+    let w: Vec<f64> = [-1.0, -0.5, 0.0, 0.5, 1.0].iter().filter_map(|d| sides(&across(surface, y + d), 26.0, WING_STEEPNESS)).map(|c| c[1][0] - c[0][0]).collect();
+    (w.len() >= 3).then(|| w.iter().sum::<f64>() / w.len() as f64)
+}
+
 /// The steepest place of each side of the nose in a level cut, as (x, z), searching from 1 mm to `reach` mm from the middle. Seen
 /// from the front, this is where the side of the nose turns away from the viewer, the edge of the nose's outline. None when a side's
 /// steepest slope is below `steep` (depth per width).

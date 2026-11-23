@@ -87,6 +87,24 @@ impl Checker {
         out
     }
 
+    /// How near each triangle near the nose (nostrils left out) is to turning over: the cosine between its normal now and before, 1
+    /// when it has not turned and below 0 when it has, with its centre on the head before, nearest to turning first.
+    pub fn turns(&self, built: &[V3]) -> Vec<(f64, V3)> {
+        let n = face_normals(built, &self.triangles);
+        let mut out: Vec<(f64, V3)> = self
+            .near
+            .iter()
+            .filter(|&&k| !self.nostril[k])
+            .map(|&k| {
+                let t = self.triangles[k];
+                let c = scale(add(add(self.before[t[0] as usize], self.before[t[1] as usize]), self.before[t[2] as usize]), 1.0 / 3.0);
+                (dot(n[k], self.normals[k]), c)
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.total_cmp(&b.0));
+        out
+    }
+
     pub fn faults(&self, built: &[V3]) -> Faults {
         let n = face_normals(built, &self.triangles);
         let mut f = Faults::default();
