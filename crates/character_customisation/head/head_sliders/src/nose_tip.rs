@@ -319,6 +319,85 @@ pub fn upper_wing_movement(base: &[V3], tris: &[[u32; 3]], tip: V3, wing_y: f64,
         .collect()
 }
 
+/// The wing's corner controls work in the level cut at the tip's height (`nose_slices`' wings slice). A point's place in that cut is
+/// its angle about a vertical line on the midline `CORNER_DEPTH` mm behind the base head's tip: 0 degrees straight ahead, 90 straight
+/// to the side. KOTOR's corner, where the tip's front turns into the wing's side, sits a median of 7.9 mm out and 3.3 mm behind the
+/// front on its 45 game heads, which is 36 degrees, and ours a median of 4.9 mm out and 1.5 mm behind, which is 21 degrees.
+pub const CORNER_DEPTH: f64 = 14.0;
+
+/// A push across the cut: each `(centre, half width, amount)` is a tent in the angle, rounded over `round` degrees at its peak and
+/// its feet, and the tents add up. Up and down it is full from `down[0]` below the tip's height to `up[0]` above it, and fades out
+/// over `down[1]` and `up[1]`. Skin moves by its normal's share of the push's direction: nothing at `normal[0]` or less, full at
+/// `normal[1]`, so the push does not slide skin along the surface.
+#[derive(Clone, Debug)]
+pub struct CornerPush {
+    pub tents: &'static [(f64, f64, f64)],
+    pub round: f64,
+    pub down: [f64; 2],
+    pub up: [f64; 2],
+    pub normal: [f64; 2],
+}
+
+impl CornerPush {
+    /// The push at angle `a` (degrees), before the height and the normal are taken into account (mm).
+    pub fn at(&self, a: f64) -> f64 {
+        // a tent rounded by averaging it over `round` degrees, so its peak and feet do not fold the skin
+        let n = 9;
+        let tent = |x: f64| self.tents.iter().map(|&(c, h, k)| k * (1.0 - (x - c).abs() / h).max(0.0)).sum::<f64>();
+        (0..n).map(|i| tent(a + self.round * (i as f64 / (n - 1) as f64 - 0.5))).sum::<f64>() / n as f64
+    }
+}
+
+// The base head's mesh is coarse at the tip. Each row of the cut has four vertices on each side beyond the midline: the front's edge
+// at 21 to 26 degrees, KOTOR's corner at 37 to 43, the wing's side at 54 to 62 and the cheek's edge at 74 to 86. The controls'
+// tents are centred on those columns, since a push between two columns only moves both a little.
+
+/// Tip corner: the column at KOTOR's corner, 41 degrees, pushed out and the columns on each side of it drawn in by half as much, so
+/// the corner sharpens while the nose's size in the cut barely changes. At 1 the corner moves out 0.5 mm.
+pub const TIP_CORNER: CornerPush =
+    CornerPush { tents: &[(41.0, 12.0, 0.5), (23.0, 12.0, -0.25), (59.0, 12.0, -0.25)], round: 3.0, down: [1.5, 3.0], up: [1.5, 4.0], normal: [0.3, 0.7] };
+
+/// Tip corner place: the front's edge, 23 degrees out, drawn in and the two columns beyond it pushed out by half as much, so the
+/// turn moves out from where ours sits to where KOTOR's does. At 1 the front's edge moves in 0.5 mm. A first version pushed only the
+/// column at 41 degrees out, which made it nearly the same push as Tip corner, and the solve played the two against each other.
+pub const CORNER_PLACE: CornerPush =
+    CornerPush { tents: &[(23.0, 12.0, -0.5), (41.0, 12.0, 0.25), (59.0, 12.0, 0.25)], round: 3.0, down: [1.5, 3.0], up: [1.5, 4.0], normal: [0.3, 0.7] };
+
+/// Wing shoulder: the wing's side, 59 degrees out, drawn in, with nothing from 71 degrees out, so the wing steps out to the cheek in a
+/// concave shoulder. At 1 the side moves in 0.5 mm.
+pub const WING_SHOULDER: CornerPush =
+    CornerPush { tents: &[(59.0, 12.0, -0.5)], round: 3.0, down: [1.5, 3.0], up: [1.5, 4.0], normal: [0.3, 0.7] };
+
+/// The movement of a corner control at 1, read on the base head (`tip` is its nose tip mark in the head's frame).
+pub fn corner_movement(base: &[V3], tris: &[[u32; 3]], tip: V3, b: &CornerPush) -> Vec<V3> {
+    let frame = Frame::head();
+    let normals = crate::checks::vertex_normals(base, tris);
+    base.iter()
+        .zip(&normals)
+        .map(|(&p, n)| {
+            let q = frame.local(p);
+            let (x, z) = (q[0], q[2] - (tip[2] - CORNER_DEPTH));
+            if z <= 0.0 {
+                return [0.0; 3];
+            }
+            let a = x.abs().atan2(z).to_degrees();
+            let push = b.at(a);
+            if push == 0.0 {
+                return [0.0; 3];
+            }
+            let dy = q[1] - tip[1];
+            let wy = smooth((dy + b.down[0] + b.down[1]) / b.down[1]) * (1.0 - smooth((dy - b.up[0]) / b.up[1]));
+            let r = a.to_radians();
+            // the push's direction, straight out from the vertical line in the cut, in the head's frame
+            let out = [x.signum() * r.sin(), 0.0, r.cos()];
+            let dir: V3 = std::array::from_fn(|c| out[0] * frame.axes[0][c] + out[2] * frame.axes[2][c]);
+            let wn = smooth((crate::dot(*n, dir) - b.normal[0]) / (b.normal[1] - b.normal[0]));
+            let w = push * wy * wn;
+            dir.map(|c| c * w / frame.scale)
+        })
+        .collect()
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tools {
     use super::*;
@@ -343,6 +422,7 @@ pub mod tools {
             "wingmake" => wing_make(args, data, input),
             "wingholds" => wing_holds(args, data, input),
             "wingdof" => wing_dof(args, data, input),
+            "cornermake" => corner_make(args, data, input),
             _ => return false,
         }
         true
@@ -611,15 +691,35 @@ pub mod tools {
         let nose = crate::feature::by_key("nose").unwrap();
         let ours = read_levels(&Surface::within(full, tris, frame, &nose.window())).and_then(|l| l[level_index("wings")].clone());
         let w = 1.0 / (WING_MARK * ((4 * WING_POINTS) as f64).sqrt());
-        for side in 0..2 {
-            let kh = resampled(&k.half(side), WING_POINTS);
-            let oh = ours.as_ref().map(|o| resampled(&o.half(side), WING_POINTS)).unwrap_or_default();
+        let rows_of = |kh: Vec<[f64; 2]>, oh: Vec<[f64; 2]>, out: &mut Vec<f64>| {
+            let (kh, oh) = (resampled(&kh, WING_POINTS), resampled(&oh, WING_POINTS));
             if oh.len() < 2 || kh.len() < 2 {
                 out.extend(std::iter::repeat_n(5.0 * w, 2 * WING_POINTS));
-                continue;
+                return;
             }
             out.extend(oh.iter().map(|p| to_line(*p, &kh) * w));
             out.extend(kh.iter().map(|p| to_line(*p, &oh) * w));
+        };
+        for side in 0..2 {
+            rows_of(k.half(side), ours.as_ref().map(|o| o.half(side)).unwrap_or_default(), out);
+        }
+        // WP_SHAPE: the same rows again with our outline scaled to KOTOR's size, as `nose_slices::shape_only` scores it
+        if std::env::var("WP_SHAPE").is_ok() {
+            let depth = crate::nose_slices::levels()[level_index("wings")].depth;
+            let scaled = ours.as_ref().map(|o| crate::nose_slices::shape_only(k, o, depth).scale);
+            for side in 0..2 {
+                let (kh, oh) = match (scaled, &ours) {
+                    (Some(sc), Some(o)) => {
+                        let d = depth.min(depth * sc) + 1e-9;
+                        (
+                            k.half(side).into_iter().filter(|p| p[1] >= -d).collect(),
+                            o.half(side).into_iter().map(|p| [p[0] * sc, p[1] * sc]).filter(|p| p[1] >= -d).collect(),
+                        )
+                    }
+                    _ => (k.half(side), Vec::new()),
+                };
+                rows_of(kh, oh, out);
+            }
         }
     }
 
@@ -952,6 +1052,81 @@ pub mod tools {
         eprintln!("wrote {} with {} sliders", args[5], set.sliders.len());
     }
 
+    /// `sliders nosetip cornermake <data> <set.json> <out.json>`: the set with Tip corner, Tip corner place and Wing shoulder added,
+    /// each of kind "after" so that the build's smoothing does not round the corner off. `NT_CORNERS` names which to add, by default
+    /// all three.
+    fn corner_make(args: &[String], _data: &Path, input: &Input) {
+        let mesh = input.head_mesh();
+        // the movement is added after the smoothing, so it is read on the smoothed base head
+        let sm = crate::set::smoother(&mesh.base, &mesh.triangles, &mesh.keep);
+        let smoothed = sm.smooth(&mesh.base, crate::set::SMOOTHING);
+        let tip = crate::measure::measure(&kit_surface(&smoothed, &mesh.triangles)).expect("the base head's nose").marks.tip;
+        let mut set: crate::set::SliderSet = serde_json::from_str(&std::fs::read_to_string(&args[4]).unwrap()).unwrap();
+        let which = std::env::var("NT_CORNERS").unwrap_or_else(|_| "Tip corner,Tip corner place,Wing shoulder".into());
+        for (name, push, low, high, hint) in [
+            (
+                "Tip corner",
+                &TIP_CORNER,
+                -4.0,
+                4.0,
+                "How sharply the front of the tip turns into the sides of the wings, seen from below. A higher value gives a crisp \
+                 corner where the tip meets each wing, a lower value a soft, rounded turn. The tip's front and the wings' outer sides do \
+                 not move.",
+            ),
+            (
+                "Tip corner place",
+                &CORNER_PLACE,
+                -4.0,
+                4.0,
+                "How far out from the middle of the nose the corner between the tip and each wing sits, seen from below. A higher value \
+                 moves the corner out and makes the front of the tip broader and flatter, a lower value moves it in toward the tip. The \
+                 tip's front and the wings' outer sides do not move.",
+            ),
+            (
+                "Wing shoulder",
+                &WING_SHOULDER,
+                -4.0,
+                4.0,
+                "Whether each wing steps out to the cheek or runs smoothly into it, seen from below. A higher value draws in the side of \
+                 the wing so that it meets the cheek in a step, a lower value fills the side out so that it runs smoothly into the \
+                 cheek. The tip and the wing's outer edge at the cheek do not move.",
+            ),
+        ] {
+            if !which.split(',').any(|w| w == name) {
+                continue;
+            }
+            assert!(set.sliders.iter().all(|s| s.name != name), "the set already has {name}");
+            let movement = corner_movement(&smoothed, &mesh.triangles, tip, push);
+            let moved = movement.iter().filter(|m| m.iter().any(|c| c.abs() > 1e-6)).count();
+            let largest = movement.iter().map(|m| crate::dot(*m, *m).sqrt()).fold(0.0, f64::max);
+            eprintln!("{name} moves {moved} vertices of the base head, the largest by {:.3} mm at 1", largest * Frame::head().scale);
+            if std::env::var("NT_CORNER_LIST").is_ok() {
+                let frame = Frame::head();
+                let normals = crate::checks::vertex_normals(&smoothed, &mesh.triangles);
+                for (i, (p, n)) in smoothed.iter().zip(&normals).enumerate() {
+                    let q = frame.local(*p);
+                    let (x, z) = (q[0], q[2] - (tip[2] - CORNER_DEPTH));
+                    let dy = q[1] - tip[1];
+                    if x >= 0.0 && z > 0.0 && dy.abs() < 6.0 && z > 0.0 {
+                        let a = x.atan2(z).to_degrees();
+                        let r = a.to_radians();
+                        let dir: V3 = std::array::from_fn(|c| r.sin() * frame.axes[0][c] + r.cos() * frame.axes[2][c]);
+                        let m = crate::dot(movement[i], movement[i]).sqrt() * frame.scale;
+                        eprintln!("  v{i:5} x {x:6.2} dy {dy:6.2} behind {:6.2} angle {a:5.1} n.dir {:5.2} moves {m:.3}", tip[2] - q[2], crate::dot(*n, dir));
+                    }
+                }
+            }
+            let mut s = crate::set::Slider::from_movement(name, "after", "mm", &movement);
+            s.group = if name == "Wing shoulder" { "wings" } else { "tip" }.into();
+            s.low = low;
+            s.high = high;
+            s.hint = hint.into();
+            set.sliders.push(s);
+        }
+        std::fs::write(&args[5], serde_json::to_string(&set).unwrap()).unwrap();
+        eprintln!("wrote {} with {} sliders", args[5], set.sliders.len());
+    }
+
     /// `sliders nosetip wingholds <data> <out.json>` with `SLIDERS_SET` (a set with Upper wing width), `LIVE_SET`, `NOSE_VALUES`,
     /// `NB_VIEWER` and `WH_VALUES` (a `wingpower` output): for every head, viewer 2's head at live's values with Upper wing width at 0,
     /// at the value `WH_VALUES` solved for it (with every other slider at that solve's values), and at -2 and +2 with every other
@@ -968,7 +1143,10 @@ pub mod tools {
         let solved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(var("WH_VALUES")).unwrap()).unwrap();
         let nose_count = v["sliders"][0]["count"].as_u64().unwrap() as usize;
         assert_eq!(nose_count, live_set.sliders.len(), "the dump's nose has {nose_count} sliders and LIVE_SET has {}", live_set.sliders.len());
-        let j = set.sliders.iter().position(|s| s.name == "Upper wing width").expect("Upper wing width in SLIDERS_SET");
+        // WH_SLIDER: the slider whose holds are read, Upper wing width unless it names another; WH_AT: the values it is read at
+        let which = std::env::var("WH_SLIDER").unwrap_or_else(|_| "Upper wing width".into());
+        let j = set.sliders.iter().position(|s| s.name == which).unwrap_or_else(|| panic!("no slider {which} in SLIDERS_SET"));
+        let at_values: Vec<f64> = std::env::var("WH_AT").unwrap_or_else(|_| "-2,2".into()).split(',').map(|x| x.parse().expect("WH_AT holds numbers")).collect();
         let viewer = read_f32(&var("NB_VIEWER"));
         let smoothed = crate::solve::Smoothed::new(&set, &world.smoother);
         let vc = world.mesh.base.len();
@@ -976,6 +1154,7 @@ pub mod tools {
         let window = f.window();
         let flare_k = crate::feature::proportion_index(f, "flare");
         let width_k = crate::feature::proportion_index(f, "width_wings");
+        let tip_width_k = crate::feature::proportion_index(f, "width_tip");
         let out = crate::heads::parallel(world.heads.len(), crate::heads::threads(), |i| {
             let h = &world.heads[i];
             let live_vals: Vec<f64> = v["values"][&h.name].as_array().unwrap()[..nose_count].iter().map(|x| x.as_f64().unwrap()).collect();
@@ -988,7 +1167,9 @@ pub mod tools {
                 let Ok(n) = crate::measure::measure(&s) else { return serde_json::Value::Null };
                 let kit = f.measure(&s).ok();
                 let b = nose_base::read(&full, &tris).ok();
+                let wings = crate::nose_slices::read_levels(&s).and_then(|l| l[crate::nose_slices::level_index("wings")].clone());
                 serde_json::json!({
+                    "wings_outline": wings.as_ref().map(|w| w.outline()), "tip_width": kit.as_ref().map(|k| k.proportions[tip_width_k]),
                     "row_y": n.marks.wings[0][1], "row_width": kit.as_ref().map(|k| k.proportions[width_k]),
                     "width_at_old_row": old_row.and_then(|y| crate::measure::wing_width_at(&s, y)),
                     "flare": kit.as_ref().map(|k| k.proportions[flare_k]), "wing_low": b.as_ref().map(|b| b.wing_low), "tip": n.marks.tip,
@@ -1012,7 +1193,7 @@ pub mod tools {
                     .fold(None, |m: Option<f64>, d| Some(m.map_or(d, |m| m.max(d))))
             };
             let mut at = serde_json::Map::new();
-            for x in [-2.0, 2.0] {
+            for &x in &at_values {
                 let mut w = start.clone();
                 w[j] = x;
                 let mut r = read(&w, old);
@@ -1169,6 +1350,16 @@ pub mod tools {
                     })
                     .collect()
             };
+            // each slice's shape-only gap and scale (`nose_slices::shape_only`)
+            let slice_shapes = |full: &[V3]| -> Vec<Option<crate::nose_slices::ShapeOnly>> {
+                let ours = read_levels(&Surface::within(full, &tris, &ev.frame, &window));
+                (0..levels().len())
+                    .map(|l| match (&kslices[l], ours.as_ref().and_then(|o| o[l].as_ref())) {
+                        (Some(k), Some(o)) => Some(crate::nose_slices::shape_only(k, o, levels()[l].depth)),
+                        _ => None,
+                    })
+                    .collect()
+            };
             let live_slices = slice_gaps(&live_full);
             let mut tried = Vec::new();
             let mut kept = None;
@@ -1194,7 +1385,14 @@ pub mod tools {
                 .zip(&live_m)
                 .zip(&names)
                 .filter(|((x, l), (_, mark))| !l.is_nan() && (x.is_nan() || **x > **l + 0.02 * mark))
-                .map(|((x, l), (n, mark))| serde_json::json!({"measure": n, "live": l, "now": x, "share_of_mark": (x - l) / mark}))
+                .map(|((x, l), (n, mark))| serde_json::json!({"measure": n, "live": l, "now": x, "mark": mark, "share_of_mark": (x - l) / mark}))
+                .collect();
+            let better: Vec<serde_json::Value> = now
+                .iter()
+                .zip(&live_m)
+                .zip(&names)
+                .filter(|((x, l), (_, mark))| !l.is_nan() && !x.is_nan() && **x < **l - 0.02 * mark)
+                .map(|((x, l), (n, mark))| serde_json::json!({"measure": n, "live": l, "now": x, "mark": mark, "share_of_mark": (x - l) / mark}))
                 .collect();
             let moved: serde_json::Map<String, serde_json::Value> = set
                 .sliders
@@ -1214,12 +1412,13 @@ pub mod tools {
             );
             Some((h.name.clone(), serde_json::json!({
                 "share": share, "dump_folds": dump_folds, "live_values": start, "values": vals, "solved": fit.values, "moved": moved, "live_folds": lfolds,
-                "tried": tried, "worse": worse, "live_slices": live_slices, "slices": sl, "outlines": outlines,
+                "tried": tried, "worse": worse, "better": better, "live_slices": live_slices, "slices": sl, "outlines": outlines,
+                "live_shapes": slice_shapes(&live_full), "shapes": slice_shapes(&full),
             })))
         });
         let heads: serde_json::Map<String, serde_json::Value> = out.into_iter().flatten().collect();
         let doc = serde_json::json!({
-            "mode": std::env::var("WP_MODE").unwrap(), "pass": crate::nose_sym::on(), "sliders": set.sliders.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
+            "mode": std::env::var("WP_MODE").unwrap(), "shape_rows": std::env::var("WP_SHAPE").is_ok(), "pass": crate::nose_sym::on(), "sliders": set.sliders.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
             "free": set.sliders.iter().zip(&free).filter(|(_, f)| **f).map(|(s, _)| s.name.clone()).collect::<Vec<_>>(),
             "levels": levels().iter().map(|l| l.key).collect::<Vec<_>>(), "heads": heads,
         });
