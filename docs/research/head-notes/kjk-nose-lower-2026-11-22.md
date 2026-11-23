@@ -159,3 +159,71 @@ The picture `/private/tmp/claude-501/-Users-david-perso-kjk/47091ae1-1a94-47a6-8
 Our head mesh has 4,750 vertices, and that count is built into the kit. `measure.rs` holds the eye centre rings at fixed vertex numbers 4734 to 4749. Every feature's fields, the texture places, the rig's weights, the lid edges, the hidden flags and the stand-ins are stored per vertex. Adding vertices around the nose touches all of them, which is the cost David turned down for the layout.
 
 A cheaper way that fits "refining the sliders": after the sliders are applied, a symmetry pass in the nose zone. Each nose vertex is moved part of the way toward the mirror image of the other side's surface, along its normal, a few times over. Once a head's surface is mirror-symmetrical, the layout no longer shows. It adds no vertices and changes no stored data. It is procedural and gives the same result for the same values on any head. It would stay below the eye line, so it does not touch the eye work. Its cost is a nearest-triangle search over the nose's 600 or so vertices per build. It has not been tried.
+
+## Check 4 on the two tip measures (2026-11-23, the conversation `nose-tip-rebuild`)
+
+This part was written by the conversation `nose-tip-rebuild`, which was split out of `nose-lower` to do the tip rebuild while `nose-lower` keeps the symmetry pass. The HQ stopped the night after this check, so nothing was built. No code file was touched.
+
+### The fault and what is known, for whoever continues
+
+David's fault, in his words: Kreia and Bastila "have fucking dimples near the tip it's so weird". Ours have a small hollow on each side of the tip, where the tip's lower edge meets the front of the wing. KOTOR's Kreia and Bastila have smooth tips.
+
+The proved cause is Tip width's narrow end. Setting Tip width to 0 removes the hollow on Kreia and Bastila, and no other slider does. The hollow starts below a Tip width of about -4. The maker holds 14 proportions and 3 outlines while it makes Tip width, and none of them reads the front of the lower nose, so the cheapest narrowing leaves a step in front of the wings.
+
+The corrected finding: KOTOR's narrow tips are not round balls. In a level cut through the tip, our tip is wider than KOTOR's at the very front and 2.3 to 2.7 mm too narrow 3 to 5 mm behind the front, on Bastila. That gap is the notch. KOTOR's narrow tips are shaped like a cone. They are narrow at the front point and widen steadily backward into the wings. Ours are a ball with steep sides that stops widening, and then the wings start with a step.
+
+The two measures and their checks:
+- The tip's outline from the front (`tipcontour.py`) passes check 1 (ratio 5.5 to 7.2), check 3 (42 of 45 heads) and now check 4. It fails check 2 on its own: it ranks Kreia 12th and Bastila 21st of 57.
+- The tip's section in level cuts (`examples/tip_section.rs`, and `tipsec.py` on the depth grids) passes check 1 (ratio 17 to 50 from 1 mm behind the front), check 3 (27 of 45 heads, own sides 5.8 times closer than other heads') and now check 4. On check 2 it ranks Bastila 17th and Kreia 29th of 57 against KOTOR.
+- The hollow reading (`tip_hollow` in `nose.rs`) ranks Kreia 2nd and Bastila 8th, but KOTOR has no spread on it. It is a guard, not a target.
+
+### What check 4 showed
+
+Both measures pass check 4. The heads each measure puts at its ends look like what the measure says.
+
+The outline from the front:
+- Its smallest outlines are old_w_m and Carth. old_w_m has a sharp, narrow wedge of a tip in viewer 2. Its largest outlines are pfha06 and pfha02, which have broad, blunt, flat tips. That is right.
+- Its most alike pair is Commoner B female and pfhb04, which look like the same mesh in viewer 2, and the second pair is Commoner A female and its copy. Its most different pairs are Carth against pfha05 and Carth against Jolee.
+- Its best fits, mod_hp_pfhb02 and Keanu, look the same as KOTOR from the front. Its worst fits, Carth (2.53 mm) and Dorak (2.55 mm), look plainly different: our Carth's tip is a pointed wedge where KOTOR's is round, and our Dorak's tip is longer and leans to one side.
+- On Kreia (gap 1.62 mm), the drawing shows the fault directly. KOTOR's outlines at 2, 3, 4 and 5 mm behind the front are spaced apart, which is a cone. Ours are bunched together on the sides, which is a ball with steep sides, and they lean to one side.
+
+The section across the tip:
+- Its narrowest tips at 3 mm behind the front are old_w_m (6.3 mm) and Kenobi (6.5 mm). Its widest are pfha06 (16.7 mm) and Dorak (17.2 mm). Those look right in viewer 2.
+- Its best fits are Jaesa and pmha01 (0.17 mm), and its worst are Dorak (3.4 mm) and Carth (4.1 mm).
+- On our Kreia and Bastila the three cuts pass straight through the dark notches.
+
+One weakness is shared by both measures. They are placed from the tip's front-most point. On Carth's KOTOR mesh that point sits on the tip's lower edge. The outline is then short from top to bottom, and the section's cuts straddle the underside of the tip. So Carth's extreme readings come partly from where the front point lies and not only from the tip's shape. The outline also has a flat top on every head, because it is cut 5 mm above the front point to leave out the bridge. Neither weakness stops the measures, but anyone who solves on them should look at Carth's pictures.
+
+The pictures, all in `/private/tmp/claude-501/-Users-david-perso-kjk/a95b5cad-4bd1-4026-ab9f-d1b91488ab9e/scratchpad/check4/`:
+- `/private/tmp/claude-501/-Users-david-perso-kjk/a95b5cad-4bd1-4026-ab9f-d1b91488ab9e/scratchpad/check4/v_small_large_half.png` shows KOTOR's Carth, old_w_m, pfha06 and pfha02 in viewer 2's light, from the front on top and from below underneath.
+- `/private/tmp/claude-501/-Users-david-perso-kjk/a95b5cad-4bd1-4026-ab9f-d1b91488ab9e/scratchpad/check4/v_alike_diff_half.png` shows KOTOR's Commoner B female, pfhb04, pfha05 and Jolee the same way.
+- `/private/tmp/claude-501/-Users-david-perso-kjk/a95b5cad-4bd1-4026-ab9f-d1b91488ab9e/scratchpad/check4/v_fits_s.png` shows KOTOR then ours from the front. The top row is mod_hp_pfhb02, Dorak and Carth, and the bottom row is Kreia and Bastila.
+- `/private/tmp/claude-501/-Users-david-perso-kjk/a95b5cad-4bd1-4026-ab9f-d1b91488ab9e/scratchpad/check4/outline_fit_kreia.png` and `outline_fit_bastila.png` in the same folder show the outline drawn at the four depths, on KOTOR's tip and on ours.
+- `/private/tmp/claude-501/-Users-david-perso-kjk/a95b5cad-4bd1-4026-ab9f-d1b91488ab9e/scratchpad/check4/sec_all.png` shows the section's reach at 1.5, 3 and 5 mm on the extremes, on Kreia and Bastila, and on the best and worst fits.
+- The single close-ups are in `/private/tmp/claude-501/-Users-david-perso-kjk/a95b5cad-4bd1-4026-ab9f-d1b91488ab9e/scratchpad/c4pics/`, named `<head>_<original or ours>_<front or below>.png`.
+
+The scripts are `check4.py` and `check4s.py` in the same scratchpad. They read the 0.5 mm depth grids in `depth2/`, copied from the `nose-lower` scratchpad. Those grids were cast before decision 78's maker fix, on the live sliders.
+
+### The control to build next, not built
+
+The new slider would be called **Tip fullness**. It sets how full the sides of the tip are, between the tip's front and the front of the wings.
+- At a high value, the skin beside the tip comes forward, 2 to 8 mm behind the tip's front and 2 to 9 mm to each side of the midline, at the tip's height. The tip then widens steadily from its front point back into the wings, like KOTOR's narrow tips. The step in front of the wings fills in, so the notch goes.
+- The tip's front point does not move, and neither do the wings' outer sides. So Tip width, read from below, and the wing measures stay where they are.
+- At a low value, the sides of the tip sink back, and the tip stands out from the wings as a ball. Some of KOTOR's tips, such as Jolee's, are closer to that shape.
+
+How to build it:
+- Build it as a hand-made movement, like Wing height in `nose_base.rs` (`wing_height_movement` and `Slider::from_movement`). It does not need the maker.
+- Move the skin straight forward, out of the face, and do not slide it along the surface. A check on 2026-11-23 found that a symmetrical forward push keeps the tip symmetrical (0.43 mm against the base head's 0.44 mm), while sliding skin up made 1.05 mm of asymmetry. A forward push therefore also suits decision 79.
+- Fade it smoothly to zero at the tip's front point, at the wings' outer sides, above the tip and under the nose. Keep each fade longer than the largest push, as the nostril work found.
+- Put it in a new file of its own, such as `nose_tip.rs`, so it stays out of `nose.rs`, `nose_base.rs` and `nose_profile.rs`.
+- Solve it on the 57 heads with the solve of `nose_base.rs` (`solve_all`) as the pattern. Add the outline from the front as new rows, ported to Rust on the measure's own surface. Hold the hollow as a guard at the base head's value. The recipe for the viewer dumps the solve needs is under "How to run it again" in `kjk-nose-nostrils-2026-11-22.md`.
+- First, solve Kreia, Bastila and pmhc04 with only the 18 live sliders and the outline rows, to see what is out of reach (the guide's "test the power of the existing sliders"). Then add Tip fullness and solve again. Then run the turned-triangle check at the solved values and at both ends of the slider, and take close-ups of one tip at a time, KOTOR beside ours, in viewer 2's light.
+
+What could change under it:
+- Decision 78's maker fix and decision 79's symmetry pass both change the tip. The depth grids, the fits and the check 2 ranks above were all read before either of them. Check 4's KOTOR side does not change, because it reads KOTOR's own meshes. Our side's fits and ranks would need to be read again.
+- If the symmetry pass removes most of the lean, the remaining fault is the cone shape alone, and that is what Tip fullness targets.
+
+### What this conversation left behind
+
+- A copy of the nose viewer stack, at `~/.claude/tools/likeness-fit/hq/parallel/nosetip/`, served on port 8775. Its slider files match live. It can be deleted, and its server can be stopped.
+- This section of the note. No code, slider data or live file was changed.
