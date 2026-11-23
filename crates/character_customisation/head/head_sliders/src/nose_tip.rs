@@ -267,6 +267,58 @@ pub fn fullness_movement_with(base: &[V3], tris: &[[u32; 3]], tip: V3, b: &Bound
         .collect()
 }
 
+/// The bounds of Upper wing width's push (mm, and the normal's share of the sideways direction), as `Bounds` gives Tip fullness's.
+#[derive(Clone, Copy, Debug)]
+pub struct WingBounds {
+    /// Above the widest row of the wings: nothing at `rise[0]`, full from `rise[1]`.
+    pub rise: [f64; 2],
+    /// Above the tip's height: full to `top[0]`, nothing from `top[1]`.
+    pub top: [f64; 2],
+    /// From the midline: nothing within `inner[0]`, full from `inner[1]`.
+    pub inner: [f64; 2],
+    /// Beyond the wings' widest half width: full to `outer[0]`, nothing from `outer[1]`.
+    pub outer: [f64; 2],
+    /// Behind the tip's front: nothing within `behind[0]`, full from `behind[1]`.
+    pub behind: [f64; 2],
+    pub normal: [f64; 2],
+}
+
+/// A first version had no bound behind the front. It moved the lower nose 5 mm behind the front, where Tip width is read from
+/// below, so a solve held to live could not use it on Kenobi. Since then it starts 5.5 mm behind the front.
+pub const UPPER_WING: WingBounds =
+    WingBounds { rise: [0.0, 2.0], top: [2.0, 6.0], inner: [3.0, 6.0], outer: [1.0, 5.0], behind: [5.5, 7.5], normal: [0.2, 0.7] };
+
+/// The movement of Upper wing width at 1, read on the base head (`tip` and `wing_y` are the base head's nose tip mark and the height
+/// of its wings' widest row, and `wing_half` half their width there, all in the head's frame): the skin of the upper part of each
+/// wing moves straight out to the side, away from the midline, by up to 1 mm. Up and down it is full from 2 mm above the widest row
+/// to 2 mm above the tip's height and fades out 6 mm above it, so the widest row and the wing's lower edge stay. Across it is nothing
+/// within 3 mm of the midline, so the tip's front stays, and it fades out from 1 to 5 mm beyond the wings' widest half width, so the
+/// cheek stays. Behind the tip's front it is nothing within 5.5 mm and full from 7.5 mm, so the lower nose where Tip width is read from
+/// below stays. Skin that faces forward moves less, by its normal's share of the sideways direction, so the push does not slide skin
+/// along the surface: nothing at 20% or less and full at 70%.
+pub fn upper_wing_movement(base: &[V3], tris: &[[u32; 3]], tip: V3, wing_y: f64, wing_half: f64, b: &WingBounds) -> Vec<V3> {
+    let frame = Frame::head();
+    let normals = crate::checks::vertex_normals(base, tris);
+    let across = frame.axes[0];
+    base.iter()
+        .zip(&normals)
+        .map(|(&p, n)| {
+            let q = frame.local(p);
+            let up_from_row = q[1] - wing_y;
+            let above_tip = q[1] - tip[1];
+            let wy = smooth((up_from_row - b.rise[0]) / (b.rise[1] - b.rise[0])) * (1.0 - smooth((above_tip - b.top[0]) / (b.top[1] - b.top[0])));
+            let x = q[0].abs();
+            let wx = smooth((x - b.inner[0]) / (b.inner[1] - b.inner[0])) * (1.0 - smooth((x - wing_half - b.outer[0]) / (b.outer[1] - b.outer[0])));
+            let wb = smooth((tip[2] - q[2] - b.behind[0]) / (b.behind[1] - b.behind[0]));
+            let side = q[0].signum();
+            let nx = crate::dot(*n, across) * side;
+            let wn = smooth((nx - b.normal[0]) / (b.normal[1] - b.normal[0]));
+            let w = wy * wx * wb * wn * side;
+            across.map(|c| c * w / frame.scale)
+        })
+        .collect()
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tools {
     use super::*;
@@ -288,6 +340,7 @@ pub mod tools {
             "passtest" => passtest(args, data, input),
             "corners" => corners(args, data, input),
             "wingpower" => wing_power(args, data, input),
+            "wingmake" => wing_make(args, data, input),
             _ => return false,
         }
         true
@@ -869,6 +922,34 @@ pub mod tools {
         eprintln!("solved in {:.1?}; wrote {}", t0.elapsed(), args[4]);
     }
 
+    /// `sliders nosetip wingmake <data> <live set.json> <out.json>`: the live nose set with Upper wing width added (`NT_LOW`, `NT_HIGH`).
+    fn wing_make(args: &[String], _data: &Path, input: &Input) {
+        let mesh = input.head_mesh();
+        let sm = crate::set::smoother(&mesh.base, &mesh.triangles, &mesh.keep);
+        let s0 = kit_surface(&sm.smooth(&mesh.base, crate::set::SMOOTHING), &mesh.triangles);
+        let nose = crate::measure::measure(&s0).expect("the base head's nose");
+        let tip = nose.marks.tip;
+        let wing_y = nose.marks.wings[0][1];
+        let wing_half = 0.5 * (nose.marks.wings[1][0] - nose.marks.wings[0][0]).abs();
+        eprintln!("base head's tip {tip:.2?}, widest wing row at {wing_y:.2} mm, half width {wing_half:.2} mm");
+        let mut set: crate::set::SliderSet = serde_json::from_str(&std::fs::read_to_string(&args[4]).unwrap()).unwrap();
+        assert!(set.sliders.iter().all(|s| s.name != "Upper wing width"), "the set already has Upper wing width");
+        let movement = upper_wing_movement(&mesh.base, &mesh.triangles, tip, wing_y, wing_half, &UPPER_WING);
+        let moved = movement.iter().filter(|m| m.iter().any(|c| c.abs() > 1e-6)).count();
+        eprintln!("Upper wing width moves {moved} vertices of the base head");
+        let mut s = crate::set::Slider::from_movement("Upper wing width", "proportion", "mm", &movement);
+        s.group = "wings".into();
+        s.low = env_or("NT_LOW", -4.0);
+        s.high = env_or("NT_HIGH", 3.0);
+        s.hint = "How wide the top of the wings is, near the height of the tip. A lower value draws the upper part of each wing in \
+                  toward the tip, a higher value pushes it out. The widest part of the wings, their lower edge and the tip's front do \
+                  not move."
+            .into();
+        set.sliders.push(s);
+        std::fs::write(&args[5], serde_json::to_string(&set).unwrap()).unwrap();
+        eprintln!("wrote {} with {} sliders", args[5], set.sliders.len());
+    }
+
     /// `sliders nosetip wingpower <data> <out.json>`: whether the nose sliders can reach KOTOR's wings slice (`nose_slices`, the tip's
     /// height read 14 mm deep). Takes `SLIDERS_SET`, `NOSE_VALUES`, `NB_VIEWER` and `LIVE_DUMP` as `solve` does (`LIVE_DUMP` is the
     /// live head as shown, with the pass when `NOSE_SYM=1`), `NT_HEADS`, `NT_FREE`, and `WP_MODE`: `wings` searches on the wing rows
@@ -893,7 +974,9 @@ pub mod tools {
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(var("NOSE_VALUES")).unwrap()).unwrap();
         let nose_count = v["sliders"][0]["count"].as_u64().expect("the dump's slider counts") as usize;
         assert_eq!(v["sliders"][0]["key"], "nose", "the dump's first feature is not the nose");
-        assert_eq!(nose_count, set.sliders.len(), "the dump's nose has {nose_count} sliders and SLIDERS_SET has {}", set.sliders.len());
+        // the dump holds viewer 2's nose set (`LIVE_SET`, by default `SLIDERS_SET`); sliders it lacks start at 0
+        let live_set: SliderSet = serde_json::from_str(&std::fs::read_to_string(std::env::var("LIVE_SET").unwrap_or_else(|_| var("SLIDERS_SET"))).unwrap()).unwrap();
+        assert_eq!(nose_count, live_set.sliders.len(), "the dump's nose has {nose_count} sliders and LIVE_SET has {}", live_set.sliders.len());
         // `free`: every row and the wing rows, with no hold to live, to show the trade the sliders make
         let (wings_only, hold) = match std::env::var("WP_MODE").as_deref() {
             Ok("wings") => (true, false),
@@ -926,7 +1009,8 @@ pub mod tools {
             let (ktip, _) = read_tip(kv, &h.kotor_f)?;
             let kslices = read_levels(&Surface::within(kv, &h.kotor_f, &h.frame, &window))?;
             let kwing = kslices[wi].clone()?;
-            let start: Vec<f64> = v["values"][&h.name].as_array().unwrap()[..nose_count].iter().map(|x| x.as_f64().unwrap()).collect();
+            let live_vals: Vec<f64> = v["values"][&h.name].as_array().unwrap()[..nose_count].iter().map(|x| x.as_f64().unwrap()).collect();
+            let start: Vec<f64> = set.sliders.iter().map(|s| live_set.sliders.iter().position(|l| l.name == s.name).map_or(0.0, |j| live_vals[j])).collect();
             let ev = crate::solve::Evaluator::with(f, &set, &smoothed, &world.smoother, &h.start, &tris, h.frame);
             let sh = Shown { base: built(&viewer, i, vc), zero: crate::nose_sym::held(|| ev.positions(&vec![0.0; set.sliders.len()])), triangles: tris.to_vec() };
             let live_full = built(&live_dump, i, vc);
@@ -967,6 +1051,8 @@ pub mod tools {
                 eprintln!("{:22} no share of the move, not even 0, keeps the folds at live's {lfolds}; the shown head at live's values differs from viewer 2's", h.name);
                 return Some((h.name.clone(), serde_json::json!({"error": "no share passes the fold guard", "tried": tried})));
             };
+            let wing_outline = |full: &[V3]| read_levels(&Surface::within(full, &tris, &ev.frame, &window)).and_then(|l| l[wi].as_ref().map(|s| s.outline()));
+            let outlines = serde_json::json!({"kotor": kwing.outline(), "live": wing_outline(&live_full), "kept": wing_outline(&full), "solved": wing_outline(&shown(&ev, &sh, &fit.values))});
             let now = measured_on(f, &m.marks, &t0, &full, &tris, &ev.frame, &window);
             let worse: Vec<serde_json::Value> = now
                 .iter()
@@ -993,7 +1079,7 @@ pub mod tools {
             );
             Some((h.name.clone(), serde_json::json!({
                 "share": share, "dump_folds": dump_folds, "live_values": start, "values": vals, "solved": fit.values, "moved": moved, "live_folds": lfolds,
-                "tried": tried, "worse": worse, "live_slices": live_slices, "slices": sl,
+                "tried": tried, "worse": worse, "live_slices": live_slices, "slices": sl, "outlines": outlines,
             })))
         });
         let heads: serde_json::Map<String, serde_json::Value> = out.into_iter().flatten().collect();
