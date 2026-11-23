@@ -330,3 +330,10 @@ The stack on port 8775 shows the new nose (`nose/sliders_r5_tip.json` and `nose/
 - A control for how pointed the tip is in its first 2 mm, seen from the front, is what Kreia still lacks.
 - Tip fullness's low end, or a range ending at -3, could be repaired.
 - Zez-Kai Ell's hollow, and the fault at Tip projection's low end on Terena Adare and pmha06, are still open.
+
+## Tip fullness with the symmetry pass (2026-11-23, the conversation `nose-fold`)
+
+Tip fullness was solved again together with the symmetry pass. The full account is under "Round 3" in `kjk-nose-symmetry-2026-11-23.md`. In short:
+- Its push now fades out from 5 to 10 mm across and moves only skin facing at least 45% forward. With the pass, its low end then turns 2 triangles on Terena Adare and its high end none, where the first shape turned 73 and 8.
+- Together with the pass, the median gap of the tip's outline from the front is 0.70 mm, against 0.83 mm live and 0.53 mm for Tip fullness alone. Heads with a hollow of 0.15 mm or more fall from 11 to 2.
+- Tip fullness alone, as solved on 2026-11-23, makes 46 heads read worse than live by more than 2% of a mark on at least one measure. Its own guard allowed up to two kit rows worse by half a mark. So it did not meet decision 72 either.

@@ -101,3 +101,50 @@ The tip rebuild solves against the tip's outline from the front. The pass moves 
 - `docs/research/2026-11-19-head-roadmap.md` (decisions 78 and 79, numbered provisionally) and `docs/research/2026-11-21-head-measures-and-sliders-guide.md` (the threshold trap).
 - `src/nose.rs` got the hollow reading behind `NOSE_HOLLOW` earlier (commit fc09691e). It is now the tip rebuild's.
 - Outside git: the stack `hq/parallel/nosesym` on port 8792, with its own `viewer2.js` and `sliders.js` copies. They add `noseCloseUp`, `sceneK`, `kotorGroup`, `buildFrom` and `startOf` for the probes. The stack `hq/parallel/nose` on port 8774 now belongs to the tip rebuild. Its `web/nose/sliders_r4_root.json` is the live file again.
+
+## Round 3: the pass and Tip fullness together (2026-11-23, the conversation `nose-fold`)
+
+This round was briefed to make the symmetry pass and Tip fullness foldable together. Nothing is folded into viewer 2. The result is on port 8793 (stack `hq/parallel/nosefold`), whose browser module is built with the pass. `?nose=live` there shows viewer 2's live nose with the pass, and port 8775 `?nose=live` shows viewer 2's live nose without it.
+
+### What is still broken, first
+
+- **Decision 72 as written is not met, by either piece or by the two together.** Every measure was read on viewer 2's own build of all 57 heads (`sliders nosetip grade`), on 26 measures: the kit's 14 proportions and 3 outlines, the side profile's three scores, the base's six lines and the tip's outline. Against live, every one of the 57 heads reads worse than 2% of a pass mark on at least one measure with both pieces together. The pass alone makes all 57 heads worse somewhere, and Tip fullness alone, as it is on the branch, makes 46 worse. The losses are mostly small, but the largest are not. The bridge bend is worse on 44 heads, the side profile on 44, the outline from the front on 40 and the base's lower line on 41. The worst single losses are pmhc04's profile swing (0.35 mm, 88% of its mark) and Elder A female's bend (0.36, 51%).
+- **Two of the measures move in steps.** Nose length and the crease top are read on a 0.25 mm grid, so one step is 17% and 12% of their marks. Decision 72's 2% cannot be met on them by any change that moves them at all.
+- **The ends and corners of the lower nose still fold, as before the pass.** See "Folds" below.
+
+### What the round changed
+
+1. **The pass no longer turns triangles.** At live values it turned 118 triangles on 12 heads, in the crease above the wing on one side of the mesh (triangles 4852 to 4893). After each round, the vertices of a turned or folded triangle and their neighbours now slide along the skin toward their neighbours' middle, up to 40 times, until the triangle faces the way it did. This changes the layout there and not the shape. No head gains a turned triangle from the pass now, from 20 to 100 untangle steps alike, and the tip's lopsidedness is unchanged. Averaging the moves with their neighbours' and capping the moves by edge length were tried first and failed: the first lost the symmetry and the second turned more triangles. Commit 2a317f3e.
+2. **Tip fullness's ends were repaired.** With the pass on, its first shape turned 73 triangles on 7 heads at -4 and 8 on 3 heads at 6. Its push now fades out from 5 to 10 mm across instead of 8 to 13 mm, and moves only skin facing at least 45% forward, full at 95%, instead of 15% and 65%. At the solved values its low end turns 2 triangles on Terena Adare and its high end none.
+3. **The lower nose and the bridge were solved again with the pass on**, held to viewer 2's live heads on all 26 measures with a penalty for any measure worse than live (`LIVE_DUMP`). The root keeps its live values. The solve runs the pass once on the whole head, as viewer 2 does. Its head at live values lies within 0.03 to 0.12 mm of viewer 2's on 95% of the nose's vertices.
+
+### The 22 mm zone read in viewer 2 on all 57 heads
+
+The tip's lopsidedness was read with `asym2.py` on depth grids cast in viewer 2 (port 8793 `?nose=live` against port 8775 `?nose=live`). The median falls from 1.15 to 0.24 mm, against KOTOR's 0.18 mm. 38 heads were over the 0.8 mm bar before and none are after. No head gets more lopsided. On the six heads of round 1: Kreia 1.61 to 0.24 mm, Bastila 1.20 to 0.32, Kavar 3.36 to 0.23, the female Commoner W 2.03 to 0.20, pmha05 1.34 to 0.20 and pmhc04 0.61 to 0.22. These grids were cast before the untangle, which changes the layout in the crease and not the tip.
+
+### The two together, against live and each piece alone
+
+Medians over the 57 heads in viewer 2's build, live first, then Tip fullness alone, then both together:
+- Lopsidedness of the tip (on the mesh): 1.13, 0.90, 0.21 mm. Heads over 0.8 mm: 38, 33, 0.
+- The tip's outline from the front: 0.83, 0.53, 0.70 mm. Both together gain less than Tip fullness alone, because the narrower push and the hold on every measure leave it less to do.
+- Heads with a hollow beside the tip of 0.15 mm or more: 11, 3, 2. Zez-Kai Ell and Bao-Dur keep theirs.
+- The base's outline from below: 0.96, 1.08, 0.79 mm.
+- The wing line from the side: 1.34, 1.21, 1.15 mm.
+- Losses: the bridge bend 0.157 to 0.178, the side profile 0.23 to 0.28 mm, the outline from the front 0.67 to 0.71, the base's lower line 0.42 to 0.51 mm.
+- Turned triangles at the solved values: one head gains one (the Exile, canon mod).
+
+### The three heads the pass made worse
+
+- Elder A male's tip turn: live 0.74 degrees from KOTOR, the pass alone 2.28, both together 1.26. Still 0.52 degrees worse than live, 9% of its 5.85 mark.
+- Elder W male's flare: live 0.75 mm, the pass alone 0.95, Tip fullness alone 1.90, both together 1.07. Still 0.32 mm worse, 10% of its 3.04 mark.
+- pmha06's wing width: live 2.80 mm, the pass alone 2.60, Tip fullness alone 5.40, both together 2.55. Repaired.
+
+### Folds at the slider ends and corners
+
+`sliders nosetip corners` puts each of the 10 lower-nose sliders at both ends and each pair at its four corners, 200 settings, on all 57 heads at their solved values. With the pass, 1 of 200 settings turns no triangle on any head, and without it 2. Over the 20 ends the count is 1,526 triangles with the pass and 1,492 without. Over the corners the pass turns fewer: 33,217 against 36,442. So the pass does not change the ends' fault, which is the board's known item for the nose. The worst ends are Wing width low (40 heads, 364 triangles), Tip projection low (41 heads, 296) and Wing flare high (13 heads, 139). The lists are in the scratchpad's `corners_on.txt` and `corners_off.txt`.
+
+### Files
+
+- `src/nose_sym.rs`: the untangle, and `held`, which lets a tool run the pass once on a whole head.
+- `src/nose_tip.rs`: Tip fullness's new bounds (`FULLNESS`), and the commands `grade`, `passtest` and `corners`, and the solve's hold to live (`LIVE_DUMP`).
+- Outside git: the stack `hq/parallel/nosefold` on port 8793, with `nose/sliders_r6_fold.json` and `nose/page_r6_fold.json`, and a second module built without the pass in `wasm/curve_nopass`. The scratchpad is `/private/tmp/claude-501/-Users-david-perso-kjk/16f86bbf-732d-4aa5-a809-609b47889d99/scratchpad/nf/`, with `solve.sh`, `dump.mjs`, `cmp.py`, the grades `g_*.json` and the solve `s_c3b.json`.

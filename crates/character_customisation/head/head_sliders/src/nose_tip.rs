@@ -220,10 +220,10 @@ fn smooth(t: f64) -> f64 {
 /// The movement of Tip fullness at 1, read on the base head (`tip` is the base head's nose tip mark, in the head's frame): the skin
 /// beside the tip moves straight forward, out of the face, by up to 1 mm. Behind the front it grows from nothing at 2 mm to its full
 /// push from 5.5 mm, and fades out from 9 to 14 mm, so the front point stays and the tip widens most where KOTOR's narrow tips are
-/// wider than ours, 4 to 5 mm behind the front. Across, it grows from nothing at 0.5 mm from the midline to full from 3 mm, and fades out from 8 to 13 mm,
+/// wider than ours, 4 to 5 mm behind the front. Across, it grows from nothing at 0.5 mm from the midline to full from 3 mm, and fades out from 5 to 10 mm,
 /// so the midline and the wings' outer sides stay. Up and down, it is full from 4 mm below the front point to 2 mm above, and fades
 /// out over 5 mm below and 6 mm above. Skin that faces down or sideways, such as the underside of the tip, moves less, by its
-/// normal's share of the forward direction: nothing when the normal points 15% or less forward and full at 65%.
+/// normal's share of the forward direction: nothing when the normal points 45% or less forward and full at 95%. `FULLNESS` holds these bounds.
 pub fn fullness_movement(base: &[V3], tris: &[[u32; 3]], tip: V3) -> Vec<V3> {
     fullness_movement_with(base, tris, tip, &FULLNESS)
 }
@@ -240,7 +240,10 @@ pub struct Bounds {
     pub normal: [f64; 2],
 }
 
-pub const FULLNESS: Bounds = Bounds { behind: [2.0, 5.5, 9.0, 14.0], across: [0.5, 3.0, 8.0, 13.0], down: [4.0, 5.0], up: [2.0, 6.0], normal: [0.15, 0.65] };
+/// The first version reached 8 to 13 mm across and moved skin facing 15% forward or more. Its low end turned 31 triangles on 8 heads
+/// in the crease above the wing, so since 2026-11-23 (nose-fold) it fades out from 5 to 10 mm across and moves only skin facing 45%
+/// forward or more, full at 95%.
+pub const FULLNESS: Bounds = Bounds { behind: [2.0, 5.5, 9.0, 14.0], across: [0.5, 3.0, 5.0, 10.0], down: [4.0, 5.0], up: [2.0, 6.0], normal: [0.45, 0.95] };
 
 pub fn fullness_movement_with(base: &[V3], tris: &[[u32; 3]], tip: V3, b: &Bounds) -> Vec<V3> {
     let frame = Frame::head();
@@ -283,6 +286,7 @@ pub mod tools {
             "sweep" => sweep(args, data, input),
             "grade" => grade(args, data, input),
             "passtest" => passtest(args, data, input),
+            "corners" => corners(args, data, input),
             _ => return false,
         }
         true
@@ -887,6 +891,67 @@ pub mod tools {
         for r in &rows {
             println!("{:22} folds at 0 {:3}  low {:3} value {:3} high {:3}  hollow low {:5.2} value {:5.2} high {:5.2}", r.0, r.1, r.2[0].0, r.2[1].0, r.2[2].0, r.2[0].1, r.2[1].1, r.2[2].1);
         }
+    }
+
+    /// `sliders nosetip corners <data> <out.json>` with `SLIDERS_SET` and `NT_SOLVE`: on all 57 heads at their solved values, each
+    /// slider of the lower nose (the groups of `LOWER_GROUPS`) at both ends of its range, and each pair of them at its four corners,
+    /// with the triangles near the nose that turn or fold over the head at its solved values, as `ends` counts them.
+    fn corners(args: &[String], _data: &Path, input: &Input) {
+        use crate::heads::World;
+        use crate::set::{SMOOTHING, SliderSet};
+        let world = World::load(input, crate::feature::by_key("nose").unwrap());
+        let set: SliderSet = serde_json::from_str(&std::fs::read_to_string(var("SLIDERS_SET")).unwrap()).unwrap();
+        let solved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(var("NT_SOLVE")).unwrap()).unwrap();
+        let lower: Vec<usize> = (0..set.sliders.len()).filter(|&j| LOWER_GROUPS.contains(&set.sliders[j].group.as_str())).collect();
+        let mut settings: Vec<Vec<(usize, f64)>> = Vec::new();
+        for &j in &lower {
+            for x in [set.sliders[j].low, set.sliders[j].high] {
+                settings.push(vec![(j, x)]);
+            }
+        }
+        for (a, &j) in lower.iter().enumerate() {
+            for &k in &lower[a + 1..] {
+                for x in [set.sliders[j].low, set.sliders[j].high] {
+                    for y in [set.sliders[k].low, set.sliders[k].high] {
+                        settings.push(vec![(j, x), (k, y)]);
+                    }
+                }
+            }
+        }
+        let window = world.feature.window();
+        let rows = crate::heads::parallel(world.heads.len(), crate::heads::threads(), |i| {
+            let h = &world.heads[i];
+            let vals: Vec<f64> = solved["heads"][&h.name]["values"].as_array()?.iter().map(|x| x.as_f64().unwrap()).collect();
+            assert_eq!(vals.len(), set.sliders.len(), "{}: the solve's values do not match SLIDERS_SET", h.name);
+            let before = world.smoother.smooth(&h.start, SMOOTHING);
+            let near: Vec<u32> = (0..before.len() as u32).filter(|&q| window.contains(h.frame.local(before[q as usize]))).collect();
+            let c = crate::check::Checker::new(&world.mesh, &before, &near);
+            let at_values = c.faults(&set.build(&world.smoother, &h.start, &vals)).total();
+            let gains: Vec<usize> = settings
+                .iter()
+                .map(|st| {
+                    let mut v = vals.clone();
+                    for &(j, x) in st {
+                        v[j] = x;
+                    }
+                    c.faults(&set.build(&world.smoother, &h.start, &v)).total().saturating_sub(at_values)
+                })
+                .collect();
+            Some((h.name.clone(), gains))
+        });
+        let rows: Vec<(String, Vec<usize>)> = rows.into_iter().flatten().collect();
+        let label = |st: &Vec<(usize, f64)>| st.iter().map(|&(j, x)| format!("{} {}", set.sliders[j].name, if x == set.sliders[j].low { "low" } else { "high" })).collect::<Vec<_>>().join(" + ");
+        let mut out = Vec::new();
+        for (k, st) in settings.iter().enumerate() {
+            let hit: Vec<(&String, usize)> = rows.iter().filter(|r| r.1[k] > 0).map(|r| (&r.0, r.1[k])).collect();
+            if !hit.is_empty() {
+                eprintln!("{}: {} heads, {} triangles: {}", label(st), hit.len(), hit.iter().map(|h| h.1).sum::<usize>(), hit.iter().map(|h| format!("{} +{}", h.0, h.1)).collect::<Vec<_>>().join(", "));
+            }
+            out.push(serde_json::json!({"setting": label(st), "heads": hit.iter().map(|h| (h.0.clone(), serde_json::json!(h.1))).collect::<serde_json::Map<String, serde_json::Value>>()}));
+        }
+        let clean = settings.len() - out.iter().filter(|o| !o["heads"].as_object().unwrap().is_empty()).count();
+        eprintln!("{clean} of {} settings turn no triangle on any head", settings.len());
+        std::fs::write(&args[4], serde_json::to_string_pretty(&out).unwrap()).unwrap();
     }
 
     /// `sliders nosetip sweep <data> <head> ...` with `SLIDERS_SET`, `LIVE_SET`, `NOSE_VALUES` and `NB_VIEWER`, as for the solve: the
