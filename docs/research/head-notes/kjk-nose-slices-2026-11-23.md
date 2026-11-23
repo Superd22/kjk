@@ -658,3 +658,78 @@ Nothing live changed. The three sliders live only in the stack's `sliders_corner
 - An unsmoothed push of 2 mm between two columns 3 mm apart turns thin triangles. Smoothing it over the mesh fixes most of it, and costs reach under a hold: 0.38 mm held unsmoothed against 0.42 mm smoothed at 1.0, with Wing shoulder out in both.
 - A head that turns a triangle at ±1 has a thin triangle that turns at almost any move. Capping a range does not clean it.
 - The kit's widest row and flare jump on a few heads whenever the side's steepest place changes. A hold measured as a median hides those heads, so give the count of heads too.
+
+## Round 6, continued: settled findings, Bastila's tip, and where the ends repair stopped (2026-11-23)
+
+The HQ took the nose out of its hands and asked for the record to be complete. This section is written so that someone can pick the work up without the conversation's transcript. Nothing is folded into viewer 2, and nothing should be.
+
+### Settled, not to be tested again
+
+- **Wing shoulder is built and left out.** The base head's tip has only four vertices per side in each row of the cut, at about 23, 41, 59 and 80 degrees about a point on the midline 14 mm behind the front. KOTOR's shoulder sits 70% to 90% of the way out, between the last two of those columns, where the base head has no vertex. So no slider can grow a shoulder there. Reaching it would need more geometry in the tip. Its code is still in `nose_tip.rs` (`WING_SHOULDER`), made only with `NT_CORNERS="Tip corner,Tip corner place,Wing shoulder"`.
+- **KOTOR has the shoulder on 10 distinct game heads, not 13.** Round 5 counted a head once in each of the two tenths, 7 in the eighth and 6 in the ninth. The 10 are the Admiral, Darth Arla, Hussef, Malak as a Jedi, Kavar, Terena Adare, Elder B female, Bao-Dur, Jolee and pmha04.
+- **KOTOR's corner sits a median of 7.9 mm out and 3.3 mm behind the front. Ours sits 4.9 mm out and 1.5 mm behind.**
+
+### Which holds are real and which are not
+
+A hold is real only if the control's own shape gives it, because a player moving the slider gets no solve.
+- Tip corner and Tip corner place hold the wing's lower edge by their own shape, at most 0.09 mm.
+- They hold the width at the wings' widest row by their own shape on most heads, a median change of 0.
+- Wing flare and the widest row's width hold only through the solve on the 6 to 14 heads where the kit's reading jumps.
+- Neither control holds the tip's width. Tip corner moves it a median of 0.26 mm at ±2, and Tip corner place 0.67 mm.
+- Tip corner place moves the tip's front point a median of 0.15 mm at ±2 and 0.3 mm at ±4. Tip corner moves it 0.06 mm at ±2 and 0.12 mm at ±4.
+- Upper wing width, since its repair in this round, does not hold the widest row's width (a median of 0.9 mm at -2) or flare. It does hold the tip's front point, within 0.02 mm.
+
+### Nothing on this branch has been solved with all five pieces together
+
+The five pieces are the symmetry pass, Tip fullness, Upper wing width, Tip corner and Tip corner place. No solve has ever had all five at once.
+- Tip fullness was solved with the symmetry pass by the conversation `nose-fold`. Its values are in `hq/parallel/nosefold/data/web/nose/page_r6_fold.json` and its set is `sliders_r6_fold.json`.
+- Upper wing width, Tip corner and Tip corner place were solved by this conversation, held to live, without the pass and without Tip fullness. Their values are in `hq/parallel/nosecorner/data/web/nose/page_corner.json`, made from the solve output `f_all.json` in this conversation's scratchpad.
+
+**Bastila's tip sheet combines the two.** It is `/Users/david/.claude/tools/likeness-fit/hq/parallel/nosecorner/served/sheets/bastila_tip.png`. Its nose set is `hq/parallel/nosecorner/data/web/nose/sliders_all.json`, which is `sliders_r6_fold.json` with Upper wing width added by `sliders nosetip wingmake` and the two corner controls added by `cornermake`, 22 sliders in all. Its values are in `page_all.json`. For every head, the first 19 values are `page_r6_fold.json`'s and the last 3 are the held solve's. For Bastila these are Tip fullness -2.0, Upper wing width +0.17, Tip corner +1.29 and Tip corner place 0.00. It is built by the nose-fold stack's module, which runs the symmetry pass. The stack `hq/parallel/nosecornerall` on port 8799 serves it with `&nose=all`. That stack rebuilds the nose-fold result (`both.bin`) byte for byte. Its sheet's live column is viewer 2's live nose without the pass, from port 8796.
+
+Bastila's numbers against KOTOR:
+
+| | Live | Pass and Tip fullness | All five pieces |
+|---|---|---|---|
+| At the tip's height, plain (mm) | 0.42 | 0.25 | 0.25 |
+| At the tip's height, shape-only (mm) | 0.40 | 0.25 | 0.23 |
+| Below the tip, plain (mm) | 0.98 | 0.58 | 0.57 |
+| Below the tip, shape-only (mm) | 0.99 | 0.59 | 0.57 |
+
+So the three new controls add almost nothing on Bastila: 0.02 mm at her tip and 0.01 mm below it. Nearly all of her gain is the symmetry pass with Tip fullness. On the sheet, the dark notch on each side at the top of her tip in live is smaller and softer with all five pieces, but it is still visible as a faint shadow. KOTOR's tip is broader and flatter on its front than ours in all three views. The hollow beside her tip was last measured with Tip fullness alone (0.32 mm deep live, none after, -0.06 mm). It has not been measured on the combined build.
+
+### Where the ends repair stopped
+
+**Which heads still turn a triangle, at which values.** These are counted with every other slider at the held solve's values, against the slider at 0:
+- Tip corner at -4: Bao-Dur 1, Carth 2 and pmha06 1. At +4: none.
+- Tip corner place at -4: Bao-Dur 1, Carth 2 and pmha06 1. At +4: Terena Adare 3, pfha05 2 and pmha06 2.
+- Upper wing width at -4: Commoner A female 1, Commoner B female 1, Terena Adare 1, Bao-Dur 2, Carth 2, pfha05 1, pmha01 1 and pmha06 1. At +2.5: none.
+- At the free solve's values, Terena Adare turns 1 triangle at her solved Tip corner value.
+
+**Bao-Dur, Terena Adare and pfha05 turn a triangle even at ±1.** On them the push's shape is wrong, not merely too strong, so capping the range cannot clean them. A reading of how near each triangle is to turning (`NT_NEAR=1` with `sliders nosetip ends`, the cosine between a triangle's normal now and at the start) shows why:
+- On Terena Adare, triangles at the tip are already turned at the solved values, with a cosine of -0.24.
+- On Bao-Dur, one triangle 8 mm out at the tip's height is at 0.08, which is 85 degrees turned.
+- On pfha05, two under the tip are at 0.14 and 0.22.
+- On pmha06, two near the tip are at 0.14 and 0.15.
+- Healthy heads stay above 0.70: Bastila at 0.76, Kreia at 0.70 and pmhc04 at 0.84.
+
+So on those four heads the tip is already nearly folded by the other sliders at their solved values, and any small push tips it over. Bao-Dur's and Terena Adare's tips are the known faults, our blocky tip and Tip projection's low end.
+
+**Carth and the three cheek heads are different.** Carth turns 2 triangles about 4 mm from the midline and 0 to 2 mm above the tip's height, at Tip corner's, Tip corner place's and Upper wing width's low ends alike. Those triangles are not near turning at his solved values. What the check counts on him is a fold, two neighbouring triangles that met at under 45 degrees now meeting at more than 90, so the push itself makes it. Commoner A female, Commoner B female and pmha01 fold 15 to 16 mm out and 8 to 12 mm below the tip at Upper wing width's low end. That is where the wing meets the cheek, below its widest row.
+
+**What was tried:**
+1. Smoothing the corner pushes over the mesh (strength 1.0, now the default) took Tip corner's +4 from 32 heads to 0 and Tip corner place's -4 from 15 heads to 3. That is the version shipped in the set.
+2. Lengthening Upper wing width's fades and capping it at +2.5 took its high end to 0 and its low end from 11 heads to 8.
+3. Fading the corner pushes to nothing within 2 mm of the midline, full from 5 mm, changed almost nothing. Carth still folded 2. It was reverted and is in no commit.
+
+**What was about to be tried.**
+- Close-ups of every failing end, to say whether a person would see each fold, have not been rendered. Two things are ready for them. `sliders nosetip ends` with `NT_WHERE=low` or `high` now prints the faults' places in the model frame, to circle on a picture. The nosecorner stack's `sliders.js` now takes `&nosepage=<name>` to load `nose/page_<name>.json`. The page files with one slider at its end (`page_end_<slider>_<end>.json`) were being written when the work stopped. Their state is unknown, so make them again.
+- For the cheek folds, the next try was to fade Upper wing width's push before it reaches the wing's crease, across bounds of -4 to 2 mm about the widest half width instead of -2 to 6.
+- For Carth, the next step was to look at the close-up before changing anything, because the midline fade did not touch it.
+- For Bao-Dur, Terena Adare, pfha05 and pmha06, the repair belongs to the sliders that nearly fold their tips at the solved values, not to the corner controls.
+
+### Noted for later, not for this round
+
+- Kenobi solved freely shows a pale facet on top of his left wing.
+- Terena Adare turns one triangle at her solved Tip corner value in the free solve.
+- Viewer 2 cannot read Elder A male's held values, because the kit finds his base within 2 mm of the tip.
