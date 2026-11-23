@@ -41,6 +41,8 @@ pub mod nose_sym;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod nose_base;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod nose_slices;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod nose_tip;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod render;
