@@ -14,7 +14,7 @@ const ROUNDS: usize = 4;
 const SHARE: f64 = 0.5;
 /// Where the pass acts, in mm in the head's frame of the eyes (x across, y up from the eyes, z out): fully within these bounds, fading
 /// to nothing over `FADE` mm beyond them. It stays below the eye line, and above the upper lip.
-const X_FULL: f64 = 16.0;
+const X_FULL: f64 = 22.0;
 const Y_TOP: f64 = -20.0;
 const Y_BOTTOM: f64 = -56.0;
 const Z_FRONT: f64 = 15.0;

@@ -70,6 +70,18 @@ The nose's presets were solved twice with the 14 bump sliders made under decisio
 
 So the pass is not "no head worse". It would not pass decision 72's rule as it stands. The likely cause of the wing loss is that the wings' outer edges sit 16 to 21 mm from the midline, where the pass fades out, so the pass pulls on one part of the wing and not the rest. That has not been checked.
 
+## Round 2: the pass's zone widened past the wings
+
+The pass's full zone was widened from 16 mm to 22 mm of the midline (`X_FULL` in `nose_sym.rs`), so it covers the whole wing instead of fading out across it. The presets were solved again with it on (`data/nose/page_sym_on22.json`). The scorecard made 42 of 57 noses, against 39 without the pass and 38 with the 16 mm zone. Against the solve without the pass, per measure (median gap without, then with, then heads worse and better by more than 2% of the pass mark):
+- Width at the wings: 0.35 to 0.30 mm, 24 worse and 24 better. The 16 mm zone's loss is gone at the median. pmha06 (1.70 mm worse), Elder A male (1.45 mm) and Meetra (0.95 mm) are still worse.
+- Base outline from below: 0.78 to 0.59 mm, 7 worse and 47 better.
+- Tip width: 0.23 to 0.17 mm. Bridge height: 0.25 to 0.21 mm. Root dip: 0.10 to 0.07 mm. Flare: 0.32 to 0.30 mm.
+- Outline from the front: 0.66 to 0.68 mm, 36 worse and 14 better. This is the one outline that gets a little worse.
+- Tip bluntness from below: 0.75 to 0.78 mm, 29 worse and 19 better.
+- The worst single losses are Elder A male's tip turn (2.0 degrees), Elder W male's flare (1.9 mm), Zez-Kai Ell's base outline (1.35 mm) and the high-detail Female A1's bluntness (1.2 mm).
+
+The 22 mm zone is the one committed. Its symmetry in viewer 2 has not been read yet, because the browser module on port 8792 is still built with the 16 mm zone. Rebuild it with `NOSE_SYM_BUILD=1 sliders/build_wasm.sh head_sliders <stack>/wasm/curve/head_sliders <worktree>` before reading it. The single heads moving both ways means it still would not pass decision 72's "no head worse" as written. Whether the gains outweigh that is the HQ's and David's call.
+
 ## The tip's front outline moves
 
 The tip rebuild solves against the tip's outline from the front. The pass moves that outline by 0.39 mm on Kreia, 1.10 mm on Bastila, 0.50 mm on Kavar and 0.25 to 0.29 mm on the other three. Against KOTOR, the outline's gap goes from 1.61 to 1.70 mm on Kreia, 1.20 to 0.76 mm on Bastila and 0.94 to 0.87 mm on Kavar. So the tip rebuild must solve with the pass on (`NOSE_SYM=1`), or it solves against a surface that is not the one shown.
@@ -77,7 +89,7 @@ The tip rebuild solves against the tip's outline from the front. The pass moves 
 ## Next steps, for whoever continues
 
 1. Read all 57 heads with the pass in viewer 2 (`scratchpad/depth.js` and `asym2.py` on port 8792), and count how many stay over the 0.8 mm bar.
-2. Find the wing width's loss. First try widening the pass's full zone from 16 mm to past the wings (about 22 mm) and remeasure the cost table.
+2. Rebuild the browser module with the 22 mm zone and read its symmetry in viewer 2, on the six heads and then on all 57.
 3. Check every nose slider at both ends with the pass, and the pairs' corners, for folds and creases, in close-ups.
 4. Hand the result to the HQ for the fold. The fold turns the switch on by default and rebuilds the shared browser module. It has to land together with decision 78's remade sliders and the re-solved presets.
 
