@@ -1053,8 +1053,7 @@ pub mod tools {
         s.low = env_or("NT_LOW", -4.0);
         s.high = env_or("NT_HIGH", 2.5);
         s.hint = "How wide the top of the wings is, near the height of the tip. A lower value draws the upper part of each wing in \
-                  toward the tip, a higher value pushes it out. The widest part of the wings, their lower edge and the tip's front do \
-                  not move."
+                  toward the tip, a higher value pushes it out. The tip's front and the wings' lower edge do not move."
             .into();
         set.sliders.push(s);
         std::fs::write(&args[5], serde_json::to_string(&set).unwrap()).unwrap();
@@ -1081,8 +1080,8 @@ pub mod tools {
                 -4.0,
                 4.0,
                 "How sharply the front of the tip turns into the sides of the wings, seen from below. A higher value gives a crisp \
-                 corner where the tip meets each wing, a lower value a soft, rounded turn. The tip's front and the wings' outer sides do \
-                 not move.",
+                 corner where the tip meets each wing, a lower value a soft, rounded turn. The nose's size, the widest part of the \
+                 wings and their lower edge do not move.",
             ),
             (
                 "Tip corner place",
@@ -1091,7 +1090,7 @@ pub mod tools {
                 4.0,
                 "How far out from the middle of the nose the corner between the tip and each wing sits, seen from below. A higher value \
                  moves the corner out and makes the front of the tip broader and flatter, a lower value moves it in toward the tip. The \
-                 tip's front and the wings' outer sides do not move.",
+                 widest part of the wings and their lower edge do not move.",
             ),
             (
                 "Wing shoulder",
@@ -1737,7 +1736,11 @@ pub mod tools {
         let old = page["counts"].as_array().unwrap().last().unwrap().as_u64().map(|c| c.to_string()).unwrap();
         page["counts"] = serde_json::json!([names.len()]);
         page["sliders"] = serde_json::Value::Array(names.iter().map(|n| serde_json::json!({"name": n})).collect());
-        page["note"] = serde_json::json!(format!("{} With Tip fullness added (2026-11-23, nose-tip-build): every head's nose solved again against the tip's outline from the front, with the hollow beside the tip held as a guard.", page["note"].as_str().unwrap_or("")));
+        // NT_PAGE_NOTE: what the solve was, added to the page's note; by default the Tip fullness solve this command was written for
+        let what = std::env::var("NT_PAGE_NOTE").unwrap_or_else(|_| {
+            "With Tip fullness added (2026-11-23, nose-tip-build): every head's nose solved again against the tip's outline from the front, with the hollow beside the tip held as a guard.".into()
+        });
+        page["note"] = serde_json::json!(format!("{} {what}", page["note"].as_str().unwrap_or("")));
         let mut kept = 0;
         for h in page["heads"].as_array_mut().unwrap() {
             let name = h["name"].as_str().unwrap().to_string();
