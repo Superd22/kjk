@@ -59,7 +59,7 @@ def main():
         # copies of one mesh under two names read 0; the most alike pair is the closest pair of different meshes
         alike = next(p for p in pairs if p[0] > 0.02)
         diff = pairs[-1]
-        fits = sorted(H, key=lambda n: H[n]["live"]["slices"][k]["gap"])
+        fits = sorted((n for n in H if H[n]["live"]["slices"][k].get("gap") is not None), key=lambda n: H[n]["live"]["slices"][k]["gap"])
         best, worst = fits[0], fits[-1]
         found[k] = {"alike": alike, "different": diff, "best": [best, H[best]["live"]["slices"][k]["gap"]], "worst": [worst, H[worst]["live"]["slices"][k]["gap"]],
                     "copies": [p[1:] for p in pairs if p[0] <= 0.02]}

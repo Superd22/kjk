@@ -10,24 +10,50 @@ use crate::measure::{Cut, STEP, Surface};
 
 /// Where a slice sits. `t` runs from 0 at the eye line to 1 at the tip's height, then on to 2 at the base under the tip, linearly in
 /// height between those landmarks.
+#[derive(Clone, Copy)]
 pub struct Level {
     pub key: &'static str,
     pub label: &'static str,
     pub t: f64,
     /// How far behind the front the slice's shape is read (mm).
     pub depth: f64,
+    /// The part of the outline nearer the front than this is left out of the score (mm), so a slice can read the wings behind the tip
+    /// without the tip.
+    pub skip: f64,
 }
 
 pub const LEVELS: [Level; 8] = [
-    Level { key: "root", label: "Root, at the eye line", t: 0.0, depth: 3.0 },
-    Level { key: "bridge_upper", label: "Upper bridge, 1/4 of the way to the tip", t: 0.25, depth: 4.0 },
-    Level { key: "bridge_mid", label: "Middle of the bridge", t: 0.5, depth: 5.0 },
-    Level { key: "bridge_lower", label: "Lower bridge, 3/4 of the way to the tip", t: 0.75, depth: 6.0 },
-    Level { key: "tip", label: "Tip, at the tip's height", t: 1.0, depth: 10.0 },
-    Level { key: "tip_lower", label: "Below the tip, 1/4 of the way to the base", t: 1.25, depth: 12.0 },
-    Level { key: "wings", label: "Wings, halfway from the tip to the base", t: 1.5, depth: 12.0 },
-    Level { key: "base", label: "Base, 4/5 of the way from the tip to the base", t: 1.8, depth: 10.0 },
+    Level { key: "root", label: "Root, at the eye line", t: 0.0, depth: 3.0, skip: 0.0 },
+    Level { key: "bridge_upper", label: "Upper bridge, 1/4 of the way to the tip", t: 0.25, depth: 4.0, skip: 0.0 },
+    Level { key: "bridge_mid", label: "Middle of the bridge", t: 0.5, depth: 5.0, skip: 0.0 },
+    Level { key: "bridge_lower", label: "Lower bridge, 3/4 of the way to the tip", t: 0.75, depth: 6.0, skip: 0.0 },
+    Level { key: "tip", label: "Tip, at the tip's height", t: 1.0, depth: 10.0, skip: 0.0 },
+    Level { key: "tip_lower", label: "Below the tip, 1/4 of the way to the base", t: 1.25, depth: 12.0, skip: 0.0 },
+    // read at the tip's height, where the middle of the cut is the tip itself on every head, and deep enough to take in the wings'
+    // sides; halfway down to the base the middle fell on the column between the nostrils on some heads and the tip on others
+    Level { key: "wings", label: "Wings, at the tip's height, 14 mm deep", t: 1.0, depth: 14.0, skip: 0.0 },
+    Level { key: "base", label: "Base, 4/5 of the way from the tip to the base", t: 1.8, depth: 10.0, skip: 0.0 },
 ];
+
+/// The levels, with any trial levels that `NOSE_SLICES_TRY` adds after them, as `key:t:depth:skip` separated by commas.
+pub fn levels() -> &'static [Level] {
+    static ALL: std::sync::OnceLock<Vec<Level>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut v: Vec<Level> = LEVELS.iter().map(|l| Level { ..*l }).collect();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Ok(t) = std::env::var("NOSE_SLICES_TRY") {
+            for e in t.split(',').filter(|e| !e.is_empty()) {
+                let f: Vec<&str> = e.split(':').collect();
+                assert_eq!(f.len(), 4, "NOSE_SLICES_TRY entry {e} is not key:t:depth:skip");
+                let key: &'static str = Box::leak(f[0].to_string().into_boxed_str());
+                let n = |i: usize| f[i].parse::<f64>().unwrap_or_else(|_| panic!("NOSE_SLICES_TRY entry {e} has a bad number"));
+                let label: &'static str = Box::leak(format!("Trial {key}, t {}, depth {}, from {} mm behind", f[1], f[2], f[3]).into_boxed_str());
+                v.push(Level { key, label, t: n(1), depth: n(2), skip: n(3) });
+            }
+        }
+        v
+    })
+}
 
 /// Half the width of the cut that is read (mm).
 pub const HALF: f64 = 25.0;
@@ -59,6 +85,8 @@ pub struct Slice {
     pub envelope: Vec<[f64; 2]>,
     /// Every piece of the cut, lined up the same way, for drawing.
     pub segments: Vec<[[f64; 2]; 2]>,
+    /// The level's `skip`.
+    pub skip: f64,
 }
 
 pub fn depths(level: &Level) -> Vec<f64> {
@@ -123,16 +151,25 @@ pub fn read(surface: &Surface, y: f64, level: &Level) -> Option<Slice> {
     let reach = [ds.iter().map(|&d| c - edge(d, -1)).collect(), ds.iter().map(|&d| edge(d, 1) - c).collect()];
     let envelope = (0..cut.z.len()).filter(|&k| !cut.z[k].is_nan()).map(|k| [cut.u(k) - c, cut.z[k] - z0]).collect();
     let segments = surface.cut(1, y, 0).into_iter().map(|s| s.map(|p| [p[0] - c, p[1] - z0])).collect();
-    Some(Slice { y, centre: c, front: z0, reach, envelope, segments })
+    Some(Slice { y, centre: c, front: z0, reach, envelope, segments, skip: level.skip })
 }
 
 impl Slice {
     /// The outline the measure reads: the front-most skin from the front out to each side's reach at the deepest depth, as (x, z).
     pub fn outline(&self) -> Vec<[f64; 2]> {
         let (l, r) = (self.reach[0].last().copied().unwrap_or(f64::NAN), self.reach[1].last().copied().unwrap_or(f64::NAN));
-        let lo = if l.is_nan() { f64::NEG_INFINITY } else { -l - 1e-6 };
-        let hi = if r.is_nan() { f64::INFINITY } else { r + 1e-6 };
-        self.envelope.iter().copied().filter(|p| p[0] >= lo && p[0] <= hi).collect()
+        // a side whose skin runs out of the cut before the depth is reached has no outline to read
+        if l.is_nan() || r.is_nan() {
+            return Vec::new();
+        }
+        let (lo, hi) = (-l - 1e-6, r + 1e-6);
+        let inside: Vec<[f64; 2]> = self.envelope.iter().copied().filter(|p| p[0] >= lo && p[0] <= hi).collect();
+        if self.skip <= 0.0 {
+            return inside;
+        }
+        // the two sides from `skip` behind the front out, as one line that runs from the -x side's back to the +x side's back and
+        // jumps across the part left out
+        inside.into_iter().filter(|p| p[1] <= -self.skip).collect()
     }
 
     /// One side of the outline, from the mirror line out, the -x side mirrored onto +x.
@@ -178,6 +215,10 @@ pub fn curve_gap(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
 
 /// The shape gap between two slices, each lined up on its own mirror line and front (mm).
 pub fn shape_gap(a: &Slice, b: &Slice) -> f64 {
+    if a.skip > 0.0 {
+        // the outline has a gap in the middle, so each side is compared with the same side
+        return 0.5 * (curve_gap(&a.half(0), &b.half(0)) + curve_gap(&a.half(1), &b.half(1)));
+    }
     curve_gap(&a.outline(), &b.outline())
 }
 
@@ -224,8 +265,8 @@ pub mod tools {
         let s = Surface::within(v, f, frame, &nose.window());
         let m = crate::measure::measure(&s).map_err(|e| e.to_string())?;
         let (tip_y, base_y) = (m.marks.tip[1], m.marks.base[1]);
-        let slices: Vec<Option<Slice>> = LEVELS.iter().map(|l| read(&s, height(l.t, tip_y, base_y), l)).collect();
-        let jitter = LEVELS
+        let slices: Vec<Option<Slice>> = levels().iter().map(|l| read(&s, height(l.t, tip_y, base_y), l)).collect();
+        let jitter = levels()
             .iter()
             .zip(&slices)
             .map(|(l, at)| {
@@ -294,7 +335,7 @@ pub mod tools {
                     Err(e) => return serde_json::json!({ "error": e }),
                 };
                 let mut out = serde_json::Map::new();
-                for (li, l) in LEVELS.iter().enumerate() {
+                for (li, l) in levels().iter().enumerate() {
                     let Some(s) = &r.slices[li] else {
                         out.insert(l.key.into(), serde_json::Value::Null);
                         continue;
@@ -320,7 +361,7 @@ pub mod tools {
                 }
                 row.insert(name.clone(), one(r, k.as_ref().ok()));
             }
-            for (li, l) in LEVELS.iter().enumerate() {
+            for (li, l) in levels().iter().enumerate() {
                 if k.as_ref().is_ok_and(|k| k.slices[li].is_none()) {
                     failed.push(format!("{} on KOTOR: no {} slice", h.name, l.key));
                 }
@@ -330,7 +371,7 @@ pub mod tools {
         // checks 1 and 3 on KOTOR's game heads: a head's two sides against each other, against the same side of two different heads
         let game: Vec<usize> = (0..world.heads.len()).filter(|&i| !world.heads[i].is_mod && reads[i].0.is_ok()).collect();
         let mut checks = serde_json::Map::new();
-        for (li, l) in LEVELS.iter().enumerate() {
+        for (li, l) in levels().iter().enumerate() {
             let halves: Vec<Option<[Vec<[f64; 2]>; 2]>> =
                 game.iter().map(|&i| reads[i].0.as_ref().unwrap().slices[li].as_ref().map(|s| [s.half(0), s.half(1)])).collect();
             let wobble: Vec<f64> = halves.iter().flatten().map(|h| curve_gap(&h[0], &h[1])).collect();
@@ -367,7 +408,7 @@ pub mod tools {
             eprintln!("{} readings failed:\n  {}", failed.len(), failed.join("\n  "));
         }
         let levels: Vec<serde_json::Value> =
-            LEVELS.iter().map(|l| serde_json::json!({ "key": l.key, "label": l.label, "t": l.t, "depths": depths(l) })).collect();
+            levels().iter().map(|l| serde_json::json!({ "key": l.key, "label": l.label, "t": l.t, "skip": l.skip, "depths": depths(l) })).collect();
         let doc = serde_json::json!({ "levels": levels, "checks": checks, "failed": failed, "heads": rows });
         std::fs::write(&args[4], serde_json::to_string(&doc).unwrap()).unwrap();
         eprintln!("read {} heads into {}", world.heads.len(), args[4]);

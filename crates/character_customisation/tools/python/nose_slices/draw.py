@@ -59,7 +59,7 @@ def main():
             for n, src in enumerate(sources):
                 s = r[src]["slices"][l["key"]]
                 draw_slice(ax, s, depth, SOURCES[src][1], 1.4, SOURCES[src][0], 6 + 2 * n)
-                gaps.append(f"{s['gap']:.2f}")
+                gaps.append("unreadable" if s.get('gap') is None else f"{s['gap']:.2f}")
             ax.axhline(-depth, color="#999", lw=0.5, ls=":")
             half = 14 if l["key"].startswith(("root", "bridge")) else 20
             ax.set_xlim(-half, half)

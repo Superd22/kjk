@@ -28,7 +28,7 @@ def panel(ax, h, r, l, srcs, title):
     for n, src in enumerate(srcs):
         s = r[src]["slices"][k]
         draw_slice(ax, s, depth, SOURCES[src][1], 1.4, SOURCES[src][0], 6 + 2 * n)
-        gaps.append(f"{s['gap']:.2f}")
+        gaps.append("unreadable" if s.get('gap') is None else f"{s['gap']:.2f}")
     half = 14 if k.startswith(("root", "bridge")) else 20
     ax.set_xlim(-half, half)
     ax.set_ylim(-depth - 5, 1.5)

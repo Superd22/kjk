@@ -1,6 +1,6 @@
 import json, statistics as st, sys
 d=json.load(open('slices.json'))
-G=json.load(open('/private/tmp/claude-501/-Users-david-perso-kjk/cd7bee0b-4f1b-4abe-bbdd-11ddd5866468/scratchpad/ns/g_live.json'))['heads']
+G=json.load(open('/private/tmp/claude-501/-Users-david-perso-kjk/16f86bbf-732d-4aa5-a809-609b47889d99/scratchpad/nf/g_live.json'))['heads']
 H=d['heads']; L=[l['key'] for l in d['levels']]
 med=lambda v: st.median([x for x in v if x is not None])
 print('level        wobble  KOTOR-spread | median gap live / pass / both | heads better,worse by >wobble (pass; both) | lopsided kotor/live/pass/both')
@@ -8,7 +8,7 @@ for k in L:
   c=d['checks'][k]; w=max(c['wobble'],c['height_wobble'])
   g={s:[H[n][s]['slices'][k]['gap'] for n in H] for s in ('live','pass','both')}
   def bw(s): 
-    b=sum(1 for a,x in zip(g['live'],g[s]) if x<a-w); ww=sum(1 for a,x in zip(g['live'],g[s]) if x>a+w); return f'{b},{ww}'
+    b=sum(1 for a,x in zip(g["live"],g[s]) if x is not None and x<a-w); ww=sum(1 for a,x in zip(g["live"],g[s]) if x is not None and x>a+w); return f'{b},{ww}'
   lop={s:med([H[n][s]['slices'][k]['lopsided'] for n in H]) for s in ('kotor','live','pass','both')}
   print(f"{k:13} {w:.2f}  {c['spread']:.2f} | {med(g['live']):.2f} / {med(g['pass']):.2f} / {med(g['both']):.2f} | {bw('pass')}; {bw('both')} | "+' / '.join(f'{lop[s]:.2f}' for s in lop))
 # check 2: ranks of David's heads on live

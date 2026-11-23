@@ -119,3 +119,71 @@ On every sheet, KOTOR is black, live is blue, the pass alone is green and the pa
 - The lower bridge's width, which no slider was ever measured against.
 - Why the symmetry pass widens the bridge at the top of its fade.
 - A landmark of their own for the wings and base slices.
+
+## Round 2: the wings slice moved to the tip's height (2026-11-23)
+
+David accepted the lower bridge as a fault not worth chasing. His worry is lower down, in his words: "if you slice at kotor's nose tip, our wingtips are sooo wrong on some heads". The HQ asked for a wing reading that can be trusted, a ranking of the heads, rendered sheets, and what the two pieces on the branch do to the wings.
+
+### What was wrong with the first wings slice
+
+It was cut halfway from the tip to the base. On some heads the middle of that cut is the thin column between the nostrils, and on others it is the bottom of the tip. Since the slice is lined up on its own front, the two kinds of head were lined up on different things. Its extremes in check 4 came from that, not from the wings' shape.
+
+### What was tried
+
+Trial heights can be added without changing the code, with `NOSE_SLICES_TRY=key:t:depth:skip,...`. `skip` leaves out the part of the outline nearer the front than that depth, so a trial can score the wings without the tip. 24 trials were read: heights from the tip's height to 30% of the way to the base, read 14, 16 or 18 mm deep, scoring either the whole outline or only the part from 6 mm behind the front.
+- Every trial passes check 1. A head's two sides differ by 0.18 to 0.44 mm, and two heads by 1.06 to 1.99 mm. Moving the slice 0.5 mm in height changes it by 0.06 to 0.18 mm, against 0.26 mm for the first wings slice and 0.63 mm for the base slice. Down to 30% of the way to the base, the middle of the cut is the tip on every head.
+- Scoring only the wings, from 6 mm behind the front, was rejected. Check 3 falls to 12 to 19 of 45 heads.
+- Reading 16 or 18 mm deep was rejected. One KOTOR head's skin runs out of the cut before that depth.
+- Between the tip's height and 10% below it, the checks are nearly the same. The tip's height was kept, because it is the height David named, its height wobble is the smallest (0.06 mm), and its check 3 is the best (30 of 45).
+
+### The new wings slice
+
+The wings slice is now cut at the tip's height and read 14 mm behind the front, which takes in the wings' sides out to where they meet the cheek. It is the tip slice read 4 mm deeper. Its checks on KOTOR's 45 game heads:
+- Check 1: a head's two sides differ by 0.19 mm and two heads by 1.10 mm, a ratio of 6.0. Moving the slice 0.5 mm in height changes it by 0.06 mm, a ratio of 18.9.
+- Check 3: 30 of 45 heads' right side is nearest their own left.
+- Check 4: the most alike pair is the two Commoner A females (0.06 mm), which are one mesh. The most different pair is Elder W male's narrow nose against pfha02's broad one (3.44 mm), a real difference of shape. The best live fit is Zherron, which lies on KOTOR's line. The worst is Bao-Dur, whose tip is a flat-faced block with a step on each side.
+- Check 2: the rendered sheets below show the faults on the face where the outlines show them, and Bastila, the control, matches on both.
+
+Outlines are now stricter. A slice whose skin runs out of the cut before its depth has no outline and is reported unreadable. Before, it was read across the whole cut without saying so. This changed no reading at the first seven heights. It made one base reading unreadable, Zez-Kai Ell with the pass.
+
+**The base slice is not fixed.** The same fix does not serve it, because the base lies below the tip by definition, where the cut meets the nostrils. It stays pictures only. A trustworthy base reading would need a landmark of its own, such as the top of the nostril opening, or a reading from below rather than a level cut.
+
+### How wrong our wings are, live
+
+The median gap to KOTOR is 0.49 mm, against a wobble of 0.19 mm and a spread between KOTOR's heads of 1.10 mm. 12 heads have a side 2 mm or more away from KOTOR's, 12 mm behind the front, and 1 head 3 mm or more. The median, over both sides of all heads, is 0.72 mm. Ours sits too far out far more often than too far in.
+
+The worst ten, with how far ours sits outside KOTOR's on each side 12 mm behind the front (the -x side first, negative meaning inside):
+1. Bao-Dur: +2.2 and +3.1 mm.
+2. Sith apprentice: +2.1 and +1.4 mm.
+3. Kenobi (mod): +2.2 and +2.9 mm.
+4. pmha06: +1.1 and -1.6 mm. This is a lopsided nose, one side out and one in.
+5. Jolee: +2.1 and +2.3 mm.
+6. pfha05: +2.7 and +1.5 mm.
+7. Darth Arla (n_daraalah): -2.4 and +0.1 mm.
+8. pfhb04: +1.7 and +1.6 mm.
+9. Zez-Kai Ell: +2.4 and +0.7 mm.
+10. the Handmaiden: +1.6 and +1.5 mm.
+
+Kreia ranks 23rd (+0.6 and +0.8 mm) and Bastila 41st (+0.1 and +0.1 mm). The full ranking is printed by `wings.py slices.json wings`.
+
+### What the two pieces do to the wings
+
+With the fixed reading, the median gap is 0.49 mm live, 0.46 mm with the pass alone and 0.39 mm with the pass and Tip fullness. Against live, by more than the wobble, the pass alone makes 5 heads better and 9 worse, and both pieces make 8 better and 4 worse.
+- **Kreia's regression was the old cut, not the pieces.** With the fixed reading, Kreia goes from 0.53 mm live to 0.47 mm with the pass and 0.34 mm with both. The old reading's 1.54 to 2.00 mm came from a cut that fell on different parts of the nose.
+- The pass fixes the lopsided heads. pmha06 goes from 0.79 to 0.29 mm and pmha05 from 0.56 to 0.33 mm.
+- The pieces do not fix wings that are too wide. With both pieces, Bao-Dur goes from 0.96 to 1.09 mm, Jolee from 0.77 to 1.04 mm and Zez-Kai Ell from 0.69 to 0.94 mm. On those heads, both sides sit 2 to 3 mm out with both pieces, as they did live.
+
+### The rendered sheets
+
+The five worst heads and Bastila as the control are rendered in viewer 2's light with the hair off, from straight ahead and 25 degrees below. That angle shows both wings, how far they spread, and where they meet the cheek. A straight front view shows the width too, but it hides the wings' sides behind the tip. Our nose is viewer 2's live nose without the pass (port 8775, `?nose=live`). The cut is drawn in orange on both renders, and its two outlines are beside them. The sheets carry no numbers but a 5 mm scale bar.
+
+What the renders show:
+- On Bao-Dur, our tip is a flat-faced block with a step on each side, and the wings spread wider.
+- On Jolee and Kenobi, our wings run out past KOTOR's.
+- On Bastila, the control, the two match.
+
+The sheets are in `~/.claude/tools/likeness-fit/hq/parallel/noseslices/served/slices/wings/`, named `wings_<head>.png`. The lower bridge sheets of the same kind, asked for earlier, are in `lower_bridge/` beside them. They are rendered from 35 degrees to the right and 30 degrees above. David judged that fault not worth chasing.
+
+### Scripts added
+
+`wings.py` ranks the heads on one slice and gives the per-side numbers. `shoot.mjs` renders viewer 2 headless and now writes, for a shot with `project`, where given points of the head fall on the picture. `slice_sheet.py` draws the rendered sheets.
