@@ -1,0 +1,747 @@
+//! The tip of the nose seen from the front, and the slider Tip fullness (2026-11-23, the brief `nose-tip-build`, note
+//! `docs/research/head-notes/kjk-nose-lower-2026-11-22.md`).
+//!
+//! KOTOR's narrow tips widen steadily from their front point back into the wings, like a cone. Ours were a ball with steep sides that
+//! stops widening, and the wings then started with a step, which reads from the front as a notch on each side of the tip. Tip
+//! fullness pushes the skin beside the tip straight forward, so the tip widens back into the wings and the step fills in.
+//!
+//! The outline is read in the head's frame (mm) on a depth map of the skin seen from the front, built from level cuts.
+
+use crate::V3;
+use crate::measure::{Frame, STEP, Surface};
+
+/// The depths behind the tip's front point at which the outline is read (mm).
+pub const DEPTHS: [f64; 4] = [2.0, 3.0, 4.0, 5.0];
+/// The number of rays of each outline, evenly spaced round the tip's centre.
+pub const RAYS: usize = 48;
+/// The outline is cut this far above the front point, to leave out the bridge (mm).
+const CAP: f64 = 5.0;
+/// The depth map's reach round the kit's tip mark (mm).
+const REACH_X: f64 = 15.0;
+const REACH_DOWN: f64 = 12.0;
+/// The front point is placed among the skin within this depth of the front-most skin (mm).
+const FRONT_BAND: f64 = 0.5;
+
+/// The skin's front-most depth over (x, y), every `STEP` mm.
+struct Depth {
+    x0: f64,
+    y0: f64,
+    cols: usize,
+    rows: usize,
+    z: Vec<f64>,
+}
+
+impl Depth {
+    fn new(surface: &Surface, tip: V3) -> Self {
+        let (x0, y0) = (tip[0] - REACH_X, tip[1] - REACH_DOWN);
+        let cols = (2.0 * REACH_X / STEP).round() as usize + 1;
+        let rows = ((REACH_DOWN + CAP + 4.0) / STEP).round() as usize + 1;
+        let mut z = Vec::with_capacity(rows * cols);
+        for r in 0..rows {
+            z.extend(surface.front(1, y0 + r as f64 * STEP, 0, x0, cols));
+        }
+        Self { x0, y0, cols, rows, z }
+    }
+
+    fn cell(&self, r: usize, c: usize) -> f64 {
+        self.z[r * self.cols + c]
+    }
+
+    /// The depth at (x, y), interpolated between the four cells round it; NaN off the map or where a cell has no skin.
+    fn at(&self, x: f64, y: f64) -> f64 {
+        let (c, r) = ((x - self.x0) / STEP, (y - self.y0) / STEP);
+        if c < 0.0 || r < 0.0 || c >= (self.cols - 1) as f64 || r >= (self.rows - 1) as f64 {
+            return f64::NAN;
+        }
+        let (c0, r0) = (c.floor() as usize, r.floor() as usize);
+        let (fc, fr) = (c - c0 as f64, r - r0 as f64);
+        let a = self.cell(r0, c0) * (1.0 - fc) + self.cell(r0, c0 + 1) * fc;
+        let b = self.cell(r0 + 1, c0) * (1.0 - fc) + self.cell(r0 + 1, c0 + 1) * fc;
+        a * (1.0 - fr) + b * fr
+    }
+}
+
+/// The tip seen from the front: its front point, its centre and, at each of `DEPTHS`, how far the skin within that depth of the front
+/// reaches from the centre along each of `RAYS` rays (mm). Ray k points at angle 2πk/RAYS from +x toward +y (up).
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Outline {
+    pub front: V3,
+    pub centre: [f64; 2],
+    pub radii: Vec<Vec<f64>>,
+}
+
+/// The tip's outline from the front, placed from the front-most skin within 4 mm of `tip` (the nose measure's tip mark): the front point
+/// lies at the front-most depth, at the weighted centroid of the skin within `FRONT_BAND` of it. The centre lies
+/// at the front point's height, halfway between where the skin falls 1.5 mm behind the front to each side, because KOTOR's noses sit up
+/// to 1 mm off the frame's midline. Each ray stops where the skin first falls `depth` behind the front, found between two samples
+/// 1/16 mm apart, or at `CAP` above the front point.
+pub fn outline(surface: &Surface, tip: V3) -> Option<Outline> {
+    let d = Depth::new(surface, tip);
+    let mut best: Option<(usize, usize, f64)> = None;
+    for r in 0..d.rows {
+        for c in 0..d.cols {
+            let (x, y, z) = (d.x0 + c as f64 * STEP, d.y0 + r as f64 * STEP, d.cell(r, c));
+            if z.is_nan() || (x - tip[0]).abs() > 4.0 || (y - tip[1]).abs() > 4.0 {
+                continue;
+            }
+            if best.is_none_or(|b| z > b.2) {
+                best = Some((r, c, z));
+            }
+        }
+    }
+    let (_, _, z0) = best?;
+    // the front point: the centroid of the skin within FRONT_BAND of the front-most cell, weighted by how far it lies inside the
+    // band, so that it moves smoothly when a broad, blunt tip changes shape
+    let (mut sw, mut sx, mut sy) = (0.0, 0.0, 0.0);
+    for r in 0..d.rows {
+        for c in 0..d.cols {
+            let (x, y, z) = (d.x0 + c as f64 * STEP, d.y0 + r as f64 * STEP, d.cell(r, c));
+            if z.is_nan() || (x - tip[0]).abs() > 4.0 || (y - tip[1]).abs() > 4.0 || z < z0 - FRONT_BAND {
+                continue;
+            }
+            let w = z - (z0 - FRONT_BAND);
+            sw += w;
+            sx += w * x;
+            sy += w * y;
+        }
+    }
+    let (px, py, pz) = (sx / sw, sy / sw, z0);
+    let fine = STEP / 4.0;
+    // where the skin first falls `depth` behind the front going from (x, y) along (dx, dy), up to `limit` mm
+    let reach = |x: f64, y: f64, dx: f64, dy: f64, depth: f64, limit: f64| -> f64 {
+        let level = pz - depth;
+        let mut prev = d.at(x, y) - level;
+        let mut t = 0.0;
+        while t < limit {
+            let tn = t + fine;
+            let (qx, qy) = (x + dx * tn, y + dy * tn);
+            if qy > py + CAP {
+                return t + fine * ((py + CAP - (y + dy * t)) / (dy * fine)).clamp(0.0, 1.0);
+            }
+            let now = d.at(qx, qy) - level;
+            if now.is_nan() || now < 0.0 {
+                let f = if now.is_nan() || prev.is_nan() || prev <= 0.0 { 0.0 } else { prev / (prev - now) };
+                return t + fine * f;
+            }
+            prev = now;
+            t = tn;
+        }
+        limit
+    };
+    let left = reach(px, py, -1.0, 0.0, 1.5, REACH_X);
+    let right = reach(px, py, 1.0, 0.0, 1.5, REACH_X);
+    let cx = px + 0.5 * (right - left);
+    let radii = DEPTHS
+        .iter()
+        .map(|&depth| {
+            (0..RAYS)
+                .map(|k| {
+                    let a = std::f64::consts::TAU * k as f64 / RAYS as f64;
+                    reach(cx, py, a.cos(), a.sin(), depth, REACH_X)
+                })
+                .collect()
+        })
+        .collect();
+    Some(Outline { front: [px, py, pz], centre: [cx, py], radii })
+}
+
+/// The outline mirrored left to right: ray k takes ray RAYS/2 - k.
+pub fn mirrored(radii: &[f64]) -> Vec<f64> {
+    (0..RAYS).map(|k| radii[(RAYS / 2 + RAYS - k) % RAYS]).collect()
+}
+
+/// The mean gap between two outlines over every ray of every depth (mm).
+pub fn gap(a: &Outline, b: &Outline) -> f64 {
+    let (mut s, mut n) = (0.0, 0);
+    for (ra, rb) in a.radii.iter().zip(&b.radii) {
+        for (x, y) in ra.iter().zip(rb) {
+            s += (x - y).abs();
+            n += 1;
+        }
+    }
+    s / n as f64
+}
+
+fn smooth(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The movement of Tip fullness at 1, read on the base head (`tip` is the base head's nose tip mark, in the head's frame): the skin
+/// beside the tip moves straight forward, out of the face, by up to 1 mm. Behind the front it grows from nothing at 2 mm to its full
+/// push from 5.5 mm, and fades out from 9 to 14 mm, so the front point stays and the tip widens most where KOTOR's narrow tips are
+/// wider than ours, 4 to 5 mm behind the front. Across, it grows from nothing at 0.5 mm from the midline to full from 3 mm, and fades out from 8 to 13 mm,
+/// so the midline and the wings' outer sides stay. Up and down, it is full from 4 mm below the front point to 2 mm above, and fades
+/// out over 5 mm below and 6 mm above. Skin that faces down or sideways, such as the underside of the tip, moves less, by its
+/// normal's share of the forward direction: nothing when the normal points 15% or less forward and full at 65%.
+pub fn fullness_movement(base: &[V3], tris: &[[u32; 3]], tip: V3) -> Vec<V3> {
+    let frame = Frame::head();
+    let normals = crate::checks::vertex_normals(base, tris);
+    let forward = frame.axes[2];
+    base.iter()
+        .zip(&normals)
+        .map(|(&p, n)| {
+            let q = frame.local(p);
+            let behind = tip[2] - q[2];
+            let wb = smooth((behind - 2.0) / 3.5) * (1.0 - smooth((behind - 9.0) / 5.0));
+            let ax = q[0].abs();
+            let wx = smooth((ax - 0.5) / 2.5) * (1.0 - smooth((ax - 8.0) / 5.0));
+            let dy = q[1] - tip[1];
+            let wy = smooth((dy + 9.0) / 5.0) * (1.0 - smooth((dy - 2.0) / 6.0));
+            let nz = crate::dot(*n, forward);
+            let wn = smooth((nz - 0.15) / 0.5);
+            let w = wb * wx * wy * wn;
+            forward.map(|c| c * w / frame.scale)
+        })
+        .collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod tools {
+    use super::*;
+    use crate::mesh::input::Input;
+    use crate::nose_base::{self, Base, OUTLINE_STEP};
+    use crate::nose_profile;
+    use std::path::Path;
+
+    /// `sliders nosetip <command> <data> ...`; returns false for an unknown command.
+    pub fn run(command: &str, args: &[String], data: &Path, input: &Input) -> bool {
+        match command {
+            "make" => make(args, data, input),
+            "checks" => checks(args, data, input),
+            "solve" => solve_all(args, data, input),
+            "ends" => ends(args, data, input),
+            "page" => page(args, data, input),
+            "sweep" => sweep(args, data, input),
+            _ => return false,
+        }
+        true
+    }
+
+    fn var(k: &str) -> String {
+        std::env::var(k).unwrap_or_else(|_| panic!("{k} is not set"))
+    }
+
+    fn env_or(k: &str, d: f64) -> f64 {
+        std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
+    }
+
+    fn read_f32(path: &str) -> Vec<f32> {
+        let b = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        b.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+    }
+
+    fn built(flat: &[f32], i: usize, vc: usize) -> Vec<V3> {
+        flat[i * vc * 3..(i + 1) * vc * 3].chunks_exact(3).map(|c| [c[0] as f64, c[1] as f64, c[2] as f64]).collect()
+    }
+
+    fn kit_surface(v: &[V3], f: &[[u32; 3]]) -> Surface {
+        let nose = crate::feature::by_key("nose").unwrap();
+        Surface::within(v, f, &Frame::head(), &nose.window())
+    }
+
+    /// The tip's outline and the hollow beside the tip of a head given as positions.
+    pub fn read_tip(v: &[V3], f: &[[u32; 3]]) -> Option<(Outline, f64)> {
+        let s = kit_surface(v, f);
+        let tip = crate::measure::measure(&s).ok()?.marks.tip;
+        let o = outline(&s, tip)?;
+        Some((o, crate::nose::tip_hollow(&s, tip)))
+    }
+
+    fn base_tip(input: &Input) -> V3 {
+        let mesh = input.head_mesh();
+        let s = kit_surface(&mesh.base, &mesh.triangles);
+        crate::measure::measure(&s).expect("the base head's nose").marks.tip
+    }
+
+    /// `sliders nosetip make <data> <live set.json> <out.json>`: the live nose set with Tip fullness added (`NT_LOW`, `NT_HIGH`).
+    fn make(args: &[String], _data: &Path, input: &Input) {
+        let mesh = input.head_mesh();
+        let tip = base_tip(input);
+        eprintln!("base head's tip mark {tip:.2?}");
+        let mut set: crate::set::SliderSet = serde_json::from_str(&std::fs::read_to_string(&args[4]).unwrap()).unwrap();
+        assert!(set.sliders.iter().all(|s| s.name != "Tip fullness"), "the live set already has Tip fullness");
+        let mut s = crate::set::Slider::from_movement("Tip fullness", "proportion", "mm", &fullness_movement(&mesh.base, &mesh.triangles, tip));
+        s.group = "tip".into();
+        s.low = env_or("NT_LOW", -3.0);
+        s.high = env_or("NT_HIGH", 4.0);
+        s.hint = "Seen from the front, how full the sides of the tip are between its front point and the wings. A higher value brings \
+                  the skin beside the tip forward, so the tip widens steadily back into the wings. A lower value sinks it back, so the tip \
+                  stands out from the wings as a ball. The tip's front point and the wings' outer sides do not move."
+            .into();
+        set.sliders.push(s);
+        std::fs::write(&args[5], serde_json::to_string(&set).unwrap()).unwrap();
+        eprintln!("wrote {} with {} sliders", args[5], set.sliders.len());
+    }
+
+    fn median(mut v: Vec<f64>) -> f64 {
+        v.sort_by(f64::total_cmp);
+        if v.is_empty() { f64::NAN } else { v[v.len() / 2] }
+    }
+
+    /// `sliders nosetip checks <data> <out.json>`: the outline on KOTOR's 57 meshes, with check 1 (a head's left side against its own
+    /// right, against two heads) and check 3 (how often a head's mirrored outline is nearest its own), on the game's heads (not mods).
+    fn checks(args: &[String], _data: &Path, input: &Input) {
+        let world = crate::heads::World::load(input, crate::feature::by_key("nose").unwrap());
+        let read = crate::heads::parallel(world.heads.len(), crate::heads::threads(), |i| {
+            let h = &world.heads[i];
+            read_tip(&h.kotor_v, &h.kotor_f).map(|r| (h.name.clone(), r))
+        });
+        let got: Vec<(String, (Outline, f64))> = read.into_iter().flatten().collect();
+        let game: Vec<&(String, (Outline, f64))> = got.iter().filter(|g| !g.0.starts_with("mod_")).collect();
+        let mean_abs = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).sum::<f64>() / a.len() as f64;
+        let mut lines = Vec::new();
+        for (k, depth) in DEPTHS.iter().enumerate() {
+            let wobble = median(game.iter().map(|g| mean_abs(&g.1.0.radii[k], &mirrored(&g.1.0.radii[k]))).collect());
+            let mut between = Vec::new();
+            for (a, ga) in game.iter().enumerate() {
+                for gb in &game[a + 1..] {
+                    between.push(mean_abs(&ga.1.0.radii[k], &gb.1.0.radii[k]));
+                }
+            }
+            let between = median(between);
+            lines.push(format!("depth {depth} mm: KOTOR's left against right {wobble:.2} mm, between heads {between:.2} mm, ratio {:.1}", between / wobble));
+        }
+        let all = |a: &Outline, b: &Outline| a.radii.iter().zip(&b.radii).map(|(x, y)| mean_abs(x, &mirrored(y))).sum::<f64>();
+        let own = game
+            .iter()
+            .filter(|g| {
+                let mine = all(&g.1.0, &g.1.0);
+                game.iter().all(|o| o.0 == g.0 || all(&g.1.0, &o.1.0) >= mine)
+            })
+            .count();
+        lines.push(format!("check 3: the mirrored outline is nearest its own on {own} of {} game heads", game.len()));
+        for l in &lines {
+            eprintln!("{l}");
+        }
+        let doc = serde_json::json!({"lines": lines, "heads": got.iter().map(|g| (g.0.clone(), serde_json::json!({"outline": g.1.0, "hollow": g.1.1}))).collect::<serde_json::Map<_, _>>()});
+        std::fs::write(&args[4], serde_json::to_string(&doc).unwrap()).unwrap();
+    }
+
+    // ---------- the solve, after `nose_base`'s ----------
+
+    const MARK_LOWER: f64 = 1.0;
+    const MARK_WING_LINE: f64 = 1.55;
+    const MARK_BELOW: f64 = 1.13;
+    const MARK_ABOVE: f64 = 1.17;
+    const MARK_WING_LOW: f64 = 1.07;
+    const MARK_CREASE: f64 = 2.0;
+    const MARK_PROFILE: f64 = 0.15;
+    const PRIOR: f64 = 0.01;
+    /// The tip outline's mark (mm of mean gap over one depth's rays), a little over twice KOTOR's own left-right wobble.
+    const MARK_OUTLINE: f64 = 0.35;
+    /// The groups of sliders the solve moves unless `NT_FREE` names them: the lower nose. The root and the bridge keep their live values.
+    const LOWER_GROUPS: [&str; 3] = ["tip", "wings", "base"];
+    /// The hollow guard's mark (mm): a hollow this much deeper than its allowance costs as much as one row at its mark.
+    const MARK_HOLLOW: f64 = 0.05;
+
+    fn fixed_gaps(kotor: &[[f64; 2]], ours: &[[f64; 2]], mark: f64, missing: f64, out: &mut Vec<f64>) {
+        let pts: Vec<&[f64; 2]> = kotor.iter().filter(|k| !k[1].is_nan()).collect();
+        let w = 1.0 / (mark * (pts.len().max(1) as f64).sqrt());
+        for k in pts {
+            let o = ours.iter().find(|o| (o[0] - k[0]).abs() < 0.01 * OUTLINE_STEP).map(|o| o[1]).unwrap_or(f64::NAN);
+            out.push(if o.is_nan() { missing } else { (o - k[1]) * w });
+        }
+    }
+
+    fn base_rows(k: &Base, o: &Base, out: &mut Vec<f64>) {
+        fixed_gaps(&k.lower, &o.lower, MARK_LOWER, 2.0, out);
+        fixed_gaps(&k.below, &o.below, MARK_BELOW, 2.0, out);
+        fixed_gaps(&k.above, &o.above, MARK_ABOVE, 2.0, out);
+        fixed_gaps(&k.wing, &o.wing, MARK_WING_LINE, 2.0, out);
+        let num = |a: f64, b: f64, m: f64| if a.is_nan() || b.is_nan() { 0.0 } else { (a - b) / m };
+        out.push(num(o.wing_low, k.wing_low, MARK_WING_LOW));
+        out.push(num(o.crease_top, k.crease_top, MARK_CREASE));
+    }
+
+    /// The tip's rows: the outline's gap on every ray of every depth, and the hollow beyond `allow`.
+    fn tip_rows(k: &Outline, o: &Outline, hollow: f64, allow: f64, out: &mut Vec<f64>) {
+        let w = 1.0 / (MARK_OUTLINE * (RAYS as f64).sqrt());
+        for (rk, ro) in k.radii.iter().zip(&o.radii) {
+            out.extend(rk.iter().zip(ro).map(|(a, b)| (b - a) * w));
+        }
+        out.push((hollow - allow).max(0.0) / MARK_HOLLOW);
+    }
+
+    /// The head viewer 2 shows: viewer 2's head with the nose at 0, plus the nose sliders' smoothed movement.
+    struct Shown {
+        base: Vec<V3>,
+        zero: Vec<V3>,
+    }
+
+    fn shown(ev: &crate::solve::Evaluator, sh: &Shown, v: &[f64]) -> Vec<V3> {
+        let mut full = sh.base.clone();
+        for ((&i, p), z) in ev.vertices.iter().zip(ev.positions(v)).zip(&sh.zero) {
+            for c in 0..3 {
+                full[i as usize][c] += p[c] - z[c];
+            }
+        }
+        full
+    }
+
+    struct Target<'a> {
+        kit: &'a crate::feature::Measured,
+        fine: &'a nose_profile::Fine,
+        base: &'a Base,
+        tip: &'a Outline,
+        allow: f64,
+    }
+
+    fn rows(ev: &crate::solve::Evaluator, sh: &Shown, tris: &[[u32; 3]], t: &Target, marks: &crate::feature::Scale, v: &[f64], spread: &[f64]) -> Option<Vec<f64>> {
+        let full = shown(ev, sh, v);
+        let s = nose_base::surface(&full, tris);
+        let kit = ev.feature.measure(&Surface::within(&full, tris, &ev.frame, &ev.feature.window())).ok()?;
+        let fine = nose_profile::read(&s).ok()?;
+        let b = nose_base::read(&full, tris).ok()?;
+        let (o, hollow) = read_tip(&full, tris)?;
+        let mut r = crate::solve::gaps(ev.feature, &kit, t.kit, marks);
+        let (g, _) = nose_profile::gaps(t.fine, &fine);
+        let k = 1.0 / (MARK_PROFILE * (g.len() as f64).sqrt());
+        r.extend(g.iter().map(|x| x * k));
+        base_rows(t.base, &b, &mut r);
+        tip_rows(t.tip, &o, hollow, t.allow, &mut r);
+        r.extend(v.iter().zip(spread).map(|(x, s)| PRIOR.sqrt() * x / s));
+        Some(r)
+    }
+
+    struct Fit {
+        values: Vec<f64>,
+        cost: f64,
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn descend(ev: &crate::solve::Evaluator, sh: &Shown, tris: &[[u32; 3]], t: &Target, marks: &crate::feature::Scale, spread: &[f64], start: &[f64], bounds: &[[f64; 2]], free: &[bool]) -> Fit {
+        let k = start.len();
+        let mut v: Vec<f64> = start.iter().zip(bounds).map(|(x, b)| x.clamp(b[0], b[1])).collect();
+        let cost = |r: &[f64]| r.iter().map(|x| x * x).sum::<f64>();
+        let Some(mut r) = rows(ev, sh, tris, t, marks, &v, spread) else { return Fit { values: v, cost: f64::INFINITY } };
+        let mut c = cost(&r);
+        let mut mu = 1e-2;
+        for _ in 0..30 {
+            let m = r.len();
+            let mut jac = vec![vec![0.0; k]; m];
+            for j in (0..k).filter(|&j| free[j]) {
+                let h = 0.05 * spread[j];
+                let h = if v[j] + h > bounds[j][1] { -h } else { h };
+                let mut w = v.clone();
+                w[j] += h;
+                if let Some(rj) = rows(ev, sh, tris, t, marks, &w, spread) {
+                    for i in 0..m.min(rj.len()) {
+                        jac[i][j] = (rj[i] - r[i]) / h;
+                    }
+                }
+            }
+            let mut jtj = nalgebra::DMatrix::<f64>::zeros(k, k);
+            let mut jtr = nalgebra::DVector::<f64>::zeros(k);
+            for i in 0..m {
+                for a in 0..k {
+                    jtr[a] += jac[i][a] * r[i];
+                    for b in 0..k {
+                        jtj[(a, b)] += jac[i][a] * jac[i][b];
+                    }
+                }
+            }
+            let mut improved = false;
+            for _ in 0..8 {
+                let mut a = jtj.clone();
+                for d in 0..k {
+                    a[(d, d)] += mu * (jtj[(d, d)] + 1e-9) + if free[d] { 0.0 } else { 1e9 };
+                }
+                let Some(step) = a.cholesky().map(|ch| ch.solve(&(-&jtr))) else {
+                    mu *= 10.0;
+                    continue;
+                };
+                let w: Vec<f64> = v.iter().zip(step.iter()).zip(bounds).map(|((x, s), b)| (x + s).clamp(b[0], b[1])).collect();
+                if let Some(rw) = rows(ev, sh, tris, t, marks, &w, spread) {
+                    let cw = cost(&rw);
+                    if cw < c {
+                        improved = c - cw > 1e-6 * c.max(1e-9);
+                        v = w;
+                        r = rw;
+                        c = cw;
+                        mu = (mu * 0.3).max(1e-6);
+                        break;
+                    }
+                }
+                mu *= 10.0;
+            }
+            if !improved {
+                break;
+            }
+        }
+        Fit { values: v, cost: c }
+    }
+
+    /// `sliders nosetip solve <data> <out.json>` with `SLIDERS_SET` (the nose set with Tip fullness), `LIVE_SET` (viewer 2's nose set),
+    /// `NOSE_VALUES` (viewer 2's values, as `dump.mjs` writes them, nose first), `NB_VIEWER` (viewer 2's heads with the nose at 0) and
+    /// optionally `NT_HEADS=a,b` and `NT_FREE=a,b` (the sliders that may move, by name; by default those of `LOWER_GROUPS`). Each head is solved from its
+    /// live values against the kit's nose rows, the fine side profile, the base's rows and the tip's outline from the front, with the
+    /// hollow beside the tip held as a guard: it costs only where it is deeper than the base head's or the live head's, whichever is
+    /// deeper. Tip fullness is tried from 0 and from both halves of its range. The head then keeps the largest share of its move (1,
+    /// 0.75, 0.5, 0.25) that has no more folded triangles near the nose than live, fewer than three of the kit's rows worse than live by
+    /// more than half their mark, a side profile no worse (bridge gap +0.05 mm, swing +0.25 mm), a base cost no more than 5% over
+    /// live's, a hollow no deeper than its allowance plus 0.05 mm, and a tip outline gap at least 0.05 mm smaller than live's.
+    fn solve_all(args: &[String], data: &Path, input: &Input) {
+        use crate::heads::World;
+        use crate::set::{SMOOTHING, SliderSet};
+        let world = World::load(input, crate::feature::by_key("nose").unwrap());
+        let f = world.feature;
+        let set: SliderSet = serde_json::from_str(&std::fs::read_to_string(var("SLIDERS_SET")).unwrap()).unwrap();
+        let live_set: SliderSet = serde_json::from_str(&std::fs::read_to_string(var("LIVE_SET")).unwrap()).unwrap();
+        let m = crate::checks::Marks::read(&data.join(f.files().marks));
+        let spread: Vec<f64> = set
+            .sliders
+            .iter()
+            .map(|s| if s.measure.is_empty() { 0.25 * (s.high - s.low) } else { m.spread_p[crate::feature::proportion_index(f, &s.measure)] })
+            .collect();
+        let bounds: Vec<[f64; 2]> = set.sliders.iter().map(|s| [s.low, s.high]).collect();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(var("NOSE_VALUES")).unwrap()).unwrap();
+        let nose_count = v["sliders"][0]["count"].as_u64().expect("the dump's slider counts") as usize;
+        assert_eq!(v["sliders"][0]["key"], "nose", "the dump's first feature is not the nose");
+        assert_eq!(nose_count, live_set.sliders.len(), "the dump's nose has {nose_count} sliders and LIVE_SET has {}", live_set.sliders.len());
+        let only: Option<Vec<String>> = std::env::var("NT_HEADS").ok().map(|s| s.split(',').map(String::from).collect());
+        let viewer = read_f32(&var("NB_VIEWER"));
+        let free_names: Option<Vec<String>> = std::env::var("NT_FREE").ok().map(|s| s.split(',').map(String::from).collect());
+        let free: Vec<bool> = set.sliders.iter().map(|s| free_names.as_ref().map_or(LOWER_GROUPS.contains(&s.group.as_str()), |n| n.contains(&s.name))).collect();
+        let jf = set.sliders.iter().position(|s| s.name == "Tip fullness");
+        let smoothed = crate::solve::Smoothed::new(&set, &world.smoother);
+        let window = f.window();
+        let np = f.proportions().len();
+        let vc = world.mesh.base.len();
+        assert_eq!(viewer.len(), world.heads.len() * vc * 3, "NB_VIEWER does not hold 57 heads of {vc} vertices");
+        let tris = world.mesh.triangles.clone();
+        let base_hollow = read_tip(&set.build(&world.smoother, &world.mesh.base, &vec![0.0; set.sliders.len()]), &tris).expect("the base head's tip").1;
+        eprintln!("base head's hollow {base_hollow:.3} mm");
+        let t0 = std::time::Instant::now();
+        let out = crate::heads::parallel(world.heads.len(), crate::heads::threads(), |i| {
+            let h = &world.heads[i];
+            if only.as_ref().is_some_and(|o| !o.contains(&h.name)) {
+                return None;
+            }
+            let kv = &h.kotor_v;
+            let kfine = nose_profile::read(&nose_base::surface(kv, &h.kotor_f)).ok()?;
+            let kbase = nose_base::read(kv, &h.kotor_f).ok()?;
+            let (ktip, khollow) = read_tip(kv, &h.kotor_f)?;
+            let live_vals: Vec<f64> = v["values"][&h.name].as_array().unwrap()[..nose_count].iter().map(|x| x.as_f64().unwrap()).collect();
+            let start: Vec<f64> = set.sliders.iter().map(|s| live_set.sliders.iter().position(|l| l.name == s.name).map_or(0.0, |j| live_vals[j])).collect();
+            let ev = crate::solve::Evaluator::with(f, &set, &smoothed, &world.smoother, &h.start, &tris, h.frame);
+            let sh = Shown { base: built(&viewer, i, vc), zero: ev.positions(&vec![0.0; set.sliders.len()]) };
+            let live_full = shown(&ev, &sh, &start);
+            let (ltip, lhollow) = read_tip(&live_full, &tris)?;
+            let allow = base_hollow.max(lhollow.min(khollow.max(base_hollow)));
+            let target = Target { kit: &h.kotor, fine: &kfine, base: &kbase, tip: &ktip, allow };
+            let mut starts = vec![start.clone()];
+            if let Some(j) = jf.filter(|&j| free[j]) {
+                for x in [0.5 * set.sliders[j].high, 0.5 * set.sliders[j].low] {
+                    let mut a = start.clone();
+                    a[j] = x;
+                    starts.push(a);
+                }
+            }
+            let fit = starts
+                .iter()
+                .map(|s| descend(&ev, &sh, &tris, &target, &m.marks, &spread, s, &bounds, &free))
+                .min_by(|a, b| a.cost.total_cmp(&b.cost))
+                .unwrap();
+            let before = world.smoother.smooth(&h.start, SMOOTHING);
+            let near: Vec<u32> = (0..before.len() as u32).filter(|&q| window.contains(h.frame.local(before[q as usize]))).collect();
+            let checker = crate::check::Checker::new(&world.mesh, &before, &near);
+            let grade = |vals: &[f64]| {
+                let full = shown(&ev, &sh, vals);
+                let kit = f.measure(&Surface::within(&full, &tris, &ev.frame, &window)).ok();
+                let fine = nose_profile::read(&nose_base::surface(&full, &tris)).ok().map(|x| {
+                    let (g, b) = nose_profile::gaps(&kfine, &x);
+                    nose_profile::scores(&g, &b)
+                });
+                let bcost = nose_base::read(&full, &tris).ok().map(|b| {
+                    let mut br = Vec::new();
+                    base_rows(&kbase, &b, &mut br);
+                    br.iter().map(|x| x * x).sum::<f64>()
+                });
+                let tip = read_tip(&full, &tris).map(|(o, hl)| (gap(&ktip, &o), hl));
+                let folds = checker.faults(&set.build(&world.smoother, &h.start, vals)).total();
+                (kit, fine, bcost, tip, folds)
+            };
+            let row_gaps = |meas: &crate::feature::Measured| -> Vec<f64> {
+                (0..np).map(|k| ((meas.proportions[k] - h.kotor.proportions[k]) / m.marks.proportions[k]).abs()).map(|x| if x.is_nan() { 0.0 } else { x }).collect()
+            };
+            let (lk, lfine, lcost, ltipg, lfolds) = grade(&start);
+            let mut chosen = None;
+            let mut tried = Vec::new();
+            for share in [1.0, 0.75, 0.5, 0.25] {
+                let vals: Vec<f64> = start.iter().zip(&fit.values).map(|(a, b)| a + share * (b - a)).collect();
+                let (nk, nfine, ncost, ntip, nfolds) = grade(&vals);
+                let worse: Vec<usize> = match (&nk, &lk) {
+                    (Some(a), Some(b)) => row_gaps(a).iter().zip(row_gaps(b)).enumerate().filter(|(_, (x, y))| **x > *y + 0.5).map(|(k, _)| k).collect(),
+                    _ => (0..np).collect(),
+                };
+                let profile_ok = matches!((nfine, lfine), (Some(n), Some(l)) if n[0] <= l[0] + 0.05 && n[3] <= l[3] + 0.25);
+                let base_ok = matches!((ncost, lcost), (Some(n), Some(l)) if n <= 1.05 * l + 1e-9);
+                let tip_ok = matches!((ntip, ltipg), (Some(n), Some(l)) if n.0 <= l.0 - 0.05 && n.1 <= allow.max(l.1) + 0.05);
+                let pass = nfolds <= lfolds && worse.len() < 3 && profile_ok && base_ok && tip_ok;
+                tried.push(serde_json::json!({"share": share, "folds": nfolds, "worse_rows": worse, "profile": nfine, "base_cost": ncost, "tip": ntip, "pass": pass}));
+                if pass {
+                    chosen = Some((share, vals));
+                    break;
+                }
+            }
+            let (share, values) = chosen.unwrap_or((0.0, start.clone()));
+            let (_, ffine, fcost, ftip, ffolds) = grade(&values);
+            eprintln!(
+                "{:22} share {share:4.2}  tip gap {:5.2} -> {:5.2}  hollow {:5.2} -> {:5.2}  fullness {:5.2}  tip width {:5.2} -> {:5.2}  folds {lfolds} -> {ffolds}",
+                h.name,
+                ltipg.map_or(f64::NAN, |t| t.0),
+                ftip.map_or(f64::NAN, |t| t.0),
+                ltipg.map_or(f64::NAN, |t| t.1),
+                ftip.map_or(f64::NAN, |t| t.1),
+                jf.map_or(f64::NAN, |j| values[j]),
+                set.sliders.iter().position(|s| s.name == "Tip width").map_or(f64::NAN, |j| start[j]),
+                set.sliders.iter().position(|s| s.name == "Tip width").map_or(f64::NAN, |j| values[j]),
+            );
+            let _ = ltip;
+            Some((h.name.clone(), serde_json::json!({
+                "share": share, "values": values, "solved": fit.values, "live": start, "cost": fit.cost,
+                "live_tip": ltipg, "tip": ftip, "kotor_hollow": khollow, "allow": allow, "live_base_cost": lcost, "base_cost": fcost,
+                "live_profile": lfine, "profile": ffine, "live_folds": lfolds, "folds": ffolds, "tried": tried,
+            })))
+        });
+        let heads: serde_json::Map<String, serde_json::Value> = out.into_iter().flatten().collect();
+        let doc = serde_json::json!({"sliders": set.sliders.iter().map(|s| s.name.clone()).collect::<Vec<_>>(), "base_hollow": base_hollow, "heads": heads});
+        std::fs::write(&args[4], serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+        eprintln!("solved in {:.1?}; wrote {}", t0.elapsed(), args[4]);
+    }
+
+    /// `sliders nosetip ends <data>` with `SLIDERS_SET` and `NT_SOLVE` (a solve's output): the folded triangles near the nose on all 57
+    /// heads with Tip fullness at its low end, at the head's solved value and at its high end, as viewer 2's fold check counts them on
+    /// the build, and the hollow beside the tip at each.
+    fn ends(_args: &[String], _data: &Path, input: &Input) {
+        use crate::heads::World;
+        use crate::set::{SMOOTHING, SliderSet};
+        let world = World::load(input, crate::feature::by_key("nose").unwrap());
+        let set: SliderSet = serde_json::from_str(&std::fs::read_to_string(var("SLIDERS_SET")).unwrap()).unwrap();
+        let solved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(var("NT_SOLVE")).unwrap()).unwrap();
+        let j = set.sliders.iter().position(|s| s.name == "Tip fullness").expect("Tip fullness");
+        let sl = &set.sliders[j];
+        let window = world.feature.window();
+        let rows = crate::heads::parallel(world.heads.len(), crate::heads::threads(), |i| {
+            let h = &world.heads[i];
+            let before = world.smoother.smooth(&h.start, SMOOTHING);
+            let near: Vec<u32> = (0..before.len() as u32).filter(|&q| window.contains(h.frame.local(before[q as usize]))).collect();
+            let c = crate::check::Checker::new(&world.mesh, &before, &near);
+            let mut vals: Vec<f64> = solved["heads"][&h.name]["values"].as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap()).collect()).unwrap_or_default();
+            if vals.len() != set.sliders.len() {
+                return None;
+            }
+            let mut zero = vals.clone();
+            zero[j] = 0.0;
+            let f0 = c.faults(&set.build(&world.smoother, &h.start, &zero)).total();
+            let at = [sl.low, vals[j], sl.high].map(|x| {
+                vals[j] = x;
+                let b = set.build(&world.smoother, &h.start, &vals);
+                (c.faults(&b).total(), read_tip(&b, &world.mesh.triangles).map_or(f64::NAN, |t| t.1))
+            });
+            Some((h.name.clone(), f0, at))
+        });
+        let rows: Vec<_> = rows.into_iter().flatten().collect();
+        for (k, tag) in ["low end", "solved value", "high end"].iter().enumerate() {
+            let added: Vec<(&String, usize)> = rows.iter().filter(|r| r.2[k].0 > r.1).map(|r| (&r.0, r.2[k].0 - r.1)).collect();
+            eprintln!(
+                "Tip fullness at its {tag}: {} of {} heads gain turned triangles over Tip fullness at 0 ({} triangles){}",
+                added.len(),
+                rows.len(),
+                added.iter().map(|a| a.1).sum::<usize>(),
+                if added.is_empty() { String::new() } else { format!(": {}", added.iter().map(|a| format!("{} +{}", a.0, a.1)).collect::<Vec<_>>().join(", ")) }
+            );
+        }
+        for r in &rows {
+            println!("{:22} folds at 0 {:3}  low {:3} value {:3} high {:3}  hollow low {:5.2} value {:5.2} high {:5.2}", r.0, r.1, r.2[0].0, r.2[1].0, r.2[2].0, r.2[0].1, r.2[1].1, r.2[2].1);
+        }
+    }
+
+    /// `sliders nosetip sweep <data> <head> ...` with `SLIDERS_SET`, `LIVE_SET`, `NOSE_VALUES` and `NB_VIEWER`, as for the solve: the
+    /// tip's half-width to each side (the mean of the rays within 30 degrees of level), its reach down, the outline gap to KOTOR and the
+    /// hollow, at each depth, with Tip fullness stepped over its range from the head's live values, and KOTOR's own.
+    fn sweep(args: &[String], _data: &Path, input: &Input) {
+        use crate::set::SliderSet;
+        let world = crate::heads::World::load(input, crate::feature::by_key("nose").unwrap());
+        let set: SliderSet = serde_json::from_str(&std::fs::read_to_string(var("SLIDERS_SET")).unwrap()).unwrap();
+        let live_set: SliderSet = serde_json::from_str(&std::fs::read_to_string(var("LIVE_SET")).unwrap()).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(var("NOSE_VALUES")).unwrap()).unwrap();
+        let viewer = read_f32(&var("NB_VIEWER"));
+        let smoothed = crate::solve::Smoothed::new(&set, &world.smoother);
+        let j = set.sliders.iter().position(|s| s.name == "Tip fullness").unwrap();
+        let vc = world.mesh.base.len();
+        let tris = &world.mesh.triangles;
+        let side = |o: &Outline| -> Vec<[f64; 2]> {
+            o.radii
+                .iter()
+                .map(|r| {
+                    let pick = |lo: f64, hi: f64| {
+                        let ks: Vec<usize> = (0..RAYS).filter(|&k| { let a = 360.0 * k as f64 / RAYS as f64; a >= lo && a <= hi }).collect();
+                        ks.iter().map(|&k| r[k]).sum::<f64>() / ks.len() as f64
+                    };
+                    [0.5 * (pick(0.0, 30.0) + pick(330.0, 360.0) + pick(150.0, 210.0)), pick(240.0, 300.0)]
+                })
+                .collect()
+        };
+        let fmt = |o: &Outline| side(o).iter().map(|s| format!("{:5.2}/{:5.2}", s[0], s[1])).collect::<Vec<_>>().join("  ");
+        for name in &args[4..] {
+            let (i, h) = world.heads.iter().enumerate().find(|(_, h)| &h.name == name).expect("the head");
+            let nose_count = live_set.sliders.len();
+            let live_vals: Vec<f64> = v["values"][name].as_array().unwrap()[..nose_count].iter().map(|x| x.as_f64().unwrap()).collect();
+            let mut start: Vec<f64> = set.sliders.iter().map(|s| live_set.sliders.iter().position(|l| l.name == s.name).map_or(0.0, |k| live_vals[k])).collect();
+            // NT_SOLVE: start from a solve's values instead of live's
+            if let Ok(p) = std::env::var("NT_SOLVE") {
+                let sv: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
+                if let Some(a) = sv["heads"][name]["values"].as_array() {
+                    start = a.iter().map(|x| x.as_f64().unwrap()).collect();
+                }
+            }
+            let ev = crate::solve::Evaluator::with(world.feature, &set, &smoothed, &world.smoother, &h.start, tris, h.frame);
+            let sh = Shown { base: built(&viewer, i, vc), zero: ev.positions(&vec![0.0; set.sliders.len()]) };
+            let (k, kh) = read_tip(&h.kotor_v, &h.kotor_f).expect("KOTOR's tip");
+            println!("{name}: half-width / reach down at {DEPTHS:?} mm behind the front");
+            println!("  KOTOR        {}  hollow {kh:5.2}", fmt(&k));
+            let (lo, hi) = (set.sliders[j].low, set.sliders[j].high);
+            for step in 0..=7 {
+                let x = lo + (hi - lo) * step as f64 / 7.0;
+                let mut vals = start.clone();
+                vals[j] = x;
+                let (o, hl) = read_tip(&shown(&ev, &sh, &vals), tris).expect("our tip");
+                println!("  fullness {x:5.2} {}  hollow {hl:5.2}  gap {:4.2}", fmt(&o), gap(&k, &o));
+            }
+        }
+    }
+
+    /// `sliders nosetip page <data> <live page.json> <solve.json> <out page.json>`: the live page with each head's values taken from
+    /// the solve, under a count equal to the solve's slider count.
+    fn page(args: &[String], _data: &Path, _input: &Input) {
+        let mut page: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[4]).unwrap()).unwrap();
+        let solve: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[5]).unwrap()).unwrap();
+        let names = solve["sliders"].as_array().unwrap().clone();
+        let count = names.len().to_string();
+        let old = page["counts"].as_array().unwrap().last().unwrap().as_u64().map(|c| c.to_string()).unwrap();
+        page["counts"] = serde_json::json!([names.len()]);
+        page["sliders"] = serde_json::Value::Array(names.iter().map(|n| serde_json::json!({"name": n})).collect());
+        page["note"] = serde_json::json!(format!("{} With Tip fullness added (2026-11-23, nose-tip-build): every head's nose solved again against the tip's outline from the front, with the hollow beside the tip held as a guard.", page["note"].as_str().unwrap_or("")));
+        let mut kept = 0;
+        for h in page["heads"].as_array_mut().unwrap() {
+            let name = h["name"].as_str().unwrap().to_string();
+            let full = &mut h["solved"]["full"]["counts"];
+            let live = full[&old].clone();
+            let mut entry = live.clone();
+            match solve["heads"][&name]["values"].as_array() {
+                Some(v) => entry["values"] = serde_json::Value::Array(v.clone()),
+                None => {
+                    let mut v = live["values"].as_array().unwrap().clone();
+                    v.resize(names.len(), serde_json::json!(0.0));
+                    entry["values"] = serde_json::Value::Array(v);
+                    kept += 1;
+                }
+            }
+            *full = serde_json::json!({ count.clone(): entry });
+        }
+        std::fs::write(&args[6], serde_json::to_string(&page).unwrap()).unwrap();
+        eprintln!("wrote {}; {kept} heads had no solve and keep their live values with Tip fullness at 0", args[6]);
+    }
+}

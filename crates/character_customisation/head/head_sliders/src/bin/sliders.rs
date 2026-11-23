@@ -47,6 +47,12 @@ fn main() {
         }
         return;
     }
+    if key == "nosetip" {
+        if !head_sliders::nose_tip::tools::run(command, &args, &data, &input) {
+            panic!("unknown command {command}");
+        }
+        return;
+    }
     if key == "noseprofile" {
         if !head_sliders::nose_profile::tools::run(command, &args, &data, &input) {
             panic!("unknown command {command}");
