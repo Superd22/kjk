@@ -189,6 +189,12 @@ fn to_segment(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
 
 /// The mean distance from the points of line `a`, filled in every 0.1 mm, to line `b` (mm).
 fn mean_distance(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
+    mean_distance_by(a, b, true)
+}
+
+/// As `mean_distance`, with each filled-in point weighed by the length it stands for when `by_length`, and all alike otherwise, which
+/// is how the Python scripts (`check4.py`'s `curve_gap`) read it.
+fn mean_distance_by(a: &[[f64; 2]], b: &[[f64; 2]], by_length: bool) -> f64 {
     let (mut s, mut n) = (0.0, 0.0);
     for w in a.windows(2) {
         let len = ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt();
@@ -197,8 +203,9 @@ fn mean_distance(a: &[[f64; 2]], b: &[[f64; 2]]) -> f64 {
             let t = i as f64 / steps as f64;
             let p = [w[0][0] + t * (w[1][0] - w[0][0]), w[0][1] + t * (w[1][1] - w[0][1])];
             let d = b.windows(2).map(|q| to_segment(p, q[0], q[1])).fold(f64::INFINITY, f64::min);
-            s += d * len / steps as f64;
-            n += len / steps as f64;
+            let w = if by_length { len / steps as f64 } else { 1.0 };
+            s += d * w;
+            n += w;
         }
     }
     if n > 0.0 { s / n } else { f64::NAN }
@@ -220,6 +227,54 @@ pub fn shape_gap(a: &Slice, b: &Slice) -> f64 {
         return 0.5 * (curve_gap(&a.half(0), &b.half(0)) + curve_gap(&a.half(1), &b.half(1)));
     }
     curve_gap(&a.outline(), &b.outline())
+}
+
+/// The bounds of the shape-only score's scale, so that it cannot buy a match by blowing a small outline up or shrinking a large one.
+pub const SHAPE_SCALE: [f64; 2] = [0.75, 1.33];
+
+/// The shape-only gap between two slices: ours scaled to KOTOR's size, and the scale reported apart.
+#[derive(Clone, Copy, Debug, serde::Serialize)]
+pub struct ShapeOnly {
+    /// The gap after scaling (mm).
+    pub gap: f64,
+    /// Ours to KOTOR's: above 1 when ours is the smaller.
+    pub scale: f64,
+    /// Whether the scale was held at one of `SHAPE_SCALE`'s bounds.
+    pub at_bound: bool,
+}
+
+/// The area between a line and the depth line `depth` behind its front (mm²), by the trapezium rule along x.
+fn area_to(line: &[[f64; 2]], depth: f64) -> f64 {
+    line.windows(2).map(|w| (w[1][0] - w[0][0]) * 0.5 * (w[0][1] + w[1][1] + 2.0 * depth)).sum()
+}
+
+/// The shape-only gap between KOTOR's line `k` and ours `o`, both read `depth` deep and lined up on their front point. Ours is scaled
+/// about that point by the square root of KOTOR's area over ours, held within `SHAPE_SCALE`, and both are then compared only down to
+/// the shallower of the two depths, so that the scaling cannot buy a match by stretching the depth.
+pub fn shape_only_lines(k: &[[f64; 2]], o: &[[f64; 2]], depth: f64) -> ShapeOnly {
+    let (ak, ao) = (area_to(k, depth), area_to(o, depth));
+    let raw = (ak / ao).sqrt();
+    let scale = raw.clamp(SHAPE_SCALE[0], SHAPE_SCALE[1]);
+    let at_bound = scale == SHAPE_SCALE[0] || scale == SHAPE_SCALE[1];
+    let d = depth.min(depth * scale) + 1e-9;
+    let kc: Vec<[f64; 2]> = k.iter().copied().filter(|p| p[1] >= -d).collect();
+    let oc: Vec<[f64; 2]> = o.iter().map(|p| [p[0] * scale, p[1] * scale]).filter(|p| p[1] >= -d).collect();
+    ShapeOnly { gap: curve_gap(&kc, &oc), scale, at_bound }
+}
+
+/// `shape_only_lines` with the Python scripts' unweighted mean distance, only to check the port against `shape.py`.
+fn shape_only_lines_unweighted(k: &[[f64; 2]], o: &[[f64; 2]], depth: f64) -> ShapeOnly {
+    let r = shape_only_lines(k, o, depth);
+    let d = depth.min(depth * r.scale) + 1e-9;
+    let kc: Vec<[f64; 2]> = k.iter().copied().filter(|p| p[1] >= -d).collect();
+    let oc: Vec<[f64; 2]> = o.iter().map(|p| [p[0] * r.scale, p[1] * r.scale]).filter(|p| p[1] >= -d).collect();
+    let gap = if kc.len() < 2 || oc.len() < 2 { f64::NAN } else { 0.5 * (mean_distance_by(&kc, &oc, false) + mean_distance_by(&oc, &kc, false)) };
+    ShapeOnly { gap, ..r }
+}
+
+/// The shape-only gap between KOTOR's slice `k` and ours `o`, read to `depth`.
+pub fn shape_only(k: &Slice, o: &Slice, depth: f64) -> ShapeOnly {
+    shape_only_lines(&k.outline(), &o.outline(), depth)
 }
 
 /// How far a slice's two sides differ, one mirrored onto the other (mm).
@@ -279,6 +334,7 @@ pub mod tools {
     pub fn run(command: &str, args: &[String], data: &Path, input: &Input) -> bool {
         match command {
             "read" => read_all(args, data, input),
+            "shapecheck" => shape_check(args),
             _ => return false,
         }
         true
@@ -385,6 +441,7 @@ pub mod tools {
                     v["lopsided"] = lopsided(s).into();
                     if let Some(Some(ks)) = kotor.map(|k| &k.slices[li]) {
                         v["gap"] = shape_gap(s, ks).into();
+                        v["shape_only"] = serde_json::to_value(shape_only(ks, s, l.depth)).unwrap();
                         v["place"] = serde_json::json!({ "height": s.y - ks.y, "across": s.centre - ks.centre, "depth": s.front - ks.front });
                     }
                     out.insert(l.key.into(), v);
@@ -436,13 +493,27 @@ pub mod tools {
                     own += 1;
                 }
             }
+            // check 1 for the shape-only score: a head's -x half against its +x half, and two heads' whole outlines
+            let shape_wobble: Vec<f64> = halves.iter().flatten().filter(|h| h[0].len() > 2 && h[1].len() > 2).map(|h| shape_only_lines(&h[0], &h[1], l.depth).gap).collect();
+            let outlines: Vec<Vec<[f64; 2]>> = game.iter().filter_map(|&i| reads[i].0.as_ref().unwrap().slices[li].as_ref().map(|s| s.outline())).collect();
+            let mut shape_spread = Vec::new();
+            for a in 0..outlines.len() {
+                for b in a + 1..outlines.len() {
+                    shape_spread.push(shape_only_lines(&outlines[a], &outlines[b], l.depth).gap);
+                }
+            }
+            let (sw, ss) = (median(shape_wobble), median(shape_spread));
             let (w, sp) = (median(wobble.clone()), median(spread.clone()));
             let jit = median(game.iter().map(|&i| reads[i].0.as_ref().unwrap().jitter[li]).collect());
             eprintln!(
                 "{:13} check 1: own sides {:.2} mm, two heads {:.2} mm, ratio {:.1}; height moved {JITTER} mm {:.2} mm, ratio {:.1}. check 3: {own} of {counted} heads' right side is nearest their own left",
                 l.key, w, sp, sp / w, jit, sp / jit
             );
-            checks.insert(l.key.into(), serde_json::json!({ "wobble": w, "height_wobble": jit, "spread": sp, "own_nearest": own, "heads": counted, "wobbles": wobble }));
+            eprintln!("{:13} check 1 of the shape-only score: own sides {sw:.2} mm, two heads {ss:.2} mm, ratio {:.1}", l.key, ss / sw);
+            checks.insert(
+                l.key.into(),
+                serde_json::json!({ "wobble": w, "height_wobble": jit, "spread": sp, "own_nearest": own, "heads": counted, "wobbles": wobble, "shape_wobble": sw, "shape_spread": ss }),
+            );
         }
         if !failed.is_empty() {
             eprintln!("{} readings failed:\n  {}", failed.len(), failed.join("\n  "));
@@ -452,5 +523,61 @@ pub mod tools {
         let doc = serde_json::json!({ "levels": levels, "checks": checks, "failed": failed, "heads": rows });
         std::fs::write(&args[4], serde_json::to_string(&doc).unwrap()).unwrap();
         eprintln!("read {} heads into {}", world.heads.len(), args[4]);
+    }
+
+    /// `sliders noseslices shapecheck <data> <slices.json> <python shape.json>`: the shape-only score of every head, level and source of
+    /// a `read` output, against the Python `shape.py`'s own on the same file. Prints the largest difference of gap and scale per level,
+    /// and stops with an error when any head's difference passes `SHAPE_TOLERANCE`, or when one side has a head the other lacks.
+    fn shape_check(args: &[String]) {
+        const SHAPE_TOLERANCE: f64 = 1e-6;
+        let d: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[4]).unwrap()).unwrap();
+        let py: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&args[5]).unwrap()).unwrap();
+        let line = |v: &serde_json::Value| -> Vec<[f64; 2]> {
+            v.as_array().map(|a| a.iter().map(|p| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()]).collect()).unwrap_or_default()
+        };
+        let heads = d["heads"].as_object().unwrap();
+        let mut worst_all: f64 = 0.0;
+        let mut weighting: f64 = 0.0;
+        let mut compared = 0;
+        let mut failures = Vec::new();
+        for l in d["levels"].as_array().unwrap() {
+            let key = l["key"].as_str().unwrap();
+            let depth = l["depths"].as_array().unwrap().last().unwrap().as_f64().unwrap();
+            let Some(pl) = py.get(key) else { panic!("the Python file has no level {key}") };
+            for (src, prow) in pl.as_object().unwrap().iter().filter(|(k, _)| *k != "wobble" && *k != "spread") {
+                let per = prow["per_head"].as_object().unwrap();
+                let (mut wg, mut ws, mut ww, mut n) = (0.0f64, 0.0f64, 0.0f64, 0);
+                for (name, h) in heads {
+                    let (k, o) = (line(&h["kotor"]["slices"][key]["outline"]), line(&h[src]["slices"][key]["outline"]));
+                    let ours = (!k.is_empty() && !o.is_empty()).then(|| shape_only_lines_unweighted(&k, &o, depth));
+                    match (ours, per.get(name)) {
+                        (Some(r), Some(p)) => {
+                            let weighted = shape_only_lines(&k, &o, depth).gap;
+                            ww = ww.max((weighted - r.gap).abs());
+                            let (dg, ds) = ((r.gap - p[1].as_f64().unwrap()).abs(), (r.scale - p[2].as_f64().unwrap()).abs());
+                            wg = wg.max(dg);
+                            ws = ws.max(ds);
+                            n += 1;
+                            if dg > SHAPE_TOLERANCE || ds > SHAPE_TOLERANCE {
+                                failures.push(format!("{key} {src} {name}: gap {:.4} against {:.4}, scale {:.4} against {:.4}", r.gap, p[1], r.scale, p[2]));
+                            }
+                        }
+                        (None, None) => {}
+                        (a, b) => failures.push(format!("{key} {src} {name}: read by {} only", if a.is_some() { "Rust" } else if b.is_some() { "Python" } else { "neither" })),
+                    }
+                }
+                compared += n;
+                worst_all = worst_all.max(wg).max(ws);
+                weighting = weighting.max(ww);
+                eprintln!("{key:13} {src:6} {n} heads: largest difference {wg:.6} mm on the gap, {ws:.6} on the scale; weighing by length moves the gap by up to {ww:.3} mm");
+            }
+        }
+        if !failures.is_empty() {
+            panic!("{} readings differ by more than {SHAPE_TOLERANCE}:\n  {}", failures.len(), failures.join("\n  "));
+        }
+        eprintln!(
+            "{compared} readings agree with the Python within {SHAPE_TOLERANCE} mm, read the Python's way; the largest difference is {worst_all:.2e}. \
+             The Rust score weighs each point by its length, which moves the gap by up to {weighting:.3} mm"
+        );
     }
 }
