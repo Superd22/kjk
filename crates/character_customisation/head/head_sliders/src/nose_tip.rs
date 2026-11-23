@@ -1479,6 +1479,28 @@ pub mod tools {
                 let mut low = vals.clone();
                 low[j] = if end == "high" { sl.high } else { sl.low };
                 eprintln!("{} at 0: {}\n{} at the {end} end: {}", h.name, at(&zero), h.name, at(&low));
+                // the same faults in the viewer's model frame (metres), for drawing on pictures
+                let raw: Vec<String> = c.faults(&set.build(&world.smoother, &h.start, &low)).at.iter().map(|p| format!("[{:.6},{:.6},{:.6}]", p[0], p[1], p[2])).collect();
+                eprintln!("{} model frame at the {end} end: [{}]", h.name, raw.join(","));
+            }
+            // NT_NEAR: the five triangles nearest to turning, at the solved values or at the end NT_WHERE names, as the cosine between
+            // their normal now and the start's
+            if std::env::var("NT_NEAR").is_ok() {
+                let tip = base_tip(input);
+                let mut at_end = vals.clone();
+                if let Ok(e) = std::env::var("NT_WHERE") {
+                    at_end[j] = if e == "high" { sl.high } else { sl.low };
+                }
+                let near = c.turns(&set.build(&world.smoother, &h.start, &at_end));
+                let txt: Vec<String> = near
+                    .iter()
+                    .take(5)
+                    .map(|(d, p)| {
+                        let q = h.frame.local(*p);
+                        format!("{d:.2} at ({:.1},{:.1},{:.1})", q[0] - tip[0], q[1] - tip[1], q[2] - tip[2])
+                    })
+                    .collect();
+                eprintln!("{} nearest to turning: {}", h.name, txt.join(", "));
             }
             let at = [sl.low, vals[j], sl.high].map(|x| {
                 vals[j] = x;
