@@ -284,15 +284,18 @@ pub struct WingBounds {
 }
 
 /// A first version had no bound behind the front. It moved the lower nose 5 mm behind the front, where Tip width is read from
-/// below, so a solve held to live could not use it on Kenobi. Since then it starts 5.5 mm behind the front.
+/// below, so a solve held to live could not use it on Kenobi. Since then it starts 5.5 mm behind the front. Its ends turned triangles
+/// where its push faded into the cheek and below the wings, 18 at -4 and 16 at +3, so since round 6 it fades in over 3.5 mm above the
+/// widest row instead of 2, and across from 2 mm inside the wings' widest half width to 6 mm beyond it instead of from 1 to 5 mm
+/// beyond, and its range ends at +2.5, where nothing turns.
 pub const UPPER_WING: WingBounds =
-    WingBounds { rise: [0.0, 2.0], top: [2.0, 6.0], inner: [3.0, 6.0], outer: [1.0, 5.0], behind: [5.5, 7.5], normal: [0.2, 0.7] };
+    WingBounds { rise: [0.0, 3.5], top: [2.0, 6.0], inner: [3.0, 6.0], outer: [-2.0, 6.0], behind: [5.5, 7.5], normal: [0.2, 0.7] };
 
 /// The movement of Upper wing width at 1, read on the base head (`tip` and `wing_y` are the base head's nose tip mark and the height
 /// of its wings' widest row, and `wing_half` half their width there, all in the head's frame): the skin of the upper part of each
-/// wing moves straight out to the side, away from the midline, by up to 1 mm. Up and down it is full from 2 mm above the widest row
+/// wing moves straight out to the side, away from the midline, by up to 1 mm. Up and down it is full from 3.5 mm above the widest row
 /// to 2 mm above the tip's height and fades out 6 mm above it, so the widest row and the wing's lower edge stay. Across it is nothing
-/// within 3 mm of the midline, so the tip's front stays, and it fades out from 1 to 5 mm beyond the wings' widest half width, so the
+/// within 3 mm of the midline, so the tip's front stays, and it fades out from 2 mm inside to 6 mm beyond the wings' widest half width, so the
 /// cheek stays. Behind the tip's front it is nothing within 5.5 mm and full from 7.5 mm, so the lower nose where Tip width is read from
 /// below stays. Skin that faces forward moves less, by its normal's share of the sideways direction, so the push does not slide skin
 /// along the surface: nothing at 20% or less and full at 70%.
@@ -367,6 +370,12 @@ pub const CORNER_PLACE: CornerPush =
 /// concave shoulder. At 1 the side moves in 0.5 mm.
 pub const WING_SHOULDER: CornerPush =
     CornerPush { tents: &[(59.0, 12.0, -0.5)], round: 3.0, down: [1.5, 3.0], up: [1.5, 4.0], normal: [0.3, 0.7] };
+
+/// How strongly each corner control's push is smoothed over the mesh before it is added (the implicit smoothing's strength). The build
+/// smooths ordinary sliders at 3.0, which would round the corner off.
+/// Unsmoothed, Tip corner turned triangles on 32 heads at +4 and Tip corner place on 15 heads at -4; at 1.0 they turn 1 to 3 at each
+/// end, and the solve held to live reaches 0.42 mm on the wings instead of 0.38.
+pub const CORNER_SMOOTHING: f64 = 1.0;
 
 /// The movement of a corner control at 1, read on the base head (`tip` is its nose tip mark in the head's frame).
 pub fn corner_movement(base: &[V3], tris: &[[u32; 3]], tip: V3, b: &CornerPush) -> Vec<V3> {
@@ -1042,7 +1051,7 @@ pub mod tools {
         let mut s = crate::set::Slider::from_movement("Upper wing width", "proportion", "mm", &movement);
         s.group = "wings".into();
         s.low = env_or("NT_LOW", -4.0);
-        s.high = env_or("NT_HIGH", 3.0);
+        s.high = env_or("NT_HIGH", 2.5);
         s.hint = "How wide the top of the wings is, near the height of the tip. A lower value draws the upper part of each wing in \
                   toward the tip, a higher value pushes it out. The widest part of the wings, their lower edge and the tip's front do \
                   not move."
@@ -1062,7 +1071,9 @@ pub mod tools {
         let smoothed = sm.smooth(&mesh.base, crate::set::SMOOTHING);
         let tip = crate::measure::measure(&kit_surface(&smoothed, &mesh.triangles)).expect("the base head's nose").marks.tip;
         let mut set: crate::set::SliderSet = serde_json::from_str(&std::fs::read_to_string(&args[4]).unwrap()).unwrap();
-        let which = std::env::var("NT_CORNERS").unwrap_or_else(|_| "Tip corner,Tip corner place,Wing shoulder".into());
+        // Wing shoulder is left out by default: on the 10 KOTOR heads with a shoulder it took the shape gap's median only from 0.470 to
+        // 0.468 mm, and no solved head grew a shoulder (round 6 of `kjk-nose-slices-2026-11-23.md`)
+        let which = std::env::var("NT_CORNERS").unwrap_or_else(|_| "Tip corner,Tip corner place".into());
         for (name, push, low, high, hint) in [
             (
                 "Tip corner",
@@ -1096,7 +1107,13 @@ pub mod tools {
                 continue;
             }
             assert!(set.sliders.iter().all(|s| s.name != name), "the set already has {name}");
-            let movement = corner_movement(&smoothed, &mesh.triangles, tip, push);
+            let mut movement = corner_movement(&smoothed, &mesh.triangles, tip, push);
+            // the push smoothed lightly over the mesh, so that neighbouring vertices share it and the thin triangles between the
+            // tip's columns do not turn over at the range's ends (NT_CORNER_SMOOTH, the implicit smoothing's strength, 0 for none)
+            let strength = env_or("NT_CORNER_SMOOTH", CORNER_SMOOTHING);
+            if strength > 0.0 {
+                movement = sm.smooth(&movement, head_shape::smooth::Method::Implicit { strength });
+            }
             let moved = movement.iter().filter(|m| m.iter().any(|c| c.abs() > 1e-6)).count();
             let largest = movement.iter().map(|m| crate::dot(*m, *m).sqrt()).fold(0.0, f64::max);
             eprintln!("{name} moves {moved} vertices of the base head, the largest by {:.3} mm at 1", largest * Frame::head().scale);
@@ -1452,16 +1469,17 @@ pub mod tools {
             let mut zero = vals.clone();
             zero[j] = 0.0;
             let f0 = c.faults(&set.build(&world.smoother, &h.start, &zero)).total();
-            // NT_WHERE: where the faults lie at the low end and at 0, in mm in the head's frame, relative to the base head's tip mark
-            if std::env::var("NT_WHERE").is_ok() {
+            // NT_WHERE: where the faults lie at the low end (or the high end, with NT_WHERE=high) and at 0, in mm in the head's frame,
+            // relative to the base head's tip mark
+            if let Ok(end) = std::env::var("NT_WHERE") {
                 let tip = base_tip(input);
                 let at = |v: &[f64]| c.faults(&set.build(&world.smoother, &h.start, v)).at.iter().map(|&p| {
                     let q = h.frame.local(p);
                     format!("({:.1},{:.1},{:.1})", q[0] - tip[0], q[1] - tip[1], q[2] - tip[2])
                 }).collect::<Vec<_>>().join(" ");
                 let mut low = vals.clone();
-                low[j] = sl.low;
-                eprintln!("{} at 0: {}\n{} at the low end: {}", h.name, at(&zero), h.name, at(&low));
+                low[j] = if end == "high" { sl.high } else { sl.low };
+                eprintln!("{} at 0: {}\n{} at the {end} end: {}", h.name, at(&zero), h.name, at(&low));
             }
             let at = [sl.low, vals[j], sl.high].map(|x| {
                 vals[j] = x;
