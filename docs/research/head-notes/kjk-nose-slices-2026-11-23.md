@@ -626,6 +626,13 @@ The stack `hq/parallel/nosecorner` is served on port 8796. Its viewer 2 shows th
 
 The sheets are in `~/.claude/tools/likeness-fit/hq/parallel/nosecorner/served/sheets/`, named `tip_corner_<head>.png`, and are also served at http://127.0.0.1:8796/sheets/. Each shows KOTOR, live, held and free from straight ahead and 25 degrees below in viewer 2's light with the hair off, with the cut drawn in orange on each face and the four outlines beside them with a 5 mm scale bar. They cover the Sith apprentice, the Handmaiden, Kenobi, pfhb04, Hussef, Jolee, Bao-Dur and Bastila.
 
+What the sheets show, looked at by this conversation and by no judge:
+- On every head, the faces held and freely solved look much like live. The change shows in the outlines beside them more than on the renders.
+- On the Sith apprentice, the Handmaiden and Hussef, the outline's sides come in toward KOTOR's below the corner, most clearly in the free solve.
+- On Kenobi solved freely, the outline follows KOTOR's closely, and a pale facet shows on the top of his left wing.
+- On Bastila, all three of our outlines lie on one another. KOTOR's corner on her right side still stands further out than ours.
+- On Bao-Dur nothing changes, as the solve kept live.
+
 ### How to run it again
 
 ```
