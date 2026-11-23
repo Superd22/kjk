@@ -6,8 +6,11 @@ David and the main session work on the nose alone now, with no HQ. This note hol
 ## Where it stands
 
 The rebuilt nose is served on port 8801 (`~/.claude/tools/likeness-fit/hq/parallel/noserebuild`, started with
-`python3 -m http.server 8801 --bind 127.0.0.1 -d served` from that folder). Viewer 2 there shows the rebuilt nose by default and the live
-nose with `?nose=live`. Nothing is folded into viewer 2's default on port 8765.
+`python3 -m http.server 8801 --bind 127.0.0.1 -d served` from that folder). On 2026-11-24 David validated the sliding local nose
+(version hf8, described under "The sliding nose and the nostril holes" at the end), and it became viewer 2's default nose on port 8765.
+Its files there are `nose/sliders_r5_slide.json` and `nose/page_r5_slide.json`. Viewer 2's main module builds the 57 heads with it
+exactly as the 8801 stack does, so no module was rebuilt. The 8801 stack stays as the working stack of the nose tools (`run.sh`,
+`dump.mjs` with `STACK=noserebuild`).
 
 David's verdict on the first version: "it is way way way better than before". He asked for two faults to be fixed: a small bar at the top
 of the root, and Dorak's nostril ends. The first attempt at the bar (keeping all four old root sliders and fading the new sliders out
@@ -110,6 +113,95 @@ Before any slider work:
    draw front close-ups of the zone for the worst ten heads next to KOTOR before claiming anything.
 3. Only then fix the zone, with that measure, the brow check and the fold check together.
 
+## The zone measures, first version (2026-11-23, second conversation)
+
+The scripts are in `nose_rebuild/` (`zone*.py`), and `src/bin/zone_kotor.rs` writes KOTOR's meshes for them.
+
+**KOTOR's side.** `zone_kotor <data> <folder>` writes each KOTOR head without its hair (`kotor_bare`), subdivided twice by the
+butterfly scheme. KOTOR's facets are smooth-shaded in the game, and without the subdivision its facet edges read as creases.
+`ZONE_ALL=1` keeps every triangle. Use it: KOTOR's skin mask (`kotor_skin`) cuts the skin out of the inner corners, so the old `.obj`
+files from `nose_ceiling` have holes there (old_a_m's reach 8.5 mm from the middle). `rootcheck.py` read those files.
+
+**Our side.** Our skin is the largest connected piece of viewer 2's triangles. The eyes and their lid pieces are pieces of their own.
+
+**The vertical cuts** (`zone_cuts.py`, `zone_cutscore.py`, `zone_cutsheet.py`) follow David's idea. The head is cut by vertical
+planes every 2 mm from the middle out to 12 mm on both sides, and each cut is read from 10 mm below the eye line to 14 mm above it,
+up to the brow. Each cut gives three readings:
+- Place is the mean distance between our line and KOTOR's in the head frame.
+- Shape is the same distance after the best forward or backward shift.
+- Kinks are the bends of our front profile that KOTOR's profile does not have within 2 mm.
+The proof on KOTOR's game heads compares each head's left cut with its own right cut (wobble) and two different heads (spread). Place
+has a wobble of 0.57 mm against a spread of 3.15 mm. Shape has 0.34 mm against 1.72 mm. Kinks have 0.07 against 1.90. Kinks rank
+David's heads near the top. pmha04 is 2nd of 57 in the rebuilt version and 5th in live. Terena Adare is 3rd in live, and old_a_m is
+7th in the rebuilt version. Place and shape do not rank them high, so their fault is local breaks, not a root that sits wrong overall.
+The kink list's top head, Jedi Malek, has a sharp corner where the root meets the brow and a brow 3 to 4 mm in front of KOTOR's.
+Bao-Dur has a jagged fold in the inner corner at 10 and 12 mm. The best heads are Commoner A female, Kreia and Jaesa.
+
+**The front depth maps** (`zone.py`, `zone_relief.py`, `zone_faults.py`, `zone_faultsheet.py`) read the same zone from the front.
+The fault score compares our crease and ridge strength at each point with the strongest of KOTOR's within 2 mm. Its wobble is 0.1 mm²
+against a spread of 6.3 mm², and it ranks pmha04 1st in live and in the rebuilt version. It cannot see skin that folds over the skin
+below it, which is why the cuts are needed. In the free-fit root it marks the edges of the zone beside the eyes on pfhb04 and Carth.
+
+**The cuts in three parts.** Each cut is now read from 10 mm below the eye line to 22 mm above it. It is split at two heights of
+KOTOR's middle profile:
+- The nasion is its deepest point between 6 mm below and 12 mm above the eye line. Its median height is 2 mm above the eye line.
+- The glabella is its most forward point above the nasion. Its median height is 18 mm above the eye line. On 6 heads, Bastila among
+  them, the forehead keeps coming forward with no brow ridge, so the glabella sits at the window's top and their brow part is empty.
+The parts are the nose (below the nasion), the root's top (between the nasion and the glabella) and the brow (above the glabella).
+`zone_cutsummary.py` prints the scores per part.
+
+The proof, part by part, on KOTOR's game heads (wobble against spread, then check 3, own other side nearest out of 45):
+
+| Part | Place | Shape | Kinks | Check 3, place | Check 3, shape |
+|---|---|---|---|---|---|
+| Nose | 0.73 against 3.33 mm | 0.24 against 1.54 mm | 0.07 against 1.08 | 33 | 42 |
+| Root top | 0.34 against 3.10 mm | 0.15 against 1.06 mm | 0.00 against 0.21 | 39 | 44 |
+| Brow | 0.26 against 3.66 mm | 0.10 against 0.65 mm | 0.00 against 0.01 | 32 | 33 |
+
+The faults David named are in the root's top. There, the rebuilt version ranks pmha04 1st of 57 by kinks, old_a_m 2nd and Terena
+Adare 4th. Live ranks Terena Adare 1st, pmha04 2nd and old_a_m 13th. Jedi Malek's forward brow now counts only in the brow part,
+where he is first by far. Bastila ranks 44th to 50th in every version, so her "lil crease" may be below what the kinks read.
+
+A correction. In the cut pictures the face looks to the right, so a line to the right of KOTOR's is in front of it. Above the eye
+line, the rebuilt root of pmha04 and of old_a_m sits 1 to 2 mm in front of KOTOR's, and then breaks at the step into the brow.
+
+`zone_cutsheet.py` now draws each kink as a red circle on our line, sized by how far its bend exceeds KOTOR's, with the nasion and the
+glabella as dashed lines. The marks land on the hooks and steps David sees.
+
+**Calibration (check 2), waiting on David.** A blind page at `http://127.0.0.1:8801/zone/` shows 25 heads of the rebuilt version under
+letters: the 10 worst and the 10 best by kinks in the nose and the root's top, and 5 from the middle. Each has viewer 2 close-ups
+next to KOTOR and four cuts. The key (letter, head, kink score, group) is in this conversation's scratch folder,
+`/private/tmp/claude-501/-Users-david-perso-kjk/c59ede31-7e99-45db-9108-520e181220e2/scratchpad/zone/calib_key.json`. Its heads are
+mod_meetra, mod_jaesa, n_terenaadareh, comm_w_f, comm_a_f2, mod_kenobi, comm_b_m, mod_improved_bastila, mod_layne, mod_tcs_bastila,
+sith_app, pmha04, comm_a_f, mod_narve_canderous, pmhc01, n_zherronh, p_bastilah, pmba01, p_kreiah, old_a_m, pfhb04, p_joleeh,
+mod_exile_canon, p_baodurh and pfha02, lettered A to Y in that order. David's verdicts set the pass mark.
+
+**Calibration result (2026-11-23).** David rated the 25 heads on a page that showed only the close-ups. He called pmha04, old_a_m and
+Terena Adare broken, 12 heads a bit off and 10 fine. Root-top kinks agree best with him, with a rank correlation of 0.70. The other
+readings agree far less: shape in the root's top 0.29, place 0.19, nose kinks 0.22. A coarser reading for soft dips (smoothed by 2 mm)
+reached only 0.51. His three broken heads are the top three by root-top kinks. Three heads he called a bit off (Commoner A female,
+Bastila and pfha02) score near zero. They have a soft, shallow horizontal dip across the root, and David said they may be fine.
+
+The pass marks on root-top kinks, summed over the 13 cuts, are:
+- Under 0.4, fine.
+- From 0.4 to 1.5, a bit off.
+- Above 1.5, broken.
+
+Read on all 57 heads:
+- Live has 43 fine heads, 11 a bit off and 3 broken (Terena Adare, pmha04 and mod_tcs_bastila).
+- The rebuilt version has 35 fine, 18 a bit off and 4 broken (pmha04, old_a_m, mod_tcs_bastila and Terena Adare).
+- The free-fit root has 11 fine, 17 a bit off and 29 broken.
+So the rebuild made the root's top worse than live, and the free-fit root is far worse.
+
+Where the breaks come from, read on the stages of the build (`e10.npz`) with the same pass marks:
+- The free fits themselves (`fit`) have 41 fine root tops, 13 a bit off and 3 broken, about as good as live (43, 11 and 3).
+- The cleaned targets the sliders were designed on (`Ts`) have 37 fine, 7 a bit off and 13 broken. The cleaning and the root blend
+  broke 10 more heads.
+- The sliders fitted to those targets, as served, have 35 fine, 18 a bit off and 4 broken.
+So the free fit is not the problem at the root's top. The steps after it are. The slider rebuild must read every stage with the
+measure: the targets first, then the fitted sliders. The next slider work must bring the root's top
+to fine on all 57 heads by this measure, and keep the nose's other gains.
+
 ## The crater at the top of the root (2026-11-23, open)
 
 David sees on pmha04, from the front, "a literal crater at the top of his nose": a sharp peak where the nose meets the brows, with a
@@ -143,6 +235,23 @@ example the fit's root blended back to the base above 4 mm over the eye line, me
 - Front close-ups of the root: `clay_front.py` (set `CY=0`). The `clay_*.py` scripts read .obj files written by `dumpobj.py` and KOTOR's
   .obj files written by `nose_ceiling` into its obj folder.
 
+## Why the sliders break the nose at the ends of their ranges (2026-11-23, measured)
+
+David pushed a few sliders to their ends and the nose fell apart. The 18 rebuilt sliders are not local, and they are tangled:
+- Each slider moves its own point by 1 mm per unit, but 74% to 96% of its movement lies more than 6 mm from that point. Each one
+  moves most of the nose, because `design.py` lets the rest of the skin follow by least squares over the 57 fits.
+- Several pairs move the skin in nearly opposite ways. Wing depth against Wing base height has a cosine of -0.86, and Bridge width
+  against Tip width -0.61. 8 of the 153 pairs pass 0.5 either way.
+- The heads' values cancel each other through those pairs, so the values run large: Wing width goes down to -10.7 and Upper wing
+  width to -10.2, which are 10 mm moves. Each range is the lowest and highest value of any head (`package.py`), so one end of a
+  range is only safe together with that head's other values. A player who moves one slider alone gets the large move without the
+  movement that cancelled it.
+
+David's decisions, 2026-11-23:
+- The zone measures come first. The sliders are rebuilt only once the measures read what David sees.
+- The rebuild makes each slider local to its own part and keeps pairs from pushing the same skin in opposite ways. If the local
+  sliders then match KOTOR less closely, that does not justify linked sliders. It shows which sliders are missing.
+
 ## Open
 
 1. **Dorak's nostril ends.** Seen from the front, the outer ends of his nostrils rise above the middle of the nose's lower edge, where
@@ -156,3 +265,107 @@ example the fit's root blended back to the base above 4 mm over the eye line, me
 3. **pmha04's root** is pinched in live and in the rebuild, unlike KOTOR's.
 4. Nothing is committed: `nose_ceiling.rs`, the scripts and this note are in the `nose-lower` worktree, beside the old session's
    uncommitted change to `nose_tip.rs`.
+
+## The local nose (2026-11-23, night, served as `?nose=local`)
+
+David asked for a better nose whose sliders are usable and do not blow up. This version follows his decision that each slider is local
+to its own part, with no pairs that cancel. It is built by `design_local.py` and `package_local.py` in `nose_rebuild/`. The served files
+are `sliders_local.json` and `page_local.json` (copies of `sliders_sm2.json` and `page_sm2.json`).
+
+**How it is built.**
+- Three whole-nose sliders come first: Nose depth, Nose height and Nose width. Each moves the whole nose zone. Their values are solved by
+  least squares on each head's target.
+- The 18 handle sliders of round 5 stay, plus two new ones on the upper sides of the bridge (Upper side width and Upper side depth). The
+  leftover after the sliders was largest there.
+- A handle's value on a head is the movement of its own point on that head's target, so the values are KOTOR's own spread. The values are
+  then solved again with a pull towards those movements, and the fields refitted (three rounds).
+- Each field is zero beyond its support, a radius of 6.4 to 11 mm around its point and its mirror point, plus a fade. The fade is at least
+  2.5 times the slider's largest movement, so a slider alone at an end cannot fold the skin at the fade's edge.
+- The skin inside each nostril follows the rim (30 rounds of neighbour averaging), and each field is smoothed twice.
+- The root's target is live's root (`ROOT_SRC=live`). The free fit's root broke the root's top on 20 to 36 heads once masked, because the
+  free fit moves the root's skin by 2 to 3.5 mm up to 12 mm above the eye line and the nose mask cuts that movement. Widening the mask
+  made it worse and moved the brows by up to 3 mm.
+- The command: `ROOT_SRC=live TOP=16 TOP_FADE=12 GLOBALS=z,y,xs FADE_GAIN=2.5 NOSTRIL=30 SMOOTH=2 EYE_FADE=6` with the other variables
+  of the served version, `RADIUS=1.6 ALS=3 MU=0.05 EXTRA="Upper side width:2631:0,Upper side depth:2477:2"`. The scripts that run the
+  chain and the readings are in `/private/tmp/claude-501/-Users-david-perso-kjk/a8cfb3f8-cfbc-4f83-bca8-f38969d59391/scratchpad/n/`
+  (`run.sh`, `endsrun.sh`, `ends.py`, `endseval.py`, `endpics.py`) and `.../scratchpad/w/evalbuilds.py`.
+
+**Readings on all 57 heads, at the presets** (root-top kinks on KOTOR's own triangles; trough and shading from the mesh normals):
+
+| | Live | Rebuilt | Local |
+|---|---|---|---|
+| Root tops over the broken mark (kinks above 0.38) | 2 | 2 | 0 |
+| Trough over 0.15 | 14 | 17 | 9 |
+| Nose shading against KOTOR's, median | 10.1 deg | 7.1 deg | 8.0 deg |
+| Identity test, own KOTOR nose nearest / in nearest 3 | 21 / 36 | 51 / 57 | 39 / 55 |
+| Turned triangles in the nose | 70 on 10 heads | 139 on 40 heads | 1 on 1 head |
+| Largest brow shift | 1.07 mm | 0.04 mm | 0.47 mm |
+
+pmha04's root-top kinks fall from 0.44 (rebuilt) to about 0.1, and Terena Adare's from 0.59 to about 0.3.
+
+**The ends.** Each slider was set to the low and the high end of its range on three heads, with every other slider at the head's preset
+(`ends.py`, 150 builds for local, 120 for the rebuild).
+
+| | Rebuilt | Local |
+|---|---|---|
+| Ends with a new crease sharper than 45 degrees | 35 of 40 | 14 of 50 |
+| Ends with a new crease sharper than 90 degrees | 30 | 4 |
+| Ends with new turned triangles | 34 | 7 |
+
+The local version's worst ends are at the nostril rims: Upper wing width at its high end tears pmha06's rim, and Nose width, Underside
+height and Wing height crease a rim on one head each. Two rounds of repair were made (the fades, then the nostril and the smoothing),
+which is the loop limit, so these go to David as pictures.
+
+**The trough from the pictures** (all 57 heads shot with `?nose=local`, in `.../scratchpad/w/shots_local/`): 6 heads at or above
+Bastila's old score of 0.178, against 14 for the rebuild. Bastila goes from 0.178 to 0, Terena Adare from 0.244 to 0.03, comm_b_m from
+0.277 to 0.07, and pmha04 from 0.366 to 0.24. sith_app stays high (0.42). The close-ups show pmha04's crater and Terena Adare's peak gone.
+Thin lines remain beside the eyes' inner corners on pmha04, old_a_m and pmha06. The agent looked at all 57 close-ups and saw no head
+broken that was not broken before.
+
+David's page for this version: `https://claude.ai/artifact/4C1TT5TPzavrJFgYkSsMFs` (key in `.../scratchpad/w/page2_key.json`).
+
+### David's answers on the comparison page
+
+David answered the 24 cards on 2026-11-23. He judged the new nose closer to KOTOR on 15 heads, the rebuild closer on 2 heads (old_w_m and comm_w_f), and the two the same on 7 heads. He marked the rebuild broken on Terena Adare and pmha04. He marked no head broken with the new nose. He saw no obvious fault on the KOTOR heads at their own settings, but he can still break some sliders at their extreme values, and he finds some sliders weak. The next step is to go through the sliders with him one at a time.
+
+### Open slider items from David (2026-11-24)
+
+David tried the local nose's sliders in the viewer and listed four faults. All other sliders were fine to him.
+
+1. Nose depth moves a rectangle of skin across the nose straight into or out of the face. Forward values work fairly well, but negative values quickly look wrong.
+2. Nose height has the same fault, less strongly. Negative values are worse and leave a bump near the lips.
+3. Upper wing width at its maximum turns the nostrils inside out.
+4. Wing height at its minimum turns the nostrils inside out.
+
+For items 1 and 2, David would like the nose to slide on the face rather than drag the skin with it. For items 3 and 4, he expects the inside of the nostrils to be mostly unaffected, with the nostrils rebuilt as holes whatever the rest of the nose does.
+
+### The sliding nose and the nostril holes
+
+These changes are in `design_local.py`. The new version is served on the nose rebuild stack as `?nose=slide` (port 8801).
+
+The script first works out the face under the nose. It does this by filling the skin inside the nose mask with a biharmonic membrane from the skin around it. A point's relief is its height above that face.
+
+- **Nose depth** (`GLOBALS=zr`) now makes the nose grow out of the face. Each point moves forward in proportion to its relief, by 1 mm per unit at the tip. A head's value is the forward movement of its tip, meaning the scored points at 70% or more of the nose's height. The growth fades out between 20 mm below the eye line and the eye line itself (`DEPTH_LO=-20 DEPTH_HI=0`), so the root keeps its own sliders. KOTOR's values run from −8.9 to 2.2 mm.
+- **Nose height** (`GLOBALS=ys`) now slides the nose up and down along the face under it. The nose keeps its height over the face, and the skin around it only slides. It fades out over the same band (`HEIGHT_LO=-20 HEIGHT_HI=0`). Without that fade, the slide crowded the skin at the top of the root and raised the root readings.
+- **The wing sliders** now fade to zero within 8 mm of the inside of the nostrils and the rim facing into it (`HOLE_FADE=8`). The nostril openings keep their shape whatever the wing sliders do.
+
+I also tried moving each nostril as one affine piece fitted to the skin around its opening (`RING`). It made the end tests worse, so it is off.
+
+The served version was built with these settings: `HOLE_FADE=8 HEIGHT_LO=-20 HEIGHT_HI=0 DEPTH_LO=-20 DEPTH_HI=0 ROOT_SRC=live TOP=16 TOP_FADE=12 GLOBALS=zr,ys,xs FADE_GAIN=2.5 NOSTRIL=30 SMOOTH=2 EYE_FADE=6`, plus `run.sh`'s defaults.
+
+The readings below are at each KOTOR head's own setting, on all 57 heads, against the previous local nose (sm2).
+
+| Reading | Previous local nose | Sliding nose |
+|---|---|---|
+| Roots over the kink pass mark | 0 | 0 |
+| Heads with a mesh trough over 0.15 | 9 | 13 |
+| Own KOTOR nose picked as nearest | 39 | 41 |
+| Flipped triangles in the nose | 1 | 0 |
+
+The end tests also improved. Ends that leave a crease sharper than 90° fell from 4 to 2. Ends that flip triangles fell from 7 to 5. Some of those flips are noise on the back of the head, because the test's zone has no depth limit.
+
+In the pictures, Nose depth at its low end no longer leaves a vertical crease beside the nose on comm_b_m, n_hussef or pfha02. Wing height at its low end and Upper wing width at its high end no longer close the nostril openings on old_w_f, mod_layne, pmhc01, mod_kyle_katarn, old_b_m or pmha06. The wing sliders now move the wings about a third less at their ends.
+
+### David's verdict (2026-11-24)
+
+David validated the sliding nose (`?nose=slide`, version hf8) as it is. He said all its sliders make sense. In his view it is the biggest success so far on any face feature. The only sliders he does not love are Root height and Root dip, and he chose not to chase them for now.
