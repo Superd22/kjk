@@ -457,3 +457,197 @@ So 6 measures cross from pass to fail on 5 heads. The tip's projection crosses o
 - `measure::wing_width_at`, a public helper in the shared kit file.
 - `sliders nosetip wingholds` and `sliders nosetip wingdof`.
 - `shape.py`, `breaks.py` and `dof.py`, beside the other scripts.
+
+## Round 6: Tip corner and Tip corner place (2026-11-23, the conversation `nose-tip-corner`)
+
+The HQ asked for the shape-only score in Rust, three controls for the wing's corner, holds that live in each control's own shape, a solve on all 57 heads, and a repair of Upper wing width's ends. Nothing is folded into viewer 2 and no live slider changed. The only bar used is KOTOR's own left-to-right wobble at the wings slice, 0.19 mm. "Better" and "worse" below mean by more than that.
+
+### What is still broken or unmeasured, first
+
+- **Wing shoulder was built, tested and left out.** It does not earn its place on the heads with a shoulder. Those are 10 distinct game heads, not 13. Round 5's 13 counted a head once in each of the two tenths, 7 in the eighth tenth and 6 in the ninth. The 10 heads are the Admiral, Darth Arla, Hussef, Malak as a Jedi, Kavar, Terena Adare, Elder B female, Bao-Dur, Jolee and pmha04. On them, the shape-only gap's median is 0.470 mm without Wing shoulder and 0.468 mm with it. Only Malak gains more than 0.05 mm, and he takes the value -4, which smooths his side instead of giving it a step. No solved head grows a shoulder. On the other heads it helps as a plain push of the wing's side, which is size, not shape, and which Upper wing width already does.
+- **The ends still turn a few triangles.** At the held solve's values, Tip corner's low end turns 4 triangles on 3 heads (Bao-Dur, Carth and pmha06) and its high end none. Tip corner place's low end turns 4 on the same 3 heads, and its high end 7 on 3 heads (Terena Adare, pfha05 and pmha06). Upper wing width's low end turns 10 on 8 heads (Commoner A female, Commoner B female, Terena Adare, Bao-Dur, Carth, pfha05, pmha01 and pmha06) and its high end none. Bao-Dur, Terena Adare and pfha05 already turn a triangle at a value of ±1, so on those heads it is a thin triangle that turns at almost any move, not a fault of the ends. No close-ups of the ends were rendered.
+- **One head turns a triangle at its free solved value.** Terena Adare turns 1 at its Tip corner value in the free solve, counted on the slider set's build. The solve's own guard, counted on viewer 2's build, passed it.
+- **Elder A male cannot be read in viewer 2's build of the held values.** The kit finds its base within 2 mm of the tip and gives up. Its values are within 0.01 of 0, so the head sits on that threshold. The solve's own build read it.
+- **Kenobi solved freely shows a pale facet on the top of his left wing**, above the cut, on the sheet. It is not in the held build. It was not looked at closer.
+- **Held to live, decision 72 is still not met.** No measure gets worse by a quarter of a mark or more, but 52 heads read worse than live by more than 2% of a mark on at least one measure, 173 readings in all. The largest is 0.21 of a mark, Terena Adare's tip projection, then the Handmaiden's width at the widest row at 0.20.
+- **The slice below the tip gets worse in the free solve**, from a median of 0.63 to 0.67 mm. In the held solve it improves, to 0.59 mm.
+- **The changes are small on the renders.** On the Sith apprentice, the Handmaiden and Kenobi held to live, the face changes little next to live. The outlines on the right of each sheet show the change better than the renders do.
+
+### The shape-only score in Rust
+
+`nose_slices::shape_only` scores two slices the way `shape.py` did. It scales our outline about its front point by the square root of KOTOR's area over ours, where the area lies between the outline and the slice's depth line. The scale is held between 0.75 and 1.33. Both outlines are compared only down to the shallower of their two depths. The scale is reported apart. `sliders noseslices read` now writes it for every slice, with check 1 of the shape-only score.
+
+The command `sliders noseslices shapecheck <data> <slices.json> <shape.json>` compares the port with the Python on the same file, head by head. Read the Python's way, with every filled-in point weighed alike, all 1,368 readings (8 slices, 3 builds, 57 heads) agree within 0.000001 mm, the largest difference being 4e-15 mm. The tolerance is 0.000001 mm, and the command stops with an error if any reading passes it or if one side reads a head the other does not. The Rust score keeps weighing each point by the length it stands for, as the existing Rust gap does. That moves a reading by at most 0.019 mm at the wings and 0.098 mm at the base, which is not proven anyway.
+
+### Where KOTOR's corner sits, in millimetres
+
+Read with `breaks.py`'s breaks (`corner_place.py`), KOTOR's corner sits a median of 7.9 mm out and 3.3 mm behind the front, 41% of the way along the outline. Ours sits 4.9 mm out and 1.5 mm behind, 24% of the way along. Measured as an angle about a point on the midline 14 mm behind the front, KOTOR's corner is at 36 degrees and ours at 21.
+
+With size taken out, KOTOR's outline sits 0.29 mm further out than ours at 38 to 42 degrees. It sits 0.31 mm further in at 17 degrees and 0.18 mm further in at 72 degrees (`corner_pattern.py`). The first two patterns of the head-to-head difference carry 84% of the spread. One is a bump at the corner against its flanks, and the other moves fullness from near the front to further out.
+
+### The base head's mesh decides what a control can do
+
+The base head is coarse at the tip. In each row of the cut, each side has only four vertices beyond the midline: the front's edge at 21 to 26 degrees, a column at 37 to 43 degrees where KOTOR's corner sits, the wing's side at 54 to 62 degrees, and the cheek's edge at 74 to 86 degrees. Our corner sits on the first column. Every control here moves those columns. The shoulder KOTOR has 70% to 90% of the way out falls between the third and fourth columns, where the mesh has no vertex.
+
+### The controls
+
+Both are in `nose_tip.rs`, made by `sliders nosetip cornermake`. Each pushes the skin straight out from a vertical line 14 mm behind the base head's tip, by an amount set by the skin's angle about that line. The push is full from 1.5 mm below the tip's height to 1.5 mm above it, and fades out over 3 mm below and 4 mm above. Skin moves by its normal's share of the push's direction, nothing at 30% and full at 70%, so skin is pushed and not slid along the surface (decision 79). Each push is smoothed lightly over the mesh, at a strength of 1.0, and added after the build's own smoothing (slider kind "after"), so the build does not round it off. Both run from -4 to +4.
+
+- **Tip corner**, in the tip group. Hint: "How sharply the front of the tip turns into the sides of the wings, seen from below. A higher value gives a crisp corner where the tip meets each wing, a lower value a soft, rounded turn. The nose's size, the widest part of the wings and their lower edge do not move." At 1, the column at 41 degrees moves out and the columns at 23 and 59 degrees move in by half as much, 0.24 mm at most once smoothed. It moves 49 vertices of the base head.
+- **Tip corner place**, in the tip group. Hint: "How far out from the middle of the nose the corner between the tip and each wing sits, seen from below. A higher value moves the corner out and makes the front of the tip broader and flatter, a lower value moves it in toward the tip. The widest part of the wings and their lower edge do not move." At 1, the column at 23 degrees moves in and the columns at 41 and 59 degrees move out by half as much, 0.23 mm at most once smoothed. It moves 59 vertices.
+
+A first version of Tip corner place pushed only the 41 degree column out. Its push pointed 0.87 of the way along Tip corner's, and the solve played the two against each other. The present one points 0.5 of the way along it. A first strength of 0.25 mm per step left many heads at the ends of the range, so it was doubled before smoothing.
+
+Wing shoulder drew in the 59 degree column, with nothing from 71 degrees out. It is still made with `NT_CORNERS="Tip corner,Tip corner place,Wing shoulder"`, but not by default.
+
+### The holds, measured, and whether each is by shape
+
+Each control was set to -4, -2, +2 and +4 with every other slider at live, on all 57 heads (`sliders nosetip wingholds` with `WH_SLIDER`, `WH_AT`, read by `corner_holds.py`).
+
+| Hold | Tip corner, at ±2 then ±4 | Tip corner place, at ±2 then ±4 | Upper wing width, at ±2 then ±4 |
+|---|---|---|---|
+| The tip's front point | By shape. Median 0.06 mm, then 0.12 mm, at most 0.19 mm | Mostly by shape. Median 0.15 mm, then 0.29 mm, at most 0.51 mm | By shape. At most 0.02 mm |
+| The wing's lower edge | By shape. At most 0.05 mm | By shape. At most 0.09 mm | Mostly by shape. Median 0.02 to 0.04 mm, then 0.11 mm at +4, at most 0.54 mm |
+| The width at the widest row | By shape on 52 to 56 heads, median 0. The kit's reading jumps on 1 to 5 heads, by up to 1.7 mm | By shape on 53 heads, median 0. It jumps on 3 to 6 heads, by up to 2.4 mm | Not held. Median 0.9 to 3.9 mm |
+| Wing flare | By shape on most heads, median 0.01 to 0.02 mm. Not on 6 to 12 heads, up to 2.1 mm | By shape on most heads, median 0.02 to 0.06 mm. Not on 10 to 14 heads, up to 3.1 mm | Not held. Median 0.4 to 3.6 mm |
+| The wings slice's size | By shape. At most 1.3% | By shape at ±2, at most 2%. Up to 4% at ±4 | Not held, about 5% at ±2. It is a width control |
+| The tip's width from below | Not held. Median 0.26 mm, then 0.5 mm | Not held. Median 0.67 mm, then 1.3 mm | Not held. Median 1.0 to 2.8 mm |
+
+The smoothing that cleaned the ends spreads a little of each push onto the midline. That is why Tip corner place moves the tip's front point by 0.15 mm at ±2, where the unsmoothed version moved it by 0.05 mm. A hold that only the solve gives is the widest row and flare on the heads where the kit's reading jumps, and the tip's width everywhere. The held solve keeps those to within a quarter of a mark of live. A player moving the slider does not get that hold.
+
+### Upper wing width's ends, repaired
+
+Its push faded into the cheek over 4 mm and above the widest row over 2 mm. Its folds at +3 lay where the wing meets the cheek, 16 to 19 mm out. Its folds at -4 lay about 15 mm out below the tip. It now fades in over 3.5 mm above the widest row, and across from 2 mm inside the wings' widest half width to 6 mm beyond it. Its range now ends at +2.5. Counted at the earlier solve's values, -4 then turned 6 triangles on 5 heads instead of 18 on 11, and +2.5 turned none instead of 16 on 9 at +3. At the new held values, -4 turns 10 on 8 heads, listed above. The new solves use -4.00 to +2.47 freely and -1.98 to +0.70 held. The repair changed what Upper wing width does. It no longer holds the widest row, which round 5 had already found it did not do on most heads, and its hint no longer says it does.
+
+### The solves on all 57 heads
+
+`sliders nosetip wingpower` with `WP_SHAPE=1` adds the wings slice's rows a second time with our outline scaled to KOTOR's size, so the solve aims at shape as well as size. Free sliders: Upper wing width, Tip corner and Tip corner place. "Held" is `WP_MODE=all`, held to live measure by measure (decision 72). "Free" is `WP_MODE=free`, with no hold. Each head keeps the largest share of its move that turns no more triangles near the nose than its own head at live's values. Viewer 2's own build of the solved values, dumped from the stack, gives the same wing gaps as the solve: 0.0000 mm difference on the plain gap, at most 0.0032 mm on the shape-only gap.
+
+Medians over the 57 heads:
+
+| | Live | Held | Free |
+|---|---|---|---|
+| Wings, plain gap (mm) | 0.49 | 0.39 | 0.32 |
+| Wings, shape-only gap (mm) | 0.45 | 0.38 | 0.32 |
+| Heads better on the plain gap by more than 0.19 mm | | 4 | 17 |
+| Heads worse by more than 0.19 mm | | 0 | 0 |
+| Tip slice (mm) | 0.43 | 0.35 | 0.31 |
+| Below the tip (mm) | 0.63 | 0.59 | 0.67 |
+| Root, bridge and base slices | | unchanged within 0.01 mm | unchanged within 0.01 mm |
+| Measures worse by a quarter of a mark or more | | 0 | 33 on 20 heads |
+| Of those, crossing from pass to fail | | 0 | 3 |
+
+For comparison, Upper wing width alone reached 0.46 mm held and 0.40 mm free in round 4, with 6 measures crossing from pass to fail.
+
+The three measures that cross from pass to fail in the free solve:
+- The Exile's wing line from below, 0.82 to 1.91 mm, against a mark of 1.55.
+- pfha06's base outline, 0.89 to 1.33 mm, against a mark of 1.08.
+- Jolee's crease top, 2.00 to 2.50 mm, against a mark of 2.00. It sat exactly on its mark before.
+
+Every other measure that pays a quarter of a mark or more in the free solve passed before and still passes, except three that failed before and still fail: Terena Adare's base from below (2.58 to 2.97, mark 1.13), Dorak's tip projection (2.51 to 3.00, mark 1.97) and Zez-Kai Ell's crease top (3.75 to 4.25, mark 2.00). The ones that still pass are, by size of the loss: Dorak's width at the widest row (0.20 to 2.05, mark 3.20), Kenobi's tip width (0.79 to 2.44, mark 3.18), Kreia's crease top (0.50 to 1.50, mark 2.00), pfha06's width at the widest row (0.10 to 1.65), Terena Adare's projection (0.11 to 0.98, mark 1.97), Kenobi's width at the widest row (0.10 to 1.50), Zez-Kai Ell's width at the widest row (0.05 to 1.40), the Handmaiden's flare (0.30 to 1.49, mark 3.04), pmha05's tip width (0.57 to 1.80), the Admiral's crease top (0.25 to 1.00), Commoner A female 2's flare (0.00 to 1.07), Kenobi's flare (0.27 to 1.31), Dorak's base from below (0.29 to 0.66), pfha02's tip width (0.08 to 1.03), Jaesa's flare (0.75 to 1.66), Jolee's width at the widest row (1.00 to 1.95), pmhc01's tip width (0.06 to 1.00), Commoner A female's tip width (0.38 to 1.28), pmha04's width at the widest row (1.40 to 2.30), Jolee's bend (0.32 to 0.52, mark 0.71), Darth Arla's width at the widest row (0.10 to 0.95), the Handmaiden's width at the widest row (0.05 to 0.90), Elder B female's tip width (0.25 to 1.07), the Admiral's projection (0.68 to 1.18), pmha05's roundness from below (1.32 to 2.55, mark 4.89), Commoner A female 2's crease top (0.75 to 1.25) and pfhb04's crease top (0.25 to 0.75).
+
+Per head, sorted by the live gap at the wings slice:
+
+| Head | Live plain (mm) | Live shape (mm) | Held plain (mm) | Held shape (mm) | Free plain (mm) | Free shape (mm) | Free values: Upper wing width, Tip corner, Tip corner place |
+|---|---|---|---|---|---|---|---|
+| p_baodurh | 0.96 | 0.96 | 0.96 | 0.96 | 0.96 | 0.96 | +0.00, +0.00, +0.00 |
+| sith_app | 0.92 | 0.72 | 0.58 | 0.50 | 0.46 | 0.42 | -2.02, -2.05, +1.54 |
+| mod_kenobi | 0.86 | 0.68 | 0.69 | 0.57 | 0.39 | 0.39 | -4.00, -3.74, +1.69 |
+| pmha06 | 0.79 | 0.78 | 0.77 | 0.77 | 0.78 | 0.77 | +0.35, -0.10, -1.00 |
+| p_joleeh | 0.77 | 0.74 | 0.73 | 0.72 | 0.53 | 0.53 | -2.73, +0.25, +4.00 |
+| pfha05 | 0.76 | 0.67 | 0.71 | 0.63 | 0.76 | 0.67 | +0.00, +0.00, +0.00 |
+| n_daraalah | 0.72 | 0.71 | 0.71 | 0.70 | 0.58 | 0.58 | +1.71, -0.93, -3.44 |
+| pfhb04 | 0.69 | 0.64 | 0.52 | 0.51 | 0.47 | 0.46 | -1.90, -4.00, +4.00 |
+| n_zezkaiellh | 0.69 | 0.62 | 0.61 | 0.57 | 0.46 | 0.46 | -3.00, -0.06, +4.00 |
+| p_handmaidenbb | 0.68 | 0.52 | 0.39 | 0.36 | 0.27 | 0.27 | -2.58, -4.00, +4.00 |
+| n_dorakh | 0.68 | 0.53 | 0.70 | 0.55 | 0.44 | 0.44 | +2.26, +3.11, -4.00 |
+| pfha06 | 0.66 | 0.56 | 0.59 | 0.51 | 0.54 | 0.52 | +1.22, +0.18, -1.77 |
+| mod_improved_bastila | 0.62 | 0.47 | 0.61 | 0.48 | 0.43 | 0.44 | -1.39, -4.00, +1.77 |
+| p_carthh | 0.62 | 0.49 | 0.45 | 0.44 | 0.46 | 0.44 | -0.35, -3.00, -2.05 |
+| n_hussef | 0.62 | 0.61 | 0.43 | 0.43 | 0.37 | 0.37 | +0.76, -4.00, +2.87 |
+| pmha04 | 0.62 | 0.56 | 0.50 | 0.48 | 0.45 | 0.45 | -1.29, -4.00, +0.44 |
+| pfha02 | 0.62 | 0.60 | 0.61 | 0.60 | 0.58 | 0.58 | +1.13, -1.06, +0.26 |
+| n_terenaadareh | 0.59 | 0.55 | 0.58 | 0.52 | 0.37 | 0.37 | +1.86, -1.29, -4.00 |
+| pmhc03 | 0.58 | 0.44 | 0.34 | 0.31 | 0.23 | 0.22 | -2.10, -4.00, +2.79 |
+| pmha01 | 0.56 | 0.56 | 0.56 | 0.56 | 0.56 | 0.56 | +0.56, -0.58, -0.21 |
+| pmha05 | 0.56 | 0.56 | 0.56 | 0.56 | 0.46 | 0.46 | +0.17, -3.19, +2.00 |
+| mod_exile_canon | 0.55 | 0.45 | 0.55 | 0.45 | 0.21 | 0.20 | -0.57, +0.21, -3.70 |
+| p_kreiah | 0.53 | 0.52 | 0.45 | 0.45 | 0.36 | 0.36 | -0.62, +1.83, +3.81 |
+| old_w_m | 0.53 | 0.46 | 0.36 | 0.34 | 0.33 | 0.33 | -2.03, -4.00, +4.00 |
+| comm_a_f2 | 0.52 | 0.52 | 0.50 | 0.49 | 0.32 | 0.32 | -0.98, -3.72, +4.00 |
+| pmha02 | 0.51 | 0.46 | 0.51 | 0.46 | 0.36 | 0.36 | -0.92, -1.75, +1.37 |
+| comm_a_f | 0.51 | 0.50 | 0.39 | 0.39 | 0.32 | 0.32 | +0.29, -3.31, +3.21 |
+| mod_kyle_katarn | 0.50 | 0.49 | 0.50 | 0.49 | 0.44 | 0.42 | +0.35, -3.30, -0.87 |
+| comm_b_m | 0.49 | 0.47 | 0.49 | 0.47 | 0.32 | 0.32 | -1.13, -4.00, +2.34 |
+| n_jedimalek | 0.49 | 0.41 | 0.27 | 0.26 | 0.27 | 0.27 | +1.05, +4.00, +0.16 |
+| old_b_f | 0.46 | 0.46 | 0.46 | 0.46 | 0.46 | 0.46 | +0.44, -0.60, -2.92 |
+| mod_hp_pfha01 | 0.41 | 0.40 | 0.41 | 0.41 | 0.41 | 0.41 | -0.00, -0.14, -0.05 |
+| pmba01 | 0.40 | 0.39 | 0.30 | 0.30 | 0.24 | 0.24 | -1.22, -1.99, +3.53 |
+| old_a_m | 0.40 | 0.38 | 0.40 | 0.38 | 0.40 | 0.38 | +0.00, -0.00, -0.00 |
+| pmhc01 | 0.37 | 0.31 | 0.27 | 0.25 | 0.27 | 0.26 | +0.74, +1.99, +1.65 |
+| n_mastkavarh | 0.36 | 0.36 | 0.32 | 0.32 | 0.28 | 0.27 | -0.24, -1.59, +4.00 |
+| comm_b_f | 0.36 | 0.35 | 0.37 | 0.36 | 0.42 | 0.42 | +0.95, -2.83, -3.17 |
+| comm_w_m | 0.35 | 0.31 | 0.26 | 0.24 | 0.15 | 0.15 | -1.01, -0.72, +1.75 |
+| mod_narve_canderous | 0.35 | 0.31 | 0.31 | 0.25 | 0.28 | 0.25 | +0.85, +4.00, -3.02 |
+| pmhc04 | 0.35 | 0.33 | 0.28 | 0.26 | 0.18 | 0.18 | -0.82, +0.88, +1.22 |
+| p_bastilah | 0.34 | 0.34 | 0.29 | 0.29 | 0.30 | 0.30 | +0.28, +1.21, +0.01 |
+| mod_tcs_bastila | 0.33 | 0.26 | 0.18 | 0.17 | 0.15 | 0.15 | -0.92, -2.24, +1.83 |
+| old_a_f | 0.32 | 0.32 | 0.24 | 0.24 | 0.23 | 0.23 | +0.43, -4.00, +0.25 |
+| mod_hp_pfhb02 | 0.31 | 0.26 | 0.21 | 0.20 | 0.17 | 0.17 | +1.17, -0.65, -0.92 |
+| mod_layne | 0.31 | 0.27 | 0.19 | 0.17 | 0.16 | 0.15 | +0.23, -2.08, +1.63 |
+| mod_keanu | 0.31 | 0.31 | 0.31 | 0.31 | 0.31 | 0.31 | -0.00, -0.00, -0.00 |
+| old_b_m | 0.30 | 0.29 | 0.26 | 0.25 | 0.26 | 0.26 | +0.42, +0.41, +0.29 |
+| n_admoffh | 0.30 | 0.29 | 0.30 | 0.29 | 0.23 | 0.22 | -0.70, -0.36, +4.00 |
+| comm_w_f | 0.29 | 0.25 | 0.26 | 0.23 | 0.20 | 0.20 | -0.48, -0.29, +0.44 |
+| mod_jaesa | 0.28 | 0.28 | 0.28 | 0.28 | 0.26 | 0.26 | +0.32, -0.91, -0.13 |
+| old_w_f | 0.27 | 0.27 | 0.25 | 0.25 | 0.22 | 0.22 | -0.40, -0.87, +1.33 |
+| n_traskh | 0.26 | 0.24 | 0.17 | 0.17 | 0.18 | 0.18 | -0.31, +1.15, +3.02 |
+| pfhc02 | 0.26 | 0.21 | 0.19 | 0.17 | 0.16 | 0.16 | +0.27, -0.36, +0.97 |
+| n_dodonnah | 0.26 | 0.23 | 0.22 | 0.20 | 0.25 | 0.23 | -0.08, -0.13, -0.06 |
+| mod_meetra | 0.21 | 0.17 | 0.18 | 0.16 | 0.16 | 0.15 | +0.22, +0.80, +0.15 |
+| comm_a_m | 0.19 | 0.18 | 0.16 | 0.15 | 0.16 | 0.15 | -0.02, +0.66, -1.08 |
+| n_zherronh | 0.19 | 0.19 | 0.18 | 0.17 | 0.18 | 0.18 | -0.57, -3.77, +2.69 |
+
+### The heads the controls leave wrong
+
+With a gap of 0.5 mm or more after the held solve, the free solve, or both:
+- **Bao-Dur**, 0.96 mm, unchanged in both. Every share of its move turned triangles. Its fault is our blocky tip, as expected.
+- **The lopsided heads**, which need the symmetry pass rather than these controls: pmha06 (0.77 held, 0.78 free), Darth Arla (0.71, 0.58), pmha01 (0.56, 0.56), pmha05 (0.56, 0.46) and pfha02 (0.61, 0.58).
+- **pfha05**, 0.71 held and 0.76 free. The guard let it keep only a quarter of its move held and nothing freely.
+- **Jolee**, 0.73 held and 0.53 free. His shoulder is the one the mesh has no vertex for.
+- **Dorak**, 0.70 held and 0.44 free, and **Kenobi**, 0.69 held and 0.39 free. Held to live, the width at the widest row stops them.
+- **Zez-Kai Ell** (0.61, 0.46), **improved Bastila** (0.61, 0.43), **pfha06** (0.59, 0.54), **Terena Adare** (0.58, 0.37), **the Sith apprentice** (0.58, 0.46), **the Exile** (0.55, 0.21), **pfhb04** (0.52, 0.47), **pmha02** (0.51, 0.36), **pmha04** (0.50, 0.45), **Commoner A female 2** (0.50, 0.32) and **Kyle Katarn** (0.50, 0.44).
+
+Bastila, the control head, is not at 0 this time. Held, she takes Tip corner +1.29 and Upper wing width +0.17, and her wings go from 0.34 to 0.29 mm.
+
+### The sheets and the viewer
+
+The stack `hq/parallel/nosecorner` is served on port 8796. Its viewer 2 shows the live nose by default, http://127.0.0.1:8796/viewer2/index.html?head=p_bastilah&hair=none. Add `&nose=corner` for the three controls solved held to live, and `&nose=cornerfree` for them solved freely. Its nose files are `data/web/nose/sliders_corner.json`, `page_corner.json` and `page_corner_free.json`. The switch is at line 25 of its own `served/viewer2/sliders.js`. The other files link to the noseslices stack's.
+
+The sheets are in `~/.claude/tools/likeness-fit/hq/parallel/nosecorner/served/sheets/`, named `tip_corner_<head>.png`, and are also served at http://127.0.0.1:8796/sheets/. Each shows KOTOR, live, held and free from straight ahead and 25 degrees below in viewer 2's light with the hair off, with the cut drawn in orange on each face and the four outlines beside them with a 5 mm scale bar. They cover the Sith apprentice, the Handmaiden, Kenobi, pfhb04, Hussef, Jolee, Bao-Dur and Bastila.
+
+### How to run it again
+
+```
+cd .claude/worktrees/nose-lower
+D=~/.claude/tools/likeness-fit-data/sliders
+sliders nosetip wingmake $D $D/web/nose/sliders_r4_root.json uw.json
+sliders nosetip cornermake $D uw.json sliders_corner.json
+SLIDERS_SET=sliders_corner.json LIVE_SET=$D/web/nose/sliders_r4_root.json NOSE_VALUES=live.json NB_VIEWER=nose0.bin LIVE_DUMP=live.bin \
+  WP_SHAPE=1 WP_MODE=all NT_FREE="Upper wing width,Tip corner,Tip corner place" sliders nosetip wingpower $D f_all.json
+SLIDERS_SET=sliders_corner.json NT_SOLVE=f_all.json NT_ENDS_SLIDER="Tip corner" sliders nosetip ends $D
+NT_PAGE_NOTE="..." sliders nosetip page $D page_r4_root.json f_all.json page_corner.json
+```
+
+`live.json`, `live.bin` and `nose0.bin` are round 4's dumps, made as round 3 says. `NT_WHERE=low` or `high` with `ends` prints where the turned triangles lie. `corner_report.py <wingpower output> [x]` prints the summary and the per-head table, `corner_sheet.py` draws the sheets from a `noseslices read` of the stack's dumps, and `shoulder_test.py` is the shoulder test. A solve of 57 heads takes about 35 seconds.
+
+### How to undo it
+
+Nothing live changed. The three sliders live only in the stack's `sliders_corner.json`. Deleting the stack `hq/parallel/nosecorner` removes the viewer. Reverting commits efffb585 to the commit of this note removes the code, including the change to Upper wing width's bounds and range.
+
+### Traps
+
+- The base head has four vertices per side in each row of the tip's cut. A push between two columns barely moves either. Centre pushes on the columns.
+- An unsmoothed push of 2 mm between two columns 3 mm apart turns thin triangles. Smoothing it over the mesh fixes most of it, and costs reach under a hold: 0.38 mm held unsmoothed against 0.42 mm smoothed at 1.0, with Wing shoulder out in both.
+- A head that turns a triangle at ±1 has a thin triangle that turns at almost any move. Capping a range does not clean it.
+- The kit's widest row and flare jump on a few heads whenever the side's steepest place changes. A hold measured as a median hides those heads, so give the count of heads too.
