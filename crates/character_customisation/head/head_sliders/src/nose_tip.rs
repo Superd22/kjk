@@ -1101,7 +1101,9 @@ pub mod tools {
         let world = World::load(input, crate::feature::by_key("nose").unwrap());
         let set: SliderSet = serde_json::from_str(&std::fs::read_to_string(var("SLIDERS_SET")).unwrap()).unwrap();
         let solved: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(var("NT_SOLVE")).unwrap()).unwrap();
-        let j = set.sliders.iter().position(|s| s.name == "Tip fullness").expect("Tip fullness");
+        // NT_ENDS_SLIDER: the slider whose ends are counted, Tip fullness unless it names another
+        let which = std::env::var("NT_ENDS_SLIDER").unwrap_or_else(|_| "Tip fullness".into());
+        let j = set.sliders.iter().position(|s| s.name == which).unwrap_or_else(|| panic!("no slider {which} in SLIDERS_SET"));
         let sl = &set.sliders[j];
         let window = world.feature.window();
         let rows = crate::heads::parallel(world.heads.len(), crate::heads::threads(), |i| {
@@ -1138,7 +1140,7 @@ pub mod tools {
         for (k, tag) in ["low end", "solved value", "high end"].iter().enumerate() {
             let added: Vec<(&String, usize)> = rows.iter().filter(|r| r.2[k].0 > r.1).map(|r| (&r.0, r.2[k].0 - r.1)).collect();
             eprintln!(
-                "Tip fullness at its {tag}: {} of {} heads gain turned triangles over Tip fullness at 0 ({} triangles){}",
+                "{which} at its {tag}: {} of {} heads gain turned triangles over {which} at 0 ({} triangles){}",
                 added.len(),
                 rows.len(),
                 added.iter().map(|a| a.1).sum::<usize>(),

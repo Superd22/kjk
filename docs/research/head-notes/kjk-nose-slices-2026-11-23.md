@@ -222,3 +222,124 @@ Each head kept the largest share of its move (1, 0.75, 0.5, 0.25 or 0) that turn
 ### How to run it
 
 `sliders nosetip wingpower <data> <out.json>`, with `SLIDERS_SET` the live nose set, `NOSE_VALUES` the live dump's .json, `NB_VIEWER` a dump with the nose at zero built without the pass (`dump.mjs nose0.bin jaw,brow,cheeks,eyes,lips,skull` with `MODULE=curve_nopass`), `LIVE_DUMP` the live dump (`pass.bin` with `NOSE_SYM=1`), `NT_HEADS`, and `WP_MODE` set to `wings`, `free` or `all`. The free sliders are the tip, wings and base groups. A search of 8 heads takes 1 to 15 seconds. `vert.py` compares our tip-height slice with KOTOR's at other heights, read with `NOSE_SLICES_TRY`.
+
+## Round 4: Upper wing width (2026-11-23)
+
+The HQ asked for the missing control to be built as round 3 specified, solved on all 57 heads and shown to David. Nothing is folded into viewer 2, no live slider changed, and no pass mark was invented. The only bar used is KOTOR's own left-to-right wobble at the wings slice, 0.19 mm, which weighs the wing rows and decides what counts as "better" or "worse" below.
+
+### Settled findings, not to be tested again
+
+- **pmha06 needs the symmetry pass, not this control.** The pass alone takes its wings from 0.79 to 0.28 mm, and its sides from +1.1 and -1.6 mm to +0.6 and +0.6 mm.
+- **The lower bridge is a separate fault.** Its extra width correlates with the wings' at 0.07 over the 57 heads, and only pfha05 and Kenobi are in both top tens.
+- **On Kenobi and Jolee, no KOTOR height matches ours.** Their upper wing's shape is wrong, not only its height, so a control that moves the wing in and out may not fully fix them.
+
+### What is still broken, first
+
+- **Held to live, as decision 72 asks, the control does little.** The median wing gap falls from 0.49 to 0.46 mm, and only 2 heads improve by more than the wobble: pmhc03 (0.58 to 0.25 mm) and the Handmaiden (0.68 to 0.46 mm). With Wing width and Wing flare also free, it is 0.44 mm and 3 heads. What blocks it is the kit's width at the wings' widest row. Any move of the upper wing changes that reading, and the hold refuses it. Whether the slice or that width should win is the HQ's and David's call.
+- **The slider's ends turn triangles.** At -4, 9 heads gain 17 turned triangles: Commoner A female 1, Commoner B female 3, HP pfha01 1, Hussef 3, Terena Adare 3, Bao-Dur 3, pfha02 1, pfhb04 1 and pmha01 1. At +3, 8 heads gain 15: Commoner W female 1, improved Bastila 2, Darth Arla 1, Dodonna 1, Dorak 2, Hussef 5, Trask 2 and pmha06 1. At the solved values no head gains any. The solve uses -2.97 to +0.91. The ends need a repair as a step of their own. No close-ups of the ends have been rendered.
+- **The heads it leaves wrong.** With the control solved freely, these heads keep a gap of 0.5 mm or more:
+  - Bao-Dur, 0.96 mm, unchanged. Every share of its move turned triangles, so the guard kept live. Its fault is our blocky tip, with a step about 5 mm out, not its wings.
+  - Jolee, 0.77 to 0.66 mm. KOTOR's wing drops off the tip in a steep shoulder 8 to 10 mm out, and ours is a smooth cone. That is the settled shape finding.
+  - pfha05, 0.76 to 0.58 mm.
+  - The lopsided heads, which the pass fixes: pmha06 (0.70 mm), Darth Arla (0.70 mm), pmha01 (0.56 mm), pmha05 (0.56 mm) and pfha02 (0.60 mm).
+  - pfhb04 (0.69 mm), improved Bastila (0.62 mm) and pmha04 (0.53 mm), and six heads near 0.5 mm, Kreia (0.52 mm) among them.
+- **On the face, the change is small.** On the Sith apprentice the lower outer sides of the wings come in visibly toward KOTOR's. On Kenobi, whose outline lands almost on KOTOR's, the render changes only a little.
+
+### The slider
+
+Upper wing width is in the wings group, with the hint "How wide the top of the wings is, near the height of the tip. A lower value draws the upper part of each wing in toward the tip, a higher value pushes it out. The widest part of the wings, their lower edge and the tip's front do not move." Its range is -4 to +3. At 1, it pushes the skin of each wing straight out to the side, away from the midline, by up to 1 mm. The code is `upper_wing_movement` and `UPPER_WING` in `nose_tip.rs`, made by `sliders nosetip wingmake`.
+- Up and down, it is nothing at the wings' widest row, full from 2 mm above it to 2 mm above the tip's height, and nothing from 6 mm above the tip. On the base head the widest row is 4.3 mm below the tip.
+- Across, it is nothing within 3 mm of the midline, full from 6 mm, and fades out from 1 to 5 mm beyond the wings' widest half width.
+- Behind the tip's front, it is nothing within 5.5 mm and full from 7.5 mm.
+- Only skin that faces sideways moves: nothing when the normal points 20% or less to the side, full at 70%. So it pushes skin across the face instead of sliding it along the surface (decision 79).
+- It moves 52 vertices of the base head.
+
+The first version had no bound behind the front. Its push reached the lower nose 5 mm behind the front, where Tip width is read from below, and a solve held to live could not use it on Kenobi. The bound behind the front fixed that. It was the first of the two repair loops. The second loop changed no code. It freed Wing width and Wing flare beside the control, and it helped only a little.
+
+### The solve on all 57 heads
+
+The solve used `sliders nosetip wingpower` with only Upper wing width free, against every row of the nose solve plus the wing rows. It ran once with no hold (the control's own reach) and once held to live. Each head keeps the largest share of its move (1, 0.75, 0.5, 0.25 or 0) that turns no more triangles near the nose than the search's own head at live's values. The guard compares with the search's own head and not with viewer 2's dump, because a rebuild of viewer 2's head differs from the dump by hundredths of a millimetre, which turns a few triangles either way.
+
+With no hold:
+- The median wing gap falls from 0.49 to 0.40 mm, and 8 heads improve by more than the wobble. None gets worse by more than it.
+- These measures got worse by a quarter of a mark or more:
+  - The width at the wings' widest row, on 7 heads, by up to 0.64 marks. The heads are pfha06, pmha04, Kenobi, the Handmaiden, pmha06, Dorak and the Sith apprentice.
+  - The tip's projection, on 4 heads, by up to 0.41 marks.
+  - The tip's width, on 2 heads, by up to 0.39 marks.
+  - The base from below, on 2 heads, by up to 0.31 marks.
+  - Wing flare and the base outline, on 1 head each.
+- Every other slice keeps its median: the root, the bridge and the base to within 0.01 mm, and the tip improves from 0.43 to 0.39 mm.
+
+Viewer 2's own build of these values, dumped from the stack on port 8785, gives the same wing gaps as the solve on every head (largest difference 0.000 mm). The live build from the same stack is byte for byte the earlier live dump.
+
+Per head, sorted by the live gap (mm, at the wings slice). "With the control" is the solve with no hold, which the sheets show, and "held to live" is the solve under decision 72:
+
+| Head | Live (mm) | With the control (mm) | Its value | Held to live (mm) | Its value |
+|---|---|---|---|---|---|
+| Bao-Dur | 0.96 | 0.96 | +0.00 | 0.92 | -0.16 |
+| Sith apprentice | 0.92 | 0.42 | -1.92 | 0.85 | -0.23 |
+| Kenobi (mod) | 0.86 | 0.30 | -2.97 | 0.78 | -0.36 |
+| pmha06 | 0.79 | 0.70 | +0.96 | 0.77 | +0.13 |
+| Jolee | 0.77 | 0.66 | -1.05 | 0.74 | -0.25 |
+| pfha05 | 0.76 | 0.58 | -1.11 | 0.77 | +0.04 |
+| Darth Arla (n_daraalah) | 0.72 | 0.70 | +0.94 | 0.71 | +0.29 |
+| pfhb04 | 0.69 | 0.69 | -0.01 | 0.69 | -0.01 |
+| Zez-Kai Ell | 0.69 | 0.48 | -1.23 | 0.62 | -0.32 |
+| the Handmaiden | 0.68 | 0.37 | -1.68 | 0.46 | -0.71 |
+| Dorak | 0.68 | 0.45 | +0.91 | 0.68 | +0.02 |
+| pfha06 | 0.66 | 0.46 | +0.98 | 0.62 | +0.14 |
+| improved Bastila (mod) | 0.62 | 0.62 | -0.00 | 0.62 | -0.00 |
+| Carth | 0.62 | 0.40 | -0.86 | 0.62 | -0.00 |
+| Hussef | 0.62 | 0.45 | +0.75 | 0.61 | +0.03 |
+| pmha04 | 0.62 | 0.53 | -1.36 | 0.61 | -0.06 |
+| pfha02 | 0.62 | 0.60 | +0.34 | 0.62 | +0.02 |
+| Terena Adare | 0.59 | 0.45 | +0.92 | 0.58 | +0.06 |
+| pmhc03 | 0.58 | 0.25 | -1.30 | 0.25 | -1.02 |
+| pmha01 | 0.56 | 0.56 | +0.05 | 0.56 | +0.07 |
+| pmha05 | 0.56 | 0.56 | +0.01 | 0.56 | +0.01 |
+| the Exile (mod) | 0.55 | 0.54 | -0.05 | 0.54 | -0.04 |
+| Kreia | 0.53 | 0.52 | +0.40 | 0.52 | +0.17 |
+| Elder W male | 0.53 | 0.44 | -1.14 | 0.52 | -0.03 |
+| Commoner A female 2 | 0.52 | 0.51 | -0.17 | 0.51 | -0.08 |
+| pmha02 | 0.51 | 0.40 | -0.63 | 0.50 | -0.03 |
+| Commoner A female | 0.51 | 0.50 | +0.02 | 0.50 | +0.02 |
+| Kyle Katarn (mod) | 0.50 | 0.50 | +0.03 | 0.50 | +0.02 |
+| Commoner B male | 0.49 | 0.45 | -0.68 | 0.48 | -0.22 |
+| Malak as a Jedi | 0.49 | 0.41 | +1.11 | 0.47 | +0.07 |
+| Elder B female | 0.46 | 0.46 | -0.00 | 0.46 | +0.07 |
+| HP pfha01 (mod) | 0.41 | 0.41 | +0.00 | 0.41 | +0.00 |
+| pmba01 | 0.40 | 0.40 | -0.42 | 0.40 | -0.36 |
+| Elder A male | 0.40 | 0.40 | +0.00 | 0.40 | +0.00 |
+| pmhc01 | 0.37 | 0.25 | +1.11 | 0.31 | +0.23 |
+| Kavar | 0.36 | 0.36 | +0.10 | 0.36 | +0.10 |
+| Commoner B female | 0.36 | 0.36 | -0.00 | 0.36 | -0.00 |
+| Commoner W male | 0.35 | 0.26 | -0.39 | 0.32 | -0.15 |
+| Canderous (mod) | 0.35 | 0.36 | +0.38 | 0.34 | +0.06 |
+| pmhc04 | 0.35 | 0.23 | -0.51 | 0.32 | -0.12 |
+| Bastila | 0.34 | 0.34 | +0.00 | 0.34 | +0.00 |
+| TCS Bastila (mod) | 0.33 | 0.20 | -0.61 | 0.21 | -0.41 |
+| Elder A female | 0.32 | 0.27 | +0.23 | 0.30 | +0.10 |
+| HP pfhb02 (mod) | 0.31 | 0.20 | +0.84 | 0.25 | +0.23 |
+| Layne (mod) | 0.31 | 0.14 | +0.48 | 0.31 | +0.01 |
+| Keanu (mod) | 0.31 | 0.31 | -0.05 | 0.31 | -0.05 |
+| Elder B male | 0.30 | 0.28 | +0.40 | 0.30 | +0.09 |
+| Admiral (n_admoffh) | 0.30 | 0.30 | +0.02 | 0.30 | +0.03 |
+| Commoner W female | 0.29 | 0.21 | -0.43 | 0.27 | -0.09 |
+| Jaesa (mod) | 0.28 | 0.27 | +0.08 | 0.28 | +0.00 |
+| Elder W female | 0.27 | 0.27 | -0.03 | 0.27 | -0.03 |
+| Trask | 0.26 | 0.23 | +0.23 | 0.24 | +0.12 |
+| pfhc02 | 0.26 | 0.17 | +0.40 | 0.24 | +0.07 |
+| Dodonna | 0.26 | 0.22 | -0.18 | 0.22 | -0.19 |
+| Meetra (mod) | 0.21 | 0.17 | +0.17 | 0.19 | +0.08 |
+| Commoner A male | 0.19 | 0.16 | -0.22 | 0.19 | -0.01 |
+| Zherron | 0.19 | 0.19 | +0.05 | 0.19 | +0.03 |
+
+### The sheets and the viewer
+
+The sheets render KOTOR, our live nose and our nose with the control, each from straight ahead and 25 degrees below in viewer 2's light with the hair off, with the cut drawn on each face and the three outlines beside them. They cover Bao-Dur, the Sith apprentice, Kenobi, Jolee, pfha05, the Handmaiden, and Bastila as the control head, whose value is 0. They are in `~/.claude/tools/likeness-fit/hq/parallel/noseslices/served/slices/upper_wing/`, named `upper_wing_<head>.png`.
+
+The stack `hq/parallel/noseslices` on port 8785 is now a full stack of its own. Its viewer 2 shows the live nose by default, and the nose with Upper wing width and its solved values with `?nose=wing`. Its module is the tip stack's, built without the symmetry pass. Its nose files are `data/web/nose/sliders_wing.json` and `page_wing.json`. The other files link to the tip stack's.
+
+### How to undo it
+
+Nothing live changed. Upper wing width lives only in the stack's `sliders_wing.json`. Deleting that file and `page_wing.json` removes it, and reverting commit 46f114b5 removes the code.
