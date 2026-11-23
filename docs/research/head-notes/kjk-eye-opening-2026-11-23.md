@@ -9,6 +9,36 @@ Written by the conversation `eye-opening`, started by the Face 3D Features HQ fr
 - What does hold is the look David calls staring. With the lid pieces on, KOTOR's visible eye has a straight, low top cut by its lid. Ours has a high dome on top. That is the cup on Bastila and comm_a_f.
 - A first power test, with only the ten curve handles and no fold guard, brings the visible eye much closer to KOTOR's on all 10 heads tried. It also makes a notch in the upper lid on comm_a_f and comm_a_m. It is a test, not a result.
 
+## Correction after David's review (2026-11-23)
+
+David pointed out that the report compared the opening with KOTOR's lid pieces on. The opening must be read with the lid pieces and the caruncle off on both heads. So the verdict's "the staring look is the dome on top", the upper iris numbers with the lids, and the first power test are withdrawn. They compared our opening with KOTOR's lid, not with KOTOR's opening. The bare numbers and the four checks on bare masks stand.
+
+David also said that size does not matter to him. He wants the same shapes, and only overlays will convince him. He allowed mod_tcs_bastila and mod_kenobi to be dropped. Their lid pieces are not listed in `kotor_eye_tris.json`, so their bare reading cannot be trusted.
+
+### The shape test (`pt2.js`, results in `results/shape_test.json`)
+
+- Both heads are read bare. Each opening is moved to its own centroid and scaled to the same area, so only its shape counts. The score is the share of KOTOR's area where exactly one of the two shows eye, the mean of both eyes.
+- Two guards stop the search from changing the eye instead of its shape. The opening's area may change by at most 20% from live, and its middle may move by at most 1 mm. No head reached either guard.
+- Only the ten curve handles were searched, at steps of 25%, 10% and 4% of each range.
+
+| Head | Live | Fitted |
+|---|---|---|
+| pmhc04 | 16% | 5% |
+| p_bastilah | 6% | 3% |
+| comm_a_f | 9% | 5% |
+| pfha05 | 13% | 8% |
+| comm_a_m | 13% | 7% |
+| p_carthh | 8% | 6% |
+| pmha02 | 16% | 15% |
+| n_admoffh | 13% | 12% |
+| p_kreiah | 6% | 5% |
+| n_dodonnah | 9% | 4% |
+
+- The overlay sheet is `/Users/david/.claude/tools/likeness-fit-data/eye-opening/pics/shape_overlay.png`. KOTOR is filled grey, ours live is a red line and ours fitted is a green line.
+- What the handles cannot reach is KOTOR's pointed tips. KOTOR's outer corner on pfha05, pmha02 and pmhc04, the peak of pmha02's upper lid and the lower point of n_admoffh are sharp corners of its low-poly paint. Our curve rounds them. Whether those points are part of the look or only KOTOR's faceting is a question for David.
+- On pmhc04 the shape fit raised Upper lid height from 3.2 to 4.6, which is the opposite of the lids-on test.
+- The lit pictures, bare on both heads, are `/Users/david/.claude/tools/likeness-fit-data/eye-opening/pics/front_bare_fit.png`, with KOTOR, ours live and ours fitted. The changes are small to the eye. KOTOR's Bastila still shows a dark band at the top, which is paint on its skin and not a lid piece.
+
 ## What still looks broken, first
 
 - The power test's heads have a kinked upper lid edge on comm_a_f and comm_a_m, and a heavy flat slab of lid on n_admoffh. The search had no fold guard and no hold on the eye's height. See the picture below.
