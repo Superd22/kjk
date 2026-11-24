@@ -21,6 +21,11 @@ core = np.isin(lab, [int(a) for a in os.environ.get("CORE", "4,5").split(",")])
 fade = float(os.environ.get("FADE", 15))
 dist = cKDTree(ref[core]).query(ref)[0]
 w = np.clip(1 - dist / fade, 0, 1); w = w * w * (3 - 2 * w) * (lab >= 1)
+# AWAY=<mm> keeps the modes that far from every other part, faded in over the next 10 mm: the neck's sliders built after v4ze's smoothing stay off the
+# seam, where the smoothing removed the bumps
+if os.environ.get("AWAY"):
+    _a = float(os.environ["AWAY"]); _d = cKDTree(ref[~core & (lab >= 1)]).query(ref)[0]
+    _f = np.clip((_d - _a) / 10, 0, 1); w = w * _f * _f * (3 - 2 * _f)
 # VISIBLE_ONLY=1 leaves out the hidden vertices, which no fit controls: their targets are noise, and smoothing carried it onto the skin beside the
 # hidden patch under the jaw, a 6 to 7.6 mm bump at Throat corner height's far ends
 from jaw_design_frame import HIDDEN, TRIS as _T
