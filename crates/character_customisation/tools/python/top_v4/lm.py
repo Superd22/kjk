@@ -98,9 +98,21 @@ def rim(v, t, ball, c, n=72):
     return np.array(out)
 
 
-def column(v, t, x, y0, y1):
+def dense(L, step=0.1):
+    """A polyline with points added so that none are more than `step` apart."""
+    out = [L[:1]]
+    for a, b in zip(L[:-1], L[1:]):
+        k = max(1, int(np.ceil(np.linalg.norm(b - a) / step)))
+        out.append(a + (b - a) * (np.arange(1, k + 1) / k)[:, None])
+    return np.concatenate(out)
+
+
+def column(v, t, x, y0, y1, front=None):
     """The points of the slice at x between heights y0 and y1, front-most piece only, ordered upward."""
-    P = [L for L in chain(slice_plane(v, t, X, x))]
+    # for the crease's column, each piece of the slice is filled in every 0.1 mm, because where triangles are taller than the 0.4 mm
+    # window below, the front skin had no point at some heights and a point inside the eye socket won instead (our heads above the lid).
+    # The other columns stay as they were when David approved link 1's landmarks.
+    P = [dense(L) if front is not None else L for L in chain(slice_plane(v, t, X, x))]
     P = np.concatenate([L[(L[:, 1] >= y0) & (L[:, 1] <= y1) & (L[:, 2] > -40)] for L in P])
     if len(P) == 0: return P
     # keep the front-most point at each height: the skin, not the back of the skull
@@ -108,7 +120,19 @@ def column(v, t, x, y0, y1):
     for y in np.arange(y0, y1, 0.25):
         m = np.abs(P[:, 1] - y) < 0.4
         if m.any(): out.append(P[m][np.argmax(P[m, 2])])
-    return np.array(out)
+    out = np.array(out)
+    # for the columns over the eyes, `front` is the height and depth of the opening's top. Below it, the column ends at the highest place where the
+    # skin jumps more than 2 mm backward between two heights: under that jump is skin inside the eye socket, behind the eyeball, seen
+    # through the opening. Our skin has a hole at the eye, and without this cut the crease landed in the socket on most of our heads and
+    # on a few of KOTOR's (pmha04, n_jedimalek). Higher up, a jump is a real overhang of the brow or the forehead and is kept.
+    if front is not None and len(out) > 1:
+        ry, rz = front
+        jump = [k for k in np.flatnonzero(np.diff(out[:, 2]) > 2.0) if out[k, 1] < ry + 2]
+        if jump: out = out[jump[-1] + 1:]
+        # KOTOR's skin folds back into its pocket gradually, without a jump, so near the opening a point more than 1 mm behind the
+        # opening's top at this column is dropped as well
+        out = out[~((out[:, 1] < ry + 2) & (out[:, 2] < rz - 1))]
+    return out
 
 
 def roll_over(C, lo, hi, half=12):
@@ -135,10 +159,13 @@ GRID = np.arange(-6.0, 60.0, 0.25)   # heights of the columns, mm
 BEND_HALF = 5.0                       # the bend is read over 5 mm each side
 
 
-def bend_profile(C):
-    """How much a column bends toward the back at each height of GRID (positive convex, negative concave), and its depth there."""
+def bend_profile(C, gaps=False):
+    """How much a column bends toward the back at each height of GRID (positive convex, negative concave), and its depth there. With
+    `gaps`, heights with no point of the column within 0.5 mm are left empty, so that the profile does not bridge the opening with a
+    straight line from the lower lid to the upper lid."""
     if len(C) < 10: return np.full(len(GRID), np.nan), np.full(len(GRID), np.nan)
     z = np.interp(GRID, C[:, 1], C[:, 2], left=np.nan, right=np.nan)
+    if gaps: z[np.abs(GRID[:, None] - C[None, :, 1]).min(1) > 0.5] = np.nan
     k = int(BEND_HALF / 0.25)
     b = np.full(len(GRID), np.nan)
     for i in range(k, len(GRID) - k):
@@ -165,18 +192,22 @@ def upper(v, t, sides, xm, paint=None):
       than 3 mm), within 6 mm. With no peak that near, it is the height of the painted
       brow itself. A column with no painted brow, such as one under hair, takes the most forward peak, a rule that is right on Bastila and
       wrong on foreheads that lean forward over a low ridge.
-    - The crease is the most concave height between 1 mm below the rim's top and 2 mm under the brow. It is read after the brow, because
+    - The crease is the most concave height between 1.5 mm above the rim's top and 2 mm under the brow. It is read after the brow, because
       on heads whose brow ridge sits right over the eye (pmha01, n_dodonnah, pfha05) a crease read first caught the groove above the ridge.
-      It may start below the rim's top because a brow that overhangs the eye, as comm_w_m's, folds back almost level with it."""
+      It is read on the column cut at the eye socket (see `column`). Its search started 1 mm below the rim's top at first, for brows that
+      overhang the eye as comm_w_m's does, but it then caught the lid's own edge rolling back into the opening (pmha04's inner end)."""
     out = {}
     for key, f in SLICES.items():
         cols = {}
         for name, o in sides.items():
             x = column_x(key, o["inner_corner"][0], o["outer_corner"][0], xm)
             up = o["rim"][o["rim"][:, 1] > o["eye_centre"][1]]
-            ry = up[np.argmin(np.abs(up[:, 0] - x))][1] if len(up) else o["eye_centre"][1] + 5
+            ru = up[np.argmin(np.abs(up[:, 0] - x))] if len(up) else o["eye_centre"] + [0, 5, 0]
+            ry = ru[1]
             C = column(v, t, x, GRID[0], GRID[-1])
-            cols[name] = (C, ry) + bend_profile(C)
+            # the brow is read on the whole column, as David saw it in link 1, and the crease on the column cut at the socket
+            Cf = column(v, t, x, GRID[0], GRID[-1], front=(ry, ru[2]))
+            cols[name] = (C, ry) + bend_profile(C) + bend_profile(Cf, gaps=True) + (Cf,)
         if len(cols) == 0: continue
         B = np.nansum([c[2] for c in cols.values()], 0) / len(cols)
         ry = max(c[1] for c in cols.values())
@@ -188,11 +219,13 @@ def upper(v, t, sides, xm, paint=None):
             w = np.flatnonzero((GRID > np.mean(yi) - 6) & (GRID < np.mean(yi) + 6) & np.isfinite(B))
             if not len(w): continue
             br = w[np.argmax(B[w])]
-            for name, (C, _, b, z) in cols.items():
+            for name, (C, _, b, z, *_) in cols.items():
                 if np.isfinite(z[br]): out[f"brow_front_root_{name}"] = np.array([C[0, 0], GRID[br], z[br]])
                 out[f"column_root_{name}"] = C
             continue
-        w = np.flatnonzero((GRID > ry + 1) & (GRID < ry + 25) & np.isfinite(B))
+        # on our heads the upper lid rolls sharply into the hole at the eye, and that roll-over beat the brow on pmha04, n_daraalah,
+        # Bastila and Carth, so our brow is searched from 4 mm above the opening's top
+        w = np.flatnonzero((GRID > ry + (4 if OURS else 1)) & (GRID < ry + 25) & np.isfinite(B))
         if not len(w): continue
         Z = np.nanmean([c[3] for c in cols.values()], 0)
         peaks = [k for k in w if B[k] >= B[max(k - 1, 0)] and B[k] >= B[min(k + 1, len(B) - 1)] and B[k] > 0.3 * np.nanmax(B[w])]
@@ -209,13 +242,14 @@ def upper(v, t, sides, xm, paint=None):
             br = min(near, key=lambda k: abs(GRID[k] - yp)) if near else w[np.argmin(np.abs(GRID[w] - yp))]
             out[f"brow_paint_{key}"] = yp
         else:
-            br = max(peaks, key=lambda k: Z[k]) if peaks else w[np.argmax(B[w])]
-        w = np.flatnonzero((GRID > ry - 1) & (GRID < GRID[br] - 2) & np.isfinite(B))
-        if not len(w): continue
-        cr = w[np.argmin(B[w])]
-        for name, (C, _, b, z) in cols.items():
+            br = w[np.argmax(B[w])] if OURS or not peaks else max(peaks, key=lambda k: Z[k])
+        Bc = np.nansum([c[4] for c in cols.values()], 0) / len(cols)
+        w = np.flatnonzero((GRID > ry + 1.5) & (GRID < GRID[br] - 2) & np.isfinite(Bc) & (Bc != 0))
+        cr = w[np.argmin(Bc[w])] if len(w) else None
+        for name, (C, _, b, z, bc, zc, Cf) in cols.items():
             x = C[0, 0] if len(C) else np.nan
-            if np.isfinite(z[cr]): out[f"crease_{key}_{name}"] = np.array([x, GRID[cr], z[cr]])
+            if cr is not None and np.isfinite(zc[cr]): out[f"crease_{key}_{name}"] = np.array([x, GRID[cr], zc[cr]])
+            out[f"column_front_{key}_{name}"] = Cf
             if np.isfinite(z[br]): out[f"brow_front_{key}_{name}"] = np.array([x, GRID[br], z[br]])
             out[f"column_{key}_{name}"] = C
     # the slope from the inner corner to the nose, seen from the side: the level slice through the inner corner, from the corner to the
@@ -259,8 +293,38 @@ def upper(v, t, sides, xm, paint=None):
 PAINT = None
 
 
+def our_balls(name, k0):
+    """With JAW_OURS: our two eyeballs as (centre, radius) and their triangles, in the head frame, from viewer 2's dump. Viewer 2 builds
+    both eyeballs as one mesh of 1,680 vertices, so it is split at the head's middle and a sphere is fitted to each half. The dumps hold
+    our lid pieces too, and those are left out, so the opening is the bare one."""
+    d = json.load(open(f"{OURS}/{name}.json"))
+    m = next(m for m in d["ours"] if m["visible"] and m["count"] == 1680)
+    p = frame(name, k0)(np.array(m["pos"]).reshape(-1, 3))
+    tri = p[np.array(m["index"], int).reshape(-1, 3)]
+    out = []
+    for s in (1, -1):
+        q = p[p[:, 0] * s > 0]
+        a, *_ = np.linalg.lstsq(np.c_[2 * q, np.ones(len(q))], (q ** 2).sum(1), rcond=None)
+        out.append((a[:3], float(np.sqrt(a[3] + a[:3] @ a[:3])), tri[tri[:, :, 0].mean(1) * s > 0]))
+    return out
+
+
 def head(name, S):
     v, t = load(name, f"{S}/k0", f"{S}/k2all")
+    if OURS:
+        B = our_balls(name, f"{S}/k0")
+        xm = (B[0][0][0] + B[1][0][0]) / 2
+        J = {"mirror_x": xm}
+        sides = {}
+        for c, r, ball in B:
+            s = 1 if c[0] > xm else -1
+            side_name = "left" if s > 0 else "right"
+            J[f"eye_radius_{side_name}"] = r
+            rl = rim(v, t, ball, c)
+            if rl is None: J["missing"] = J.get("missing", []) + [f"rim_{side_name}"]; continue
+            sides[side_name] = opening(c, rl, xm, s)
+            for k, p in sides[side_name].items(): J[f"{k}_{side_name}"] = p
+        return finish(name, v, t, xm, sides, J)
     xm = mirror_x(name, f"{S}/k0")
     E = eyes(name, f"{S}/k0")
     v0, t0 = obj(f"{S}/k0/{name}_kotor.obj")
@@ -290,7 +354,13 @@ def head(name, S):
         if rl is None: J["missing"] = J.get("missing", []) + [f"rim_{side_name}"]; continue
         sides[side_name] = opening(c, rl, xm, s)
         for k, p in sides[side_name].items(): J[f"{k}_{side_name}"] = p
-    P = PAINT.get(name) if PAINT else None
+    return finish(name, v, t, xm, sides, J)
+
+
+def finish(name, v, t, xm, sides, J):
+    # our heads have no painted brows, and KOTOR's painted brow of the same head would pull our brow toward KOTOR's height (with no ridge
+    # within 6 mm, it was copied outright), so our brow is the strongest roll-over of our own smooth skin
+    P = PAINT.get(name) if PAINT and not OURS else None
     J.update(upper(v, t, sides, xm, P))
     C = column(v, t, xm + 0.013, -15, 95)
     if len(C):

@@ -9,7 +9,7 @@ _spec = importlib.util.spec_from_file_location("jaw_draw", os.path.join(os.path.
 _jd = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(_jd)
 render, rot = _jd.render, _jd.rot
 from PIL import Image, ImageDraw
-from lm import KE
+from lm import KE, our_balls
 
 VIEWS = [("front", 0, 0), ("three", 40, 0), ("profile", 90, 0), ("above", 0, 45)]
 DOTS = {"inner_corner": (0, 0, 255), "outer_corner": (255, 0, 255), "upper_top": (0, 170, 0), "lower_bottom": (0, 170, 0),
@@ -24,8 +24,8 @@ if os.environ.get("TOP_SIZE"): SIZE = int(os.environ["TOP_SIZE"]); SCALE = 3.2 *
 def panel(h, S, J):
     v, t = load(h, f"{S}/k0", f"{S}/k1all")
     f = frame(h, f"{S}/k0")
-    for e in KE[h]:
-        b = f(np.array(e["ball"]).reshape(-1, 3))
+    balls = [b.reshape(-1, 3) for *_, b in our_balls(h, f"{S}/k0")] if OURS else [f(np.array(e["ball"]).reshape(-1, 3)) for e in KE[h]]
+    for b in balls:
         t = np.r_[t, len(v) + np.arange(len(b)).reshape(-1, 3)]; v = np.r_[v, b]
     j = J[h]
     centre = np.array([j["mirror_x"], 15.0, 0.0])

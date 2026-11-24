@@ -420,6 +420,72 @@ builds against the new targets.
 David agreed to move on. The bump reading is proven later, on the new builds, with the jaw's roughness against each head's own target.
 The broken list stays: the new reading must flag pmha01, pmha05, old_a_m and pfha05 on today's builds before it counts as proven.
 
+## Link 4, the likeness readings (first session, 2026-11-25)
+
+### Our side
+
+Our heads are the link 3 dumps of viewer 2 (`top_face_v4_inputs/link3/ours/`). `lm.py` and `draw.py` run on them with `JAW_OURS` set.
+The dumps hold our lid pieces, and the loader leaves them out. It keeps only our skin and our eyeballs, so the opening is the bare one.
+Viewer 2 builds both eyeballs as one mesh of 1,680 vertices. `our_balls` in `lm.py` splits it at the head's middle and fits a sphere to
+each half. Our rim is read by the same rule as KOTOR's, and it lands on the opening on every head drawn.
+
+### The crease, fixed on both sides
+
+The crease of link 1 was wrong on KOTOR's heads too, on about half of them. It lay inside the eye socket, behind the eyeball, from 10 to
+36 mm behind the front skin. The clay sheets hid it, because the eyeball covers those points. There were three causes.
+1. Near the opening, the slice runs on into the skin inside the socket. KOTOR's skin folds into its pocket, and ours has a hole.
+2. The column keeps the front-most point within 0.4 mm of each height. Where our triangles above the lid are taller than that, a point
+   inside the socket won instead.
+3. The bend profile resampled the slice with a straight line across the opening, from the lower lid to the upper lid.
+
+The crease is now read on a separate column, cut at the socket and filled in every 0.1 mm, with gaps across the opening left empty. Its
+search starts 1.5 mm above the opening's top, because from 1 mm below it caught the lid's own edge rolling into the opening (pmha04).
+Every other landmark of link 1 is read exactly as before. This was checked on all 57 heads: no brow, glabella, temple or rim point moved.
+The crease is found on 47 to 53 of KOTOR's 57 heads per column. A head with no crease has a brow ridge right over the lid.
+
+### The readings (`top_v4/read.py`)
+
+Noise is a KOTOR head's left side against its right. Spread is the median gap between two KOTOR heads. Gap is the median gap between ours
+and KOTOR's. "Ours higher" is the share of heads where our value is above KOTOR's.
+
+| Part | Reading | Noise | Spread | Gap | Ours higher | KOTOR median | Our median |
+|---|---|---|---|---|---|---|---|
+| Opening | outline gap after the line-up rule (mm) | 0.14 | 1.39 | 0.50 | | | |
+| Opening | width (mm) | 0.34 | 2.78 | 1.39 | 14% | 24.9 | 23.1 |
+| Opening | height (mm) | 0.09 | 2.36 | 0.52 | 46% | 9.0 | 9.0 |
+| Opening | inner corner's distance from the middle (mm) | 0.42 | 1.55 | 1.25 | 95% | 18.7 | 20.1 |
+| Opening | tilt from the inner to the outer corner (degrees) | 0.12 | 3.64 | 1.03 | 62% | 2.7 | 2.8 |
+| Opening | inner corner set back behind the top (mm) | 0.67 | 2.99 | 1.40 | 57% | 4.0 | 3.8 |
+| Opening | outer corner set back behind the top (mm) | 0.69 | 2.55 | 1.55 | 41% | 11.9 | 11.0 |
+| Opening | slope from the inner corner to the nose (degrees) | 1.51 | 5.60 | 1.59 | 34% | 48.7 | 47.4 |
+| Brow | brow in front of the lid's top, middle column (mm) | 0.56 | 3.11 | 2.88 | 16% | 8.7 | 5.8 |
+| Brow | crease height above the opening, middle column (mm) | 0.41 | 2.62 | 1.36 | 41% | 7.5 | 6.8 |
+
+The opening passes the identity test. A KOTOR side's own other side is its nearest match on 88 of 112 sides. Our outline ranks its own
+KOTOR head at a median of 2nd of 57. What the readings say about our openings today: they are 1.8 mm narrower than KOTOR's on 86% of the
+heads, with the same height, so they read rounder, as the link 3 pictures showed. Their inner corners sit 1.5 mm further from the nose on
+95% of the heads. Our brows stand 2 to 3 mm less in front of the lid on more than 80% of the heads.
+
+The brow's height on our side is not trusted yet. The table's brow heights used KOTOR's painted brow to place our brow, which pulls ours
+toward KOTOR's (and copies it when no ridge lies within 6 mm). Without the paint, the strongest roll-over of our skin lands on the lip
+of the opening, or on the rim of the eye's hollow when searched from 4 mm up (pmha04, n_daraalah, Bastila). This is the trap of round 3
+of the nose-to-brow work. The code now holds the 4 mm rule on our side, unproven.
+
+The brow's edge turn was dropped. Read over 8 mm each side, it fell into the socket. Read on the front skin only, it barely follows
+KOTOR's variety (correlation 0.21), and it says our pmha04's brow turns less than KOTOR's (17 against 47 degrees), while David called it
+"way too harsh". The pictures show what harsh is: on our pmha04 and Jedi Malek the inner ends of the brows come down and in toward the
+nose, like a frown, with knots between the brows on pmha04. KOTOR's brows on both heads are a level ridge.
+
+The forehead's readings (the temple's half-width, the forehead's slope and bulge, the glabella) fail the identity test (own side nearest
+on 8 of 104). The forehead gets few sliders, as David said.
+
+### The proposal put to David
+
+Stop picking a brow landmark on our heads. Read our skin at KOTOR's own brow and crease heights instead, on the same columns placed by
+the eyes: the depth of our skin against KOTOR's at each height from the opening's top to 25 mm above it. This compares the same place on
+both heads, needs no guess of where our brow is, and reads a brow that comes down at its inner end as skin standing forward too low on
+the inner column. It is the "brow on slices front to back" of the plan.
+
 ## Where the chain stands
 
 2026-11-24 at night: links 1 and 2 are done. Link 3 has its broken list and waits for the targets of link 7 to prove a reading. The next
