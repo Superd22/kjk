@@ -176,6 +176,11 @@ if os.environ.get("FIELD_FIX"):
     _e = np.r_[_vt[:, [0, 1]], _vt[:, [1, 2]], _vt[:, [2, 0]]]; _e = np.r_[_e, _e[:, ::-1]]
     _A = coo_matrix((np.ones(len(_e)), (_e[:, 0], _e[:, 1])), shape=(N, N)).tocsr(); _A.data[:] = 1
     _deg = _A.sum(1).A1; _W = diags(1 / np.maximum(_deg, 1)) @ _A; _on = _deg > 0
+    # FIELD_FIX_BAND=<mm> keeps the skipped parts' vertices within that distance of the other parts in the smoothing (the seam, where the bumps sit)
+    if os.environ.get("FIELD_FIX_SKIP") and os.environ.get("SUPPORT_PARTS"):
+        _sk = np.isin(lab, [int(a) for a in os.environ["FIELD_FIX_SKIP"].split(",")])
+        _band = float(os.environ.get("FIELD_FIX_BAND", 0))
+        _skip = _sk & (cKDTree(ref[~_sk & (lab >= 1)]).query(ref)[0] > _band) if _band > 0 else _sk
     for k in range(Kt):
         pk = np.linalg.norm(Mall[k], axis=1).max()
         if pk < 1e-9 or names[k] == "Jaw base": continue
@@ -184,6 +189,9 @@ if os.environ.get("FIELD_FIX"):
         for _ in range(_n):
             avg = _W @ Mall[k]; out = np.linalg.norm(Mall[k] - avg, axis=1) / pk
             w = np.clip(out / _r - 1, 0, 1); w = np.maximum(w, 0.5 * (_W @ w)) * _on
+            # FIELD_FIX_SKIP=<part numbers joined by ","> leaves those parts' vertices as they are (the neck, whose fit the smoothing cost)
+            if os.environ.get("FIELD_FIX_SKIP") and os.environ.get("SUPPORT_PARTS"):
+                w = w * ~_skip
             Mall[k] = Mall[k] + 0.5 * w[:, None] * (avg - Mall[k])
         if PARENTS is not None and os.environ.get("SPLIT_EXTRAS") == "0": Mall[k, N0:] = Mall[k, PARENTS].mean(1)
 # FINAL_SMOOTH=<rounds> smooths every finished field over the visible mesh (Taubin's method), after the mirroring and the split's midpoints, which put
