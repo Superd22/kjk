@@ -101,19 +101,20 @@ def split(h, S):
     part[face & (side < width) & (v[:, 1] < top) & (v[:, 2] > cb[2] - 25)] = 1
     for s in ("left", "right"):
         # the bands are read from the jaw line smoothed over 6 mm. A band takes face-side skin within 25 mm of the line: seen from the
-        # side, in front of and above the nearest point of the line, so skin below the ear behind the jaw's back edge stays neck. Skin less than half as far from the seam as from
-        # the jaw line is neck too. It
+        # side, in front of and above the nearest point of the line, so skin below the ear behind the jaw's back edge stays neck. Skin that faces back (its normal more than 30 degrees
+        # past straight sideways, toward the back) is neck too. It
         # leaves out the ear (the skin above the ear lobe's lowest point and less than 8 mm in front of it) and stops 5 mm above the
         # ear's lowest point, where the jaw line ends.
         R = smooth_line(np.array(J[f"jaw_ridge_{s}"])[:, :3])
         ear = J[f"ear_bottom_{s}"]
         sd = 1 if s == "left" else -1
         d_line, ni = cKDTree(R).query(v)
-        tan = R[np.minimum(ni + 2, len(R) - 1)] - R[np.maximum(ni - 2, 0)]
+        # the line's direction is taken over 16 mm, so a local wiggle of the line does not turn the test toward the neck
+        tan = R[np.minimum(ni + 8, len(R) - 1)] - R[np.maximum(ni - 8, 0)]
         inward = np.c_[np.zeros(len(v)), -tan[:, 2], tan[:, 1]]
         front_side = np.einsum("ij,ij->i", v - R[ni], inward) > 0
         ear_skin = (v[:, 1] > ear[1] - 3) & (v[:, 2] < ear[2] + 8)
-        on = ~between & ((v[:, 0] - xm) * sd > 0) & ((part == 0) | (part == 6)) & (d_line < 25) & ~ear_skin & (v[:, 1] < ear[1] + 5) & front_side & (d_seam > 0.5 * d_jaw)
+        on = ~between & ((v[:, 0] - xm) * sd > 0) & ((part == 0) | (part == 6)) & (d_line < 25) & ~ear_skin & (v[:, 1] < ear[1] + 5) & front_side & (nrm[:, 2] > -0.5)
         # the back of the jaw is the band beside the last 30% of the jaw line's length, from the chin to the ear. Jaw to cheek is the
         # band beside the rest. No turn of KOTOR's jaw lines marks this border reliably, so it is a fixed share.
         cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(R, axis=0), axis=1))]
