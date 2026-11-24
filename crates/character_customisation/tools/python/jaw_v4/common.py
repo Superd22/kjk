@@ -1,6 +1,7 @@
 """KOTOR's heads for the jaw's feature sheet: the skin in the head frame (mm), each head's mirror line from its eye centres, and slices.
 The eye line is y = 0, x runs to the head's left and z points forward. The meshes come from `zone_kotor` (ZONE_SUB=0 ZONE_ALL=1 into k0,
-ZONE_SUB=1 into k1)."""
+ZONE_SUB=1 into k1). With JAW_OURS set to a folder of viewer 2 dumps (`dumpmesh.mjs`), the same functions give our head as viewer 2
+builds it, so both sides are cut by the same rules."""
 import json, os, numpy as np
 
 D = os.path.expanduser("~/.claude/tools/likeness-fit-data/sliders/input")
@@ -33,8 +34,33 @@ def frame(name, k0):
     return lambda p: np.c_[p, np.ones(len(p))] @ M
 
 
+OURS = os.environ.get("JAW_OURS")
+
+
+def ours(name, k0):
+    """Our head as viewer 2 builds it for this KOTOR head, in the head frame: its main mesh as (vertices, triangles), and the centres of
+    our two eyeballs. Viewer 2 places our head in KOTOR's own coordinates (metres), so KOTOR's map to the head frame serves both."""
+    cache = f"{OURS}/{name}.npz"
+    if os.path.exists(cache):
+        z = np.load(cache)
+        return z["v"], z["t"], z["eyes"]
+    d = json.load(open(f"{OURS}/{name}.json"))
+    meshes = [m for m in d["ours"] if m["visible"]]
+    head = max((m for m in meshes if m["index"]), key=lambda m: m["count"])
+    to = frame(name, k0)
+    v = to(np.array(head["pos"]).reshape(-1, 3))
+    t = np.array(head["index"], int).reshape(-1, 3)
+    # the eyeballs are the two meshes whose centres lie nearest KOTOR's eye centres
+    e = np.fromfile(f"{D}/heads/{name}/eyes.bin", "<f8").reshape(2, 3)
+    cen = [np.array(m["pos"]).reshape(-1, 3).mean(0) for m in meshes if m is not head]
+    eyes = to(np.array([min(cen, key=lambda c: np.linalg.norm(c - p)) for p in e]))
+    np.savez(cache, v=v, t=t, eyes=eyes)
+    return v, t, eyes
+
+
 def mirror_x(name, k0):
     """The head's own middle: halfway between its eye centres."""
+    if OURS: return ours(name, k0)[2][:, 0].mean()
     e = np.fromfile(f"{D}/heads/{name}/eyes.bin", "<f8").reshape(2, 3)
     return frame(name, k0)(e)[:, 0].mean()
 
@@ -48,7 +74,8 @@ def kreia_hang(v, t):
 
 
 def load(name, k0, k1):
-    """KOTOR's skin, subdivided once, as (vertices, triangles), with Kreia's hanging hood removed."""
+    """KOTOR's skin, subdivided once, as (vertices, triangles), with Kreia's hanging hood removed. With JAW_OURS, our head instead."""
+    if OURS: return ours(name, k0)[:2]
     v, t = obj(f"{k1}/{name}_kotor.obj")
     if name == "p_kreiah":
         raw_v, _ = obj(f"{k0}/{name}_kotor.obj")
