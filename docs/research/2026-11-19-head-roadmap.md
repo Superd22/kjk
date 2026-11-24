@@ -222,6 +222,13 @@ colliding outside git.
 
 Updated on 2026-11-22. Each line says what the work serves, who is on it, and what "done" means.
 
+**The chin, the jaw and the throat, with version 4 of the measure system (David's main session, since 2026-11-24).** This serves B1 to
+B3 for the chin and jaw zones. It runs in David's main session, like the nose, with no HQ. Its note is
+`head-notes/kjk-jaw-v4-2026-11-24.md`, which holds the feature sheet, the reference check, David's first answers and where the chain
+stands. The feature starts at link 1, because its old measures read only outlines and never split KOTOR's chin and jaw into parts. Now:
+the parts and slices are being cut on KOTOR's own heads, to be shown to David before any reading is built. Done means section 12.1 of
+the version 4 proposal.
+
 **The board: what is waiting for David, feature by feature (Face 3D Features HQ, 2026-11-22)**
 
 This is the written list David asked for on 2026-11-22. The HQ keeps it current, adds to it whenever a conversation finishes, and opens one feature at a time with David. An item leaves the board when David has answered it and the work is dispatched.
