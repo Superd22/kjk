@@ -621,6 +621,10 @@ What the nose still owes, before it is done by section 12.1:
 6. The slider map and the coverage check of section 9.4, written after the fact, to name any descriptor no slider sets.
 7. Root height and Root dip, which David does not love. He chose not to chase them for now.
 
+Items 1 to 6 ran on 2026-11-24 (`head-notes/kjk-nose-owed-checks-2026-11-24.md`). David judged the variety sheet good, so item 5 passes.
+He agreed with the other results and parked their two worst faults with item 7: Side width at its low end crumples the nostril rims, and
+Nose width at its high end leaves a patch on the cheek.
+
 ## 15. Changes from version 3
 
 - **Section 2b** is new. It records what the nose showed.

@@ -369,3 +369,15 @@ In the pictures, Nose depth at its low end no longer leaves a vertical crease be
 ### David's verdict (2026-11-24)
 
 David validated the sliding nose (`?nose=slide`, version hf8) as it is. He said all its sliders make sense. In his view it is the biggest success so far on any face feature. The only sliders he does not love are Root height and Root dip, and he chose not to chase them for now.
+
+### Parked faults and the variety verdict (2026-11-24)
+
+The owed checks of the measure system proposal (version 4, section 14.4) ran on 2026-11-24. They are written up in
+`kjk-nose-owed-checks-2026-11-24.md`. David agreed with the results and parked two faults next to his own Root height and Root dip
+feedback. They are known and not urgent:
+- Side width at its low end crumples the nostril rims seen from below, and turns rim triangles on 52 of 57 heads. The likely fix is the
+  wing sliders' hole fade, applied to Side width.
+- Nose width at its high end leaves a patch on the cheek beside the nose, on pmha02, pfhc02 and old_w_f. The likely fix is a fade that
+  stops Nose width before the cheek.
+
+David judged the variety sheet good. The variety check of section 11.3 passes.
