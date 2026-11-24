@@ -546,6 +546,35 @@ profile, and a side cut through the brow on the slice where the reading finds th
 "Does our brow fold?" on 12 heads in a shuffled order: the reading's 8 highest (mod_tcs_bastila left out) and 4 of its lowest (pmhc04,
 n_dodonnah, Bastila and Carth). The key is `top_face_v4_inputs/link4/fold_key.json`.
 
+### David's answers on the fold page, 2026-11-25
+
+David said his answers are soft. "Curves" means "that does not look like a huge fold to me", not "perfect".
+
+| Head | David | Rank by the gap to KOTOR | Our lowest climb (degrees) |
+|---|---|---|---|
+| n_dorakh | folds | 1 | -1 |
+| old_b_m | folds | 2 | 5 |
+| pfhc02 | folds | 4 | -13 |
+| n_jedimalek | folds | 5 | -24 |
+| pmha01 | curves | 6 | 36 |
+| pmha06 | folds | 7 | 32 |
+| pmhc03 | curves | 8 | 29 |
+| pfha05 | curves | 9 | 33 |
+| pmhc04, n_dodonnah, p_bastilah | curves | 34 to 47 | 29 to 52 |
+| p_carthh | can't tell | 53 | 33 |
+
+Our own lowest climb separates David's answers better than its gap to KOTOR's. Four of his five folds climb at 5 degrees or less, and
+every head he said curves climbs at 29 degrees or more. The next heads by this reading, between 8 and 12 degrees, were not on the page:
+p_joleeh, pmba01, comm_w_f, n_zezkaiellh and p_handmaidenbb.
+
+pmha06 is missed. In its pictures the fault looks like a sharp crease close above the lid. Two more numbers on the same walk were tried,
+and neither catches it:
+- The sharpest inward bend over 2 mm of skin. Ours on pmha06 is 36 degrees, the same as KOTOR's. It ranks pfhc02, n_dorakh and old_b_m
+  high, but also heads not looked at.
+- The depth of the hollow behind the straight line from the opening's top to the brow's front. KOTOR's hollows are deeper than ours on
+  most heads (median 4.6 against 2.7 mm), so it reads nothing.
+pmha06 goes back to David, to say where its fold is.
+
 ## Where the chain stands
 
 2026-11-24 at night: links 1 and 2 are done. Link 3 has its broken list and waits for the targets of link 7 to prove a reading. The next
