@@ -334,7 +334,20 @@ flap. They are kept.
 
 David accepted every proposal of this table on 2026-11-24. The parts left out are in `LEFT_OUT` in `top_v4/lm.py`.
 
+## Link 3, the first page for David
+
+Our live heads and KOTOR's are shot in viewer 2 on port 8765 with `?eyes=shape&hair=none`, which switches off the lid pieces, the
+caruncle and the eye paint. `top_v4/mkjobs.py` writes the jobs for `jaw_v4/shootn.mjs`, with four views (front, three quarters, profile and
+from 40 degrees above) centred 80 mm above the mouth at a distance of 0.27. `top_v4/page.py` builds the page from the jaw's template.
+
+The page has 22 cards. Ten are the heads David or the judges named before: pmba01, pfhb04, n_jedimalek, pmha04, p_joleeh, p_bastilah,
+comm_a_f, p_baodurh, pmhc04 and old_a_m. Twelve are drawn at random from the rest, leaving out the heads whose parts link 2 left out. Each
+card asks "This is broken" first, then "Would you pass it?" for the eyes, the brows and the forehead. The page is
+https://claude.ai/artifact/MYbwysdrNYHqvFWNx73XNC, and its key and shots are in `top_face_v4_inputs/link3/`.
+
+Before the page went out, all 22 heads were looked at from the front, three quarters and above. No head showed a tear, a flap or a shard.
+The difference seen most is that our openings read rounder and more open than KOTOR's narrow ones (pmba01, n_jedimalek, sith_app).
+
 ## Where the chain stands
 
-2026-11-24 at night: links 1 and 2 are done. Next is link 3, the fault readings and the
-broken list, which starts from David's earlier words listed under "Link 3" above.
+2026-11-24 at night: links 1 and 2 are done. Link 3 waits on David's answers to the first page.
