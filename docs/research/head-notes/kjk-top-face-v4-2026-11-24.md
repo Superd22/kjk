@@ -253,8 +253,43 @@ side.
 - pfhc02. Its left eyeball is misshapen, as above.
 - mod_jaesa, mod_tcs_bastila and mod_kenobi were doubtful for the eyes before. Their rims are read, and they look right on the sheets.
 
+### David's answer on the painted brow, 2026-11-24
+
+Yes. KOTOR's painted brows are read from KOTOR's textures only to place the brow landmark on KOTOR's meshes. Painting our own brows is out
+of scope for this feature and belongs to the paint pass (roadmap part C).
+
+### The painted brow (`brow_paint.py`)
+
+Each head is drawn from the front, unlit, with its own texture, at 0.2 mm per pixel. The tool uses KOTOR's triangles and UVs from viewer
+2's data (`crates/character_customisation/tools/viewer-data/`), without the eyeballs and the lid pieces. A pixel where a textured surface
+lies more than 1 mm in front of KOTOR's bare skin (`k0`) is hair or cloth and is not read.
+
+On each column, the painted brow is the highest band whose colour differs from the forehead's skin by at least 25% of the skin's
+brightness, from 3 to 30 mm above the rim's top. The rules behind it:
+- It is the highest band, because the eye's makeup, the lash line and the painted lid shadows all lie below the brow. On Bastila the
+  makeup is darker than the brow.
+- It is a colour difference, not only darkness, because some brows are painted lighter than the skin.
+- The band ends where the colour comes back toward the skin by 0.03. Without that, Bastila's brow ran on into her eye shadow.
+- A band that starts at the window's top edge is a painted hairline and is skipped, as on n_dodonnah.
+
+The painted brow is read on 318 of the 342 columns. Most of the unread columns are under hair: mod_hp_pfha01, the right sides of pfha05,
+pmha06, mod_hp_pfhb02 and mod_kenobi, and the left side of mod_jaesa.
+
+`lm.py` then takes as the brow the clear convex roll-over of the mesh nearest the painted brow's height, within 6 mm. That height is the
+median of the two sides. When the two sides differ by more than 3 mm, it is the side nearer the head's other readings. A column with no
+painted brow keeps the "most forward roll-over" rule. The crease is the most concave point between the rim and 2 mm under the brow.
+
+Checked by eye on the texture sheets `ps_1.png` to `ps_5.png`, the brow lands on the painted brow on most heads, Bastila, Carth, Kreia,
+pfha02, pfhb04, pfhc02 and pmba01 among them. These misses are known:
+- The Handmaiden's white brows fall just under the 25% threshold. Her readings sit on her eye shadow.
+- comm_b_f's inner columns read the eye shadow, because the inner end of her brow is faint.
+- pmba01 has one reading on a forehead wrinkle, and comm_b_m's thick brow pulls a few points toward the lid.
+- On Malak the brow sits on his forehead, above the ridge over the eye. His painted brows are faint.
+
+The sheets are in `top_face_v4_inputs/link1/`: `ps_*.png` (texture, front), `all_*.png` (clay, front and profile), `six_a.png` and
+`six_b.png` (the six heads in four views), and `paint_front/` (each head's unlit front picture).
+
 ## Where the chain stands
 
-2026-11-24 at night: step 0 is done. Link 1's opening landmarks hold on all 57 heads. The brow and the crease wait on David's choice of
-whether to read the painted brow. The six heads for David are `top_face_v4_inputs/link1/six_a.png` and `six_b.png`, and the doubtful ones
-are `doubtful.png`.
+2026-11-24 at night: step 0 is done. Link 1's opening landmarks hold on all 57 heads. The brow and the crease use the painted brow, with
+the misses listed above. The next step is David's look at the sheets, then the fixes he asks for, then link 2.

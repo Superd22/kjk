@@ -141,14 +141,17 @@ def opening(c, rim, xm, s):
             "upper_top": rim[np.argmax(rim[:, 1])], "lower_bottom": rim[np.argmin(rim[:, 1])]}
 
 
-def upper(v, t, sides, xm):
+def upper(v, t, sides, xm, paint=None):
     """The crease and the brow over both eyes. Each is picked at one height for both sides, from the left and right columns' bends added
     together, because KOTOR's heads are close to mirror images and a pick made on one faceted column alone wanders by up to 28 mm between
     the two sides. Each side's point is then taken on its own column at that height.
-    - The brow is where the skin rolls over from the eye socket onto the forehead. KOTOR's brows are painted and most are barely
-      modelled, so this roll-over is the brow on the mesh. Above the rim there are often two roll-overs: the lip of the opening, where
-      the skin turns into the pocket behind the eyeball, and the brow ridge. The brow is taken as the most forward of the clear convex
-      peaks (bend at least 30% of the strongest) from 1 to 25 mm above the rim's top. The strongest peak alone took the lip on Bastila.
+    - The brow is where the skin rolls over from the eye socket onto the forehead. Above the rim there are often two roll-overs (the lip
+      of the opening and the brow ridge, or the brow ridge and a lean of the forehead), and only KOTOR's paint says which is the brow. So
+      the brow is the clear convex peak (bend at least 30% of the strongest, from 1 to 25 mm above the rim's top) nearest the painted
+      brow's height (`brow_paint.py`, the median of the two sides, or the side nearer the head's other readings when they differ by more
+      than 3 mm), within 6 mm. With no peak that near, it is the height of the painted
+      brow itself. A column with no painted brow, such as one under hair, takes the most forward peak, a rule that is right on Bastila and
+      wrong on foreheads that lean forward over a low ridge.
     - The crease is the most concave height between 1 mm below the rim's top and 2 mm under the brow. It is read after the brow, because
       on heads whose brow ridge sits right over the eye (pmha01, n_dodonnah, pfha05) a crease read first caught the groove above the ridge.
       It may start below the rim's top because a brow that overhangs the eye, as comm_w_m's, folds back almost level with it."""
@@ -168,7 +171,20 @@ def upper(v, t, sides, xm):
         if not len(w): continue
         Z = np.nanmean([c[3] for c in cols.values()], 0)
         peaks = [k for k in w if B[k] >= B[max(k - 1, 0)] and B[k] >= B[min(k + 1, len(B) - 1)] and B[k] > 0.3 * np.nanmax(B[w])]
-        br = max(peaks, key=lambda k: Z[k]) if peaks else w[np.argmax(B[w])]
+        painted = [paint[f"{key}_{n}"]["centre"] for n in cols if paint and f"{key}_{n}" in paint]
+        if painted:
+            # the roll-over nearest the painted brow's height, taken as the median over the two sides
+            yp = float(np.median(painted))
+            if len(painted) == 2 and abs(painted[0] - painted[1]) > 3:
+                # the two sides disagree, as when one side reads a painted hairline (n_dodonnah) or a wrinkle: take the side nearer the
+                # median of every painted reading of the head
+                allp = np.median([o["centre"] for o in paint.values()])
+                yp = min(painted, key=lambda y: abs(y - allp))
+            near = [k for k in peaks if abs(GRID[k] - yp) < 6]
+            br = min(near, key=lambda k: abs(GRID[k] - yp)) if near else w[np.argmin(np.abs(GRID[w] - yp))]
+            out[f"brow_paint_{key}"] = yp
+        else:
+            br = max(peaks, key=lambda k: Z[k]) if peaks else w[np.argmax(B[w])]
         w = np.flatnonzero((GRID > ry - 1) & (GRID < GRID[br] - 2) & np.isfinite(B))
         if not len(w): continue
         cr = w[np.argmin(B[w])]
@@ -192,6 +208,9 @@ def upper(v, t, sides, xm):
             if np.degrees(np.arctan2(-dz, dx)) > 50:
                 out[f"temple_edge_{name}"] = L[k]; break
     return out
+
+
+PAINT = None
 
 
 def head(name, S):
@@ -225,7 +244,8 @@ def head(name, S):
         if rl is None: J["missing"] = J.get("missing", []) + [f"rim_{side_name}"]; continue
         sides[side_name] = opening(c, rl, xm, s)
         for k, p in sides[side_name].items(): J[f"{k}_{side_name}"] = p
-    J.update(upper(v, t, sides, xm))
+    P = PAINT.get(name) if PAINT else None
+    J.update(upper(v, t, sides, xm, P))
     C = column(v, t, xm + 0.013, -15, 95)
     if len(C):
         y = C[:, 1]
@@ -253,6 +273,8 @@ def plain(o):
 
 if __name__ == "__main__":
     S = sys.argv[1]
+    # the painted brows of `brow_paint.py`, when they exist: the first run of this script writes the rims that brow_paint reads
+    if os.path.exists(f"{S}/paint.json"): PAINT = json.load(open(f"{S}/paint.json"))
     heads = sys.argv[2:] or [h for h in names() if os.path.exists(f"{S}/k1all/{h}_kotor.obj")]
     out = {}
     path = f"{S}/lm.json"
