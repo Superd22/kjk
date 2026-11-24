@@ -486,6 +486,38 @@ the eyes: the depth of our skin against KOTOR's at each height from the opening'
 both heads, needs no guess of where our brow is, and reads a brow that comes down at its inner end as skin standing forward too low on
 the inner column. It is the "brow on slices front to back" of the plan.
 
+### David's choice on our brow, 2026-11-25
+
+David pointed out that our heads do have painted brows. Our own paint draws each brow along three fixed vertices of our mesh, chosen so
+that on KOTOR's heads they run along the lower edge of the painted brow, moved by the brow paint's sliders (`head_paint/src/brows.rs`).
+Viewer 2 can also show KOTOR's texture baked onto our head, which is decided on the old wrap and never ships (`kotor_bake.rs`).
+
+Placing our brow by our own paint would bring "where to paint our own brows" into this feature, and David was cautious about KOTOR's
+texture moved onto our head. So no brow point is picked on our head. Our skin is read on the slices at the same heights as KOTOR's. The
+paint pass (roadmap part C) can later take the place of our ridge from these slices. David said he would not fight bringing the brow
+paint in scope, and it stays out.
+
+### The slices front to back (`top_v4/prof.py`)
+
+Each of the inner, middle and outer columns over the eye gives a profile: the skin's depth in front of the top of the upper lid, at every
+height from 1.5 to 25 mm above the opening's top, every 0.5 mm. KOTOR's and ours are read at the same heights above each head's own
+opening.
+
+| Slice | Noise (mm) | Spread (mm) | Gap (mm) | Own other side nearest | Our own head's median rank |
+|---|---|---|---|---|---|
+| Inner | 0.64 | 3.45 | 2.70 | 58 of 110 | 13 of 55 |
+| Middle | 0.52 | 3.27 | 2.69 | 73 of 110 | 17 of 55 |
+| Outer | 0.59 | 3.28 | 2.57 | 66 of 110 | 22 of 55 |
+
+The whole profile tells heads apart poorly, because each head's lid top moves it. Our skin stands 2.3 to 2.8 mm less far forward than
+KOTOR's at the median, at KOTOR's brow height and below it.
+
+The profiles of pmha04 and Jedi Malek show a shape the two heads share. KOTOR's skin rolls forward smoothly from the lid to the brow. Ours
+stays back and then steps forward like a ledge. On Jedi Malek the step is almost flat. The candidate reading is the steepest step: the
+largest forward rise of the skin over 2 mm of height, ours minus KOTOR's. On the inner slice it ranks Jedi Malek 1st of 55, then pfhc02,
+n_dorakh, comm_w_f, old_b_m, old_w_m and pmba01. pmha04 ranks only 27th. Its harshness is likely the frown and the knots between the
+brows, where none of the three slices passes. The sheet of these heads is `top_face_v4_inputs/link4/steep_sheet.jpg`. It goes to David.
+
 ## Where the chain stands
 
 2026-11-24 at night: links 1 and 2 are done. Link 3 has its broken list and waits for the targets of link 7 to prove a reading. The next
