@@ -84,3 +84,20 @@ def front_drop(v, t, xm, p, side, fractions=(0.45, 0.6, 0.75), offsets=(8.0, 16.
             break
         out.append(row)
     return np.array(out, float)
+
+
+def outline_below(v, t, xm, p, side, step=2.0, reach=24.0):
+    """The chin's outline seen from below: for each step out from the chin's tip, how far back (mm) the head's silhouette sits from the
+    tip, among the skin below the fold above the chin and in front of the throat's corner, read on cuts facing sideways so it comes from
+    the surface and not from KOTOR's sparse vertices. The tip is the silhouette's front-most point within 6 mm of the mirror line, so a mirror line set 1 to 2 mm off does not shift the outline. Read on one side of the tip."""
+    cf = p["chin_front"]
+    fold = p["chin_fold"] if p["chin_fold"] is not None else cf + [0, 10, 0]
+    tc = p["throat_corner"] if p["throat_corner"] is not None else p["neck_front"]
+    def front_at(x):
+        segs = slice_plane(v, t, np.array([1.0, 0, 0]), xm + x).reshape(-1, 3)
+        k = (segs[:, 1] < fold[1]) & (segs[:, 2] > tc[2])
+        return segs[k, 2].max() if k.any() else np.nan
+    bins = np.arange(-6, 6.01, 0.5)
+    sil = np.array([front_at(b) for b in bins])
+    tip = bins[np.nanargmax(sil)]; front = np.nanmax(sil)
+    return np.array([front - front_at(tip + side * d) for d in np.arange(step, reach + 0.01, step)])

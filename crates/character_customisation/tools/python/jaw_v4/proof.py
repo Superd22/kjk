@@ -29,11 +29,18 @@ def collect(S, lm, edge, chin, back):
         for k, name in ((0, "chin front drop 8 mm"), (1, "chin front drop 16 mm")):
             L, R = np.array(c["drop"]["left"])[:, k], np.array(c["drop"]["right"])[:, k]
             r[name] = ((L + R) / 2, np.nanmean(np.abs(L - R)))
+        L, R = np.array(c["below"]["left"]), np.array(c["below"]["right"])
+        r["chin outline from below"] = ((L + R) / 2, np.nanmean(np.abs(L - R)))
         for k, name in ((0, "back edge turn"), (1, "back edge sharp")):
             L, R = np.array(back[h]["left"]["edge"])[:, k], np.array(back[h]["right"]["edge"])[:, k]
             r[name] = (np.nanmean(np.r_[L, R]), np.nanmean(np.abs(L - R)))
         L, R = back[h]["left"]["corner"], back[h]["right"]["corner"]
         r["jaw corner angle"] = ((L + R) / 2, abs(L - R))
+        L, R = back[h]["left"]["corner25"], back[h]["right"]["corner25"]
+        r["jaw corner angle 25 mm"] = ((L + R) / 2, abs(L - R))
+        a0, b0 = a[0][:, 0], b[0][:, 0]
+        w = (a0 + b0) / 2
+        r["jaw outline from below"] = (w - w[0], None)
         out[h] = r
     return out
 
