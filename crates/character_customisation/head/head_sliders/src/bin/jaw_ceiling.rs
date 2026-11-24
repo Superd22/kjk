@@ -14,9 +14,9 @@ use head_sliders::{V3, add, cross, dot, length, normalize, scale, sub};
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// The bend penalties, from stiff to loose. Each is run `ROUNDS` times, and the results of the last `KEPT` are scored.
+/// The bend penalties, from stiff to loose. Each is run `ROUNDS` times, and the results of the last `KEPT` are written.
 const LAMBDAS: [f64; 6] = [30.0, 10.0, 3.0, 1.0, 0.3, 0.1];
-const KEPT: usize = 4;
+const KEPT: usize = 6;
 const ROUNDS: usize = 6;
 /// A pair of points further apart than this, or facing more than `FACING` apart, is not used (mm, cosine).
 const REACH: f64 = 6.0;
