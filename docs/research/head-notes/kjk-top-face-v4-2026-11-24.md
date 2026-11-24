@@ -518,6 +518,31 @@ largest forward rise of the skin over 2 mm of height, ours minus KOTOR's. On the
 n_dorakh, comm_w_f, old_b_m, old_w_m and pmba01. pmha04 ranks only 27th. Its harshness is likely the frown and the knots between the
 brows, where none of the three slices passes. The sheet of these heads is `top_face_v4_inputs/link4/steep_sheet.jpg`. It goes to David.
 
+### David on the step, and the fold reading (`top_v4/fold.py`), 2026-11-25
+
+David looked at the sheet of the steepest steps: "our brows look like they fold on themselves rather than just curve into the eyes". So
+the fault is a fold, which belongs to link 3, not a likeness gap. A front-most profile cannot see a fold, because the fold's underside
+hides behind its front.
+
+The reading follows each column's slice along the skin itself, from the top of the opening up to 25 mm above it, and reads how steeply
+the skin climbs over 2 mm of skin, from +90 degrees (straight up) to -90 (straight down). Skin that curves into the eye keeps climbing. A
+ledge runs level, and a fold goes down. The reading is the lowest climb on the walk, above 1.5 mm over the opening's top, where KOTOR's
+lid edge runs level. Three faults of the walk were fixed on the way:
+- The slice breaks at the opening, and on our heads the lower lid's piece also touches the opening's top. Each piece is walked both ways,
+  and the walk kept is the one that stands highest 8 mm along the skin.
+- Our skin at the hole goes on into a lining of the socket behind the eyeball, which first rises in front and then goes back. A walk that
+  goes more than 5 mm behind the opening's top is that lining and is not taken.
+- Read over 1 mm of skin, the climb caught small zigzags of KOTOR's lid edge, so it is read over 2 mm.
+
+KOTOR's lowest climb has a median of 19 degrees per head, and ours 29. KOTOR's skin goes level or down on three heads: mod_meetra (-35),
+n_admoffh (-10) and Jedi Malek (-5). These two first are doubtful and not looked at yet. The fold score of a head is the largest amount by
+which our lowest climb falls below KOTOR's on the same column. Ranked by it, the first heads are n_dorakh (-56), old_b_m (-45),
+mod_tcs_bastila (-40, whose eyes are left out), pfhc02 (-32), Jedi Malek (-32), pmha01 (-29), pmha06, pmhc03, pfha05 and mod_jaesa. Of
+link 3's broken list, pmha01 ranks 6th, pfha05 9th, old_a_m 16th and pmha05 25th. Their fault was bumps, which may be a different one.
+
+The sheet `top_face_v4_inputs/link4/fold_sheet.jpg` shows the 14 highest heads and the 2 lowest, KOTOR's then ours, from three quarters
+and in profile. It goes to David.
+
 ## Where the chain stands
 
 2026-11-24 at night: links 1 and 2 are done. Link 3 has its broken list and waits for the targets of link 7 to prove a reading. The next
