@@ -225,9 +225,15 @@ Updated on 2026-11-22. Each line says what the work serves, who is on it, and wh
 **The chin, the jaw and the throat, with version 4 of the measure system (David's main session, since 2026-11-24).** This serves B1 to
 B3 for the chin and jaw zones. It runs in David's main session, like the nose, with no HQ. Its note is
 `head-notes/kjk-jaw-v4-2026-11-24.md`, which holds the feature sheet, the reference check, David's first answers and where the chain
-stands. The feature starts at link 1, because its old measures read only outlines and never split KOTOR's chin and jaw into parts. Now:
-the parts and slices are being cut on KOTOR's own heads, to be shown to David before any reading is built. Done means section 12.1 of
-the version 4 proposal.
+stands. The feature starts at link 1, because its old measures read only outlines and never split KOTOR's chin and jaw into parts. Now
+(2026-11-24): links 1 and 2 hold, the parts are cut on KOTOR's heads and on ours by the same rules, and link 4 is building likeness
+readings. Every feature in version 4 is redone from scratch, from a fresh free fit to a new slider map. The legacy sliders and today's
+heads are only a baseline. Done means section 12.1 of the version 4 proposal.
+
+The jaw's first readings found that KOTOR's jaw is two flat planes meeting at a sharp edge, where ours rolls round in one wide curve:
+KOTOR's edge turns a median of 33.5 degrees across the jaw line and ours 20.9, less on 48 of 57 heads. KOTOR's low-poly heads are built
+from flat planes meeting at edges, and our smooth mesh rounds them off. So every feature's readings should check for the same gap, for
+example on the cheekbones, the brow and the sides of the nose.
 
 **The board: what is waiting for David, feature by feature (Face 3D Features HQ, 2026-11-22)**
 
