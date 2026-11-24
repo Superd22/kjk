@@ -50,9 +50,12 @@ def smoothstep(t):
 
 
 # the jaw's skin: at the front of the face it stops 55 mm below the eyes, fading over 10 mm, so the nose's base, the upper lip and the cheeks
-# beside them stay with their own features; from 10 to 30 mm behind the eyes it reaches up to 35 mm below them, for the back of the jaw
+# beside them stay with their own features; from 10 to 30 mm behind the eyes it reaches up to 35 mm below them, for the back of the jaw,
 _back = smoothstep((-10 - ref[:, 2]) / 20)
 W = smoothstep(((-55 + 20 * _back) - y) / 10)
+# and the skin behind the ears is the neck's and the back of the head's: the sliders fade out from 85 to 95 mm behind the eyes, where
+# pmhc04's least squares turned a triangle below its high ear
+W *= smoothstep((ref[:, 2] + 95) / 10)
 evalv = moved & ~HIDDEN & (W > 0.9)
 
 
@@ -131,20 +134,23 @@ miss = np.linalg.norm(Ts[:, evalv], axis=2).mean(1)
 print(f"mean missing move per head {np.median(miss):.2f} mm; left after the sliders {np.median(err_in):.2f} mm, held out {np.median(err_out):.2f} mm (medians)")
 if OUT:
     # each head's values by least squares on its jaw, with the smallest pull toward 0 that leaves no visible skin triangle turned over
-    # against the rest build (a guard: the least squares turns up to 5 triangles under the chin on pmha02)
+    # against the rest build (a guard: the least squares turns up to 5 triangles under the chin on pmha02). A triangle the head's own
+    # target already turns does not count: Terena Adare's target turns 4 beside her ear, and counting them pulled her whole jaw back.
     A = M[:, evalv].reshape(K, -1).T
     vis = ~HIDDEN[TRIS].any(1)
 
-    def turned(v, r):
+    def flipped(v, r):
         n0 = np.cross(r[TRIS[:, 1]] - r[TRIS[:, 0]], r[TRIS[:, 2]] - r[TRIS[:, 0]])
         n1 = np.cross(v[TRIS[:, 1]] - v[TRIS[:, 0]], v[TRIS[:, 2]] - v[TRIS[:, 0]])
-        return int((((n0 * n1).sum(1) <= 0) & vis).sum())
+        return ((n0 * n1).sum(1) <= 0) & vis
+
+    turned = lambda v, r, h: int((flipped(v, r) & ~flipped(r + Ts[h], r)).sum())
 
     values, pulls = [], []
     for h in range(H):
         for pull in (0, 0.3, 1, 2, 3, 5, 10, 20, 50):
             v = np.linalg.solve(A.T @ A + pull * np.eye(K), A.T @ E[h])
-            if turned(rest[h] + np.tensordot(v, M, 1), rest[h]) == 0: break
+            if turned(rest[h] + np.tensordot(v, M, 1), rest[h], h) == 0: break
         values.append(v); pulls.append(pull)
     values = np.array(values)
     print("heads that needed a pull:", {heads[h]: p for h, p in enumerate(pulls) if p})
