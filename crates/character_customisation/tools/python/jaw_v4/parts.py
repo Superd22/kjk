@@ -1,0 +1,146 @@
+"""The jaw's parts on one KOTOR head, from the landmarks and lines of `lm.json`. The mesh is cut along the jaw line, the seam between the
+face and the neck, a path over the chin that joins the two jaw lines, and a short path under each ear that joins the jaw line's end to the
+seam's end. The regions between the cuts are filled from seeds, and the face side is split into named parts.
+
+`parts.py <scratch> <out.png> [heads...]` draws the parts on shaded pictures of KOTOR's heads."""
+import sys, json
+from common import *
+from lm import welded, convexity
+from draw import VIEWS, rot
+
+PARTS = ["rest of the face", "chin", "jaw to cheek", "back of the jaw", "under the chin", "under the jaw", "neck"]
+COLOURS = [(225, 225, 225), (90, 140, 255), (255, 170, 60), (220, 80, 200), (120, 220, 120), (40, 170, 90), (170, 170, 170)]
+
+
+def graph(v, t, weight):
+    from scipy.sparse import coo_matrix
+    e = np.r_[t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]
+    w = weight(e)
+    return coo_matrix((np.r_[w, w], (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(len(v), len(v))).tocsr()
+
+
+def path(G, a, b):
+    from scipy.sparse.csgraph import dijkstra
+    _, pred = dijkstra(G, indices=a, return_predecessors=True)
+    out = [b]
+    while out[-1] != a and pred[out[-1]] >= 0: out.append(pred[out[-1]])
+    return out[::-1]
+
+
+def vertex_line(G, v, pts):
+    """The points of a line made into a run of joined vertices: each point's nearest vertex, joined to the next by the shortest path."""
+    from scipy.spatial import cKDTree
+    idx = cKDTree(v).query(np.asarray(pts)[:, :3])[1]
+    out = [idx[0]]
+    for b in idx[1:]:
+        if b != out[-1]: out += path(G, out[-1], b)[1:]
+    return out
+
+
+def split(h, S):
+    J = json.load(open(f"{S}/lm.json"))[h]
+    v, t = load(h, f"{S}/k0", f"{S}/k2all")
+    v, t = welded(v, t)
+    xm = J["mirror_x"]
+    from scipy.spatial import cKDTree
+    near = lambda p: int(cKDTree(v).query(np.asarray(p)[:3])[1])
+    G = graph(v, t, lambda e: np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1))
+    conv = convexity(v, t)
+    Gc = graph(v, t, lambda e: np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1) / (0.05 + np.maximum(conv[e].mean(1), 0)) ** 2)
+    cut = set()
+    jaw = {s: vertex_line(G, v, J[f"jaw_ridge_{s}"]) for s in ("left", "right")}
+    seam = {s: vertex_line(G, v, J[f"neck_seam_{s}"]) for s in ("left", "right")}
+    for s in ("left", "right"):
+        cut |= set(jaw[s]) | set(seam[s])
+        # under the ear, the jaw line's end joins the seam's end
+        cut |= set(path(G, jaw[s][-1], seam[s][-1]))
+    # over the chin, the two jaw lines' starts join through the chin's corner, along its edge
+    cc = near(J["chin_corner"])
+    cut |= set(path(Gc, jaw["left"][0], cc)) | set(path(Gc, cc, jaw["right"][0]))
+    # fill the regions between the cuts from three seeds
+    from scipy.sparse.csgraph import connected_components
+    keep = np.ones(len(v), bool); keep[list(cut)] = False
+    e = np.r_[t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]
+    e = e[keep[e].all(1)]
+    from scipy.sparse import coo_matrix
+    _, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(v), len(v))), directed=False)
+    cb, tc = np.array(J["chin_bottom"]), np.array(J["throat_corner"] or J["neck_front"])
+    under_seed = near(0.5 * (cb + tc) + [0, 1, 0])
+    neck_seed = near(np.array(J["neck_front"]) - [0, 5, 0]) if J["neck_front"] else near(tc - [0, 15, 0])
+    part = np.zeros(len(v), int)
+    under = lab == lab[under_seed]
+    side = np.abs(v[:, 0] - xm)
+    part[under & (side < 15)] = 4
+    part[under & (side >= 15)] = 5
+    # outside the region under the jaw, a vertex is on the face if it lies nearer the jaw line than the seam, walking over the skin,
+    # and on the neck if it lies nearer the seam. The face's border over the top of the head is not chosen yet, so no cut closes there.
+    from scipy.sparse.csgraph import dijkstra
+    jl = sorted(set(jaw["left"]) | set(jaw["right"]))
+    sl = sorted(set(seam["left"]) | set(seam["right"]))
+    Gout = G.copy().tolil(); Gout[np.flatnonzero(under), :] = 0; Gout = Gout.tocsr()
+    d_jaw = dijkstra(Gout, indices=jl, min_only=True)
+    d_seam = dijkstra(Gout, indices=sl, min_only=True)
+    face = ~under & (d_jaw < d_seam)
+    part[~under & (d_seam <= d_jaw) & (d_seam < 40)] = 6
+    fold = J["chin_fold"] or J["chin_front"]
+    part[face & (side < 20) & (v[:, 1] < fold[1]) & (v[:, 2] > cb[2] - 25)] = 1
+    for s in ("left", "right"):
+        R = np.array(J[f"jaw_ridge_{s}"])[:, :3]
+        k = int(np.argmin(np.linalg.norm(R - np.array(J[f"jaw_corner_{s}"])[:3], axis=1)))
+        sd = 1 if s == "left" else -1
+        on = face & ((v[:, 0] - xm) * sd > 0) & (part == 0) & (d_jaw < 25)
+        d_front = cKDTree(R[:k + 1]).query(v)[0]
+        d_back = cKDTree(R[k:]).query(v)[0]
+        part[on & (d_front <= d_back)] = 2
+        part[on & (d_back < d_front)] = 3
+    return v, t, part
+
+
+def picture(h, S):
+    from PIL import Image, ImageDraw
+    J = json.load(open(f"{S}/lm.json"))[h]
+    v, t, part = split(h, S)
+    tp = np.array([np.bincount(part[tri], minlength=len(PARTS)).argmax() for tri in t])
+    centre = np.array([J["mirror_x"], -95.0, -30.0])
+    row = Image.new("RGB", (320 * len(VIEWS), 340), "white")
+    for k, (name, yaw, pitch) in enumerate(VIEWS):
+        R = rot(yaw, pitch)
+        q = (v - centre) @ R.T
+        size, scale = 320, 2.2
+        px = np.c_[size / 2 + q[:, 0] * scale, size / 2 - q[:, 1] * scale, q[:, 2]]
+        zb = np.full((size, size), -1e9); img = np.full((size, size, 3), 255.0)
+        light = np.array([-0.4, 0.5, 0.77]); light /= np.linalg.norm(light)
+        n = np.cross(q[t[:, 1]] - q[t[:, 0]], q[t[:, 2]] - q[t[:, 0]])
+        n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
+        for i, tri in enumerate(t):
+            a, b, c = px[tri]
+            x0, x1 = int(max(0, min(a[0], b[0], c[0]))), int(min(size - 1, max(a[0], b[0], c[0])))
+            y0, y1 = int(max(0, min(a[1], b[1], c[1]))), int(min(size - 1, max(a[1], b[1], c[1])))
+            if x1 < x0 or y1 < y0: continue
+            X, Y = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+            den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+            if abs(den) < 1e-9: continue
+            w0 = ((b[1] - c[1]) * (X - c[0]) + (c[0] - b[0]) * (Y - c[1])) / den
+            w1 = ((c[1] - a[1]) * (X - c[0]) + (a[0] - c[0]) * (Y - c[1])) / den
+            w2 = 1 - w0 - w1
+            m = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
+            z = w0 * a[2] + w1 * b[2] + w2 * c[2]
+            sub = zb[y0:y1 + 1, x0:x1 + 1]
+            m &= z > sub
+            sub[m] = z[m]
+            img[y0:y1 + 1, x0:x1 + 1][m] = np.array(COLOURS[tp[i]]) * (0.35 + 0.65 * abs(n[i] @ light))
+        row.paste(Image.fromarray(img.astype(np.uint8)), (320 * k, 20))
+    ImageDraw.Draw(row).text((4, 4), h, fill="black")
+    return row
+
+
+if __name__ == "__main__":
+    from PIL import Image, ImageDraw
+    S, out = sys.argv[1], sys.argv[2]
+    rows = [picture(h, S) for h in sys.argv[3:]]
+    key = Image.new("RGB", (rows[0].width, 30), "white"); d = ImageDraw.Draw(key)
+    for i, (name, col) in enumerate(zip(PARTS, COLOURS)):
+        d.rectangle([10 + 220 * i, 8, 26 + 220 * i, 24], fill=col); d.text((32 + 220 * i, 10), name, fill="black")
+    sheet = Image.new("RGB", (rows[0].width, 30 + 340 * len(rows)), "white"); sheet.paste(key, (0, 0))
+    for i, r in enumerate(rows): sheet.paste(r, (0, 30 + 340 * i))
+    sheet.save(out)
