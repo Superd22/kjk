@@ -10,7 +10,14 @@ from common import *
 
 X, Y = np.array([1.0, 0, 0]), np.array([0, 1.0, 0])
 # the vertical slices above each eye, as shares of the way from the inner corner to the outer corner
-SLICES = {"inner": 0.2, "mid": 0.5, "outer": 0.8}
+SLICES = {"inner": 0.2, "mid": 0.5, "outer": 0.8, "root": None}
+
+
+def column_x(key, inner, outer, xm):
+    """The x of a column. The columns over the eye sit at shares of the way from the inner corner to the outer corner. The "root" column
+    sits halfway between the inner corner and the head's middle, on the brow line toward the nose, as David asked on 2026-11-24."""
+    f = SLICES[key]
+    return (inner + xm) / 2 if f is None else inner + f * (outer - inner)
 
 
 KE = json.load(open(os.path.expanduser("~/.claude/tools/likeness-fit-data/sliders/eyes/kotor_eyes.json")))
@@ -159,7 +166,7 @@ def upper(v, t, sides, xm, paint=None):
     for key, f in SLICES.items():
         cols = {}
         for name, o in sides.items():
-            x = o["inner_corner"][0] + f * (o["outer_corner"][0] - o["inner_corner"][0])
+            x = column_x(key, o["inner_corner"][0], o["outer_corner"][0], xm)
             up = o["rim"][o["rim"][:, 1] > o["eye_centre"][1]]
             ry = up[np.argmin(np.abs(up[:, 0] - x))][1] if len(up) else o["eye_centre"][1] + 5
             C = column(v, t, x, GRID[0], GRID[-1])
@@ -167,6 +174,18 @@ def upper(v, t, sides, xm, paint=None):
         if len(cols) == 0: continue
         B = np.nansum([c[2] for c in cols.values()], 0) / len(cols)
         ry = max(c[1] for c in cols.values())
+        if key == "root":
+            # no eye lies under this column, so the brow there is searched within 6 mm of the inner column's brow height, on the same
+            # brow line, and it has no crease. Searched from the rim, it found the roll-over of the nose's root instead.
+            yi = [out[f"brow_front_inner_{n}"][1] for n in cols if f"brow_front_inner_{n}" in out]
+            if not yi: continue
+            w = np.flatnonzero((GRID > np.mean(yi) - 6) & (GRID < np.mean(yi) + 6) & np.isfinite(B))
+            if not len(w): continue
+            br = w[np.argmax(B[w])]
+            for name, (C, _, b, z) in cols.items():
+                if np.isfinite(z[br]): out[f"brow_front_root_{name}"] = np.array([C[0, 0], GRID[br], z[br]])
+                out[f"column_root_{name}"] = C
+            continue
         w = np.flatnonzero((GRID > ry + 1) & (GRID < ry + 25) & np.isfinite(B))
         if not len(w): continue
         Z = np.nanmean([c[3] for c in cols.values()], 0)
@@ -193,6 +212,27 @@ def upper(v, t, sides, xm, paint=None):
             if np.isfinite(z[cr]): out[f"crease_{key}_{name}"] = np.array([x, GRID[cr], z[cr]])
             if np.isfinite(z[br]): out[f"brow_front_{key}_{name}"] = np.array([x, GRID[br], z[br]])
             out[f"column_{key}_{name}"] = C
+    # the slope from the inner corner to the nose, seen from the side: the level slice through the inner corner, from the corner to the
+    # head's middle, and the angle of the straight line from the corner to the middle line's point on it (positive when the nose stands
+    # in front of the corner). David asked for it on 2026-11-24.
+    for name, o in sides.items():
+        s = 1 if name == "left" else -1
+        ic = o["inner_corner"]
+        L = chain(slice_plane(v, t, Y, ic[1]))
+        if not L: continue
+        P = np.concatenate(L)
+        P = P[((P[:, 0] - xm) * s >= -0.5) & ((P[:, 0] - xm) * s <= (ic[0] - xm) * s) & (P[:, 2] > ic[2] - 15)]
+        if len(P) < 5: continue
+        xs = np.arange(0, (ic[0] - xm) * s, 0.5)
+        line = []
+        for d in xs:
+            m = np.abs((P[:, 0] - xm) * s - d) < 0.4
+            if m.any(): line.append(P[m][np.argmax(P[m, 2])])
+        if len(line) < 3: continue
+        line = np.array(line)
+        mid = line[0]
+        out[f"inner_to_nose_{name}"] = line
+        out[f"inner_slope_{name}"] = float(np.degrees(np.arctan2(mid[2] - ic[2], abs(ic[0] - mid[0]))))
     # the temple's edge: on the level slice through the middle of the brow, going out from the outer corner, the first point where the
     # skin faces more than 50 degrees to the side
     for name, o in sides.items():

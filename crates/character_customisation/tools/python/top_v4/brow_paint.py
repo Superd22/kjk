@@ -12,6 +12,7 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__))]
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "jaw_v4"))
 from common import *
 from PIL import Image
+from lm import column_x
 
 VIEWER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "viewer-data")
 EYE_TRIS = json.load(open(os.path.expanduser("~/.claude/tools/likeness-fit/hq/viewer2/kotor_eye_tris.json")))
@@ -150,7 +151,7 @@ def sheet(S, heads, out, cols=3):
         for s in ("left", "right"):
             for p in j.get(f"rim_{s}", []):
                 x, y = px(p); d.point((x, y), fill=(0, 220, 255))
-            for key in ("inner", "mid", "outer"):
+            for key in ("root", "inner", "mid", "outer"):
                 o = P.get(h, {}).get(f"{key}_{s}")
                 if o:
                     x, _ = px([o["x"], 0]); d.line([(x - 6, (y1 - o["centre"]) / MM), (x + 6, (y1 - o["centre"]) / MM)], fill=(255, 230, 0), width=2)
@@ -187,8 +188,8 @@ if __name__ == "__main__":
         for s in ("left", "right"):
             if f"inner_corner_{s}" not in j: continue
             rim = np.array(j[f"rim_{s}"]); xi, xo = j[f"inner_corner_{s}"][0], j[f"outer_corner_{s}"][0]
-            for key, f in (("inner", 0.2), ("mid", 0.5), ("outer", 0.8)):
-                x = xi + f * (xo - xi)
+            for key in ("root", "inner", "mid", "outer"):
+                x = column_x(key, xi, xo, xm)
                 up = rim[rim[:, 1] > j[f"eye_centre_{s}"][1]]
                 ry = up[np.argmin(np.abs(up[:, 0] - x))][1] if len(up) else j[f"eye_centre_{s}"][1] + 5
                 b = band(img, cover, xm, x, ry + 3, ry + 30)

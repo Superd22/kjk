@@ -13,7 +13,7 @@ from lm import KE
 
 VIEWS = [("front", 0, 0), ("three", 40, 0), ("profile", 90, 0), ("above", 0, 45)]
 DOTS = {"inner_corner": (0, 0, 255), "outer_corner": (255, 0, 255), "upper_top": (0, 170, 0), "lower_bottom": (0, 170, 0),
-        "crease_inner": (255, 130, 0), "crease_mid": (255, 130, 0), "crease_outer": (255, 130, 0),
+        "crease_root": (255, 130, 0), "brow_front_root": (200, 0, 0), "crease_inner": (255, 130, 0), "crease_mid": (255, 130, 0), "crease_outer": (255, 130, 0),
         "brow_front_inner": (200, 0, 0), "brow_front_mid": (200, 0, 0), "brow_front_outer": (200, 0, 0), "temple_edge": (140, 0, 200)}
 MIDDLE = {"glabella": (200, 0, 0), "nasion": (0, 150, 150)}
 SIZE, SCALE = 400, 3.2
@@ -37,8 +37,13 @@ def panel(h, S, J):
             (x, y), seen = at(p)
             if seen: d.ellipse([x - r, y - r, x + r, y + r], fill=col)
         for s in ("left", "right"):
-            for p in j.get(f"rim_{s}", []): dot(p, (0, 200, 255), 1.3)
-            for key in ("inner", "mid", "outer"):
+            # the rim in full: points hidden by the eyeball or by the smoothed skin the clay is drawn with are pale, because in profile
+            # most of the rim lies behind them
+            for p in j.get(f"rim_{s}", []):
+                (x, y), seen = at(p)
+                d.ellipse([x - 1.3, y - 1.3, x + 1.3, y + 1.3], fill=(0, 200, 255) if seen else (170, 230, 255))
+            for p in j.get(f"inner_to_nose_{s}", [])[::2]: dot(p, (0, 140, 70), 1.2)
+            for key in ("root", "inner", "mid", "outer"):
                 for p in j.get(f"column_{key}_{s}", [])[::6]: dot(p, (120, 120, 120), 0.9)
             for key, col in DOTS.items():
                 if f"{key}_{s}" in j: dot(j[f"{key}_{s}"], col, 3.2)

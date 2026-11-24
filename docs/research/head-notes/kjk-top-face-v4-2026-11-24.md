@@ -289,7 +289,22 @@ pfha02, pfhb04, pfhc02 and pmba01 among them. These misses are known:
 The sheets are in `top_face_v4_inputs/link1/`: `ps_*.png` (texture, front), `all_*.png` (clay, front and profile), `six_a.png` and
 `six_b.png` (the six heads in four views), and `paint_front/` (each head's unlit front picture).
 
+### David's look at the clay sheets, 2026-11-24
+
+David does not judge the texture sheets, because the texture's layout distorts angles. They were deleted from `link1/`. The clay sheets
+look good to him. He asked for three changes, which are made:
+1. **The rim in profile.** It looked cut short. That was the drawing only: every head has all 72 rim points, but in profile the eyeball
+   and the smoothed skin the clay is drawn with lie in front of most of them. The hidden points are now drawn pale blue.
+2. **The slope from the inner corner to the nose, seen from the side.** `inner_to_nose_<side>` is the level slice through the inner
+   corner, from the corner to the head's middle, every 0.5 mm. `inner_slope_<side>` is the angle of the straight line from the corner to
+   the middle line's point on that slice, positive when the nose stands in front of the corner. It reads on both sides of all 57 heads, at
+   a median of 49 degrees (5th to 95th percentile 34 to 54 degrees). It is drawn as a green dotted line.
+3. **One more brow point, halfway between the inner corner and the head's middle.** `brow_front_root_<side>` is on the brow line, searched
+   within 6 mm of the inner column's brow height, with no crease. Searched from the rim, it first found the roll-over of the nose's root,
+   because no eye lies under that column. It is read on all 57 heads.
+
 ## Where the chain stands
 
-2026-11-24 at night: step 0 is done. Link 1's opening landmarks hold on all 57 heads. The brow and the crease use the painted brow, with
-the misses listed above. The next step is David's look at the sheets, then the fixes he asks for, then link 2.
+2026-11-24 at night: step 0 is done. Link 1's landmarks hold on all 57 heads, with the misses of the painted brow listed above. The sheets
+for David are the clay ones in `top_face_v4_inputs/link1/` (`six_a.png`, `six_b.png`, `all_1.png` to `all_5.png`). Next is David's look
+at the new points, then link 2.
