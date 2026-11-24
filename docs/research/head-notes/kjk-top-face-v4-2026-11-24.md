@@ -415,7 +415,83 @@ The proposal put to David: prove the fault reading on the new builds rather than
 guess of what a smooth brow is. Today's broken heads stay on the broken list, and the new reading must flag them when it is run on today's
 builds against the new targets.
 
+### David's choice, 2026-11-24 at night
+
+David agreed to move on. The bump reading is proven later, on the new builds, with the jaw's roughness against each head's own target.
+The broken list stays: the new reading must flag pmha01, pmha05, old_a_m and pfha05 on today's builds before it counts as proven.
+
 ## Where the chain stands
 
-2026-11-24 at night: links 1 and 2 are done. Link 3 has its broken list (pmha01, pmha05, old_a_m, pfha05) and no proven reading after
-three rounds. It waits on David's choice.
+2026-11-24 at night: links 1 and 2 are done. Link 3 has its broken list and waits for the targets of link 7 to prove a reading. The next
+step is link 4, the likeness readings. Read "Handoff" below.
+
+## Handoff, written on 2026-11-24 at night for the next conversation
+
+A fresh conversation reads this note from the top. Then it reads the version 4 proposal
+(`docs/research/2026-11-24-head-measure-system-proposal-v4.md`), and the jaw note's "Handoff" section for the method of links 6 to 9
+(`kjk-jaw-v4-2026-11-24.md`). It works in David's main session. Past about 600,000 tokens of context, it brings this note up to date and
+warns David, who starts the next conversation himself. It runs two rounds of fixes at most between David's looks, shows pictures for every
+claim about looks, writes plain sentences as the project's CLAUDE.md asks, and never pushes.
+
+### Where things are
+
+- **Code.** Worktree `/Users/david/perso/kjk/.claude/worktrees/head-paint`, branch `character-customisation`. The tools of this feature are
+  in `crates/character_customisation/tools/python/top_v4/`. Run them with `~/.claude/tools/likeness-fit/.venv/bin/python -I`. They import
+  the jaw's `jaw_v4/common.py` (KOTOR's meshes, slices, the head frame) and `jaw_v4/draw.py`, and the pilot's `measure_pilot/shade.py`.
+  - `lm.py <scratch>` finds the landmarks on KOTOR's heads: the rim, the corners, the crease, the brow, the brow point toward the nose,
+    the glabella, the nasion, the temple's edge, and the slope from the inner corner to the nose. Run it twice. The first run writes the
+    rims, `brow_paint.py` then reads the painted brows, and the second run uses them. `LEFT_OUT` holds David's calls of link 2.
+  - `brow_paint.py <scratch>` reads KOTOR's painted brows from the textures. `PAINT_SHEET=1` draws texture sheets, which David does not
+    judge because the texture's layout distorts angles.
+  - `draw.py <scratch> <out.png> heads...` draws clay sheets of KOTOR's heads with the landmarks. Its options are `TOP_VIEWS`, `TOP_SIZE`,
+    `TOP_COLS`, and `TOP_PLAIN=1` for link 2's plain pictures.
+  - `refcheck.py <scratch>` holds link 2's measures.
+  - `mkjobs.py <jobs.json> "<heads>"` writes jobs for `jaw_v4/shootn.mjs`: viewer 2 with `?eyes=shape&hair=none`, four views, and the
+    kinds light, clay, normal and pos. Run the shooter from `jaw_v4/` as `WORKERS=6 CDP_PORT=9470 node shootn.mjs <jobs> <out dir>`. All 57
+    heads take about 70 seconds.
+  - `page.py` and `page_tpl.html` build the rating page.
+  - `local.py` and `bumps.py` are link 3's failed readings, kept for the record.
+  - `sym.py` checks the landmarks left against right, and `cmp_mask.py` checks the rim against the paint masks.
+- **Inputs and outputs.** All are in `~/.claude/tools/likeness-fit-data/top_face_v4_inputs/` (768 MB, durable).
+  - `lid_rig/`, `old_eye_curves/`, `bald/` and `trough/` are the assets saved at step 0.
+  - `link1/` holds `lm.json`, `paint.json`, `paint_front/`, and the clay sheets `six_a.png`, `six_b.png` and `all_1.png` to `all_5.png`.
+  - `link2/` holds `refcheck.json`, `ref_1.png` to `ref_6.png`, `doubt_a.png` and `doubt_b.png`.
+  - `link3/` holds the page's key and shots, `shots57/` (all 57 heads in viewer 2, four views, four kinds), `ours/` (our live heads dumped
+    by `jaw_v4/dumpmesh.mjs`), and the readings' outputs (`local*.json`, `bumps6.json`, `brow_bumps_rank.json`, `brow_bumps_*.png`).
+- **The scratch folder.** Every tool takes a scratch folder holding `k0`, `k1all` and `k2all`, `lm.json`, `paint.json`, and `ours/` for the
+  dumps. The three mesh folders are links to the same names in `~/.claude/tools/likeness-fit-data/jaw_v4_scratch/`, which hold KOTOR's
+  meshes in the head frame. To rebuild a scratch folder, make one, link the three mesh folders, and copy `lm.json`, `paint.json` and `ours/`
+  from `top_face_v4_inputs/`.
+- **Viewer 2** serves on port 8765. `?eyes=shape` hides the lid pieces, the caruncle and the eye paint.
+- **The eye-opening masks** read from KOTOR's paint are in `~/.claude/tools/likeness-fit-data/eye-opening/masks/`. Their numbers are in
+  `crates/character_customisation/tools/eye_opening/results/o1.json` and `o1h.json`, merged on 2026-11-24.
+
+### What is decided
+
+- The region, the parts and the boundary owners of link 1. The upper lid skin is the eye's, and the brow ends at the crease, for now.
+- The lid piece, the blink, the lash strip, the caruncle and the eye paint are out of scope. Painting our own brows is out of scope too.
+- All 24 old eye and brow sliders are only a reference. The feature starts from scratch.
+- KOTOR's painted brow places the brow landmark on KOTOR's meshes, and does nothing more.
+- The parts left out on some heads, as in link 2's table.
+- The broken list is pmha01, pmha05, old_a_m and pfha05, for bumps and kinks on the brow over the eyes. The harsh brows of pmha04 and
+  n_jedimalek and the raised brows of n_daraalah are likeness misses for link 4. pmha01's crease at the top of the nose belongs to the
+  nose, which David owns.
+- The bump reading is proven on the new builds, against each head's target.
+
+### What to do next
+
+1. **Link 4, the likeness readings.**
+   - The opening: the overlap of our bare opening with KOTOR's paint mask after the line-up rule, and the real bends along the outline.
+     Our side needs the same mask, drawn from viewer 2 with `?eyes=shape` as `eye_opening/em.js` drew it. The `_o_` entries of `o1.json`
+     are of the heads of 2026-11-23 and must be read again. The opening's depth comes from the meshes.
+   - The brow's edge: how sharply the skin turns across the brow at the landmark, on KOTOR's flat and smoothed meshes and on ours. The jaw
+     found KOTOR's edges sharper than ours. Here pmha04 and n_jedimalek are heads where ours is too harsh, so the reading must read them.
+   - The heights of the brow and the crease above the eye, the brow point toward the nose, and the slope from the inner corner to the nose.
+   - The identity test for the opening and for the brow.
+   Our landmarks are read with `lm.py` on the dumps in `ours/`, through `JAW_OURS` in `jaw_v4/common.py`. The rim needs our eyeballs, and
+   the dumps hold them.
+2. **Link 5, a page for David** that asks "Which one is this?" as a choice between two KOTOR heads, never an absolute question.
+3. **Link 6, free fits** of our mesh to each KOTOR head over the top of the face, built from `jaw_ceiling.rs`. KOTOR's lid pieces are
+   separate meshes, so KOTOR's skin already has none. Adding geometry at the eyes is allowed.
+4. **Link 7, the targets,** and then the roughness reading against them, which closes link 3 on the broken list.
+5. **Link 8,** the eye curve's ceiling against the bare openings, which sets the number of curve points.

@@ -222,7 +222,7 @@ colliding outside git.
 
 Updated on 2026-11-22. Each line says what the work serves, who is on it, and what "done" means.
 
-**The eyes, the brows and the forehead, with version 4 (David's main session, since 2026-11-24).** This serves B1 to B3 for the forehead, the brows and the area around the eyes. The eyes and the brows matter most. The eyes are compared with the lid pieces removed, as decision 77's follow-up and the memory note "eye-shape-first" ask. The feature is redone from scratch, like the jaw. Its roadmap and state are in `head-notes/kjk-top-face-v4-2026-11-24.md`. On 2026-11-24 it waits on David's four questions at the end of that note.
+**The eyes, the brows and the forehead, with version 4 (David's main session, since 2026-11-24).** This serves B1 to B3 for the forehead, the brows and the area around the eyes. The eyes and the brows matter most. The eyes are compared with the lid pieces removed, as decision 77's follow-up and the memory note "eye-shape-first" ask. The feature is redone from scratch, like the jaw. Its roadmap and state are in `head-notes/kjk-top-face-v4-2026-11-24.md`. Links 1 and 2 are done, link 3 has its broken list, and the next step is link 4. The note's last section "Handoff" is the brief for a new conversation.
 
 **The chin, the jaw and the throat, with version 4 of the measure system (David's main session, since 2026-11-24).** This serves B1 to
 B3 for the chin and jaw zones. It runs in David's main session, like the nose, with no HQ. Its note is
