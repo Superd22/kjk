@@ -35,6 +35,17 @@ def frame(name, k0):
 
 
 OURS = os.environ.get("JAW_OURS")
+# With JAW_FIT set to "wrap" or "fit_smooth", the loader gives that old fit of our base mesh onto the KOTOR head instead: the wrap snaps
+# our mesh onto KOTOR's, and fit_smooth is the FLAME fit. They measure each reading's floor. KOTOR's mirror line is kept.
+FIT = os.environ.get("JAW_FIT")
+
+
+def fit(name):
+    m = json.load(open(f"{D}/manifest.json"))["arrays"]
+    dt = lambda k: "<f4" if m[k]["dtype"] == "float32" else "<f8"
+    v = np.fromfile(f"{D}/heads/{name}/{FIT}.bin", dt(f"heads/{name}/{FIT}")).reshape(-1, 3)
+    t = np.fromfile(f"{D}/tris.bin", "<u4").reshape(-1, 3).astype(int)
+    return v, t
 
 
 def ours(name, k0):
@@ -76,6 +87,9 @@ def kreia_hang(v, t):
 def load(name, k0, k1):
     """KOTOR's skin, subdivided once, as (vertices, triangles), with Kreia's hanging hood removed. With JAW_OURS, our head instead."""
     if OURS: return ours(name, k0)[:2]
+    if FIT:
+        v, t = fit(name)
+        return frame(name, k0)(v), t
     v, t = obj(f"{k1}/{name}_kotor.obj")
     if name == "p_kreiah":
         raw_v, _ = obj(f"{k0}/{name}_kotor.obj")
