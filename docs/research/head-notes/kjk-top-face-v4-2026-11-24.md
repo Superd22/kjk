@@ -303,8 +303,36 @@ look good to him. He asked for three changes, which are made:
    within 6 mm of the inner column's brow height, with no crease. Searched from the rim, it first found the roll-over of the nose's root,
    because no eye lies under that column. It is read on all 57 heads.
 
+## Link 2, the reference check
+
+`refcheck.py <scratch>` measures each KOTOR head over the top of the face, and `draw.py` with `TOP_PLAIN=1` draws KOTOR's own head with
+only the rim, from the front, three quarters, the profile and above. The sheets of all 57 heads are `top_face_v4_inputs/link2/ref_1.png`
+to `ref_6.png`. The doubtful heads are drawn larger in `doubt_a.png` and `doubt_b.png`. The numbers are in `refcheck.json`.
+
+The measures:
+- The share of the front view covered by hair or cloth, over the brow band (from the rim's top to 30 mm above it) and over the forehead
+  (30 to 52 mm above it).
+- The share of each eyeball's triangles that lie on its sphere.
+- The open edges of KOTOR's skin inside the region.
+- The largest gap between the rim and the paint mask.
+- How many of the 8 columns read a painted brow.
+
+All 57 heads were looked at in the four views. 41 heads are clean over the whole top of the face. These are not:
+
+| Head | What is wrong | Proposal |
+|---|---|---|
+| mod_hp_pfha01 | A band of hair lies in the skin mesh across the brow and the forehead (hair over 43% of the brow band and 97% of the forehead, 27 open edges) | Leave out the brow and the forehead. Keep the eyes |
+| mod_kenobi | A hair piece in the skin mesh forms a plate over the forehead that ends in an edge at the brow. Its eyeballs carry a vertex near their centres | Leave out the brow and the forehead. Keep the eyes, with the stray triangles dropped |
+| mod_tcs_bastila | Lash cards are built into the skin mesh around both eyes, and the skin has 1,018 open edges. Its lid pieces are not listed apart | Leave out the eyes. Keep the brow and the forehead |
+| mod_exile_canon | Lash cards are built into the skin around both eyes, as on mod_tcs_bastila, but smaller. A strand of hair stands off the side in profile | Keep, and watch the eyes. The rim is within 0.9 mm of the paint mask |
+| pfhc02 | The left eyeball is misshapen, and a shard of it crosses the left eye in three quarters and in profile | Keep, with the right eyeball mirrored in its place, as link 1 does |
+| pfha06, pmha06, mod_kyle_katarn | Plates of hair at the top of the forehead and the temples (forehead covered 59%, 72% and 53%) | Leave out the forehead. Keep the eyes and the brow |
+| mod_hp_pfhb02, mod_jaesa, n_dodonnah | Hair covers the forehead in the textured view (79%, 90% and 100%), but their bare skin is clean in clay | Keep. The forehead is read on the bare skin, which is what link 1 uses |
+
+mod_keanu (53 open edges), mod_layne (10), pfha05 (10) and pfha06 (7) have open edges in the region, and their clay pictures show no hole or
+flap. They are kept.
+
 ## Where the chain stands
 
-2026-11-24 at night: step 0 is done. Link 1's landmarks hold on all 57 heads, with the misses of the painted brow listed above. The sheets
-for David are the clay ones in `top_face_v4_inputs/link1/` (`six_a.png`, `six_b.png`, `all_1.png` to `all_5.png`). Next is David's look
-at the new points, then link 2.
+2026-11-24 at night: links 1 and 2 are done but for David's answer on the table of link 2. Next is link 3, the fault readings and the
+broken list, which starts from David's earlier words listed under "Link 3" above.

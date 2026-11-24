@@ -36,6 +36,14 @@ def panel(h, S, J):
         def dot(p, col, r):
             (x, y), seen = at(p)
             if seen: d.ellipse([x - r, y - r, x + r, y + r], fill=col)
+        if os.environ.get("TOP_PLAIN"):
+            # link 2's pictures: KOTOR's own head with only the rim, so that the reference itself is what is looked at
+            for s in ("left", "right"):
+                for p in j.get(f"rim_{s}", []):
+                    (x, y), seen = at(p)
+                    if seen: d.ellipse([x - 1, y - 1, x + 1, y + 1], fill=(0, 200, 255))
+            row.paste(img, (SIZE * k, 20))
+            continue
         for s in ("left", "right"):
             # the rim in full: points hidden by the eyeball or by the smoothed skin the clay is drawn with are pale, because in profile
             # most of the rim lies behind them
