@@ -1,0 +1,181 @@
+# The top of the face with version 4: eyes, brows and forehead
+
+Written on 2026-11-24 in David's main session. This note is the roadmap for redoing the top of the face with version 4 of the measure
+system (`docs/research/2026-11-24-head-measure-system-proposal-v4.md`). It plays the part that `kjk-jaw-v4-2026-11-24.md` plays for the
+jaw. Nothing in it is decided until David says so. Its section "Questions for David" lists what he is asked first.
+
+## The goal
+
+The eyes and the brows are to reach their final version. David said on 2026-11-24 that the eyes and the brows are by far the most
+important features of the face. The forehead comes with them because the three are as connected as the chin, the jaw and the throat. A
+change to the brow moves the skin over the upper lid, and a change to the eye moves the skin under the brow.
+
+The eyes are compared with their lid pieces removed. Only the opening in the skin is looked at. KOTOR's lid pieces, our lid piece, the
+lash strip, the caruncle and the eye paint are all switched off until the opening is done. This is David's rule of 2026-11-21 (memory note
+"eye-shape-first"). Every asset already cleaned up for the eyes is reused.
+
+Like the jaw, the feature is redone from scratch. A fresh free fit gives the targets, and a new slider map gives new sliders. The 16 eye
+sliders and the 8 brow and forehead sliders of viewer 2 are only a baseline, and all 24 are removed once the new set does their job.
+
+Done means section 12.1 of version 4.
+
+## Where the top of the face stands today
+
+### The eyes
+
+- **Construction.** The eye opening is a curve construction (`head_eye_curve`). A curve on the eyeball is drawn by 10 handles. The rim sits
+  three rings of vertices out from the 28-vertex lid edge loop, and a biharmonic field moves the skin within 22 mm. `refine.rs` adds 930
+  vertices along the lower lids. David called the curve "really really good" on 2026-11-21. It went live as decision 67.
+- **Sliders.** There are 16, in `sliders/web/eyes/sliders_curve.json`. Five move the whole eye rigidly: Eye depth, Eye prominence, Eye
+  height, Eye spacing and Eyeball size. Ten are the curve's handles: the place and height of each corner, the upper lid's height and peak
+  place, the lower lid's depth and low point place, and the shape of each corner. The last, Upper lid fullness, is made of bumps, and
+  decision 78 makes it stale. The old press from before the curve still runs first (`eye_curves.rs:1055`).
+- **How the presets were made.** They were fitted to KOTOR's openings read from the geometry, in the head's frame. That geometry included
+  where KOTOR's lid pieces meet the eyeball, so the fits mixed the lid with the skin.
+- **What was learned after.** On 2026-11-23 the conversation on the branch `eye-opening` read the visible opening from KOTOR's paint, with
+  the lid pieces and the caruncle removed. That reading passed three of the four checks of a measure. It was never checked against a broken
+  list, and its branch is not merged.
+- **What is still open on the eyes.** These faults are known.
+  - KOTOR's sharp low-poly corners on pmha02, n_admoffh and pfha05 are out of reach of the curve's handles. pfha05's corners reach further
+    than the handles go.
+  - pmhc04's lower lid covers 2.2 mm of the iris, where KOTOR's covers 4.4 mm.
+  - comm_a_f's opening is 1.99 mm from KOTOR's, and Bao-Dur's is nearly as far.
+  - On men's heads our skin alone hides 0.45 of the upper iris, where KOTOR's hides 0.28.
+  - KOTOR's women's eyeballs have a radius of 17.8 mm, where ours have 13.1 mm. This is why KOTOR's 21 degree lid turn closes their eyes
+    and cannot close ours. It matters for the blink, which is out of scope here, but the opening must not make it worse.
+  - The lid piece itself is broken, and David stopped its work on 2026-11-23. It is out of scope until the opening is done.
+
+### The brows and the forehead
+
+- **Sliders.** Viewer 2 has 8: Brow depth, Brow bulge, Brow sweep, Brow between the eyes, Forehead slope, Forehead roundness, Temple width
+  and Brow edge sharpness. The first seven are Gaussian bumps from the slider kit (`brow.rs`), faded 10 mm before the eye's zone. Brow edge
+  sharpness is drawn after the smoothing. None is a version 4 handle slider, and all were made before decision 78's symmetry fix.
+- **Unmerged work.** The brow remake on the branch `nose-brow-front` (rounds 8 to 12) added a ninth slider, Brow height, and `EyeFollow`,
+  which lets the skin over the upper lid follow Brow depth. It took the heads with a crease at the brow line from 5 to 0. It was never
+  merged, and the branch is 155 commits behind `character-customisation`. The slices on the branch `brow-slices` found the crease 8.7 to
+  10.8 mm above the eye's centre.
+- **What David said.** He saw a crease at the brow line that KOTOR does not have, worst on pmba01 and pfhb04 (2026-11-23). He refused
+  round 9 because Malak's brow went too high. He called the zone between the eyes' inner corners the worst on every face, and "completely
+  fucked" on pmha04 and old_a_m. The nose rebuild has since repaired the root there. Judges found a diagonal crease above Jolee's brow and
+  a groove on Bastila's lower forehead.
+- **A trap that is already known.** KOTOR's brows are painted, not modelled. A reading that follows raised skin around the brow ends up on
+  the rim of the eye's hollow. Round 3 of the nose-to-brow work fell into this.
+- **The forehead.** pmhc04's forehead reaches only 21 degrees of slope, against 30 on its bald reference, because Forehead slope hits the
+  end of its range. David said on 2026-11-19 that a little off on a random part of the forehead does not matter to anyone. The forehead
+  gets few sliders.
+
+### The border with the validated nose
+
+The nose is validated (decision 80) and must not move. Its root sliders reach up into the brow. Root place moves skin up to 22.6 mm above
+the eye line, and Root width moves skin up to 12.2 mm above it, by up to 6.9 mm. The nose's guards must still pass after every round of
+the top of the face: the root-top kinks, the trough, the root's place and the brow shift. The nose rebuild also recorded that moving the
+skin within about 6 mm below the brows left a band across the root.
+
+## The plan, link by link
+
+The links are version 4's (section 4). The eyes and the brows go first in every link. The forehead rides along with few parts.
+
+### Step 0, before link 1
+
+1. **Keep the cleaned assets safe.** Several of them lived only in scratch folders that a restart empties. They were copied on 2026-11-24
+   to `~/.claude/tools/likeness-fit-data/top_face_v4_inputs/`. That folder holds KOTOR's lid rig per head (`lid_rig/`), the older
+   geometric eye curves (`old_eye_curves/`), the bald references and hair parts (`bald/`) and the trough scripts (`trough/`).
+2. **Merge the branch `eye-opening` into `character-customisation`.** It holds the paint-based opening measure, its tools and its
+   results (24 files). Its tools point at port 8776 and at a scratch folder, and are pointed at durable paths when merged.
+3. **Take what is worth taking from `nose-brow-front`.** That is the idea of `EyeFollow` and the `slider_zone` hook, as code to read. Its
+   sliders are not taken, because the brow starts from scratch.
+
+### Link 1, the feature sheet
+
+- **Region.** From the lower lid down to the cheek's top, up to the hairline, and out to the temples. The middle border is the nose's
+  root, which the nose owns below the nasion.
+- **Parts.** The eye opening, with its two corners. The lower lid skin. The upper lid skin, from the opening to the crease under the brow.
+  The brow, as a ridge with an inner, middle and outer piece. The glabella between the brows. The forehead. The temples.
+- **Landmarks.** Each corner of the opening, read on the bare opening. The eyeball's centre. The brow's peak and its outer end. The
+  glabella. The nasion, shared with the nose. The temple's edge. The hairline at the top.
+- **Boundary owners.** The skin between the opening and the brow is where the eye and the brow collide. One feature must own it, and
+  both of today's builds fought over it. My proposal is that the upper lid skin is an eye part, and that the brow ends at the crease.
+- **References.** KOTOR's own meshes, with the lid pieces and the caruncle removed through `kotor_eye_tris.json`. The 21 haired heads use
+  their bald references (decision 71).
+- **Line-up rule.** Procrustes on the part's landmarks, without scaling.
+- **States.** Open eyes only. The closed lid comes back with the lid piece.
+- **Views.** Front, three quarters, profile and from above, in viewer 2's "In game" light with the hair off. The view from above is
+  David's rule for the eyes since 2026-11-22.
+- **Curve or field.** The eye opening stays a curve construction, because David describes it by its lines and praised the curve. The
+  number of curve points is set by the count of real bends on KOTOR's bare openings, not kept at 10. The brow line is a candidate curve.
+  The forehead, the temples and the lid skin are fields.
+
+### Link 2, the reference check
+
+Pictures of the top of the face on all 57 KOTOR heads, bare eyes, hair off, in the four views. Doubtful heads go to David with a picture.
+These are known to be doubtful already: mod_jaesa (one eye unreadable), mod_tcs_bastila and mod_kenobi (no lid triangles listed, and David
+allowed dropping them), mod_hp_pfha01 (its bald reference keeps a fringe over the brow), mod_narve_canderous, mod_exile_canon, n_daraalah
+and pfha06.
+
+### Link 3, the fault readings and the broken list
+
+The broken list starts from what David has already said. For the brows, it holds pmba01 and pfhb04 (the crease at the brow line),
+n_jedimalek (the crease reads 2.09 against KOTOR's 90th percentile of 0.86), pmha04 (a shadow between the brow and the upper lid), Jolee
+(a diagonal crease) and Bastila (a groove on the lower forehead). For the eyes, it holds comm_a_f, Bao-Dur and pmhc04. David confirms or
+corrects this list on the first page, on today's live heads.
+
+Candidate fault readings are local shading and the trough (both proven at the root), kinks on the brow slices, and roughness against the
+target. Each must flag every head on the list before any page goes to David.
+
+### Link 4, the likeness readings
+
+- **The bare opening.** The masks drawn from KOTOR's paint are the reference: 57 heads, both eyes, 0.05 mm per pixel, in
+  `~/.claude/tools/likeness-fit-data/eye-opening/masks/`. The reading is the overlap of the two outlines after the line-up rule, and the
+  real bends along them. Masks are seen only from the front, so the opening's depth and the skin around it are read on the meshes too.
+- **The identity test** for the opening, the lid skin and the brow.
+- **The brow's edge.** The jaw found that KOTOR's jaw is two flat planes meeting at an edge that ours rounds off. The same check is run on
+  the brow ridge: how sharply the skin turns across the brow, on KOTOR and on ours.
+- **The brow on slices front to back**, placed by each head's eyes, as on the branch `brow-slices`.
+
+### Link 5, asking David
+
+One page with the "This is broken" button first, then "Would you pass it?", per part. Likeness is asked as a choice between two KOTOR
+heads.
+
+### Link 6, the mesh ceiling
+
+A free fit of our mesh to each KOTOR head over the whole region, built from `jaw_ceiling.rs` with the lid pieces removed from KOTOR's
+side. No free fit of the eyes or the brow exists yet. Adding geometry at the eyes is allowed (David, 2026-11-20), and so is cutting the
+skin when it is procedural and good on every head (2026-11-21). If our mesh cannot reach KOTOR's sharp corners, this link shows it.
+
+### Link 7, the targets
+
+The free fits, cleaned and made symmetric, scored in a stage table. The root's target stays live's, because the nose is validated there.
+
+### Link 8, the construction ceiling of the eye curve
+
+Every curve point solved freely against the bare openings. If the curve misses KOTOR's corners where the free fit reaches them, the curve
+is rebuilt before any slider. This is where the number of curve points is decided.
+
+### Link 9, the sliders
+
+Coverage check first: KOTOR's descriptors over the 57 heads, with their spread against noise, and a slider map with a hold list per row.
+Then named handles fitted with the nose's and the jaw's method (`design_local.py`, `jaw_v4/jaw_local.py`): fades at least 2.5 times the
+largest movement, the shared shift as a fixed base, whole-feature sliders that move the eye relative to the face under it, and the
+opening kept out of the supports of sliders that would close it. Every old eye and brow slider goes once the new ones do its job.
+
+### Links 10 and 11
+
+Ends from the neutral head, pairs, symmetry, the variety sheet, and David's play and verdict.
+
+## Out of scope until the opening is done
+
+The lid piece, the blink, the lash strip, the caruncle and the eye paint. The lid piece's outer wing and the women's turn wait for it. The
+eyeball's size is in scope only as far as the opening needs it.
+
+## Questions for David
+
+1. Does the region and its parts suit you, and in particular, does the upper lid skin belong to the eye, with the brow ending at the crease?
+2. Is the target for the opening the bare opening read from KOTOR's paint, from the front, together with the free fit for its depth? This
+   leaves decision 77 (the opening seen from the front with the lid is KOTOR's) to the lid piece's work later.
+3. Do the 16 eye sliders and the 8 brow sliders all go, as the jaw's did?
+4. Does the work run in your main session with rounds in fresh conversations, as the jaw did?
+
+## Where the chain stands
+
+2026-11-24: step 0, item 1 is done. Nothing else has started.
