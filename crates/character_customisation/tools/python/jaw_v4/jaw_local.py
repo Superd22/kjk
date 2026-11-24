@@ -110,6 +110,18 @@ if os.environ.get("FIELD_SMOOTH"):
 # the chin by 40 to 60 degrees on pmha02, sith_app, comm_a_m and pmha04 when many wide fields add up (2026-11-24)
 if os.environ.get("SPLIT_EXTRAS") == "0" and PARENTS is not None:
     M[:, N0:] = M[:, PARENTS].mean(2)
+# SPLIT_EXTRAS=smooth:<rounds> keeps the new vertices' own movement (beyond their parents' midpoint) but moves it that many rounds toward the mean of
+# their neighbours', the old vertices holding none, so the chin's bottom can bend over the split's 4 mm triangles instead of creasing on the old 9 mm ones
+elif os.environ.get("SPLIT_EXTRAS", "").startswith("smooth:") and PARENTS is not None:
+    from scipy.sparse import coo_matrix, diags
+    _e = np.r_[TRIS[:, [0, 1]], TRIS[:, [1, 2]], TRIS[:, [2, 0]]]; _e = np.r_[_e, _e[:, ::-1]]
+    _A = coo_matrix((np.ones(len(_e)), (_e[:, 0], _e[:, 1])), shape=(N, N)).tocsr(); _A.data[:] = 1
+    _W = diags(1 / np.maximum(_A.sum(1).A1, 1)) @ _A
+    for k in range(K):
+        x = np.zeros((N, 3)); x[N0:] = M[k, N0:] - M[k, PARENTS].mean(1)
+        for _ in range(int(os.environ["SPLIT_EXTRAS"].split(":")[1])):
+            y = _W @ x; x[N0:] = y[N0:]
+        M[k, N0:] = M[k, PARENTS].mean(1) + x[N0:]
 # mirror: average each vertex's field with its mirror's
 FLIP = np.array([-1.0, 1, 1]); mt = cKDTree(ref); mir = mt.query(ref * FLIP)[1]
 M = 0.5 * (M + M[:, mir] * FLIP)

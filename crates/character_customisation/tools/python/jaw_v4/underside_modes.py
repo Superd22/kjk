@@ -21,6 +21,10 @@ core = np.isin(lab, [int(a) for a in os.environ.get("CORE", "4,5").split(",")])
 fade = float(os.environ.get("FADE", 15))
 dist = cKDTree(ref[core]).query(ref)[0]
 w = np.clip(1 - dist / fade, 0, 1); w = w * w * (3 - 2 * w) * (lab >= 1)
+# VISIBLE_ONLY=1 leaves out the hidden vertices, which no fit controls: their targets are noise, and smoothing carried it onto the skin beside the
+# hidden patch under the jaw, a 6 to 7.6 mm bump at Throat corner height's far ends
+from jaw_design_frame import HIDDEN, TRIS as _T
+if os.environ.get("VISIBLE_ONLY"): w = w * ~HIDDEN
 X = (R * w[None, :, None]).reshape(H, -1)
 # the short neck stubs (common.STUBS) have no neck to fit, so their rows are left out when the neck is among the parts
 if 6 in [int(a) for a in os.environ.get("CORE", "4,5").split(",")]:
@@ -66,7 +70,8 @@ F = (vt[:k].T @ Rm).T.reshape(k, -1, 3)      # orthonormal fields
 if os.environ.get("SMOOTH"):
     from scipy.sparse import coo_matrix, diags
     from jaw_design_frame import TRIS
-    e = np.r_[TRIS[:, [0, 1]], TRIS[:, [1, 2]], TRIS[:, [2, 0]]]; e = np.r_[e, e[:, ::-1]]; Nv = F.shape[1]
+    _t = TRIS[~HIDDEN[TRIS].any(1)] if os.environ.get("VISIBLE_ONLY") else TRIS
+    e = np.r_[_t[:, [0, 1]], _t[:, [1, 2]], _t[:, [2, 0]]]; e = np.r_[e, e[:, ::-1]]; Nv = F.shape[1]
     Am = coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(Nv, Nv)).tocsr(); Am.data[:] = 1
     Wm = diags(1 / np.maximum(Am.sum(1).A1, 1)) @ Am
     for j in range(k):

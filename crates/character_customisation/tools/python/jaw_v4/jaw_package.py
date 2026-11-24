@@ -7,7 +7,7 @@ slider is of kind "after": its movement is added after the build's smoothing, so
 
 Usage: jaw_package.py <design.npz> <names.json> <out sliders.json> <out page.json>. `names.json` maps "<vertex>,<axis>" to
 [name, sign, group, hint]; a handle without a name is called "Jaw handle <n>"."""
-import json, sys
+import json, os, sys
 import numpy as np
 from jaw_design_frame import GROUP, LOCAL, WORLD, N0, PARENTS, TRIS
 
@@ -21,8 +21,11 @@ for k in range(KN):
     move = (WORLD(sign * d["M"][k][:N0]) - o)[GROUP]
     keep = np.where(np.abs(move).max(1) > 1e-9)[0]
     vals = sign * d["values"][:, k]
+    # RANGE_PCT="<low>,<high>" sets a slider's range from those percentiles of the heads' values instead of their lowest and highest, so that one
+    # outlying head (Keanu's modelled beard, pfhc02) does not stretch a slider to where it creases the skin; a head keeps its own value
+    lo, hi = (np.percentile(vals, [float(a) for a in os.environ["RANGE_PCT"].split(",")]) if os.environ.get("RANGE_PCT") else (vals.min(), vals.max()))
     # the base, which every head has at 1, is written as a fixed movement that viewer 2 always applies and does not list
-    sliders.append({"name": name, "kind": "after", "zone": "jaw", "unit": "1 mm", "low": float(min(vals.min(), 0)), "high": float(vals.max()),
+    sliders.append({"name": name, "kind": "after", "zone": "jaw", "unit": "1 mm", "low": float(min(lo, 0)), "high": float(max(hi, 0)),
                     "vertices": keep.tolist(), "moves": [float(x) for x in move[keep].ravel()], "hint": hint, "measure": "", "keys": [], **({"fixed": True} if name == "Jaw base" else {}),
                     "group": grp})
     cols.append(vals)

@@ -12,6 +12,7 @@ from jaw_design_frame import TRIS, HIDDEN
 z = np.load(sys.argv[1]); h = list(z["heads"]).index(sys.argv[2])
 pct = [float(a) for a in sys.argv[3:5]] if len(sys.argv) > 4 else None
 M, V, names, ref = z["M"], z["values"], list(z["names"]), z["ref"]
+VALL = V.copy()
 vis = ~HIDDEN[TRIS].any(1)
 E = defaultdict(list)
 for i, t in enumerate(TRIS):
@@ -31,11 +32,14 @@ def dihedral(v):
     return np.degrees(np.arccos(np.clip((n[A] * n[B]).sum(1), -1, 1)))
 
 
+# NEUTRAL=1 starts from the head with every slider at 0 and only the base, as a player starts, instead of the head's own values
+if __import__("os").environ.get("NEUTRAL"):
+    V = V.copy(); V[h] = [1.0 if n == "Jaw base" else 0.0 for n in names]
 own = z["rest"][h] + np.tensordot(V[h], M, 1); d0 = dihedral(own)
 rows = []
 for k in range(len(M)):
     if names[k] == "Jaw base": continue
-    lo, hi = (np.percentile(V[:, k], pct) if pct else (min(V[:, k].min(), 0), max(V[:, k].max(), 0)))
+    lo, hi = (np.percentile(VALL[:, k], pct) if pct else (min(VALL[:, k].min(), 0), max(VALL[:, k].max(), 0)))
     out = []
     for x in (lo, hi):
         dm = (x - V[h, k]) * M[k]
