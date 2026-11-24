@@ -41,6 +41,14 @@ HANDLES = [
     ("Chin underside forward", [np.array([14, -112, 0.0]), np.array([-14, -112, 0.0])], unit([0, 0, 1]), 14.0),
     ("Chin underside height", [np.array([0, -118, -15.0])], unit([0, 1, 0]), 16.0),
 ]
+# CHIN_LINE=<half-width mm> makes Chin height and Chin depth pull the chin's bottom as a line, its middle and two points that far out on each side, which
+# move together; one point pulled far made the chin's bottom a cone (David: "chin height max + chin depth causes a peak wayy too peaky")
+if os.environ.get("CHIN_LINE"):
+    _w = float(os.environ["CHIN_LINE"])
+    _line = [B, B + np.array([_w, 1.5, -2.0]), B + np.array([-_w, 1.5, -2.0])]
+    HANDLES = [(n, _line if n in ("Chin height", "Chin depth") else p, d, r) for n, p, d, r in HANDLES]
+    # CHIN_DEPTH_CORNER=1 also moves the chin's corner with Chin depth, so the corner follows the bottom and the profile stays round instead of a beak
+    if os.environ.get("CHIN_DEPTH_CORNER"): HANDLES = [(n, p + [C] if n == "Chin depth" else p, d, r) for n, p, d, r in HANDLES]
 # RSCALE=<factor> widens the support of the ten handles above, and EXTRA_HANDLES=<json file of [name, [points], [direction], radius]> adds named handles (the chin loop's round 2).
 # RSCALE_EXTRA=<factor> widens the extra handles' supports. An extra handle may carry a fifth item, [points] on each side of an edge: its value is then the movement of its points along the direction less the mean movement
 # of those, which reads how sharp the edge is rather than where it is. The direction points out of a convex edge and into a concave one.
@@ -78,6 +86,9 @@ rr = dist / np.array([h[3] for h in HANDLES])[:, None]
 # SUPPORT_PARTS=<coverage_targets.json> also limits each handle to its own part and the parts that touch it (the chin with jaw to cheek and under the
 # chin, never with the neck or the back of the jaw), and to the fit's free vertices, faded over FADE mm (10) inside that region's edge
 TOUCH = {1: {2, 4}, 2: {1, 3, 5}, 3: {2, 5, 6}, 4: {1, 5, 6}, 5: {2, 3, 4, 6}, 6: {3, 4, 5}}
+# CHIN_TOUCHES_UNDER_JAW=1 lets the chin's handles reach under the jaw, which touches the chin's bottom corners at the jaw line's start: the 10 mm fade at
+# that border ran through the corners and made Chin height with Chin depth a 5.5 mm peak there (David, 2026-11-24)
+if os.environ.get("CHIN_TOUCHES_UNDER_JAW"): TOUCH[1] = {2, 4, 5}; TOUCH[5] = TOUCH[5] | {1}
 if os.environ.get("SUPPORT_PARTS"):
     lab = np.array(json.load(open(os.environ["SUPPORT_PARTS"]))["label"])
     # a vertex with no part takes the part of its nearest labelled vertex
