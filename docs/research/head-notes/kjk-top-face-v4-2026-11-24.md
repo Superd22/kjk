@@ -176,6 +176,15 @@ eyeball's size is in scope only as far as the opening needs it.
 3. Do the 16 eye sliders and the 8 brow sliders all go, as the jaw's did?
 4. Does the work run in your main session with rounds in fresh conversations, as the jaw did?
 
+### David's answers, 2026-11-24
+
+1. The upper lid skin belongs to the eye, and the brow ends at the crease, for now. David cannot judge this before he plays with the
+   sliders, and every part's sliders are built at once anyway.
+2. Yes. The lid piece is excluded for now, and the target is the bare opening.
+3. Yes. All 24 old sliders are only a reference, and the feature starts from scratch.
+4. The work runs in David's main session. Whenever the session's context passes 600,000 tokens, it brings this note up to date as a
+   handoff and warns David. David starts the new conversation himself.
+
 ## Where the chain stands
 
-2026-11-24: step 0, item 1 is done. Nothing else has started.
+2026-11-24: step 0, item 1 is done. David answered the four questions. Next is step 0, item 2 (merging `eye-opening`), then link 1.
