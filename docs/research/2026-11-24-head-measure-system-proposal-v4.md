@@ -4,7 +4,9 @@ Written on 2026-11-24, after the nose was built with version 3 and David validat
 it conflicts with a roadmap decision, section 13 lists the conflict, and the decision wins until David answers.
 
 Version 4 keeps version 3's chain, readings, proving rules, pages, tests, guards and done bar. It changes only what the nose showed to be
-wrong or missing, and section 15 lists every change. A test or check that the nose skipped stays in the plan. Skipping it was a gap in the
+wrong or missing, and section 15 lists every change. It was amended in place on 2026-11-24 at night, at David's request, with what the jaw
+showed (`docs/research/head-notes/kjk-jaw-v4-2026-11-24.md`, from "Link 9, the coverage check of the other parts" on). Those amendments are in
+sections 5.1, 6.1, 9.3, 9.4, 9.5, 10, 12.1 and 12.3, each with its reason. A test or check that the nose skipped stays in the plan. Skipping it was a gap in the
 work, not a finding that the test is unneeded, and section 2b lists what the nose still owes.
 
 Version 3 is `docs/research/2026-11-23-head-measure-system-proposal-v3.md`, and version 2 is
@@ -296,6 +298,10 @@ The menu below says what each reading is for, and what the pilot showed. The fea
 - **Junction height** and **place of the neighbour** (the brow's depth, the whole root's height). Not needed at the nose's root, because
   the kinks and the trough flagged every broken head. They stay on the menu for the brow.
 - **Turned triangles**, **plates standing apart**, **our own asymmetry**, **eyeball through skin**, as in version 2, section 6.6.
+- **Roughness against the target, per head.** The mean difference, in degrees, between how much each pair of neighbouring triangles bends on
+  our build and on the head's own target, per part and per head (`jaw_v4/rough_check.py`). It flags lumps and creases too small for the fold
+  check. Reason: the jaw's fold check counts only bends over 40 degrees, and it missed lumps along the seam on pmha02's own build that were
+  plain in the picture.
 
 ### 5.2 Likeness readings
 
@@ -335,6 +341,11 @@ A fault reading is proven when all five of these hold, part by part, with the nu
 4. It finds each fault in the place David names, drawn as a mark on the picture.
 5. Its points are drawn on KOTOR's own mesh from the front, three quarters and the side, on the five heads where it is least sure, and the
    agent says in words what each point lands on. Reason: a brow reading once passed its checks while reading the rim of the eye's hollow.
+
+A measure made during a fix, to find or to score a fault that David showed, is checked on a picture of that fault before any fix is tuned
+by it: the measure's worst point must land where David's fault is, and must shrink when the picture improves. Reason: on the jaw, a bump
+measure pointed at one of the chin split's new vertices, which always sits halfway between its parents and cannot be a peak, and a cone
+measure read a beak that was really an overhang. Each cost a round of fixes that changed nothing David could see.
 
 ### 6.2 Likeness readings
 
@@ -438,6 +449,11 @@ names a missing slider before anything is built.
 - **Whole-feature sliders move the feature relative to the face under it**, never as a patch of skin pushed straight in, out, up or down.
   Depth grows the feature out of that face in proportion to each point's relief, and position slides the feature along that face. Both
   fade out before any neighbouring part that has its own sliders.
+- **A slider may move its own part and the parts that touch it, never a part that does not touch its own.** Its support is cut to that
+  region and faded inside the region's edge. David on 2026-11-24: "not a chin that moves the neck with no connected vertex whatsoever, or
+  chin and back of jaw. But back of jaw/jaw or jaw/chin or jaw/throat or whatever is fine." Reason: sliders kept inside one part need far more
+  of them for the same fit (the jaw's targets needed at least 42 against 16 that move everything), and named handles inside one part stalled.
+  A fade at a part's border that runs through a feature (the chin's bottom corners) is widened or moved, not kept at 10 mm.
 - **Holes and openings stay out of the supports of sliders that would close them.** A slider that moves the skin around a hole fades to
   zero near it, as the nose's wing sliders do within 8 mm of the nostrils. Other sliders move the hole as a whole.
 
@@ -446,14 +462,23 @@ names a missing slider before anything is built.
 1. **Coverage check.** This step was not run on the nose, and it stays in the plan. For each part, list KOTOR's descriptors (bend positions and sharpness, proportions) across the 57 heads. Every
    descriptor that varies must have a slider-map row.
 2. **Start small**: a few named local sliders per part, or the curve's points.
-3. **Early play.** David moves the first six to ten sliders and says in one line each what they do and what else they do. Reason: his
+3. **Early play.** Before David plays, every slider passes the ends check of section 10, item 6. David moves the first six to ten sliders and says in one line each what they do and what else they do. Reason: his
    reviews of nose round 1 (2026-11-19 at 22:10) and of the eyes (2026-11-20) caught unusable sliders before more were built on them.
 4. **Fit** the local sliders to the targets. Each slider is a handle, and a head's value is its handle's movement on that head's target.
    At each vertex, the fields are fitted by ridge regression on the values of the handles whose support covers it, with a penalty that
    grows towards the edge of each support. A few rounds then refine the values on the whole feature, pulled towards the handle movements.
-   This is the nose's `design_local.py`.
+   This is the nose's `design_local.py`, and the jaw's `jaw_v4/jaw_local.py`.
+   **The shift that every head shares is a fixed base movement, never a slider.** The targets' mean over the heads is taken out before the
+   fit and applied to every head at full strength. Viewer 2 marks it `"fixed"`, always applies it and does not list it. Sliders at 0 then give
+   KOTOR's average for the feature. David on 2026-11-24: "jaw base doesn't make sense as a slider. even as discrete value it would suck".
 5. **Read the leftover** with the readings, per part: which bends are missing, misplaced or mis-sharpened, and on which heads. A leftover
-   that repeats on many heads names the next slider. Vertex patterns may draw a first guess of its field, never decide what it is. A
+   that repeats on many heads names the next slider. Vertex patterns may draw a first guess of its field, never decide what it is.
+   When named handles stall (each new one buys under a tenth of a millimetre), a part's sliders may be taken from the data: the leftover's main
+   modes over the heads, rotated so that each moves one patch (`jaw_v4/underside_modes.py`). A mode is kept only when it is compact, with at
+   least 70% of its movement within 25 mm of its peak, and it is named from a colour picture of its movement on the head (outward and inward).
+   A mode that is a patchwork of spots moving out and in is dropped, and a named handle placed on what it carried takes its place. Reason:
+   the jaw's rotated underside modes were the first underside sliders David found usable, and the three patchy ones were the three he could not
+   understand. A
    feature whose place moves, such as the wing's corner at 30% to 50% of the way out, gets a hand-built control that moves it.
 6. **Count what it buys**: heads moved from broken to a bit off, and from a bit off to fine, and the identity test's ranks.
 7. **Repeat** until the parts pass or the budget is spent. Then the next leftovers go to David as pictures.
@@ -464,6 +489,8 @@ names a missing slider before anything is built.
   corner any KOTOR head has at that place, not against the base head, where every corner would read as a kink.
 - Ranges come from unbounded solves with structure terms and a cost on large settings, plus a margin, checked against the headgear volume
   (decision 9). A head that runs far past the others shows a missing slider or a construction limit.
+- **A range always reaches every head's own value.** A range is never cut to keep a slider away from a fault at its end. The fault is fixed
+  in the slider's shape. David on 2026-11-24: "I don't like you just remove value ranges rather than fixing the vertex issues."
 
 ## 10. Testing sliders
 
@@ -475,7 +502,13 @@ Each slider passes these, on the base head, the starting heads and the presets:
 4. **No cancelling.** The cancelling ratio stays under the mark set on nose round 2's presets, which David found good.
 5. **Locality**, on the built head and on generated parts.
 6. **Ends and pair corners**, read with the fault readings on every head, from the starting heads too, with the eyes open and closed near
-   the eyes. Pairs are those whose movements meet on the built head, not only those whose supports overlap by design. Feature sliders are
+   the eyes. Ends are read first from the neutral head (every slider at 0, the base applied), as a player starts, over the full range, and
+   then from the heads' own values, with the crease, the bump and the peak of `jaw_v4/extremes_check.py` and `pair_check.py`. Reading them only
+   from a head that already sits at one end of a slider makes faults that no player meets. Reason: on the jaw these were first read after David
+   asked, and his play found a V, a bulge and a peak that the other tests had passed. A fault at an end is fixed in the slider's shape: its sharp
+   spots are smoothed (`FIELD_FIX`), or its support is widened when it moves a block of skin (`RADIUS`), and the heads' values are solved
+   again. A fault that comes from a combination of sliders and no single shape, such as a corner pushed past the face in front of it, may need a
+   step after the build, such as the chin's rounding (`jaw_v4/peak_round.py`), or David may accept it at that extreme. Pairs are those whose movements meet on the built head, not only those whose supports overlap by design. Feature sliders are
    read at their effective local settings. Only the worst corners are drawn, with pmhc04 and Bastila.
 7. **Along the travel.** A reading at the middle of each range, on the starting heads. Reason: David drags through the middle, and
    decision 43 asks that heads "stay smooth" while he edits.
@@ -537,6 +570,11 @@ A feature is done when all of these hold:
   decision 48.
 - **David's verdict** in viewer 2, next to KOTOR.
 
+The millimetre bars are read together with the ends check and David's play, never alone. A set that gives up some fit so that its sliders are
+clear and safe at their ends may pass, when David accepts the trade. Reason: the jaw's distance to its targets went from 0.44 mm (the old
+sliders, which David found each controlled several things at once) to 0.58 mm, while its sliders became readable and its ends stopped creasing.
+David on 2026-11-24: "we can always chase more mm later".
+
 ### 12.2 Fixed
 
 A fault David reported is fixed when the reading of that exact part says fine on every head where the mesh ceiling is fine, and David agrees
@@ -545,7 +583,10 @@ from the view he used. Asked of David: amend the memory note "measure-before-fix
 ### 12.3 How results are shown
 
 - Pictures before numbers. Every report has an overlay per part. Viewer 2, "In game" light, hair off, our heads next to KOTOR's.
-- The agent looks at all 57 heads before anything is sent. A broken head that no reading flags stops the report (section 4).
+- The agent looks at all 57 heads before anything is sent. A broken head that no reading flags stops the report (section 4). This is done at
+  the end of every round of fixes, on the heads' own builds, and not only on the six heads of the bar. The roughness reading of section 5.1
+  sorts the heads to look at first. Reason: on the jaw a round that fixed the sliders' ends put lumps along the seam on pmha02's own build, and
+  it was seen only at the very end.
 - Close-ups are at least 800 pixels across the feature, from the camera distance David used, including three quarters from above for the
   root.
 - David gets the broken heads first, then the ten worst by the readings, then the heads he named.

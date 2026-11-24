@@ -230,6 +230,13 @@ stands. The feature starts at link 1, because its old measures read only outline
 readings. Every feature in version 4 is redone from scratch, from a fresh free fit to a new slider map. The legacy sliders and today's
 heads are only a baseline. Done means section 12.1 of the version 4 proposal.
 
+Where it stands on 2026-11-24 at night: `?jaw=v4zh` in viewer 2 has 37 named sliders and a fixed base, with none of the old sliders. David
+found the sliders mostly fine and closed the day there. It meets the distance bar on four of six parts, and the note's last "Handoff" lists
+what is open (lumps along the seam on pmha02, the back of the jaw and the neck against the bar, roughness). The version 4 proposal was amended
+in place with what the jaw showed (the ends check from the neutral head, the fixed base, overlap between touching parts, compact data modes,
+proving a measure on a picture before fixing by it, all heads after every round, and fit traded for usable sliders). Every next feature
+follows the amended proposal.
+
 The jaw's first readings found that KOTOR's jaw is two flat planes meeting at a sharp edge, where ours rolls round in one wide curve:
 KOTOR's edge turns a median of 33.5 degrees across the jaw line and ours 20.9, less on 48 of 57 heads. KOTOR's low-poly heads are built
 from flat planes meeting at edges, and our smooth mesh rounds them off. So every feature's readings should check for the same gap, for
