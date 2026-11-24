@@ -20,6 +20,12 @@ def column_x(key, inner, outer, xm):
     return (inner + xm) / 2 if f is None else inner + f * (outer - inner)
 
 
+# David's calls of 2026-11-24 on link 2's doubtful heads: the parts of each head left out of the readings. Hair or a hair piece lies in
+# the skin mesh over mod_hp_pfha01's and mod_kenobi's brows and foreheads, and over the top of pfha06's, pmha06's and mod_kyle_katarn's
+# foreheads. mod_tcs_bastila's eyes carry lash cards built into the skin.
+LEFT_OUT = {"mod_hp_pfha01": {"brow", "forehead"}, "mod_kenobi": {"brow", "forehead"}, "mod_tcs_bastila": {"eyes"},
+            "pfha06": {"forehead"}, "pmha06": {"forehead"}, "mod_kyle_katarn": {"forehead"}}
+
 KE = json.load(open(os.path.expanduser("~/.claude/tools/likeness-fit-data/sliders/eyes/kotor_eyes.json")))
 
 

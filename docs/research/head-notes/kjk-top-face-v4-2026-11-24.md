@@ -332,7 +332,9 @@ All 57 heads were looked at in the four views. 41 heads are clean over the whole
 mod_keanu (53 open edges), mod_layne (10), pfha05 (10) and pfha06 (7) have open edges in the region, and their clay pictures show no hole or
 flap. They are kept.
 
+David accepted every proposal of this table on 2026-11-24. The parts left out are in `LEFT_OUT` in `top_v4/lm.py`.
+
 ## Where the chain stands
 
-2026-11-24 at night: links 1 and 2 are done but for David's answer on the table of link 2. Next is link 3, the fault readings and the
+2026-11-24 at night: links 1 and 2 are done. Next is link 3, the fault readings and the
 broken list, which starts from David's earlier words listed under "Link 3" above.
