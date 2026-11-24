@@ -100,23 +100,26 @@ def split(h, S):
     width = min(abs(J["jaw_ridge_left"][0][0] - xm), abs(J["jaw_ridge_right"][0][0] - xm))
     part[face & (side < width) & (v[:, 1] < top) & (v[:, 2] > cb[2] - 25)] = 1
     for s in ("left", "right"):
-        # the bands are read from the jaw line smoothed over 6 mm. The back of the jaw is the band behind a vertical plane 30 mm in front
-        # of the ear's lowest point, about the width of the jaw's back. It leaves out the ear (the skin above the ear lobe's lowest point and
-        # less than 8 mm in front of it) and stops 5 mm above the ear's lowest point, where the jaw line ends. The split does not use the jaw's corner, which is too weak a landmark on many heads.
+        # the bands are read from the jaw line smoothed over 6 mm. A band takes face-side skin within 25 mm of the line: seen from the
+        # side, in front of and above the nearest point of the line, so skin below the ear behind the jaw's back edge stays neck. Skin less than half as far from the seam as from
+        # the jaw line is neck too. It
+        # leaves out the ear (the skin above the ear lobe's lowest point and less than 8 mm in front of it) and stops 5 mm above the
+        # ear's lowest point, where the jaw line ends.
         R = smooth_line(np.array(J[f"jaw_ridge_{s}"])[:, :3])
         ear = J[f"ear_bottom_{s}"]
         sd = 1 if s == "left" else -1
-        d_line = cKDTree(R).query(v)[0]
-        ear_skin = (v[:, 1] > ear[1] - 3) & (v[:, 2] < ear[2] + 8)
-        # only skin on the face side of the jaw line counts: seen from the side, in front of and above the nearest point of the line.
-        # Skin below the ear, behind the jaw's back edge, is neck.
-        _, ni = cKDTree(R).query(v)
+        d_line, ni = cKDTree(R).query(v)
         tan = R[np.minimum(ni + 2, len(R) - 1)] - R[np.maximum(ni - 2, 0)]
-        inward = np.c_[np.zeros(len(v)), -tan[:, 2], tan[:, 1]]  # the side view's normal toward the face: up on the lower edge, forward on the back edge
+        inward = np.c_[np.zeros(len(v)), -tan[:, 2], tan[:, 1]]
         front_side = np.einsum("ij,ij->i", v - R[ni], inward) > 0
-        on = face & ((v[:, 0] - xm) * sd > 0) & (part == 0) & (d_line < 25) & ~ear_skin & (v[:, 1] < ear[1] + 5) & front_side
-        part[on & (v[:, 2] >= ear[2] + 30)] = 2
-        part[on & (v[:, 2] < ear[2] + 30)] = 3
+        ear_skin = (v[:, 1] > ear[1] - 3) & (v[:, 2] < ear[2] + 8)
+        on = ~between & ((v[:, 0] - xm) * sd > 0) & ((part == 0) | (part == 6)) & (d_line < 25) & ~ear_skin & (v[:, 1] < ear[1] + 5) & front_side & (d_seam > 0.5 * d_jaw)
+        # the back of the jaw is the band beside the last 30% of the jaw line's length, from the chin to the ear. Jaw to cheek is the
+        # band beside the rest. No turn of KOTOR's jaw lines marks this border reliably, so it is a fixed share.
+        cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(R, axis=0), axis=1))]
+        k = int(np.searchsorted(cum, 0.7 * cum[-1]))
+        part[on & (ni < k)] = 2
+        part[on & (ni >= k)] = 3
     # each vertex takes the part most of its neighbours have, twice, so single vertices do not make teeth along the borders
     e_all = np.r_[t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]
     nb = [set() for _ in v]
