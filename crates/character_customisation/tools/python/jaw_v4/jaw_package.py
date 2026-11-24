@@ -21,9 +21,9 @@ for k in range(KN):
     move = (WORLD(sign * d["M"][k][:N0]) - o)[GROUP]
     keep = np.where(np.abs(move).max(1) > 1e-9)[0]
     vals = sign * d["values"][:, k]
-    # a movement every head has at the same value (the base) still gets a range to show it from 0
+    # the base, which every head has at 1, is written as a fixed movement that viewer 2 always applies and does not list
     sliders.append({"name": name, "kind": "after", "zone": "jaw", "unit": "1 mm", "low": float(min(vals.min(), 0)), "high": float(vals.max()),
-                    "vertices": keep.tolist(), "moves": [float(x) for x in move[keep].ravel()], "hint": hint, "measure": "", "keys": [],
+                    "vertices": keep.tolist(), "moves": [float(x) for x in move[keep].ravel()], "hint": hint, "measure": "", "keys": [], **({"fixed": True} if name == "Jaw base" else {}),
                     "group": grp})
     cols.append(vals)
 json.dump({"vertex_count": len(GROUP), "sliders": sliders, "fields": []}, open(sys.argv[3], "w"))

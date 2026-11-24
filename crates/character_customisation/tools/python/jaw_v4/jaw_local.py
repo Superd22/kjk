@@ -184,5 +184,5 @@ hints = [HINTS.get(n, "") for n in names[:K]] + [names_all[f"{i},{a}"][3] for (i
 signs[K:] = [names_all[f"{i},{a}"][1] for (i, a), k in zip(oh, range(len(Mo))) if k in keep]
 if os.environ.get("CENTRE"):
     Mall = np.concatenate([BASE[None], Mall]); values = np.c_[np.ones(H), values]; names = ["Jaw base"] + names
-    signs = np.r_[1, signs]; groups = ["jaw"] + groups; hints = ["The movement every head shares, fixed at 1."] + hints
+    signs = np.r_[1, signs]; groups = ["jaw"] + groups; hints = ["The movement every head shares. It is not a slider."] + hints
 np.savez(OUT, M=Mall, values=values, names=np.array(names), signs=signs, groups=np.array(groups), hints=np.array(hints), evalv=evalv, free=free, ref=ref, rest=rest, live=z["live"], fit=z["fit"], Ts=Ts_all, heads=np.array(heads), handle_values=V)
