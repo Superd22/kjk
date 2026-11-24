@@ -540,8 +540,11 @@ which our lowest climb falls below KOTOR's on the same column. Ranked by it, the
 mod_tcs_bastila (-40, whose eyes are left out), pfhc02 (-32), Jedi Malek (-32), pmha01 (-29), pmha06, pmhc03, pfha05 and mod_jaesa. Of
 link 3's broken list, pmha01 ranks 6th, pfha05 9th, old_a_m 16th and pmha05 25th. Their fault was bumps, which may be a different one.
 
-The sheet `top_face_v4_inputs/link4/fold_sheet.jpg` shows the 14 highest heads and the 2 lowest, KOTOR's then ours, from three quarters
-and in profile. It goes to David.
+David found that sheet hard to read and did not know what to look at. It was replaced by a page with one question per card,
+https://claude.ai/artifact/LkTiBgAZEmbz22Zpfdy9K2 (`top_v4/fold_page.py`). Each card shows KOTOR's head and ours from three quarters and in
+profile, and a side cut through the brow on the slice where the reading finds the largest fold, with the lowest point circled. It asks
+"Does our brow fold?" on 12 heads in a shuffled order: the reading's 8 highest (mod_tcs_bastila left out) and 4 of its lowest (pmhc04,
+n_dodonnah, Bastila and Carth). The key is `top_face_v4_inputs/link4/fold_key.json`.
 
 ## Where the chain stands
 
