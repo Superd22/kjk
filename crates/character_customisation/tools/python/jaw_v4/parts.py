@@ -77,6 +77,14 @@ def split(h, S):
     between = lab == lab[under_seed]
     under = between & (nrm[:, 1] < -0.35)
     side = np.abs(v[:, 0] - xm)
+    # seen from the side, under the jaw lies below the jaw's lower edge. Skin whose nearest stretch of the jaw line rises steeper than
+    # 45 degrees lies behind the jaw's back edge, on the side of the neck, so it is neck.
+    for s, sd in (("left", 1), ("right", -1)):
+        R = smooth_line(np.array(J[f"jaw_ridge_{s}"])[:, :3])
+        sel = under & ((v[:, 0] - xm) * sd > 0)
+        ni = cKDTree(R[:, 1:]).query(v[sel][:, 1:])[1]
+        tan = R[np.minimum(ni + 8, len(R) - 1)] - R[np.maximum(ni - 8, 0)]
+        under[np.flatnonzero(sel)[np.abs(tan[:, 1]) > np.abs(tan[:, 2])]] = False
     part[under & (side < 15)] = 4
     part[under & (side >= 15)] = 5
     # outside the region under the jaw, a vertex is on the face if it lies nearer the jaw line than the seam, walking over the skin,
@@ -130,17 +138,18 @@ def split(h, S):
         for i in range(len(v)):
             if nb[i]: new[i] = np.bincount([part[j] for j in nb[i]] + [part[i]], minlength=len(PARTS)).argmax()
         part = new
-    # on each side, a band keeps only its largest connected piece. Stray pieces go back to the rest of the face.
+    # on each side, a band and under the jaw keep only their largest connected piece. A band's stray pieces go back to the rest of the
+    # face, and stray pieces of under the jaw go to the neck.
     from scipy.sparse.csgraph import connected_components
     from scipy.sparse import coo_matrix
-    for k in (2, 3):
+    for k in (2, 3, 5):
         for sd in (1, -1):
             sel = (part == k) & ((v[:, 0] - xm) * sd > 0)
             ee = e_all[sel[e_all].all(1)]
             _, lab2 = connected_components(coo_matrix((np.ones(len(ee)), (ee[:, 0], ee[:, 1])), shape=(len(v), len(v))), directed=False)
             if sel.any():
                 big = np.bincount(lab2[sel]).argmax()
-                part[sel & (lab2 != big)] = 0
+                part[sel & (lab2 != big)] = 6 if k == 5 else 0
     return v, t, part
 
 
