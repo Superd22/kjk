@@ -364,6 +364,30 @@ plainly wrong. "Left" and "right" are as seen on the picture. The broken list fo
 The other 17 heads have no mark. That is not a pass, only the absence of a plain fault. Link 3's fault readings must flag the three broken
 heads, at the place David names, before any other page. The two harsh brows are a likeness fault of the brow's edge and go to link 4.
 
+### Link 3, the first fault reading: local shading (`top_v4/local.py`)
+
+All 57 heads were shot again with normal and position pictures (`shots57`, about 70 seconds on 6 workers). The reading takes each normal
+picture minus its own blur, ours against KOTOR's, per part (brow, between the brows, forehead, around the eye) and per side of the picture,
+from the front, three quarters and above. The forehead band reads empty, because the pictures are framed on the eyes. It needs its own
+framing.
+
+Round 1, two-sided as at the nose's root (|ours minus KOTOR's|). It fails. The three broken heads rank between 5th and 53rd. The top is held
+by heads where KOTOR has relief that ours lacks: hair cards built into KOTOR's skin (pfhc02, Carth, Bastila) and its sharp facets.
+
+Round 2, one-sided (only where our local relief is stronger than KOTOR's). The best setting is the 90th percentile over the brows, from
+above, with a 1.5 mm blur. It ranks pmha05 7th, old_a_m 14th and pmha01 16th of 57. The heads above them, pmha02, pfha05, n_daraalah,
+n_mastkavarh, Terena Adare and comm_a_m, show the same lumpy, wrinkled brow skin on ours in the pictures, where KOTOR's is smooth. So the
+fault may be on many more heads than the page showed, and it most likely comes from the legacy brow and eye sliders.
+
+The reading is not proven. Its scores are small (a 90th percentile of about 0.3 degrees), so its spread between heads may not stand above
+its wobble, which is not measured yet. The ranked heads are drawn in `top_face_v4_inputs/link3/brow_bumps_1.png` and `brow_bumps_2.png`, and
+listed in `brow_bumps_rank.json`.
+
+The next candidate is a reading on the meshes rather than the pictures: our live head dumped from viewer 2 (`jaw_v4/dumpmesh.mjs`) and
+KOTOR's smoothed skin (`k2all`), with the bend between neighbouring triangles compared over the brow band, as the jaw's roughness reading
+does.
+
 ## Where the chain stands
 
-2026-11-24 at night: links 1 and 2 are done. Link 3 has its broken list and is building the fault readings.
+2026-11-24 at night: links 1 and 2 are done. Link 3 has David's first broken list (pmha01, pmha05, old_a_m), and a picture reading that
+ranks them 7th to 16th, after two rounds. It waits on David's look at the top 20 of that reading.

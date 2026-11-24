@@ -7,7 +7,7 @@ d = float(sys.argv[3]) if len(sys.argv) > 3 else 0.27
 views = [("front", 0, 0, (0, 0.08, 0.0)), ("three", 35, 0, (0, 0.08, -0.01)), ("profile", 90, 0, (0, 0.08, -0.03)),
          ("above", 0, 40, (0, 0.08, -0.01))]
 jobs = [{"url": f"http://127.0.0.1:8765/viewer2/index.html?head={h}&hair=none&eyes=shape", "tag": h, "kotor": True, "parts": False,
-         "kinds": [["light", False], ["clay", '"clay"']],
+         "kinds": [["light", False], ["clay", '"clay"'], ["normal", True], ["pos", '"pos"']],
          "views": [{"name": n, "js": f"headViewer2.offsetCloseUp({d}, {y}, {p}, {o[0]}, {o[1]}, {o[2]})"} for n, y, p, o in views],
          "skipIfExists": f"{h}.json"} for h in heads]
 json.dump(jobs, open(sys.argv[1], "w"))
