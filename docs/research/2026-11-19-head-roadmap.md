@@ -230,7 +230,7 @@ stands. The feature starts at link 1, because its old measures read only outline
 readings. Every feature in version 4 is redone from scratch, from a fresh free fit to a new slider map. The legacy sliders and today's
 heads are only a baseline. Done means section 12.1 of the version 4 proposal.
 
-Where it stands on 2026-11-24 at night: `?jaw=v4zh` in viewer 2 has 37 named sliders and a fixed base, with none of the old sliders. David
+Where it stands on 2026-11-24 at night: `?jaw=v4zi` in viewer 2 has 37 named sliders and a fixed base, with the chin's rounding and the seam's smoothing, with none of the old sliders. David
 found the sliders mostly fine and closed the day there. It meets the distance bar on four of six parts, and the note's last "Handoff" lists
 what is open (lumps along the seam on pmha02, the back of the jaw and the neck against the bar, roughness). The version 4 proposal was amended
 in place with what the jaw showed (the ends check from the neutral head, the fixed base, overlap between touching parts, compact data modes,
