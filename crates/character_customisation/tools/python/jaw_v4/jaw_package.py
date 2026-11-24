@@ -21,7 +21,8 @@ for k in range(KN):
     move = (WORLD(sign * d["M"][k][:N0]) - o)[GROUP]
     keep = np.where(np.abs(move).max(1) > 1e-9)[0]
     vals = sign * d["values"][:, k]
-    sliders.append({"name": name, "kind": "after", "zone": "jaw", "unit": "1 mm", "low": float(vals.min()), "high": float(vals.max()),
+    # a movement every head has at the same value (the base) still gets a range to show it from 0
+    sliders.append({"name": name, "kind": "after", "zone": "jaw", "unit": "1 mm", "low": float(min(vals.min(), 0)), "high": float(vals.max()),
                     "vertices": keep.tolist(), "moves": [float(x) for x in move[keep].ravel()], "hint": hint, "measure": "", "keys": [],
                     "group": grp})
     cols.append(vals)

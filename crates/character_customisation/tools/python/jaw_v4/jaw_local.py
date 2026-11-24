@@ -13,6 +13,11 @@ from jaw_design_frame import N0, N, TRIS, HIDDEN, PARENTS
 
 S, DESIGN, OUT, OLD = sys.argv[1:5]
 z = np.load(DESIGN); Ts, rest, ref, heads, evalv, free = z["Ts"], z["rest"], z["ref"], list(z["heads"]), z["evalv"], z["free"]
+# CENTRE=1 moves the targets' mean over the heads into a base movement that every head has, saved as the first slider "Jaw base" at 1 on every head,
+# so the sliders only carry what differs between heads
+Ts_all = Ts
+BASE = Ts.mean(0) if os.environ.get("CENTRE") else np.zeros_like(Ts[0])
+Ts = Ts - BASE
 H = len(heads)
 o = np.load(OLD); assert list(o["heads"]) == heads
 J = json.load(open(f"{S}/ours_s/lm.json"))
@@ -58,19 +63,33 @@ V = np.array([[np.mean([Ts[h, v] @ d for v, d in zip(hv[k], hd[k])]) - (np.mean(
 print("handle values over the heads (mm, mean and spread):", ", ".join(f"{HANDLES[k][0]} {V[:, k].mean():+.1f}/{V[:, k].std():.1f}" for k in range(K)))
 # supports: distance from the nearest handle point
 dist = np.stack([np.min([np.linalg.norm(ref - ref[v], axis=1) for v in hv[k]], 0) for k in range(K)])    # K x N
+# rr[k, v] is where a vertex lies in handle k's support: 0 at its heart, 1 and more outside it. The field is faded by (1 - rr^2)^2.
+rr = dist / np.array([h[3] for h in HANDLES])[:, None]
+# SUPPORT_PARTS=<coverage_targets.json> also limits each handle to its own part and the parts that touch it (the chin with jaw to cheek and under the
+# chin, never with the neck or the back of the jaw), and to the fit's free vertices, faded over FADE mm (10) inside that region's edge
+TOUCH = {1: {2, 4}, 2: {1, 3, 5}, 3: {2, 5, 6}, 4: {1, 5, 6}, 5: {2, 3, 4, 6}, 6: {3, 4, 5}}
+if os.environ.get("SUPPORT_PARTS"):
+    lab = np.array(json.load(open(os.environ["SUPPORT_PARTS"]))["label"])
+    # a vertex with no part takes the part of its nearest labelled vertex
+    lt = cKDTree(ref[lab >= 1]); lab = np.where(lab >= 1, lab, lab[lab >= 1][lt.query(ref)[1]])
+    fw = float(os.environ.get("FADE", 10))
+    for k in range(K):
+        own = int(np.bincount(lab[hv[k]]).argmax()); region = np.isin(lab, list({own} | TOUCH[own])) & free
+        inside = np.minimum(cKDTree(ref[~region]).query(ref)[0] / fw, 1) * region
+        w = (1 - np.minimum(rr[k], 1) ** 2) ** 2 * (3 * inside ** 2 - 2 * inside ** 3)
+        rr[k] = np.where(w > 1e-6, np.sqrt(np.clip(1 - np.sqrt(w), 0, 1)), 1.0)
 M = np.zeros((K, N, 3))
 zone = np.zeros(N, bool)
 for v in range(N):
-    cov = [k for k in range(K) if dist[k, v] < HANDLES[k][3]]
+    cov = [k for k in range(K) if rr[k, v] < 1]
     if not cov or HIDDEN[v]: continue
     zone[v] = True
     X = V[:, cov]; Y = Ts[:, v, :]
     lam0 = float(os.environ.get('RIDGE', 0.02)) * np.trace(X.T @ X) / len(cov)
-    pen = np.diag([lam0 * (1 + 4 * (dist[k, v] / HANDLES[k][3]) ** 2) for k in cov])
+    pen = np.diag([lam0 * (1 + 4 * rr[k, v] ** 2) for k in cov])
     m = np.linalg.solve(X.T @ X + pen, X.T @ Y)
     for j, k in enumerate(cov):
-        r = dist[k, v] / HANDLES[k][3]
-        M[k, v] = m[j] * (1 - r * r) ** 2
+        M[k, v] = m[j] * (1 - rr[k, v] ** 2) ** 2
 # FIELD_SMOOTH=<rounds>: each field is smoothed over the mesh (Taubin's method), inside its own support and faded to zero at its edge, so that neighbouring
 # vertices do not take unrelated values from fits on 57 heads
 if os.environ.get("FIELD_SMOOTH"):
@@ -79,10 +98,14 @@ if os.environ.get("FIELD_SMOOTH"):
     Am = coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(N, N)).tocsr(); Am.data[:] = 1
     Wm = diags(1 / np.maximum(Am.sum(1).A1, 1)) @ Am
     for k in range(K):
-        sup = (dist[k] < HANDLES[k][3])[:, None]
+        sup = (rr[k] < 1)[:, None]
         for _ in range(int(os.environ["FIELD_SMOOTH"])):
             sm = M[k] + 0.5 * (Wm @ M[k] - M[k]); sm = sm - 0.53 * (Wm @ sm - sm)
             M[k] = np.where(sup, sm, 0)
+# SPLIT_EXTRAS=0 keeps every new vertex of the chin's split at its parents' midpoint in every field. Their own movement folded the split's 4 mm triangles under
+# the chin by 40 to 60 degrees on pmha02, sith_app, comm_a_m and pmha04 when many wide fields add up (2026-11-24)
+if os.environ.get("SPLIT_EXTRAS") == "0" and PARENTS is not None:
+    M[:, N0:] = M[:, PARENTS].mean(2)
 # mirror: average each vertex's field with its mirror's
 FLIP = np.array([-1.0, 1, 1]); mt = cKDTree(ref); mir = mt.query(ref * FLIP)[1]
 M = 0.5 * (M + M[:, mir] * FLIP)
@@ -117,7 +140,10 @@ def flipped(v, r):
     return ((n0 * n1).sum(1) <= 0) & vis
 
 
-flip_list = lambda v, r, h: np.where(flipped(v, r) & ~flipped(r + Ts[h], r))[0]
+# a triangle that the base movement alone turns is not the values' doing, so the guard leaves it and it is reported
+flip_list = lambda v, r, h: np.where(flipped(v, r) & ~flipped(r + BASE + Ts[h], r) & ~flipped(r + BASE, r))[0]
+base_turned = {heads[h]: int((flipped(rest[h] + BASE, rest[h]) & ~flipped(rest[h] + BASE + Ts[h], rest[h])).sum()) for h in range(H)} if os.environ.get("CENTRE") else {}
+print("triangles the base alone turns:", {h: n for h, n in base_turned.items() if n} or "none")
 Aall = Mall.reshape(Kt, -1).T
 values, pulls = [], []
 for h in range(H):
@@ -130,7 +156,7 @@ for h in range(H):
                 rows.append(np.sqrt(w) * Aall[3 * i:3 * i + 3]); tgt.append(np.sqrt(w) * Ts[h][i])
             Aw, Ew = np.vstack(rows), np.concatenate(tgt)
             v = np.linalg.solve(Aw.T @ Aw + (pull + 1e-9) * np.eye(Kt), Aw.T @ Ew)
-            bad = flip_list(rest[h] + np.tensordot(v, Mall, 1), rest[h], h)
+            bad = flip_list(rest[h] + BASE + np.tensordot(v, Mall, 1), rest[h], h)
             if len(bad) == 0: done = True; break
             for t in bad:
                 for i in TRIS[t]: wts[i] = wts.get(i, 0) + 200
@@ -156,4 +182,7 @@ GROUPS = json.load(open(os.environ["EXTRA_GROUPS"])) if os.environ.get("EXTRA_GR
 signs = np.ones(Kt); groups = [GROUPS.get(n, "chin") for n in names[:K]] + [names_all[f"{i},{a}"][2] for (i, a), k in zip(oh, range(len(Mo))) if k in keep]
 hints = [HINTS.get(n, "") for n in names[:K]] + [names_all[f"{i},{a}"][3] for (i, a), k in zip(oh, range(len(Mo))) if k in keep]
 signs[K:] = [names_all[f"{i},{a}"][1] for (i, a), k in zip(oh, range(len(Mo))) if k in keep]
-np.savez(OUT, M=Mall, values=values, names=np.array(names), signs=signs, groups=np.array(groups), hints=np.array(hints), evalv=evalv, free=free, ref=ref, rest=rest, live=z["live"], fit=z["fit"], Ts=Ts, heads=np.array(heads), handle_values=V)
+if os.environ.get("CENTRE"):
+    Mall = np.concatenate([BASE[None], Mall]); values = np.c_[np.ones(H), values]; names = ["Jaw base"] + names
+    signs = np.r_[1, signs]; groups = ["jaw"] + groups; hints = ["The movement every head shares, fixed at 1."] + hints
+np.savez(OUT, M=Mall, values=values, names=np.array(names), signs=signs, groups=np.array(groups), hints=np.array(hints), evalv=evalv, free=free, ref=ref, rest=rest, live=z["live"], fit=z["fit"], Ts=Ts_all, heads=np.array(heads), handle_values=V)
