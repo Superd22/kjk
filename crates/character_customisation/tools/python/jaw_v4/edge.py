@@ -25,6 +25,35 @@ def cut(v, t, p, tangent):
     return L, s
 
 
+def turns(v, t, p, tan):
+    """The cut across a line at `p`, whose direction is `tan`: (turn, sharp) in degrees, NaN where the cut cannot be read."""
+    c = cut(v, t, p, tan)
+    if c is None: return (np.nan, np.nan)
+    L, s = c
+    o = np.argsort(s); L, s = L[o], s[o]
+    m = (s > -20) & (s < 20)
+    L, s = L[m], s[m]
+    if len(s) < 6: return (np.nan, np.nan)
+    d = np.diff(L, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-12
+    sm = 0.5 * (s[1:] + s[:-1])
+    up = d[(sm > 8)].mean(0); dn = d[(sm < -8)].mean(0)
+    if not np.isfinite(up).all() or not np.isfinite(dn).all(): return (np.nan, np.nan)
+    turn = np.degrees(np.arccos(np.clip(up @ dn / np.linalg.norm(up) / np.linalg.norm(dn), -1, 1)))
+    # the turn between consecutive segments, measured in the cut's own plane, accumulated along the cut
+    u = tan / np.linalg.norm(tan)
+    a = np.cross(u, np.eye(3)[np.argmin(np.abs(u))]); a /= np.linalg.norm(a); b = np.cross(u, a)
+    q = np.c_[d @ a, d @ b]
+    step = np.degrees(np.arctan2(q[:-1, 0] * q[1:, 1] - q[:-1, 1] * q[1:, 0], (q[:-1] * q[1:]).sum(1)))
+    mid = s[1:-1]
+    sign = np.sign(step.sum()) or 1
+    acc = np.r_[0, np.cumsum(step * sign)]
+    pos = np.r_[mid[0] - 1e-6, mid]
+    best = 0.0
+    for x0 in np.arange(-10, 2.01, 0.5):
+        best = max(best, np.interp(x0 + 8, pos, acc) - np.interp(x0, pos, acc))
+    return (turn, best)
+
+
 def read(v, t, J, side, fractions=(0.3, 0.45, 0.6, 0.75), stretch="lower"):
     """The edge on the lower edge (`stretch` "lower", fractions of the chin-to-corner length) or on the back edge ("back", fractions of
     the corner-to-ear length)."""
@@ -35,30 +64,7 @@ def read(v, t, J, side, fractions=(0.3, 0.45, 0.6, 0.75), stretch="lower"):
     for f in fractions:
         i = int(np.searchsorted(cum, f * cum[k])) if stretch == "lower" else int(np.searchsorted(cum, cum[k] + f * (cum[-1] - cum[k])))
         tan = R[min(i + 4, len(R) - 1)] - R[max(i - 4, 0)]
-        c = cut(v, t, R[i], tan)
-        if c is None: out.append((np.nan, np.nan)); continue
-        L, s = c
-        o = np.argsort(s); L, s = L[o], s[o]
-        m = (s > -20) & (s < 20)
-        L, s = L[m], s[m]
-        if len(s) < 6: out.append((np.nan, np.nan)); continue
-        d = np.diff(L, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-12
-        sm = 0.5 * (s[1:] + s[:-1])
-        up = d[(sm > 8)].mean(0); dn = d[(sm < -8)].mean(0)
-        if not np.isfinite(up).all() or not np.isfinite(dn).all(): out.append((np.nan, np.nan)); continue
-        turn = np.degrees(np.arccos(np.clip(up @ dn / np.linalg.norm(up) / np.linalg.norm(dn), -1, 1)))
-        # the turn between consecutive segments, measured in the cut's own plane, accumulated along the cut
-        a = np.cross(tan / np.linalg.norm(tan), [1.0, 0, 0]); a /= np.linalg.norm(a); b = np.cross(tan / np.linalg.norm(tan), a)
-        q = np.c_[d @ a, d @ b]
-        step = np.degrees(np.arctan2(q[:-1, 0] * q[1:, 1] - q[:-1, 1] * q[1:, 0], (q[:-1] * q[1:]).sum(1)))
-        mid = s[1:-1]
-        sign = np.sign(step.sum()) or 1
-        acc = np.r_[0, np.cumsum(step * sign)]
-        pos = np.r_[mid[0] - 1e-6, mid]
-        best = 0.0
-        for x0 in np.arange(-10, 2.01, 0.5):
-            best = max(best, np.interp(x0 + 8, pos, acc) - np.interp(x0, pos, acc))
-        out.append((turn, best))
+        out.append(turns(v, t, R[i], tan))
     return np.array(out)
 
 

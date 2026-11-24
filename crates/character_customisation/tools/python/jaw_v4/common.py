@@ -38,6 +38,9 @@ OURS = os.environ.get("JAW_OURS")
 # With JAW_FIT set to "wrap" or "fit_smooth", the loader gives that old fit of our base mesh onto the KOTOR head instead: the wrap snaps
 # our mesh onto KOTOR's, and fit_smooth is the FLAME fit. They measure each reading's floor. KOTOR's mirror line is kept.
 FIT = os.environ.get("JAW_FIT")
+# With JAW_MESH set to a path with "{h}" in it, the loader gives that .obj in KOTOR's own coordinates (metres), such as a free fit
+# written by `jaw_ceiling`. KOTOR's mirror line is kept.
+MESH = os.environ.get("JAW_MESH")
 
 
 def fit(name):
@@ -87,6 +90,9 @@ def kreia_hang(v, t):
 def load(name, k0, k1):
     """KOTOR's skin, subdivided once, as (vertices, triangles), with Kreia's hanging hood removed. With JAW_OURS, our head instead."""
     if OURS: return ours(name, k0)[:2]
+    if MESH:
+        v, t = obj(MESH.format(h=name))
+        return frame(name, k0)(v), t
     if FIT:
         v, t = fit(name)
         return frame(name, k0)(v), t
