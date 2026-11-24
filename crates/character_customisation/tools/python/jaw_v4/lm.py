@@ -121,7 +121,7 @@ def jaw_corners(v, t, xm, z, side, top):
 def jaw_line(v, t, xm, z_front, z_back, side, top, y_start, step=2.0, jump=6.0):
     """The jaw line on one side, from the chin back to the jaw's corner. It stays below the height `top`. It starts on the first of the 5 slices from 4 mm
     behind the chin's bottom that has a corner within 20 mm of the chin bottom's height `y_start`, at the one that reaches furthest. On each slice after, 2 mm further back, it takes the corner nearest the point before, if that
-    corner lies within 6 mm of it, plus 2 mm for each slice skipped. Up to 3 slices in a row without such a corner are skipped. The line ends at the fourth, or, from 20 mm behind its start, where it
+    corner lies within 6 mm of it, plus 4 mm for each slice skipped. On Zherron the edge steps 5 mm outward between two slices, and 2 mm a slice stopped the trace there. Up to 3 slices in a row without such a corner are skipped. The line ends at the fourth, or, from 20 mm behind its start, where it
     drops more than 3 mm below the highest point it has reached, and its last point is the jaw's corner. Rows are (x, y, z, turn)."""
     pts, missed = [], 0
     for z in np.arange(z_front, z_back, -step):
@@ -133,7 +133,7 @@ def jaw_line(v, t, xm, z_front, z_back, side, top, y_start, step=2.0, jump=6.0):
             continue
         d = np.linalg.norm(c[:, :2] - pts[-1][:2], axis=1) if len(c) else np.array([np.inf])
         k = np.argmin(d)
-        if d[k] > jump + 2 * missed:
+        if d[k] > jump + 4 * missed:
             missed += 1
             if missed > 3: break
             continue
@@ -265,7 +265,8 @@ def head(h, k0, k1, k2):
         # the lower edge traced on the slices is kept as it is. The cheapest path only runs from its end up to the ear, so on a weak
         # edge it cannot cut across the cheek from the chin. It may not run more than 3 mm in front of the trace's end, because on the
         # old heads, Carth and others the convex lower edge led it forward again and up across the cheek.
-        keep &= vw[:, 2] < lines[s][-1, 2] + 3
+        # Nor may it drop more than 5 mm below the trace's end, which on comm_a_m let it run down into the neck before it climbed.
+        keep &= (vw[:, 2] < lines[s][-1, 2] + 3) & (vw[:, 1] > lines[s][-1, 1] - 5)
         R = ridge_path(vw, tw, conv, lines[s][-1, :3], ear - [0, 5, 0], keep)
         R = np.r_[lines[s][:, :3], R]
         p[f"jaw_ridge_{s}"] = R

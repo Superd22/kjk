@@ -37,6 +37,23 @@ def vertex_line(G, v, pts):
     return out
 
 
+def back_start(R, ear):
+    """The index of the smoothed jaw line R where the back of the jaw starts. Seen from the side, it is the first point from which the
+    line rises steeper than 45 degrees for 5 mm, its direction taken over 15 mm. On KOTOR's heads that point lies a median 23 mm in front
+    of the ear's lowest point. Where the lower edge fades before the corner, the line climbs diagonally across the cheek and the point
+    lies 40 to 65 mm in front, and on some heads it lies at the ear itself. So it is held between 18 and 35 mm in front of the ear's
+    lowest point. The constructed jaw corner and the line's knee were tried before, and both landed on the cheek on those heads."""
+    i = np.arange(len(R))
+    tan = R[np.minimum(i + 8, len(R) - 1)] - R[np.maximum(i - 8, 0)]
+    steep = np.abs(tan[:, 1]) > np.abs(tan[:, 2])
+    run = np.array([steep[j:j + 6].all() for j in i])
+    k = int(np.argmax(run)) if run.any() else len(R) - 1
+    ahead = R[:, 2] - ear[2]
+    if ahead[k] > 35: k = int(np.argmax(ahead <= 35))
+    if ahead[k] < 18: k = int(np.flatnonzero(ahead[:k + 1] >= 18)[-1]) if (ahead[:k + 1] >= 18).any() else k
+    return k
+
+
 def split(h, S):
     J = json.load(open(f"{S}/lm.json"))[h]
     v, t = load(h, f"{S}/k0", f"{S}/k2all")
@@ -85,6 +102,9 @@ def split(h, S):
         ni = cKDTree(R[:, 1:]).query(v[sel][:, 1:])[1]
         tan = R[np.minimum(ni + 8, len(R) - 1)] - R[np.maximum(ni - 8, 0)]
         under[np.flatnonzero(sel)[np.abs(tan[:, 1]) > np.abs(tan[:, 2])]] = False
+        # on a soft jaw corner the line turns slowly, so the test above lets under the jaw run on behind the corner. It also stops 5 mm
+        # behind the place where the back of the jaw starts.
+        under[sel & (v[:, 2] < R[back_start(R, J[f"ear_bottom_{s}"]), 2] - 5)] = False
     part[under & (side < 15)] = 4
     part[under & (side >= 15)] = 5
     # outside the region under the jaw, a vertex is on the face if it lies nearer the jaw line than the seam, walking over the skin,
@@ -123,17 +143,7 @@ def split(h, S):
         front_side = np.einsum("ij,ij->i", v - R[ni], inward) > 0
         ear_skin = (v[:, 1] > ear[1] - 3) & (v[:, 2] < ear[2] + 8)
         on = ~between & ((v[:, 0] - xm) * sd > 0) & ((part == 0) | (part == 6)) & (d_line < 25) & ~ear_skin & (v[:, 1] < ear[1] + 5) & front_side & (nrm[:, 2] > -0.5)
-        # the back of the jaw is the band beside the jaw line from its knee to the ear. Jaw to cheek is the band beside the rest. Seen
-        # from the side, the knee is the point of the line furthest below the straight chord from the line's chin end to its ear end.
-        # The constructed jaw corner is not used, because it lands on different places on a head's two sides. Where the knee lies less
-        # than 5 mm below the chord, the line wanders, and the border falls at 70% of the line's length from the chin.
-        q = R[:, 1:]
-        n = np.array([-(q[-1] - q[0])[1], (q[-1] - q[0])[0]]) / np.linalg.norm(q[-1] - q[0])
-        off = (q - q[0]) @ n
-        k = int(np.argmin(off))
-        if off[k] > -5:
-            cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(R, axis=0), axis=1))]
-            k = int(np.searchsorted(cum, 0.7 * cum[-1]))
+        k = back_start(R, ear)
         part[on & (ni < k)] = 2
         part[on & (ni >= k)] = 3
     # each vertex takes the part most of its neighbours have, twice, so single vertices do not make teeth along the borders
