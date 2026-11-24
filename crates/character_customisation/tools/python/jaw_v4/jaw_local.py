@@ -46,6 +46,11 @@ HANDLES = [
 # of those, which reads how sharp the edge is rather than where it is. The direction points out of a convex edge and into a concave one.
 if os.environ.get("RSCALE"): HANDLES = [(n, p, d, r * float(os.environ["RSCALE"])) for n, p, d, r in HANDLES]
 MINUS = [[] for _ in HANDLES]
+# RADIUS=<json of {name: radius}> sets those handles' support radius (mm) after every scaling, such as a wider Chin depth whose block-like movement
+# folded the chin's bottom corners at its far ends
+if os.environ.get("RADIUS"):
+    _rad = json.load(open(os.environ["RADIUS"]))
+    HANDLES = [(n, p, d, float(_rad.get(n, r))) for n, p, d, r in HANDLES]
 if os.environ.get("EXTRA_HANDLES"):
     for e in json.load(open(os.environ["EXTRA_HANDLES"])):
         HANDLES.append((e[0], [np.array(q, float) for q in e[1]], np.array(e[2], float) / np.linalg.norm(e[2]), float(e[3]) * float(os.environ.get("RSCALE_EXTRA", 1))))
@@ -54,6 +59,7 @@ if os.environ.get("EXTRA_HANDLES"):
 if os.environ.get("DROP_HANDLES"):
     _drop = set(os.environ["DROP_HANDLES"].split("|"))
     MINUS = [m for h, m in zip(HANDLES, MINUS) if h[0] not in _drop]; HANDLES = [h for h in HANDLES if h[0] not in _drop]
+if os.environ.get("RADIUS"): HANDLES = [(n, p, d, float(_rad.get(n, r))) for n, p, d, r in HANDLES]
 K = len(HANDLES)
 hv, hd, hm = [], [], []     # handle vertices per slider, their directions, the vertices on each side of an edge with their directions
 for (name, pts, d, R), mp in zip(HANDLES, MINUS):
@@ -148,6 +154,27 @@ if EF is not None:
     Mall = np.concatenate([M, EF["M"], Mo[keep]]); names = [h[0] for h in HANDLES] + list(EF["names"]) + [old_names[k] for k in keep]
     K += len(EF["M"]); HINTS_EF = dict(zip(EF["names"], EF["hints"])); GROUPS_EF = dict(zip(EF["names"], EF["groups"]))
 Kt = len(Mall)
+# FIELD_FIX=<ratio>:<rounds> smooths each finished field only where it is sharp: a vertex whose movement stands out of its visible neighbours' mean by more
+# than <ratio> of the field's peak, and the vertices around it, are moved toward that mean, round after round. A field is linear, so a small V or bump
+# in it at 1 unit became a large one at a slider's far end (David's look at v4zc: Underside sides forward at its top, Underside sides height at its
+# bottom). The heads' values are solved afterwards, so the fit is solved again around the smoothed fields.
+if os.environ.get("FIELD_FIX"):
+    from scipy.sparse import coo_matrix, diags
+    _r, _n = os.environ["FIELD_FIX"].split(":"); _r = float(_r); _n = int(_n)
+    _vt = TRIS[~HIDDEN[TRIS].any(1)]
+    _e = np.r_[_vt[:, [0, 1]], _vt[:, [1, 2]], _vt[:, [2, 0]]]; _e = np.r_[_e, _e[:, ::-1]]
+    _A = coo_matrix((np.ones(len(_e)), (_e[:, 0], _e[:, 1])), shape=(N, N)).tocsr(); _A.data[:] = 1
+    _deg = _A.sum(1).A1; _W = diags(1 / np.maximum(_deg, 1)) @ _A; _on = _deg > 0
+    for k in range(Kt):
+        pk = np.linalg.norm(Mall[k], axis=1).max()
+        if pk < 1e-9 or names[k] == "Jaw base": continue
+        # FIELD_FIX_ONLY=<names joined by "|"> limits the smoothing to those sliders
+        if os.environ.get("FIELD_FIX_ONLY") and names[k] not in os.environ["FIELD_FIX_ONLY"].split("|"): continue
+        for _ in range(_n):
+            avg = _W @ Mall[k]; out = np.linalg.norm(Mall[k] - avg, axis=1) / pk
+            w = np.clip(out / _r - 1, 0, 1); w = np.maximum(w, 0.5 * (_W @ w)) * _on
+            Mall[k] = Mall[k] + 0.5 * w[:, None] * (avg - Mall[k])
+        if PARENTS is not None and os.environ.get("SPLIT_EXTRAS") == "0": Mall[k, N0:] = Mall[k, PARENTS].mean(1)
 # FINAL_SMOOTH=<rounds> smooths every finished field over the visible mesh (Taubin's method), after the mirroring and the split's midpoints, which put
 # single-vertex spikes of a quarter to half a field's peak back in; at a slider's far end those creased the skin by 40 to 90 degrees (2026-11-24).
 # Each field stays zero where it was zero.
