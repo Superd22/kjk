@@ -348,6 +348,22 @@ https://claude.ai/artifact/MYbwysdrNYHqvFWNx73XNC, and its key and shots are in 
 Before the page went out, all 22 heads were looked at from the front, three quarters and above. No head showed a tear, a flap or a shard.
 The difference seen most is that our openings read rounder and more open than KOTOR's narrow ones (pmba01, n_jedimalek, sith_app).
 
+### David's answers on the first page, 2026-11-24
+
+David said he cannot say that a head fits from stills alone. He marked only the heads where he sees a fault in the skin, or one that is
+plainly wrong. "Left" and "right" are as seen on the picture. The broken list for the top of the face is:
+
+| Head | Card | Verdict | David's words |
+|---|---|---|---|
+| pmha01 | D | Broken | "left eye has a kink right above it and right eye has a big bulge" |
+| pmha05 | J | Broken | "eye on the right has a big bulge on the brow, left has a small bump" |
+| old_a_m | O | Broken | "eye on the right has a bulge on the brow" |
+| pmha04 | Q | Brows fail | "the brows look way too harsh" |
+| n_jedimalek | R | Brows fail | the same as pmha04 |
+
+The other 17 heads have no mark. That is not a pass, only the absence of a plain fault. Link 3's fault readings must flag the three broken
+heads, at the place David names, before any other page. The two harsh brows are a likeness fault of the brow's edge and go to link 4.
+
 ## Where the chain stands
 
-2026-11-24 at night: links 1 and 2 are done. Link 3 waits on David's answers to the first page.
+2026-11-24 at night: links 1 and 2 are done. Link 3 has its broken list and is building the fault readings.
