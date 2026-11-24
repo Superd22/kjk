@@ -387,6 +387,17 @@ The next candidate is a reading on the meshes rather than the pictures: our live
 KOTOR's smoothed skin (`k2all`), with the bend between neighbouring triangles compared over the brow band, as the jaw's roughness reading
 does.
 
+### David's look at the top 20 of the picture reading, 2026-11-24
+
+- pfha05 is broken: "does have the two bumps on the two eyes". It joins the broken list, which is now pmha01, pmha05, old_a_m and pfha05.
+- pmha01 also "has a crease at the top of the nose". That is the nose's root, which David owns. It is noted here and not chased.
+- n_daraalah "looks far off but not broken", with raised brows. That is a likeness miss for link 4.
+- n_terenaadareh "looks meh but not broken".
+- The others were not called broken, pmha02 among them, which the reading ranks first.
+
+So the picture reading fails: three of its top five (pmha02, n_daraalah, n_terenaadareh) are not broken. The work moves to a reading on the
+meshes.
+
 ## Where the chain stands
 
 2026-11-24 at night: links 1 and 2 are done. Link 3 has David's first broken list (pmha01, pmha05, old_a_m), and a picture reading that
