@@ -163,15 +163,23 @@ def smooth_line(line, sigma=6.0):
     return gaussian_filter1d(q, sigma, axis=0, mode="nearest")
 
 
-def furthest_from_chord(line):
-    """The jaw's corner: the point of the jaw line, seen from the side, furthest from the straight line between its two ends, and that
-    distance in mm."""
+def constructed_corner(line, back=15.0):
+    """The jaw's corner, as anthropometry constructs gonion. Seen from the side, the lower edge's direction is the mean direction of the
+    line's first half, and the back edge's direction is that of the line's last `back` mm. The corner is the first point after the
+    first half where the line's own direction reaches halfway between the two. Returns the point and the angle between the two edges in
+    degrees (180 is a straight jaw)."""
     q = line[:, 1:3]
-    d = q[-1] - q[0]
-    n = np.array([-d[1], d[0]]) / (np.linalg.norm(d) + 1e-12)
-    off = np.abs((q - q[0]) @ n)
-    i = int(np.argmax(off))
-    return line[i], float(off[i])
+    cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
+    ang = lambda d: np.degrees(np.arctan2(d[0], -d[1]))  # 0 going straight back, 90 going straight up
+    half = np.searchsorted(cum, cum[-1] / 2)
+    low = ang(q[half] - q[0])
+    j = np.searchsorted(cum, cum[-1] - back)
+    high = ang(q[-1] - q[j])
+    mid = 0.5 * (low + high)
+    tang = [ang(q[min(i + 3, len(q) - 1)] - q[max(i - 3, 0)]) for i in range(len(q))]
+    for i in range(half, len(q)):
+        if (tang[i] - mid) * np.sign(high - low) >= 0: return line[i], float(180 - abs(high - low))
+    return line[-1], float(180 - abs(high - low))
 
 
 def welded(v, t):
@@ -245,7 +253,7 @@ def head(h, k0, k1, k2):
         R = ridge_path(vw, tw, conv, lines[s][-1, :3], ear - [0, 5, 0], keep)
         R = np.r_[lines[s][:, :3], R]
         p[f"jaw_ridge_{s}"] = R
-        p[f"jaw_corner_{s}"], p[f"jaw_corner_depth_{s}"] = furthest_from_chord(smooth_line(R))
+        p[f"jaw_corner_{s}"], p[f"jaw_corner_angle_{s}"] = constructed_corner(smooth_line(R))
         # the seam between the face and the neck: the cheapest path along concave skin from the throat's corner to a point 8 mm below
         # and 12 mm behind the ear's lowest point, where the underside of the jaw turns down into the neck. The jaw's back edge ends in
         # front of the ear lobe and this fold rises behind it, so the two lines do not meet.

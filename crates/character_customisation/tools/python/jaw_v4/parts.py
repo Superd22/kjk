@@ -5,7 +5,7 @@ seam's end. The regions between the cuts are filled from seeds, and the face sid
 `parts.py <scratch> <out.png> [heads...]` draws the parts on shaded pictures of KOTOR's heads."""
 import sys, json
 from common import *
-from lm import welded, convexity
+from lm import welded, convexity, smooth_line
 from draw import VIEWS, rot
 
 PARTS = ["rest of the face", "chin", "jaw to cheek", "back of the jaw", "under the chin", "under the jaw", "neck"]
@@ -47,13 +47,14 @@ def split(h, S):
     G = graph(v, t, lambda e: np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1))
     conv = convexity(v, t)
     Gc = graph(v, t, lambda e: np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1) / (0.05 + np.maximum(conv[e].mean(1), 0)) ** 2)
-    cut = set()
+    cut, ear_links = set(), set()
     jaw = {s: vertex_line(G, v, J[f"jaw_ridge_{s}"]) for s in ("left", "right")}
     seam = {s: vertex_line(G, v, J[f"neck_seam_{s}"]) for s in ("left", "right")}
     for s in ("left", "right"):
         cut |= set(jaw[s]) | set(seam[s])
         # under the ear, the jaw line's end joins the seam's end
-        cut |= set(path(G, jaw[s][-1], seam[s][-1]))
+        link = set(path(G, jaw[s][-1], seam[s][-1]))
+        cut |= link; ear_links |= link
     # over the chin, the two jaw lines' starts join through the chin's corner, along its edge
     cc = near(J["chin_corner"])
     cut |= set(path(Gc, jaw["left"][0], cc)) | set(path(Gc, cc, jaw["right"][0]))
@@ -77,22 +78,40 @@ def split(h, S):
     from scipy.sparse.csgraph import dijkstra
     jl = sorted(set(jaw["left"]) | set(jaw["right"]))
     sl = sorted(set(seam["left"]) | set(seam["right"]))
-    Gout = G.copy().tolil(); Gout[np.flatnonzero(under), :] = 0; Gout = Gout.tocsr()
-    d_jaw = dijkstra(Gout, indices=jl, min_only=True)
-    d_seam = dijkstra(Gout, indices=sl, min_only=True)
+    def blocked(rows):
+        M = G.copy().tolil(); M[rows, :] = 0; M[:, rows] = 0
+        return M.tocsr()
+    d_jaw = dijkstra(blocked(np.flatnonzero(under)), indices=jl, min_only=True)
+    # the distance from the seam may not cross the jaw line or the short path under the ear, so it reaches the face only round the
+    # back of the ear
+    walls = np.flatnonzero(under | np.isin(np.arange(len(v)), jl + sorted(ear_links - set(sl))))
+    d_seam = dijkstra(blocked(walls), indices=sl, min_only=True)
     face = ~under & (d_jaw < d_seam)
     part[~under & (d_seam <= d_jaw) & (d_seam < 40)] = 6
+    # the chin ends at the sides where the two jaw lines start
     fold = J["chin_fold"] or J["chin_front"]
-    part[face & (side < 20) & (v[:, 1] < fold[1]) & (v[:, 2] > cb[2] - 25)] = 1
+    width = min(abs(J["jaw_ridge_left"][0][0] - xm), abs(J["jaw_ridge_right"][0][0] - xm))
+    part[face & (side < width) & (v[:, 1] < fold[1]) & (v[:, 2] > cb[2] - 25)] = 1
     for s in ("left", "right"):
-        R = np.array(J[f"jaw_ridge_{s}"])[:, :3]
-        k = int(np.argmin(np.linalg.norm(R - np.array(J[f"jaw_corner_{s}"])[:3], axis=1)))
+        # the bands are read from the jaw line smoothed over 6 mm. The back of the jaw is the band behind a vertical plane 30 mm in front
+        # of the ear's lowest point, about the width of the jaw's back. It leaves out the ear: the skin above the ear lobe's lowest point and
+        # less than 8 mm in front of it. The split does not use the jaw's corner, which is too weak a landmark on many heads.
+        R = smooth_line(np.array(J[f"jaw_ridge_{s}"])[:, :3])
+        ear = J[f"ear_bottom_{s}"]
         sd = 1 if s == "left" else -1
-        on = face & ((v[:, 0] - xm) * sd > 0) & (part == 0) & (d_jaw < 25)
-        d_front = cKDTree(R[:k + 1]).query(v)[0]
-        d_back = cKDTree(R[k:]).query(v)[0]
-        part[on & (d_front <= d_back)] = 2
-        part[on & (d_back < d_front)] = 3
+        d_line = cKDTree(R).query(v)[0]
+        ear_skin = (v[:, 1] > ear[1] - 3) & (v[:, 2] < ear[2] + 8)
+        on = face & ((v[:, 0] - xm) * sd > 0) & (part == 0) & (d_line < 25) & ~ear_skin
+        part[on & (v[:, 2] >= ear[2] + 30)] = 2
+        part[on & (v[:, 2] < ear[2] + 30)] = 3
+    # each vertex takes the part most of its neighbours have, twice, so single vertices do not make teeth along the borders
+    nb = [set() for _ in v]
+    for a, b in np.r_[t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]: nb[a].add(b); nb[b].add(a)
+    for _ in range(2):
+        new = part.copy()
+        for i in range(len(v)):
+            if nb[i]: new[i] = np.bincount([part[j] for j in nb[i]] + [part[i]], minlength=len(PARTS)).argmax()
+        part = new
     return v, t, part
 
 
@@ -100,7 +119,7 @@ def picture(h, S):
     from PIL import Image, ImageDraw
     J = json.load(open(f"{S}/lm.json"))[h]
     v, t, part = split(h, S)
-    tp = np.array([np.bincount(part[tri], minlength=len(PARTS)).argmax() for tri in t])
+    vc = np.array(COLOURS, float)[part]
     centre = np.array([J["mirror_x"], -95.0, -30.0])
     row = Image.new("RGB", (320 * len(VIEWS), 340), "white")
     for k, (name, yaw, pitch) in enumerate(VIEWS):
@@ -128,7 +147,8 @@ def picture(h, S):
             sub = zb[y0:y1 + 1, x0:x1 + 1]
             m &= z > sub
             sub[m] = z[m]
-            img[y0:y1 + 1, x0:x1 + 1][m] = np.array(COLOURS[tp[i]]) * (0.35 + 0.65 * abs(n[i] @ light))
+            col = w0[m, None] * vc[tri[0]] + w1[m, None] * vc[tri[1]] + w2[m, None] * vc[tri[2]]
+            img[y0:y1 + 1, x0:x1 + 1][m] = col * (0.35 + 0.65 * abs(n[i] @ light))
         row.paste(Image.fromarray(img.astype(np.uint8)), (320 * k, 20))
     ImageDraw.Draw(row).text((4, 4), h, fill="black")
     return row
