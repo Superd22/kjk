@@ -42,7 +42,24 @@ def varimax(L, iters=200, tol=1e-8):
     return Rm
 
 
-Rm = varimax(L)
+def vertex_varimax(L, iters=500, tol=1e-9):
+    """Varimax on each vertex's movement as a whole (its three axes together), which gathers each mode into one patch rather than spreading it over
+    spots that move one axis each."""
+    p, m = L.shape; Rm = np.eye(m); last = 0
+    for _ in range(iters):
+        A = L @ Rm; E = (A.reshape(-1, 3, m) ** 2).sum(1)
+        # POWER=<q> (default 2) maximises the sum of each vertex's movement to the power q, so a higher q gathers each mode more tightly
+        q = float(os.environ.get("POWER", 2)); G = E ** (q - 1)
+        B = (A.reshape(-1, 3, m) * (G - G.mean(0))[:, None, :]).reshape(p, m)
+        U, S, Vt = np.linalg.svd(L.T @ B)
+        Rm = U @ Vt
+        if S.sum() < last * (1 + tol): break
+        last = S.sum()
+    return Rm
+
+
+# ROTATE=vertex uses vertex_varimax, the default the plain varimax over every coordinate
+Rm = vertex_varimax(L) if os.environ.get("ROTATE") == "vertex" else varimax(L)
 F = (vt[:k].T @ Rm).T.reshape(k, -1, 3)      # orthonormal fields
 # SMOOTH=<rounds> smooths each field over the mesh (Taubin's method, as FIELD_SMOOTH in jaw_local.py): the modes of 57 fits are jagged from one
 # vertex to the next, which folded the neck's 9 mm triangles on 11 heads
@@ -73,6 +90,13 @@ for j in range(k):
           f"over half its peak on {big.sum()} vertices spanning y {ref[big, 1].min():.0f} to {ref[big, 1].max():.0f}, z {ref[big, 2].min():.0f} to {ref[big, 2].max():.0f}, "
           f"|x| up to {np.abs(ref[big, 0]).max():.0f}; parts " + ", ".join(f"{p}:{100 * v:.0f}%" for p, v in share.items() if v > 0.05))
     names.append(NAMES[j][0] if NAMES else f"Underside {j + 1}"); hints.append(NAMES[j][1] if NAMES else ""); groups.append("jaw")
+# how compact each mode is: the share of its movement within 25 mm of its peak or of the peak's mirror
+compact = []
+for j in range(k):
+    n2 = (F[j] ** 2).sum(1); pk = ref[n2.argmax()]
+    near = np.minimum(np.linalg.norm(ref - pk, axis=1), np.linalg.norm(ref - pk * [-1, 1, 1], axis=1)) < 25
+    compact.append(n2[near].sum() / n2.sum())
+print("share of each mode's movement within 25 mm of its peak:", " ".join(f"{100 * c:.0f}%" for c in compact))
 cos = np.array([[F[a].ravel() @ F[b].ravel() / np.linalg.norm(F[a]) / np.linalg.norm(F[b]) for b in range(k)] for a in range(k)])
 print("largest overlap between two modes:", round(float(np.abs(cos - np.eye(k)).max()), 3))
 np.savez(OUT, M=F, names=np.array(names), hints=np.array(hints), groups=np.array(groups))

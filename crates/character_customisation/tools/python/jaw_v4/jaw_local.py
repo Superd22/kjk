@@ -136,6 +136,22 @@ if EF is not None:
     Mall = np.concatenate([M, EF["M"], Mo[keep]]); names = [h[0] for h in HANDLES] + list(EF["names"]) + [old_names[k] for k in keep]
     K += len(EF["M"]); HINTS_EF = dict(zip(EF["names"], EF["hints"])); GROUPS_EF = dict(zip(EF["names"], EF["groups"]))
 Kt = len(Mall)
+# FINAL_SMOOTH=<rounds> smooths every finished field over the visible mesh (Taubin's method), after the mirroring and the split's midpoints, which put
+# single-vertex spikes of a quarter to half a field's peak back in; at a slider's far end those creased the skin by 40 to 90 degrees (2026-11-24).
+# Each field stays zero where it was zero.
+if os.environ.get("FINAL_SMOOTH"):
+    from scipy.sparse import coo_matrix, diags
+    _vt = TRIS[~HIDDEN[TRIS].any(1)]
+    _e = np.r_[_vt[:, [0, 1]], _vt[:, [1, 2]], _vt[:, [2, 0]]]; _e = np.r_[_e, _e[:, ::-1]]
+    _A = coo_matrix((np.ones(len(_e)), (_e[:, 0], _e[:, 1])), shape=(N, N)).tocsr(); _A.data[:] = 1
+    _deg = _A.sum(1).A1; _W = diags(1 / np.maximum(_deg, 1)) @ _A; _on = _deg > 0
+    for k in range(Kt):
+        keepz = (np.abs(Mall[k]).max(1) > 1e-9)[:, None]
+        for _ in range(int(os.environ["FINAL_SMOOTH"])):
+            sm = Mall[k] + 0.5 * (_W @ Mall[k] - Mall[k]); sm = sm - 0.53 * (_W @ sm - sm)
+            Mall[k] = np.where(_on[:, None] & keepz, sm, Mall[k])
+        if PARENTS is not None and os.environ.get("SPLIT_EXTRAS") == "0": Mall[k, N0:] = Mall[k, PARENTS].mean(1)
+    Mall = 0.5 * (Mall + Mall[:, mir] * FLIP) if os.environ.get("FINAL_MIRROR") else Mall
 
 # values for every head by least squares on the jaw's evaluated vertices, guarded against turned triangles as `jaw_design.py` (weights first, pull last)
 A = Mall[:, evalv].reshape(Kt, -1).T
