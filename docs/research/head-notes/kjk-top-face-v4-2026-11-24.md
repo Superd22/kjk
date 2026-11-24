@@ -185,6 +185,76 @@ eyeball's size is in scope only as far as the opening needs it.
 4. The work runs in David's main session. Whenever the session's context passes 600,000 tokens, it brings this note up to date as a
    handoff and warns David. David starts the new conversation himself.
 
+## Step 0, done on 2026-11-24
+
+- The at-risk scratch assets were copied to `~/.claude/tools/likeness-fit-data/top_face_v4_inputs/`.
+- The branch `eye-opening` was merged into `character-customisation` (merge commit f635382e). Its tools are in
+  `crates/character_customisation/tools/eye_opening/`, and its readings of the bare openings are in `results/o1.json` and `o1h.json`.
+
+## Link 1, the landmarks on KOTOR's heads (first session)
+
+The tools are in `crates/character_customisation/tools/python/top_v4/`. `lm.py <scratch>` writes `lm.json` for the 57 heads, and
+`draw.py <scratch> <out.png> heads...` draws them in clay with the eyeballs. Both reuse the jaw's `common.py`. They read KOTOR's meshes
+from `~/.claude/tools/likeness-fit-data/jaw_v4_scratch/` (`k0` for KOTOR's own triangles, `k2all` for the twice-smoothed skin), linked
+into the scratch folder. The outputs of this session, with all the sheets, are copied to `top_face_v4_inputs/link1/`.
+
+### The opening
+
+KOTOR's skin has no hole at the eye. It folds into a pocket behind the eyeball, and the eyeball and the lid pieces are separate meshes.
+So the opening cannot be read as a hole in the skin. It is read the way the paint masks read it: the place, seen from the front, where
+the eyeball's own triangles lie ahead of the skin. The rim is that place's outline, lifted onto the skin's depth, as 72 points.
+
+A full sphere was tried first, and it made the opening 3 mm too long at the outer corner. KOTOR's eyeballs are only a front cap of 28
+triangles, so a sphere claims eyeball where there is none.
+
+Checked against the paint masks on 56 heads, both eyes: the inner corner differs by a median of 0.36 mm, the outer corner by 0.70 mm, the
+top by 0.39 mm and the bottom by 0.30 mm. Our rim is slightly larger than the masks' on every side, by about half a millimetre. The likely
+reason is that the masks count only the eyeball's texture island, while the outer ring of the eyeball's front may be painted as skin.
+The masks stay the reference for the opening's shape seen from the front. The rim gives its depth.
+
+Two reference faults were found and handled:
+- pfhc02's left eyeball is misshapen. Its vertices lie 0.65 to 1.67 radii from its fitted centre. Its right eyeball, mirrored on the
+  head's middle, is used in its place. The paint mask of that eye is wrong for the same reason.
+- mod_kenobi's eyeballs hold a vertex near their centres. The triangles that do not lie on the sphere are dropped.
+
+The opening's landmarks are the inner and outer corners (the rim's points nearest and furthest from the middle), the rim's highest point
+and its lowest point. No corner differs by more than 3 mm between the head's two sides.
+
+### The crease, the brow, the glabella and the temple
+
+Each is read on vertical columns (slices front to back) at 20%, 50% and 80% of the way from the inner corner to the outer corner, from the
+bends of the skin's profile. The pick is made once per column for both sides, from the two sides' bends added together. A pick on one
+faceted column alone differed by up to 28 mm between the two sides on 117 landmarks of the 57 heads. With the shared pick, none differs.
+
+Four rules were tried for the brow, and each traded one group of heads for another.
+1. The front-most point within 35 mm of the rim. It climbed onto foreheads that lean forward (pmha04, pmba01).
+2. The first bulge going up, then the most convex point. Both still wandered onto forehead facets on soft brows (comm_b_f, comm_b_m,
+   mod_exile_canon).
+3. The crease first, as the most concave point above the rim, and then the brow above it. It worked on most heads. It failed on heads
+   whose brow ridge sits right over the eye (pmha01, n_dodonnah, pfha05, mod_narve_canderous, n_daraalah), where the crease caught the
+   groove above the ridge.
+4. The brow first. Taken as the strongest roll-over, it landed on the lip of the opening on Bastila. Taken as the most forward roll-over,
+   which is the rule in the code now, it fixes Bastila but brings back the forward-leaning foreheads (pmha01, pfha05, pmha05, and the
+   outer brow of pmha04 and sith_app).
+
+The cause is that KOTOR paints its brows. On many heads the mesh has two plausible roll-overs above the eye: the lip of the opening and the
+brow ridge, or the brow ridge and a lean of the forehead. Only the paint says which one the player sees as the brow. The proposal is to
+read the painted brow from KOTOR's textures, the way the eye-opening masks read the opening, and to take as the brow the roll-over nearest
+the painted brow. This is put to David.
+
+The glabella is the roll-over of the middle line above the nasion, searched up to 8 mm above the inner brow's height. Without that limit it
+climbed onto the forehead on n_jedimalek, mod_meetra, n_hussef and old_w_m. The nasion is the deepest point of the middle line between 12
+mm below and 20 mm above the eye line. The temple's edge is where the level slice through the middle brow turns more than 50 degrees to the
+side.
+
+### Doubtful heads
+
+- mod_hp_pfha01. A band of hair lies over its brow. It needs its bald reference.
+- pfhc02. Its left eyeball is misshapen, as above.
+- mod_jaesa, mod_tcs_bastila and mod_kenobi were doubtful for the eyes before. Their rims are read, and they look right on the sheets.
+
 ## Where the chain stands
 
-2026-11-24: step 0, item 1 is done. David answered the four questions. Next is step 0, item 2 (merging `eye-opening`), then link 1.
+2026-11-24 at night: step 0 is done. Link 1's opening landmarks hold on all 57 heads. The brow and the crease wait on David's choice of
+whether to read the painted brow. The six heads for David are `top_face_v4_inputs/link1/six_a.png` and `six_b.png`, and the doubtful ones
+are `doubtful.png`.
