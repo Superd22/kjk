@@ -24,6 +24,20 @@ fit = np.array([LOCAL(obj(f"{FITS}/{h}_split0_l{STAGE}.obj")[0]) for h in heads]
 # the fit started from the live build and only moved the jaw, so the target over the rest build is the fit itself, and outside the fit's
 # zone it is live, where today's jaw sliders reach further
 T = (fit - start) + (live - rest)
+# SEAM_SMOOTH=<rounds> smooths each target along the seam between the jaw and the neck (the band within 10 mm of the shared row of
+# `pins.py`, fading out by 16 mm) with Taubin's method, so the crease does not zigzag across our triangles, which are 9 mm wide there
+if os.environ.get("SEAM_SMOOTH"):
+    from scipy.spatial import cKDTree
+    import relief
+    _row = json.load(open(f"{S}/pins/row.json"))
+    _d, _ = cKDTree(rest.mean(0)[_row["left"] + _row["right"]]).query(rest.mean(0))
+    _w = np.clip(1 - (_d - 10) / 6, 0, 1)[:, None]
+    for _h in range(H):
+        _p = rest[_h] + T[_h]
+        for _ in range(int(os.environ["SEAM_SMOOTH"])):
+            _s = _p + 0.5 * (relief.W @ _p - _p); _s = _s - 0.53 * (relief.W @ _s - _s)
+            _p = _w * _s + (1 - _w) * _p
+        T[_h] = _p - rest[_h]
 moved = np.abs(fit - start).max((0, 2)) > 1e-3
 ref = rest.mean(0)
 x, y = ref[:, 0], ref[:, 1]

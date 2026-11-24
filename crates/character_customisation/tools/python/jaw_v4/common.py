@@ -34,6 +34,14 @@ def frame(name, k0):
     return lambda p: np.c_[p, np.ones(len(p))] @ M
 
 
+def unframe(name, k0):
+    """The inverse of `frame`: from the head frame (mm) back to KOTOR's metres."""
+    raw = np.fromfile(f"{D}/heads/{name}/kotor_v.bin", "<f8").reshape(-1, 3)
+    loc, _ = obj(f"{k0}/{name}_kotor.obj")
+    M, *_ = np.linalg.lstsq(np.c_[loc, np.ones(len(loc))], raw, rcond=None)
+    return lambda p: np.c_[p, np.ones(len(p))] @ M
+
+
 OURS = os.environ.get("JAW_OURS")
 # With JAW_FIT set to "wrap" or "fit_smooth", the loader gives that old fit of our base mesh onto the KOTOR head instead: the wrap snaps
 # our mesh onto KOTOR's, and fit_smooth is the FLAME fit. They measure each reading's floor. KOTOR's mirror line is kept.

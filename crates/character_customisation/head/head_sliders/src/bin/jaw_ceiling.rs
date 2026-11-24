@@ -292,7 +292,13 @@ struct Fit {
 }
 
 /// Pulls the jaw of `m` onto KOTOR's surface `k` (both in the head's frame, mm).
-fn fit(m: &Mesh, k_tri: &[[V3; 3]], k_samples: &[(V3, V3)], stiffer: f64) -> Fit {
+/// How strongly a pinned vertex is held on its point, against one vertex's pull onto KOTOR's skin.
+const PIN_WEIGHT: f64 = 20.0;
+
+/// Pulls the jaw of `m` onto KOTOR's surface `k` (both in the head's frame, mm). Each pin holds one vertex on a point, such as a row of
+/// vertices on KOTOR's seam between the jaw and the neck, so that a crease KOTOR draws along its own edges runs along ours too instead
+/// of across our triangles.
+fn fit(m: &Mesh, k_tri: &[[V3; 3]], k_samples: &[(V3, V3)], stiffer: f64, pins: &[(usize, V3)]) -> Fit {
     let free: Vec<usize> = (0..m.p.len()).filter(|&i| m.zone[i] > 0.02 && !m.held[i]).collect();
     let mut slot = vec![usize::MAX; m.p.len()];
     for (s, &i) in free.iter().enumerate() {
@@ -362,6 +368,13 @@ fn fit(m: &Mesh, k_tri: &[[V3; 3]], k_samples: &[(V3, V3)], stiffer: f64) -> Fit
             let backward = (rows.len() - start).max(1);
             for r in &mut rows[start..] {
                 r.w = forward as f64 / backward as f64;
+            }
+            for &(i, q) in pins {
+                if slot[i] != usize::MAX {
+                    for c in 0..3 {
+                        rows.push(Row { on: vec![(3 * slot[i] + c, 1.0)], target: q[c] - m.p[i][c], w: PIN_WEIGHT });
+                    }
+                }
             }
             solve(&rows, &lap, lambda * stiffer, &mut d);
         }
@@ -487,6 +500,12 @@ fn main() {
             }
         }
         let world = |p: &[V3]| -> Vec<V3> { p.iter().map(|&q| frame.world(q)).collect() };
+        // CEILING_PINS names a folder of `<head>.json` files, each a list of [merged vertex, x, y, z] in the fit's frame (metres)
+        let pins: Vec<(usize, V3)> = std::env::var("CEILING_PINS")
+            .ok()
+            .and_then(|dir| std::fs::read_to_string(PathBuf::from(dir).join(format!("{name}.json"))).ok())
+            .map(|t| serde_json::from_str::<Vec<[f64; 4]>>(&t).unwrap().iter().map(|r| (r[0] as usize, frame.local([r[1], r[2], r[3]]))).collect())
+            .unwrap_or_default();
         write_obj(&out.join(format!("{name}_start.obj")), &world(&base.p), &base.t);
         let mut row = serde_json::Map::new();
         let mut m = base;
@@ -496,7 +515,7 @@ fn main() {
             }
             // a split halves the edges, which weakens the bend penalty by 4 at each vertex and adds 4 times the pulls, so it is made 16 times
             // stiffer to ask for the same smoothness of the skin
-            let f = fit(&m, &k_tri, &samples, 16f64.powi(level));
+            let f = fit(&m, &k_tri, &samples, 16f64.powi(level), if level == 0 { &pins } else { &[] });
             for (si, p) in f.stages.iter().enumerate() {
                 let lambda = LAMBDAS[LAMBDAS.len() - KEPT + si];
                 write_obj(&out.join(format!("{name}_split{level}_l{lambda}.obj")), &world(p), &m.t);
