@@ -5,13 +5,25 @@ import { readFileSync, writeFileSync, mkdtempSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 const [jobsFile, out] = process.argv.slice(2);
 const jobs = JSON.parse(readFileSync(jobsFile, "utf8"));
-const port = +(process.env.CDP_PORT || 9334);
-const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(tmpdir() + "/v2shade")}`, "--no-first-run", "--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--window-size=1100,900", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const WORKERS = Math.max(1, +(process.env.WORKERS || 4));
+const basePort = +(process.env.CDP_PORT || 9400);
+const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const chromes = new Set();
+const killAll = () => { for (const c of chromes) c.kill("SIGKILL"); };
+process.on("exit", killAll);
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => { killAll(); process.exit(130); });
+// Resolves after the viewer has run a render and the browser has presented two frames, so a screenshot shows the change.
+const FRAME = `(()=>{window.dispatchEvent(new Event("resize"));return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(r)))))})()`;
+const queue = [...jobs];
+async function worker(n) {
+const port = basePort + n;
+const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(tmpdir() + "/v2shade")}`, "--no-first-run", "--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--window-size=1100,900", "about:blank"], { stdio: "ignore" });
+chromes.add(chrome);
 let ws;
-for (let i = 0; i < 50; i++) {
+for (let i = 0; i < 150; i++) {
   try { const l = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); const p = l.find((x) => x.type === "page"); if (p) { ws = new WebSocket(p.webSocketDebuggerUrl); break; } } catch {}
-  await sleep(200);
+  await sleep(100);
 }
 await new Promise((r) => ws.addEventListener("open", r));
 let id = 0; const waits = {};
@@ -35,12 +47,12 @@ let big=window.__keep.get(v.scene).big,q=big.geometry.attributes.position.array,
 for(let i=0;i<q.length/3;i++){if(Math.abs(q[3*i]-mid)<0.004&&q[3*i+1]<c[0][1]&&q[3*i+1]>c[0][1]-0.06&&(!tip||q[3*i+2]>tip[2]))tip=[q[3*i],q[3*i+1],q[3*i+2]]}
 return {eyeL:c[0],eyeR:c[1],innerL:inner[0],innerR:inner[1],tip,mid}})()`;
 const proj = (pts) => `(()=>{const c=headViewer2.camera;c.updateMatrixWorld();const cv=document.querySelector("canvas").getBoundingClientRect();const V=c.position.constructor;return ${JSON.stringify(pts)}.map(p=>{const v=new V(p[0],p[1],p[2]).project(c);return [(v.x+1)/2*cv.width,(1-v.y)/2*cv.height]})})()`;
-for (const job of jobs) {
+for (let job; (job = queue.shift()); ) {
   if (job.skipIfExists && existsSync(`${out}/${job.skipIfExists}`)) continue;
   await send("Page.navigate", { url: job.url });
   let ok = false;
-  for (let t = 0; t < 40 && !ok; t++) { await sleep(500); ok = await ev(`(()=>{const v=window.headViewer2;return !!(v&&v.slider.kit&&v.state.shape==="sliders"&&v.ours&&v.ours.slider&&v.kotor)})()`); }
-  await sleep(2500);
+  for (let t = 0; t < 200 && !ok; t++) { await sleep(100); ok = await ev(`(()=>{const v=window.headViewer2;return !!(v&&v.slider.kit&&v.state.shape==="sliders"&&v.ours&&v.ours.slider&&v.kotor)})()`); }
+  await ev(FRAME);
   if (!ok) { console.error("STOP: viewer 2 not ready for", job.url); continue; }
   await ev(`(()=>{const st=document.createElement("style");st.textContent="*{visibility:hidden!important} canvas{visibility:visible!important}";document.head.appendChild(st)})()`);
   await ev(SETUP);
@@ -52,14 +64,14 @@ for (const job of jobs) {
   const clip = { x: r[0], y: r[1], width: r[2], height: r[3], scale: 1 };
   const meta = { marks, views: {} };
   for (const view of job.views) {
-    await ev(view.js); await sleep(500);
+    await ev(view.js); await ev(FRAME);
     const names = ["eyeL", "eyeR", "innerL", "innerR", "tip"];
     meta.views[view.name] = Object.fromEntries((await ev(proj(names.map((n) => marks[n])))).map((p, i) => [names[i], p]));
     for (const [who, mode] of [["ours", "ours"], ["kotor", "original"]]) {
       if (who === "kotor" && !job.kotor) continue;
       await ev(`headViewer2.setCompare(${JSON.stringify(mode)})`);
       for (const [kind, on] of (job.kinds || [["light", false], ["normal", true], ["pos", '"pos"']])) {
-        await ev(`(window.__keep.forEach(k=>k.showParts=${job.parts ? "true" : "false"}),window.__normals(${on}),${view.js})`); await sleep(700);
+        await ev(`(window.__keep.forEach(k=>k.showParts=${job.parts ? "true" : "false"}),window.__normals(${on}),${view.js})`); await ev(FRAME);
         const s = await send("Page.captureScreenshot", { format: "png", clip });
         writeFileSync(`${out}/${job.tag}_${who}_${view.name}_${kind}.png`, Buffer.from(s.result.data, "base64"));
       }
@@ -69,4 +81,7 @@ for (const job of jobs) {
   writeFileSync(`${out}/${job.tag}.json`, JSON.stringify(meta));
   console.log("done", job.tag);
 }
-ws.close(); chrome.kill();
+ws.close(); chrome.kill(); chromes.delete(chrome);
+}
+await Promise.all(Array.from({ length: Math.min(WORKERS, jobs.length) }, (_, n) => worker(n)));
+killAll();
