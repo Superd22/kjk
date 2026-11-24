@@ -398,7 +398,24 @@ does.
 So the picture reading fails: three of its top five (pmha02, n_daraalah, n_terenaadareh) are not broken. The work moves to a reading on the
 meshes.
 
+### Link 3, round 3: bumps on the meshes (`top_v4/bumps.py`)
+
+Our live heads were dumped from viewer 2 (`jaw_v4/dumpmesh.mjs`, 20 seconds for 57 heads). For each vertex of the brow band, a quadric is
+fitted to the skin 3 to 6 mm around it, and the vertex's height over that quadric is its bump. The same runs on KOTOR's twice-smoothed skin.
+
+It fails as well. On the best setting (the share of vertices more than 0.3 mm off, ours minus KOTOR's), the broken heads rank 2nd (pfha05),
+11th (pmha05), 24th (old_a_m) and 44th (pmha01), and pmha02, which is not broken, ranks first on most settings. The likely cause is that the
+band holds real features within 6 mm of each other (the rim of the eye socket, the crease and the brow), which a quadric cannot follow, so
+its misfit reads strong shapes as well as bumps.
+
+Three rounds have run since David's last look, one over the loop limit of section 4. The work stops here for David.
+
+The proposal put to David: prove the fault reading on the new builds rather than on today's heads. Every new head will have its own target
+(links 6 and 7), and the jaw's "roughness against the target" (v4 section 5.1) compares each edge's bend with the target's, which needs no
+guess of what a smooth brow is. Today's broken heads stay on the broken list, and the new reading must flag them when it is run on today's
+builds against the new targets.
+
 ## Where the chain stands
 
-2026-11-24 at night: links 1 and 2 are done. Link 3 has David's first broken list (pmha01, pmha05, old_a_m), and a picture reading that
-ranks them 7th to 16th, after two rounds. It waits on David's look at the top 20 of that reading.
+2026-11-24 at night: links 1 and 2 are done. Link 3 has its broken list (pmha01, pmha05, old_a_m, pfha05) and no proven reading after
+three rounds. It waits on David's choice.
