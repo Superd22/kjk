@@ -266,6 +266,14 @@ David after eight rounds in all. Reason: the guide's rule of two to three loops 
 per link, which allows thirty rounds per feature. David on 2026-11-23 at 12:48: "i keep having 10 loops on noses. I'd really want to just
 finish up."
 
+**Features measured before version 3 start at link 1.** David said this on 2026-11-24, when the chin and jaw were the next feature. The
+jaw, the chin and the throat already have measures (`jaw.rs`, `under_jaw.rs`, `chin_neck.rs`), and the eyes, the lips, the brow and the
+cheeks have their own. These measures were built before this chain existed. They read rows, such as widths, slopes and the chin's
+projection, and outlines, such as the jaw seen from the front and the profile from the chin into the neck. They do not split KOTOR's own
+heads into parts with landmarks, so a fault inside a part, such as a crater, a crease or a band, never reaches them. They were never
+checked against a broken list. An old measure is therefore a candidate reading for links 3 and 4. It is never counted as a proven
+reading, and its feature goes through every link from the feature sheet on.
+
 **When David finds a broken head the readings missed.** The head goes on the broken list, the feature goes back to link 3, and no page or
 report goes to David until a fault reading flags that head. This is the memory notes "broken-first" and "measure-before-fixed".
 
@@ -638,6 +646,8 @@ Nose width at its high end leaves a patch on the cheek.
 - **Section 9.4**: step 4 is the handle fit of the nose, in place of a solve with structure terms.
 - **Section 11.1**: structure terms are kept for solves against descriptors, and for any build where the readings show a bend lost.
 - **Sections 13, 14.3 and 14.4** are brought up to date, and section 14.4 lists what the nose still owes.
+- **Section 4**, added on 2026-11-24 when the chin and jaw started: a feature measured before version 3 starts at link 1, and its old
+  measures are only candidate readings.
 - **Unchanged**: the chain, the loop limit, the proving rules, the pages, every slider test of section 10, the guards, the variety check
   and the done bar. Version 3's corrections to version 2 still hold, and are in version 3's section 15.
 
