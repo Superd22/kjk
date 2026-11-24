@@ -6,6 +6,7 @@ from PIL import Image, ImageDraw
 
 # name, yaw (degrees, turning the head to show its left side), pitch (degrees, looking up from below)
 VIEWS = [("front", 0, 0), ("three", 40, 0), ("profile", 90, 0), ("below", 0, -60), ("threebelow", 40, -35)]
+if os.environ.get("JAW_VIEWS"): VIEWS = [w for w in VIEWS if w[0] in os.environ["JAW_VIEWS"].split(",")]
 COLOURS = {"chin_front": (0, 0, 255), "chin_fold": (0, 190, 255), "chin_bottom": (255, 0, 255), "chin_corner": (0, 170, 0),
            "throat_corner": (255, 130, 0), "jaw_corner_left": (150, 0, 0), "jaw_corner_right": (0, 60, 150),
            "ear_bottom_left": (140, 0, 200), "ear_bottom_right": (140, 0, 200), "neck_front": (110, 110, 110)}

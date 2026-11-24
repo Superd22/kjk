@@ -69,7 +69,13 @@ def split(h, S):
     under_seed = near(0.5 * (cb + tc) + [0, 1, 0])
     neck_seed = near(np.array(J["neck_front"]) - [0, 5, 0]) if J["neck_front"] else near(tc - [0, 15, 0])
     part = np.zeros(len(v), int)
-    under = lab == lab[under_seed]
+    # under the jaw is skin between the jaw line and the seam that faces down. Where it turns vertical it is neck, as David defined it.
+    nrm = np.zeros_like(v)
+    fn = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+    for k in range(3): np.add.at(nrm, t[:, k], fn)
+    nrm /= np.linalg.norm(nrm, axis=1, keepdims=True) + 1e-12
+    between = lab == lab[under_seed]
+    under = between & (nrm[:, 1] < -0.35)
     side = np.abs(v[:, 0] - xm)
     part[under & (side < 15)] = 4
     part[under & (side >= 15)] = 5
@@ -86,25 +92,33 @@ def split(h, S):
     # back of the ear
     walls = np.flatnonzero(under | np.isin(np.arange(len(v)), jl + sorted(ear_links - set(sl))))
     d_seam = dijkstra(blocked(walls), indices=sl, min_only=True)
-    face = ~under & (d_jaw < d_seam)
+    face = ~between & (d_jaw < d_seam)
     part[~under & (d_seam <= d_jaw) & (d_seam < 40)] = 6
+    part[between & ~under] = 6
     # the chin ends at the sides where the two jaw lines start
-    fold = J["chin_fold"] or J["chin_front"]
+    top = J["chin_fold"][1] if J["chin_fold"] else J["chin_front"][1] + 10
     width = min(abs(J["jaw_ridge_left"][0][0] - xm), abs(J["jaw_ridge_right"][0][0] - xm))
-    part[face & (side < width) & (v[:, 1] < fold[1]) & (v[:, 2] > cb[2] - 25)] = 1
+    part[face & (side < width) & (v[:, 1] < top) & (v[:, 2] > cb[2] - 25)] = 1
     for s in ("left", "right"):
         # the bands are read from the jaw line smoothed over 6 mm. The back of the jaw is the band behind a vertical plane 30 mm in front
-        # of the ear's lowest point, about the width of the jaw's back. It leaves out the ear: the skin above the ear lobe's lowest point and
-        # less than 8 mm in front of it. The split does not use the jaw's corner, which is too weak a landmark on many heads.
+        # of the ear's lowest point, about the width of the jaw's back. It leaves out the ear (the skin above the ear lobe's lowest point and
+        # less than 8 mm in front of it) and stops 5 mm above the ear's lowest point, where the jaw line ends. The split does not use the jaw's corner, which is too weak a landmark on many heads.
         R = smooth_line(np.array(J[f"jaw_ridge_{s}"])[:, :3])
         ear = J[f"ear_bottom_{s}"]
         sd = 1 if s == "left" else -1
         d_line = cKDTree(R).query(v)[0]
         ear_skin = (v[:, 1] > ear[1] - 3) & (v[:, 2] < ear[2] + 8)
-        on = face & ((v[:, 0] - xm) * sd > 0) & (part == 0) & (d_line < 25) & ~ear_skin
+        # only skin on the face side of the jaw line counts: seen from the side, in front of and above the nearest point of the line.
+        # Skin below the ear, behind the jaw's back edge, is neck.
+        _, ni = cKDTree(R).query(v)
+        tan = R[np.minimum(ni + 2, len(R) - 1)] - R[np.maximum(ni - 2, 0)]
+        inward = np.c_[np.zeros(len(v)), -tan[:, 2], tan[:, 1]]  # the side view's normal toward the face: up on the lower edge, forward on the back edge
+        front_side = np.einsum("ij,ij->i", v - R[ni], inward) > 0
+        on = face & ((v[:, 0] - xm) * sd > 0) & (part == 0) & (d_line < 25) & ~ear_skin & (v[:, 1] < ear[1] + 5) & front_side
         part[on & (v[:, 2] >= ear[2] + 30)] = 2
         part[on & (v[:, 2] < ear[2] + 30)] = 3
     # each vertex takes the part most of its neighbours have, twice, so single vertices do not make teeth along the borders
+    e_all = np.r_[t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]
     nb = [set() for _ in v]
     for a, b in np.r_[t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]: nb[a].add(b); nb[b].add(a)
     for _ in range(2):
@@ -112,6 +126,17 @@ def split(h, S):
         for i in range(len(v)):
             if nb[i]: new[i] = np.bincount([part[j] for j in nb[i]] + [part[i]], minlength=len(PARTS)).argmax()
         part = new
+    # on each side, a band keeps only its largest connected piece. Stray pieces go back to the rest of the face.
+    from scipy.sparse.csgraph import connected_components
+    from scipy.sparse import coo_matrix
+    for k in (2, 3):
+        for sd in (1, -1):
+            sel = (part == k) & ((v[:, 0] - xm) * sd > 0)
+            ee = e_all[sel[e_all].all(1)]
+            _, lab2 = connected_components(coo_matrix((np.ones(len(ee)), (ee[:, 0], ee[:, 1])), shape=(len(v), len(v))), directed=False)
+            if sel.any():
+                big = np.bincount(lab2[sel]).argmax()
+                part[sel & (lab2 != big)] = 0
     return v, t, part
 
 

@@ -49,8 +49,8 @@ def profile_landmarks(v, t, xm):
         if p[1] > L[g, 1] + 40: break
         if p[2] < zmin: zmin, lf = p[2], k
         elif p[2] > zmin + 0.3: break
-    # a fold counts only if it lies at least 2 mm above the chin's front and 0.5 mm behind it
-    ok = lf is not None and above[lf][1] > above[cf][1] + 2 and above[lf][2] < above[cf][2] - 0.5
+    # a fold counts only if it lies at least 2 mm above the chin's front and 1.5 mm behind it
+    ok = lf is not None and above[lf][1] > above[cf][1] + 2 and above[lf][2] < above[cf][2] - 1.5
     out["chin_fold"] = above[lf] if ok else None
     # the chin's bottom: the lowest point within 25 mm behind the chin's front
     near = below[below[:, 2] > out["chin_front"][2] - 25]
