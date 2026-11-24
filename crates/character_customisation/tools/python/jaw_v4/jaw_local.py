@@ -36,18 +36,25 @@ HANDLES = [
     ("Chin underside forward", [np.array([14, -112, 0.0]), np.array([-14, -112, 0.0])], unit([0, 0, 1]), 14.0),
     ("Chin underside height", [np.array([0, -118, -15.0])], unit([0, 1, 0]), 16.0),
 ]
-# RSCALE=<factor> widens the support of the ten handles above, and EXTRA_HANDLES=<json file of [name, [points], [direction], radius]> adds named handles (the chin loop's round 2)
+# RSCALE=<factor> widens the support of the ten handles above, and EXTRA_HANDLES=<json file of [name, [points], [direction], radius]> adds named handles (the chin loop's round 2).
+# RSCALE_EXTRA=<factor> widens the extra handles' supports. An extra handle may carry a fifth item, [points] on each side of an edge: its value is then the movement of its points along the direction less the mean movement
+# of those, which reads how sharp the edge is rather than where it is. The direction points out of a convex edge and into a concave one.
 if os.environ.get("RSCALE"): HANDLES = [(n, p, d, r * float(os.environ["RSCALE"])) for n, p, d, r in HANDLES]
+MINUS = [[] for _ in HANDLES]
 if os.environ.get("EXTRA_HANDLES"):
-    HANDLES += [(n, [np.array(q, float) for q in p], np.array(d, float), float(r)) for n, p, d, r in json.load(open(os.environ["EXTRA_HANDLES"]))]
+    for e in json.load(open(os.environ["EXTRA_HANDLES"])):
+        HANDLES.append((e[0], [np.array(q, float) for q in e[1]], np.array(e[2], float) / np.linalg.norm(e[2]), float(e[3]) * float(os.environ.get("RSCALE_EXTRA", 1))))
+        MINUS.append([np.array(q, float) for q in e[4]] if len(e) > 4 else [])
 K = len(HANDLES)
-hv, hd = [], []     # handle vertices per slider, their directions
-for name, pts, d, R in HANDLES:
+hv, hd, hm = [], [], []     # handle vertices per slider, their directions, the vertices on each side of an edge with their directions
+for (name, pts, d, R), mp in zip(HANDLES, MINUS):
     vs = [near(p) for p in pts]
     ds = [d * np.array([1 if (len(pts) == 1 or i == 0) else -1, 1, 1]) for i in range(len(pts))]
+    # the side points of a mirrored pair: the first half belong to the first point, the second half to the mirrored one
+    hm.append([(near(q), d * np.array([1 if (len(pts) == 1 or i < len(mp) // 2) else -1, 1, 1])) for i, q in enumerate(mp)])
     hv.append(vs); hd.append(ds)
-# a head's value: the mean over the handle's points of the target's movement along the direction
-V = np.array([[np.mean([Ts[h, v] @ d for v, d in zip(hv[k], hd[k])]) for k in range(K)] for h in range(H)])
+# a head's value: the mean over the handle's points of the target's movement along the direction, less that of its side points
+V = np.array([[np.mean([Ts[h, v] @ d for v, d in zip(hv[k], hd[k])]) - (np.mean([Ts[h, v] @ d for v, d in hm[k]]) if hm[k] else 0) for k in range(K)] for h in range(H)])
 print("handle values over the heads (mm, mean and spread):", ", ".join(f"{HANDLES[k][0]} {V[:, k].mean():+.1f}/{V[:, k].std():.1f}" for k in range(K)))
 # supports: distance from the nearest handle point
 dist = np.stack([np.min([np.linalg.norm(ref - ref[v], axis=1) for v in hv[k]], 0) for k in range(K)])    # K x N
@@ -89,6 +96,10 @@ oh = o["handles"]; old_names = [names_all[f"{i},{a}"][0] for i, a in oh]
 # the four old handles that the new chin rows replace; the others stay, including those at the jaw line's start under the chin, which belong to the jaw line
 REPLACED = {"Chin projection", "Chin length", "Chin side projection", "Chin bottom projection"}
 keep = [k for k in range(len(Mo)) if old_names[k] not in REPLACED]
+# KEEP_OLD=<comma list of old names, or "none"> keeps only those old sliders, as the whole feature's new rows take over their jobs
+if os.environ.get("KEEP_OLD") is not None:
+    want = set(os.environ["KEEP_OLD"].split(",")) - {"none", ""}
+    keep = [k for k in range(len(Mo)) if old_names[k] in want]
 print("old sliders kept:", [(old_names[k], round(float(share[k]), 2)) for k in keep])
 print("old sliders replaced by the chin rows:", [(old_names[k], round(float(share[k]), 2)) for k in range(len(Mo)) if k not in keep])
 Mall = np.concatenate([M, Mo[keep]]); names = [h[0] for h in HANDLES] + [old_names[k] for k in keep]
@@ -140,7 +151,9 @@ F_ = Mall[:K][:, evalv].reshape(K, -1); F_ = F_ / np.linalg.norm(F_, axis=1, kee
 print("\nnew sliders' overlap (cosine of their movement fields), pairs over 0.3:", [(names[i], names[j], round(float(Cc[i, j]), 2)) for i in range(K) for j in range(i) if abs(Cc[i, j]) > 0.3] or "none")
 HINTS = dict(json.load(open(os.environ['EXTRA_HINTS']))) if os.environ.get('EXTRA_HINTS') else {}
 HINTS.update({'Chin height': 'How tall the chin is, from the fold above it to its bottom.', 'Chin depth': 'How far back the bottom of the chin sits from its front.', 'Chin corner angle': 'How sharp the bend between the front of the chin and its underside is, seen from the side.', 'Chin projection': 'How far the front of the chin stands out from the fold above it.', 'Chin pointedness from below': 'How narrow and pointed the chin is seen from below, a V against a U.', 'Chin side corner sharpness': 'How sharply the front of the chin turns into its sides.', 'Chin width': 'How wide the chin is at the start of the jaw line.', 'Chin sides forward': 'How far forward the sides of the chin sit.', 'Chin underside forward': 'How far forward the underside of the chin sits, between its middle and the jaw line.', 'Chin underside height': 'How high the underside of the chin sits behind the chin.'})
-signs = np.ones(Kt); groups = ["chin"] * K + [names_all[f"{i},{a}"][2] for (i, a), k in zip(oh, range(len(Mo))) if k in keep]
+# EXTRA_GROUPS=<json file of {name: group}> puts a new slider in another group of viewer 2's panel than the chin
+GROUPS = json.load(open(os.environ["EXTRA_GROUPS"])) if os.environ.get("EXTRA_GROUPS") else {}
+signs = np.ones(Kt); groups = [GROUPS.get(n, "chin") for n in names[:K]] + [names_all[f"{i},{a}"][2] for (i, a), k in zip(oh, range(len(Mo))) if k in keep]
 hints = [HINTS.get(n, "") for n in names[:K]] + [names_all[f"{i},{a}"][3] for (i, a), k in zip(oh, range(len(Mo))) if k in keep]
 signs[K:] = [names_all[f"{i},{a}"][1] for (i, a), k in zip(oh, range(len(Mo))) if k in keep]
 np.savez(OUT, M=Mall, values=values, names=np.array(names), signs=signs, groups=np.array(groups), hints=np.array(hints), evalv=evalv, free=free, ref=ref, rest=rest, live=z["live"], fit=z["fit"], Ts=Ts, heads=np.array(heads), handle_values=V)
