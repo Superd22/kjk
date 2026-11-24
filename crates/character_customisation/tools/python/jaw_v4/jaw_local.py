@@ -50,6 +50,10 @@ if os.environ.get("EXTRA_HANDLES"):
     for e in json.load(open(os.environ["EXTRA_HANDLES"])):
         HANDLES.append((e[0], [np.array(q, float) for q in e[1]], np.array(e[2], float) / np.linalg.norm(e[2]), float(e[3]) * float(os.environ.get("RSCALE_EXTRA", 1))))
         MINUS.append([np.array(q, float) for q in e[4]] if len(e) > 4 else [])
+# DROP_HANDLES=<names joined by "|"> leaves those handles out (the underside's, which `underside_modes.py` replaces)
+if os.environ.get("DROP_HANDLES"):
+    _drop = set(os.environ["DROP_HANDLES"].split("|"))
+    MINUS = [m for h, m in zip(HANDLES, MINUS) if h[0] not in _drop]; HANDLES = [h for h in HANDLES if h[0] not in _drop]
 K = len(HANDLES)
 hv, hd, hm = [], [], []     # handle vertices per slider, their directions, the vertices on each side of an edge with their directions
 for (name, pts, d, R), mp in zip(HANDLES, MINUS):
@@ -126,6 +130,11 @@ if os.environ.get("KEEP_OLD") is not None:
 print("old sliders kept:", [(old_names[k], round(float(share[k]), 2)) for k in keep])
 print("old sliders replaced by the chin rows:", [(old_names[k], round(float(share[k]), 2)) for k in range(len(Mo)) if k not in keep])
 Mall = np.concatenate([M, Mo[keep]]); names = [h[0] for h in HANDLES] + [old_names[k] for k in keep]
+# EXTRA_FIELDS=<npz of underside_modes.py> adds ready-made fields (M, names, groups, hints) after the handles, solved with them
+EF = np.load(os.environ["EXTRA_FIELDS"]) if os.environ.get("EXTRA_FIELDS") else None
+if EF is not None:
+    Mall = np.concatenate([M, EF["M"], Mo[keep]]); names = [h[0] for h in HANDLES] + list(EF["names"]) + [old_names[k] for k in keep]
+    K += len(EF["M"]); HINTS_EF = dict(zip(EF["names"], EF["hints"])); GROUPS_EF = dict(zip(EF["names"], EF["groups"]))
 Kt = len(Mall)
 
 # values for every head by least squares on the jaw's evaluated vertices, guarded against turned triangles as `jaw_design.py` (weights first, pull last)
@@ -179,6 +188,7 @@ HINTS = dict(json.load(open(os.environ['EXTRA_HINTS']))) if os.environ.get('EXTR
 HINTS.update({'Chin height': 'How tall the chin is, from the fold above it to its bottom.', 'Chin depth': 'How far back the bottom of the chin sits from its front.', 'Chin corner angle': 'How sharp the bend between the front of the chin and its underside is, seen from the side.', 'Chin projection': 'How far the front of the chin stands out from the fold above it.', 'Chin pointedness from below': 'How narrow and pointed the chin is seen from below, a V against a U.', 'Chin side corner sharpness': 'How sharply the front of the chin turns into its sides.', 'Chin width': 'How wide the chin is at the start of the jaw line.', 'Chin sides forward': 'How far forward the sides of the chin sit.', 'Chin underside forward': 'How far forward the underside of the chin sits, between its middle and the jaw line.', 'Chin underside height': 'How high the underside of the chin sits behind the chin.'})
 # EXTRA_GROUPS=<json file of {name: group}> puts a new slider in another group of viewer 2's panel than the chin
 GROUPS = json.load(open(os.environ["EXTRA_GROUPS"])) if os.environ.get("EXTRA_GROUPS") else {}
+if EF is not None: GROUPS.update(GROUPS_EF); HINTS.update(HINTS_EF)
 signs = np.ones(Kt); groups = [GROUPS.get(n, "chin") for n in names[:K]] + [names_all[f"{i},{a}"][2] for (i, a), k in zip(oh, range(len(Mo))) if k in keep]
 hints = [HINTS.get(n, "") for n in names[:K]] + [names_all[f"{i},{a}"][3] for (i, a), k in zip(oh, range(len(Mo))) if k in keep]
 signs[K:] = [names_all[f"{i},{a}"][1] for (i, a), k in zip(oh, range(len(Mo))) if k in keep]
