@@ -123,10 +123,17 @@ def split(h, S):
         front_side = np.einsum("ij,ij->i", v - R[ni], inward) > 0
         ear_skin = (v[:, 1] > ear[1] - 3) & (v[:, 2] < ear[2] + 8)
         on = ~between & ((v[:, 0] - xm) * sd > 0) & ((part == 0) | (part == 6)) & (d_line < 25) & ~ear_skin & (v[:, 1] < ear[1] + 5) & front_side & (nrm[:, 2] > -0.5)
-        # the back of the jaw is the band beside the last 30% of the jaw line's length, from the chin to the ear. Jaw to cheek is the
-        # band beside the rest. No turn of KOTOR's jaw lines marks this border reliably, so it is a fixed share.
-        cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(R, axis=0), axis=1))]
-        k = int(np.searchsorted(cum, 0.7 * cum[-1]))
+        # the back of the jaw is the band beside the jaw line from its knee to the ear. Jaw to cheek is the band beside the rest. Seen
+        # from the side, the knee is the point of the line furthest below the straight chord from the line's chin end to its ear end.
+        # The constructed jaw corner is not used, because it lands on different places on a head's two sides. Where the knee lies less
+        # than 5 mm below the chord, the line wanders, and the border falls at 70% of the line's length from the chin.
+        q = R[:, 1:]
+        n = np.array([-(q[-1] - q[0])[1], (q[-1] - q[0])[0]]) / np.linalg.norm(q[-1] - q[0])
+        off = (q - q[0]) @ n
+        k = int(np.argmin(off))
+        if off[k] > -5:
+            cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(R, axis=0), axis=1))]
+            k = int(np.searchsorted(cum, 0.7 * cum[-1]))
         part[on & (ni < k)] = 2
         part[on & (ni >= k)] = 3
     # each vertex takes the part most of its neighbours have, twice, so single vertices do not make teeth along the borders

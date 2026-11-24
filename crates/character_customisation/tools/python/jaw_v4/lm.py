@@ -42,16 +42,30 @@ def profile_landmarks(v, t, xm):
         if p[2] > zmax: zmax, cf = p[2], k
         elif p[2] < zmax - 0.3: break
     out["chin_front"] = above[cf]
-    # the fold above the chin: from the chin's front up, the deepest point before the line comes forward again by 0.3 mm (the lower lip)
-    zmin, lf = 1e9, None
+    # the fold above the chin. Going up from the chin's front, within 40 mm, the line first runs back into the fold. Once it has come
+    # 1 mm forward from its deepest point and is at least 8 mm above the chin's front, it is on the lower lip. The lip's front is the
+    # front-most point before the line turns back by 1.5 mm into the mouth. The fold is the point between the chin's front and the lip's
+    # front, seen from the side, that lies deepest behind the straight chord joining them. A first turn of 0.3 mm from the chin's front
+    # was tried before, and on low-poly heads it stopped on shallow kinks just above the chin's front.
+    y0 = above[cf][1]
+    kl, zmin, zmax = None, 1e9, -1e9
     for k in range(cf, len(above)):
-        p = above[k]
-        if p[1] > L[g, 1] + 40: break
-        if p[2] < zmin: zmin, lf = p[2], k
-        elif p[2] > zmin + 0.3: break
-    # a fold counts only if it lies at least 2 mm above the chin's front and 1.5 mm behind it
-    ok = lf is not None and above[lf][1] > above[cf][1] + 2 and above[lf][2] < above[cf][2] - 1.5
-    out["chin_fold"] = above[lf] if ok else None
+        if above[k][1] > y0 + 40: break
+        if kl is None:
+            zmin = min(zmin, above[k][2])
+            if above[k][2] > zmin + 1 and above[k][1] > y0 + 8: kl, zmax = k, above[k][2]
+        elif above[k][2] > zmax: kl, zmax = k, above[k][2]
+        elif above[k][2] < zmax - 1.5: break
+    out["chin_fold"] = None
+    if kl is not None:
+        a, b = above[cf][1:], above[kl][1:]
+        d = b - a; n = np.array([d[1], -d[0]]) / np.linalg.norm(d)
+        seg = above[cf:kl + 1]
+        depth = (seg[:, 1:] - a) @ n
+        # n points behind the chord when the lip lies above the chin's front
+        lf = int(np.argmax(depth))
+        # a fold counts only if it lies at least 0.5 mm behind the chord and 2 mm above the chin's front
+        if depth[lf] > 0.5 and seg[lf][1] > y0 + 2: out["chin_fold"] = seg[lf]
     # the chin's bottom: the lowest point within 25 mm behind the chin's front
     near = below[below[:, 2] > out["chin_front"][2] - 25]
     cb = np.argmin(near[:, 1]); out["chin_bottom"] = near[cb]
@@ -249,7 +263,9 @@ def head(h, k0, k1, k2):
         ear = p[f"ear_bottom_{s}"]
         keep = ((vw[:, 0] - xm) * sd > 3) & (vw[:, 1] < ear[1] + 5) & (vw[:, 2] > ear[2] - 25)
         # the lower edge traced on the slices is kept as it is. The cheapest path only runs from its end up to the ear, so on a weak
-        # edge it cannot cut across the cheek from the chin.
+        # edge it cannot cut across the cheek from the chin. It may not run more than 3 mm in front of the trace's end, because on the
+        # old heads, Carth and others the convex lower edge led it forward again and up across the cheek.
+        keep &= vw[:, 2] < lines[s][-1, 2] + 3
         R = ridge_path(vw, tw, conv, lines[s][-1, :3], ear - [0, 5, 0], keep)
         R = np.r_[lines[s][:, :3], R]
         p[f"jaw_ridge_{s}"] = R
