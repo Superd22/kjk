@@ -5,8 +5,11 @@ import json, os, numpy as np
 
 D = os.path.expanduser("~/.claude/tools/likeness-fit-data/sliders/input")
 HERE = os.path.dirname(os.path.abspath(__file__))
-# David's calls of 2026-11-24 on the doubtful heads: parts left out of the reading
-LEFT_OUT = {"n_zezkaiellh": {"jaw_line_front"}, "pfha06": {"jaw_corner"}}
+# David's calls of 2026-11-24 on the doubtful heads: parts left out of the reading. The chins carry modelled beards or a moustache, pmha06's
+# hair and Kreia's hood flaps cover the back of the jaw, and the short neck stubs end too high for the neck to be read.
+STUBS = ["comm_b_m", "old_b_f", "old_b_m", "old_w_f", "n_dorakh", "n_admoffh", "pfha05", "pmba01"]
+LEFT_OUT = {"n_zezkaiellh": {"jaw_line_front", "chin"}, "pfha06": {"jaw_corner"}, "p_joleeh": {"chin"}, "mod_kyle_katarn": {"chin"},
+            "pmha06": {"back of the jaw"}, "p_kreiah": {"back of the jaw"}, **{h: {"neck"} for h in STUBS}}
 
 
 def names():

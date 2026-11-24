@@ -47,8 +47,10 @@ def back_start(R, ear):
     tan = R[np.minimum(i + 8, len(R) - 1)] - R[np.maximum(i - 8, 0)]
     steep = np.abs(tan[:, 1]) > np.abs(tan[:, 2])
     run = np.array([steep[j:j + 6].all() for j in i])
-    k = int(np.argmax(run)) if run.any() else len(R) - 1
     ahead = R[:, 2] - ear[2]
+    # a line that never rises steeper than 45 degrees, as on pmhc04's left side, climbs gently to an ear far behind, so it is treated
+    # like a faded edge
+    k = int(np.argmax(run)) if run.any() else int(np.argmax(ahead <= 35))
     if ahead[k] > 35: k = int(np.argmax(ahead <= 35))
     if ahead[k] < 18: k = int(np.flatnonzero(ahead[:k + 1] >= 18)[-1]) if (ahead[:k + 1] >= 18).any() else k
     return k
