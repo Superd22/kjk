@@ -29,7 +29,7 @@ async function worker(n) {
   await send("Page.enable");
   for (let h; (h = queue.shift()); ) {
     if (existsSync(`${out}/${h}.json`)) continue;
-    await send("Page.navigate", { url: `http://127.0.0.1:8765/viewer2/index.html?head=${h}&hair=none` });
+    await send("Page.navigate", { url: `http://127.0.0.1:8765/viewer2/index.html?head=${h}&hair=none${process.env.QS ? "&" + process.env.QS : ""}` });
     let ok = false;
     for (let t = 0; t < 300 && !ok; t++) { await sleep(100); ok = await ev(`(()=>{const v=window.headViewer2;return !!(v&&v.slider.kit&&v.state.shape==="sliders"&&v.ours&&v.ours.slider&&v.kotor)})()`); }
     if (!ok) { console.error("STOP: viewer 2 did not build the slider head for", h); continue; }

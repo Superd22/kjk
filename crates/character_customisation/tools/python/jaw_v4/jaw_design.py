@@ -13,14 +13,25 @@ from common import obj
 
 S, FITS, STAGE, K = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
 OUT = sys.argv[5] if len(sys.argv) > 5 else None
-from jaw_design_frame import GROUP, FIRST, HIDDEN, TRIS, N, LOCAL, WORLD
-merged = lambda flat: LOCAL(np.fromfile(flat, "<f4").reshape(-1, 3).astype(float)[FIRST])
-heads = sorted(f[:-len(f"_split0_l{STAGE}.obj")] for f in os.listdir(FITS) if f.endswith(f"_split0_l{STAGE}.obj"))
+from jaw_design_frame import GROUP, FIRST, HIDDEN, TRIS, N, N0, PARENTS, EXT, LOCAL, WORLD
+merged = lambda flat: EXT(LOCAL(np.fromfile(flat, "<f4").reshape(-1, 3).astype(float)[FIRST]))
+heads = sorted(f[:-len(f"_split{1 if PARENTS is not None else 0}_l{STAGE}.obj")] for f in os.listdir(FITS) if f.endswith(f"_split{1 if PARENTS is not None else 0}_l{STAGE}.obj"))
 H = len(heads)
 rest = np.array([merged(f"{S}/ceil/rest/{h}.bin") for h in heads])
 live = np.array([merged(f"{S}/ceil/live/{h}.bin") for h in heads])
-start = np.array([LOCAL(obj(f"{FITS}/{h}_start.obj")[0]) for h in heads])
-fit = np.array([LOCAL(obj(f"{FITS}/{h}_split0_l{STAGE}.obj")[0]) for h in heads])
+start = np.array([EXT(LOCAL(obj(f"{FITS}/{h}_start.obj")[0])) for h in heads])
+LEVEL = 1 if PARENTS is not None else 0
+fit = np.array([LOCAL(obj(f"{FITS}/{h}_split{LEVEL}_l{STAGE}.obj")[0]) for h in heads])
+# HYBRID=<unsplit fits dir> "x,y,z" (the box of `jaw_ceiling`'s CEILING_SPLIT_BOX): the split fit is stiffer than the unsplit one, which a
+# partial split carries into the vertices outside its box, so there the old vertices take the unsplit fit, blended in over 8 mm
+if os.environ.get("HYBRID"):
+    _dir, _box = os.environ["HYBRID"].split(":"); _b = [float(a) for a in _box.split(",")]
+    _g = np.array([LOCAL(obj(f"{_dir}/{h}_split0_l{STAGE}.obj")[0]) for h in heads])
+    _r = np.array([LOCAL(obj(f"{FITS}/{h}_start.obj")[0]) for h in heads]).mean(0)
+    # how far inside the box each vertex lies (mm)
+    _m = np.minimum(np.minimum(_b[0] - np.abs(_r[:, 0]), _b[1] - _r[:, 1]), _r[:, 2] - _b[2])
+    _w = np.clip(_m / 8, 0, 1)[None, :, None]
+    fit[:, :N0] = _w * fit[:, :N0] + (1 - _w) * _g
 # the fit started from the live build and only moved the jaw, so the target over the rest build is the fit itself, and outside the fit's
 # zone it is live, where today's jaw sliders reach further
 T = (fit - start) + (live - rest)
@@ -28,14 +39,19 @@ T = (fit - start) + (live - rest)
 # `pins.py`, fading out by 16 mm) with Taubin's method, so the crease does not zigzag across our triangles, which are 9 mm wide there
 if os.environ.get("SEAM_SMOOTH"):
     from scipy.spatial import cKDTree
-    import relief
+    from scipy.sparse import coo_matrix, diags
+    _e = np.r_[TRIS[:, [0, 1]], TRIS[:, [1, 2]], TRIS[:, [2, 0]]]; _e = np.r_[_e, _e[:, ::-1]]
+    _A = coo_matrix((np.ones(len(_e)), (_e[:, 0], _e[:, 1])), shape=(N, N)).tocsr(); _A.data[:] = 1
+    _W = diags(1 / np.maximum(_A.sum(1).A1, 1)) @ _A
     _row = json.load(open(f"{S}/pins/row.json"))
     _d, _ = cKDTree(rest.mean(0)[_row["left"] + _row["right"]]).query(rest.mean(0))
     _w = np.clip(1 - (_d - 10) / 6, 0, 1)[:, None]
+    # a split halves the edges, so the same reach takes twice the rounds
+    _rounds = int(os.environ["SEAM_SMOOTH"]) * (2 if PARENTS is not None else 1)
     for _h in range(H):
         _p = rest[_h] + T[_h]
-        for _ in range(int(os.environ["SEAM_SMOOTH"])):
-            _s = _p + 0.5 * (relief.W @ _p - _p); _s = _s - 0.53 * (relief.W @ _s - _s)
+        for _ in range(_rounds):
+            _s = _p + 0.5 * (_W @ _p - _p); _s = _s - 0.53 * (_W @ _s - _s)
             _p = _w * _s + (1 - _w) * _p
         T[_h] = _p - rest[_h]
 moved = np.abs(fit - start).max((0, 2)) > 1e-3
@@ -96,12 +112,21 @@ def symmetric(Dm):
 
 Ts = symmetric(T) * W[None, :, None]
 Ts[:, ~free] = 0
+# BLEND_G18=<design.npz of the unsplit design>:<x>,<y>,<z>: outside the box of `jaw_ceiling`'s CEILING_SPLIT_BOX the old vertices keep the unsplit
+# design's own targets (its seam smoothing and symmetry included), so that the seam and the rest of the jaw are exactly today's, and inside
+# the box they take this design's targets from the split fit, blended over 8 mm
+if os.environ.get("BLEND_G18"):
+    _f, _box = os.environ["BLEND_G18"].split(":"); _b = [float(a) for a in _box.split(",")]
+    _z = np.load(_f); assert list(_z["heads"]) == heads, "the two designs need the same heads"
+    _m = np.minimum(np.minimum(_b[0] - np.abs(ref[:N0, 0]), _b[1] - ref[:N0, 1]), ref[:N0, 2] - _b[2])
+    _bw = np.clip(_m / 8, 0, 1)[None, :, None]
+    Ts[:, :N0] = _bw * Ts[:, :N0] + (1 - _bw) * _z["Ts"]
 E = Ts[:, evalv].reshape(H, -1)
 total = (E ** 2).sum()
 print(f"{H} heads, {evalv.sum()} jaw vertices scored, {free.sum()} free; mean missing move {np.linalg.norm(Ts[:, evalv], axis=2).mean():.2f} mm")
 NAMED = json.load(open(os.environ["CURATED"])) if os.environ.get("CURATED") else None
 if NAMED: cand = [(i, a) for _, i, a in NAMED]
-else: cand = [(i, a) for i in np.where(evalv & (x >= -0.5))[0] for a in ((1, 2) if abs(x[i]) < 1.0 else (0, 1, 2))]
+else: cand = [(i, a) for i in np.where(evalv & (x >= -0.5))[0] if i < N0 for a in ((1, 2) if abs(x[i]) < 1.0 else (0, 1, 2))]
 C = np.array([Ts[:, i, a] for i, a in cand]).T
 chosen, Q, R = [], np.zeros((H, 0)), E.copy()
 for k in range(min(K, len(cand))):
@@ -123,6 +148,15 @@ def movements(Lm, Dm):
 
 
 M = movements(L, Ts)
+# M_SMOOTH=<rounds> smooths each slider's movement along the seam too, within 10 mm of the shared row of `pins.py` (fading out by 16 mm), so
+# that the fine vertices cannot learn from 57 heads a crease that wavers where each head's seam lies a little differently
+if os.environ.get("M_SMOOTH"):
+    for _k in range(K):
+        _p = M[_k].copy()
+        for _ in range(int(os.environ["M_SMOOTH"])):
+            _s = _p + 0.5 * (_W @ _p - _p); _s = _s - 0.53 * (_W @ _s - _s)
+            _p = _w * _s + (1 - _w) * _p
+        M[_k] = _p
 err_in, err_out = [], []
 for h in range(H):
     Mo = movements(L[np.arange(H) != h], Ts[np.arange(H) != h])
@@ -146,8 +180,30 @@ if OUT:
 
     turned = lambda v, r, h: int((flipped(v, r) & ~flipped(r + Ts[h], r)).sum())
 
+    # WEIGHT_FIX=1: before pulling toward 0, a head whose values turn a triangle gets the vertices of that triangle weighted 20 times more in
+    # its least squares, so the sliders match the fit exactly there; the pull is the fallback
+    Aall = M.reshape(K, -1).T
+    flip_list = lambda v, r, h: np.where(flipped(v, r) & ~flipped(r + Ts[h], r))[0]
+
     values, pulls = [], []
     for h in range(H):
+        v = None
+        if os.environ.get("WEIGHT_FIX"):
+            done = False
+            for pull in (0, 0.3, 1, 3, 10):
+                wts = {}
+                for attempt in range(8):
+                    rows, tgt = [A], [E[h]]
+                    for i, w in wts.items():
+                        rows.append(np.sqrt(w) * Aall[3 * i:3 * i + 3]); tgt.append(np.sqrt(w) * Ts[h][i])
+                    Aw, Ew = np.vstack(rows), np.concatenate(tgt)
+                    v = np.linalg.solve(Aw.T @ Aw + (pull + 1e-9) * np.eye(K), Aw.T @ Ew)
+                    bad = flip_list(rest[h] + np.tensordot(v, M, 1), rest[h], h)
+                    if len(bad) == 0: done = True; break
+                    for t in bad:
+                        for i in TRIS[t]: wts[i] = wts.get(i, 0) + 200
+                if done: break
+            if done: values.append(v); pulls.append(pull); continue
         for pull in (0, 0.3, 1, 2, 3, 5, 10, 20, 50):
             v = np.linalg.solve(A.T @ A + pull * np.eye(K), A.T @ E[h])
             if turned(rest[h] + np.tensordot(v, M, 1), rest[h], h) == 0: break

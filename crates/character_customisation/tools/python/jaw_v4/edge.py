@@ -9,13 +9,16 @@ from lm import smooth_line
 from parts import back_start
 
 
+MAXD = 3.0
+
+
 def cut(v, t, p, tangent):
     n = tangent / np.linalg.norm(tangent)
     best = None
     for L in chain(slice_plane(v, t, n, n @ p)):
         d = np.linalg.norm(L - p, axis=1); i = int(np.argmin(d))
         if best is None or d[i] < best[1]: best = (L, d[i], i)
-    if best is None or best[1] > 3: return None
+    if best is None or best[1] > MAXD: return None
     L, _, i = best
     cum = np.r_[0, np.cumsum(np.linalg.norm(np.diff(L, axis=0), axis=1))]
     s = cum - cum[i]

@@ -17,6 +17,14 @@ use std::path::PathBuf;
 /// The bend penalties, from stiff to loose. Each is run `ROUNDS` times, and the results of the last `KEPT` are written.
 const LAMBDAS: [f64; 6] = [30.0, 10.0, 3.0, 1.0, 0.3, 0.1];
 const KEPT: usize = 6;
+
+/// The bend penalties to run: `CEILING_LAMBDAS` (a comma list, stiff to loose, all of them kept) or the six above.
+fn lambdas() -> Vec<f64> {
+    match std::env::var("CEILING_LAMBDAS") {
+        Ok(t) => t.split(',').map(|x| x.parse().unwrap()).collect(),
+        Err(_) => LAMBDAS.to_vec(),
+    }
+}
 const ROUNDS: usize = 6;
 /// A pair of points further apart than this, or facing more than `FACING` apart, is not used (mm, cosine).
 const REACH: f64 = 6.0;
@@ -155,16 +163,18 @@ fn vertex_normals(p: &[V3], t: &[[u32; 3]]) -> Vec<V3> {
 }
 
 /// The mesh with every edge whose two ends lie at least half in the nose's zone split at its middle.
-fn split(m: &Mesh) -> Mesh {
+fn split(m: &Mesh, region: &[bool]) -> (Mesh, Vec<[u32; 2]>) {
     let mut p = m.p.clone();
     let (mut zone, mut hidden, mut held) = (m.zone.clone(), m.hidden.clone(), m.held.clone());
     let mut mids: HashMap<(u32, u32), u32> = HashMap::new();
+    let mut parents: Vec<[u32; 2]> = Vec::new();
     let mut mid = |a: u32, b: u32| -> Option<u32> {
         let (a, b) = (a.min(b), a.max(b));
-        if m.zone[a as usize] < 0.5 || m.zone[b as usize] < 0.5 || m.held[a as usize] || m.held[b as usize] {
+        if m.zone[a as usize] < 0.5 || m.zone[b as usize] < 0.5 || m.held[a as usize] || m.held[b as usize] || !region[a as usize] || !region[b as usize] {
             return None;
         }
         Some(*mids.entry((a, b)).or_insert_with(|| {
+            parents.push([a, b]);
             p.push(scale(add(m.p[a as usize], m.p[b as usize]), 0.5));
             zone.push(0.5 * (m.zone[a as usize] + m.zone[b as usize]));
             hidden.push(m.hidden[a as usize] || m.hidden[b as usize]);
@@ -195,7 +205,7 @@ fn split(m: &Mesh) -> Mesh {
             }
         }
     }
-    Mesh { p, t, zone, hidden, held }
+    (Mesh { p, t, zone, hidden, held }, parents)
 }
 
 /// A sparse row of the least squares over the free vertices' coordinates (vertex slot times 3 plus the axis): its weights, the target
@@ -337,7 +347,9 @@ fn fit(m: &Mesh, k_tri: &[[V3; 3]], k_samples: &[(V3, V3)], stiffer: f64, pins: 
     let k_grid = Grid::new(k_tri);
     let mut d = vec![0.0; 3 * free.len()];
     let mut stages = Vec::new();
-    for (li, &lambda) in LAMBDAS.iter().enumerate() {
+    let all = lambdas();
+    let kept = if std::env::var("CEILING_LAMBDAS").is_ok() { all.len() } else { KEPT };
+    for (li, &lambda) in all.iter().enumerate() {
         for _ in 0..ROUNDS {
             let mut p = m.p.clone();
             for (s, &i) in free.iter().enumerate() {
@@ -378,7 +390,7 @@ fn fit(m: &Mesh, k_tri: &[[V3; 3]], k_samples: &[(V3, V3)], stiffer: f64, pins: 
             }
             solve(&rows, &lap, lambda * stiffer, &mut d);
         }
-        if li + KEPT >= LAMBDAS.len() {
+        if li + kept >= all.len() {
             let mut p = m.p.clone();
             for (s, &i) in free.iter().enumerate() {
                 p[i] = add(m.p[i], [d[3 * s], d[3 * s + 1], d[3 * s + 2]]);
@@ -448,6 +460,15 @@ fn main() {
         .map(|t| t.map(|i| mesh.group[i as usize]))
         .filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2])
         .collect();
+    // CEILING_SPLIT_BOX="<x>,<y>,<z>" splits only the edges whose two ends lie within <x> mm of the middle, below <y> and in front of <z> on
+    // the base head (the head frame, mm), such as "32,-85,-50" for the chin and the underside of the chin
+    let region: Vec<bool> = match std::env::var("CEILING_SPLIT_BOX") {
+        Ok(t) => {
+            let b: Vec<f64> = t.split(',').map(|x| x.parse().unwrap()).collect();
+            local.iter().map(|p| p[0].abs() <= b[0] && p[1] <= b[1] && p[2] >= b[2]).collect()
+        }
+        Err(_) => vec![true; n],
+    };
     let names: Vec<String> = std::env::var("CEILING_HEADS").expect("CEILING_HEADS").split(',').map(str::to_string).collect();
     let splits: i32 = std::env::var("CEILING_SPLITS").ok().and_then(|s| s.parse().ok()).unwrap_or(2);
     let rows = parallel(names.len(), threads(), |hi| {
@@ -511,13 +532,16 @@ fn main() {
         let mut m = base;
         for level in 0..splits {
             if level > 0 {
-                m = split(&m);
+                let (next, parents) = split(&m, &region);
+                m = next;
+                std::fs::write(out.join(format!("split{level}_parents.json")), serde_json::to_string(&parents).unwrap()).unwrap();
             }
             // a split halves the edges, which weakens the bend penalty by 4 at each vertex and adds 4 times the pulls, so it is made 16 times
             // stiffer to ask for the same smoothness of the skin
             let f = fit(&m, &k_tri, &samples, 16f64.powi(level), if level == 0 { &pins } else { &[] });
             for (si, p) in f.stages.iter().enumerate() {
-                let lambda = LAMBDAS[LAMBDAS.len() - KEPT + si];
+                let all = lambdas();
+                let lambda = all[all.len() - f.stages.len() + si];
                 write_obj(&out.join(format!("{name}_split{level}_l{lambda}.obj")), &world(p), &m.t);
                 row.insert(format!("split{level}_l{lambda}"), serde_json::json!({ "turned": turned(&m, p), "vertices": m.p.len() }));
             }
