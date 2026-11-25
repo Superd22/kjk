@@ -311,6 +311,26 @@ The kept build has 6 mm part edges, the 3 + 14 mm nostril fade and the 14 mm fad
 
 **Step 2, the cheek beside the bridge.** Before adding a slider, the leftover there was split by distance from the eyeballs' centres. 71% of it lies within 20 mm of an eyeball's centre, at the skin round the inner corner of the eye, where the eye construction and the top of the face's work own the shape. So no nose slider was added. That leftover goes to the eyes' work.
 
+## What we learned, and how confident we are
+
+This section answers David's question of 2026-11-25: will the new approach work? The approach starts every head from the shared base. It takes MakeHuman's sliders as the first slider shapes. It then finds what they miss on KOTOR's heads and turns that into local sliders, one per part.
+
+**What the test established.**
+1. Without the start shapes, today's sliders do not reach KOTOR's heads. Our nose keeps its shape but loses its place, and our 12 lip sliders cannot reach today's mouths (2.10 mm against MakeHuman's 1.00 mm). Decision 82 was right to call the start shapes a miss.
+2. MakeHuman's shapes behave well on our base. Its nose solves cleanly from the shared base on all 57 heads (2 turned triangles on 1 head, against 44 on 13 for ours). David found 18 of its 21 nose sliders and 20 of its 22 mouth sliders fine to use.
+3. MakeHuman alone is not enough for likeness. Its nose finds its own KOTOR nose nearest on 23 heads, against 46 with today's presets and their start shapes.
+4. What MakeHuman misses can be found and turned into sliders by measurement, without anyone drawing them, if each slider is cut to one part of the feature first. Patterns over the whole nose failed: David found every one moving the whole nose. Six local sliders, one per part, worked. David confirmed them, and they took the nose from 23 to 37 heads nearest.
+5. The rules of version 4 held every time. The fade must be at least 2.5 times the largest movement, holes stay out of supports, ranges come from the heads' own values, and a fault at an end is fixed in the shape, not the range. Each fault met here broke one of them.
+6. `triage.py` says, after any solve, whether the next step is to widen a range, to correct a slider's shape or to add a slider, and where. It also showed that the largest remaining miss beside the nose belongs to the eyes.
+
+**Confidence, feature by feature.**
+- **The nose: high.** The approach reached 37 to 40 heads nearest from the shared base, against 46 with the start shapes, which a player never gets. What is open is known and local: Wing shape and Groove beside the wings fold the groove beside the wing at KOTOR's full range, so their shapes must carry the groove along. The trough at the root still passes its mark on 2 heads. Nobody has yet judged likeness on the pictures, and David said so himself.
+- **The mouth: medium.** MakeHuman's mouth reaches today's mouths far better than ours, and David found it usable. But the lips have no cleaned targets. The left corner creases at seven of MakeHuman's ends for a reason not yet found. Three heads cannot be read by the lip measure with both sets. The local-slider step has not been tried on the mouth.
+- **Everything outside the features: low to medium.** What the start shapes carry outside the feature zones (8 to 18 mm on the skull, the ears and the neck of a typical head) is not carried by anything yet. MakeHuman's whole-head sliders carry about half of it on the ears and the skull and less on the neck. FLAME's first 40 shapes do better. Nothing was built, so this is the largest open part of decision 82.
+- **The method as a whole: medium to high.** The nose went from a test to sliders David confirmed in one conversation, with each fault traced to a written rule. It has been proven on one feature only, and the nose was already the best understood feature.
+
+**What would lower this confidence.** The open wing and groove shapes cannot be fixed without breaking locality. Likeness on the pictures does not follow the readings. The mouth's left corner turns out to be a fault of the base mesh that no slider can fix. The head outside the features cannot be carried without global sliders that tie the face to the skull, which made pointed skulls once before.
+
 ## Handoff
 
 This conversation is past the size where a fresh one should take over (decision of 2026-11-22). The next conversation works from this note.
