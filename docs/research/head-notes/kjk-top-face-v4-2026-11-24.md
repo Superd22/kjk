@@ -2149,3 +2149,52 @@ pictures for every claim about looks. Write plain sentences as the project's CLA
 5. Older open items, not on the path unless David asks: the puffy lower lids on the large-eyeball heads, old_w_f's opening 1.3 mm too
    wide, Jolee's crumpled skin by the opening, the upper lid's ledge, and pmha02's target keeping a softer arch than KOTOR's at the top
    of the nose.
+
+## Link 9 (the sliders), the local redo, first round, 2026-11-25 at night
+
+`top_v4/top_local.py` builds the top of the face's sliders as local sliders (decision 81). Its output has `top_design.py`'s keys. The
+design is `link9/local/L7.npz` (run with `JAW_SPLIT=link9/brow57l top_local.py link9/brow57l link9/targets_l link9/hairline <out>`).
+- **Distance along the skin.** It is measured over the visible triangles. The edge of the eye's opening is the lid margin, the skin
+  `top_ceiling` holds round each eye. The visible skin's border with the hidden triangles lies behind the eyeball and is not the opening.
+- **Shaped supports.** A brow slider's core is a band along the brow line of the mean target (y 16 to 19 mm from 0 to 42 mm out), at its
+  handle's height over that line. The forehead and temple sliders have broad areas as cores. The skin between the brows has small patches,
+  and the five inner corner sliders have small areas. Each support is its core plus R mm along the skin, then a fade of at least 2.5 times
+  the slider's largest movement.
+- **Hard limits.** Each slider is cut to its own parts. Brow, forehead and temple sliders fade out 6 to 10 mm from the lid margin. Lid
+  sliders fade to zero at the margin and stay under the brow line. Temple sliders stay outside the eye's outer corner. Forehead sliders
+  stop 10 mm above the highest hairline of the heads.
+- **Fit.** The jaw's ridge fit is done vertex by vertex, with a penalty that scales with each handle's own values. Then there are 6 rounds
+  where values and fields are solved in turn (pull 0.005). The haired heads take 0 on handles whose core lies on the forehead or the brows.
+- **Three sliders were added for coverage.** Forehead sides (30, 45, forward), Forehead side depth (52, 55, forward) and Temple depth
+  (56, 20, forward). That makes 26 sliders.
+
+How far each slider reaches (`top_v4/slider_reach.py`): the old set lE moves skin 47 to 127 mm from its handles (median 91). The new set
+moves skin 8 to 49 mm from its handles (median 25). Maps of every slider, the old one beside the new one, are in
+`link9/local/maps_L7_a.png` and `maps_L7_b.png` (`top_v4/slider_maps.py`).
+
+The fit costs this much. The table gives the miss in mm, as the median over the heads of each head's mean. The second figure in each cell
+is the part of the miss that runs across the skin, which is the part that changes the shape one sees.
+
+| Zone | lE (23 global sliders) | L7 (26 local sliders) |
+|---|---|---|
+| Glabella | 0.12 / 0.08 | 0.30 / 0.18 |
+| Temples | 0.30 / 0.19 | 0.52 / 0.33 |
+| Brows | 0.11 / 0.07 | 0.21 / 0.13 |
+| Forehead | 0.28 / 0.18 | 0.65 / 0.35 |
+| Around the eyes | 0.11 / 0.06 | 0.28 / 0.15 |
+| Top of the nose | 0.22 / 0.13 | 0.45 / 0.27 |
+| Whole feature | 0.15 / 0.09 | 0.36 / 0.20 |
+
+With the head left out of the learning, L7's whole feature reads 0.38. lE's read 0.26 in "Link 9, the forehead up to the hairline".
+
+**Viewer 2.** The set is packaged as top26l. A temporary option, `?top=<set>`, is back in `sliders.js` and `paint_live.js`. For example,
+http://127.0.0.1:8765/viewer2/index.html?head=pmha02&top=top26l. The default stays top23h. The backups are `*.bak-toplocal`.
+
+**Slider ends.** Each of the 26 sliders was shot at its low and high end on pmha02 and pfha05, in clay from three quarters
+(`link9/local/ends/sheet_<head>_<0|9|18>.jpg`). The faults seen so far:
+- Forehead slope at its high end raises a soft ridge across the forehead.
+- Forehead width at its low end creases the side of the forehead.
+- Under-eye fullness at its high end and Inner corner skin height at its high end crease the skin along the lower lid and across the top of
+  the nose. Skin over the lid and Inner corner hollow at their low ends dent the skin above the inner corner. These sliders fade to zero
+  over 2 mm at the lid margin, which is far steeper than the 2.5 times rule. That fade is the likely cause.
+The crease, fold and opening checks have not been run on L7 yet.
