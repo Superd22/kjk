@@ -164,6 +164,11 @@ pub enum Field {
     EyeLidLight,
     EyeBags,
     EyeBagsMm,
+    EyeLidCreases,
+    EyeLidCreasesMm,
+    EyeLidThin,
+    EyeLidSheen,
+    EyeLidLashes,
     /// A lip slider, by its place in `lips::SLIDERS`.
     Lip(usize),
     /// An eyeball slider, by its place in `eyeball::SLIDERS`.
@@ -343,6 +348,11 @@ pub fn controls() -> Vec<Control> {
         eye(EyeLidLight, "lid_light", "Lid lightness", "Crease and socket", (-15.0, 20.0, 0.1), "L*", "How much lighter the skin of the lids is than the face, in L*: the upper lid up to the crease and the lower lid down to about 4 mm. Old eyes often have pale, thin lid skin. A negative value makes the lids darker."),
         eye(EyeBags, "bags", "Bags", "Bags", (0.0, 25.0, 0.1), "L*", "How deep the soft crease under the bags below the eye is, in L*. The puffy skin above the crease is painted a little lighter. At 0 there are no bags."),
         eye(EyeBagsMm, "bags_mm", "Bag height", "Bags", (3.0, 14.0, 0.1), "mm", "How far below the lower lid's edge the crease under the bags runs, at the middle of the eye. It is a quarter closer at both ends."),
+        eye(EyeLidCreases, "lid_creases", "Fine creases", "Lid skin", (0.0, 25.0, 0.1), "L*", "The fine creases of the thin lid skin, which run parallel to the edges of both lids, as on KOTOR's player heads: from the lash line up to the crease on the upper lid, and about 6 mm down on the lower lid. The number is how much darker a crease is. The skin between two creases is a little lighter, as a ridge that catches the light. The creases break into pieces and wobble a little."),
+        eye(EyeLidCreasesMm, "lid_creases_mm", "Crease spacing", "Lid skin", (0.4, 2.0, 0.01), "mm", "How far apart the fine creases are on the lower lid. The upper lid's are a quarter further apart."),
+        eye(EyeLidThin, "lid_thin", "Thin skin colour", "Lid skin", (0.0, 12.0, 0.1), "a*", "How much pinker the thin skin of both lids is than the face, as blood shows through it. It covers the upper lid up to the crease and the lower lid down to about 5 mm, and is strongest near the lid edges."),
+        eye(EyeLidSheen, "lid_sheen", "Upper lid light", "Lid skin", (0.0, 20.0, 0.1), "L*", "How much lighter the rounded middle of the upper lid is, between the lash line and the crease, as it catches the light. It is strongest over the middle of the eye."),
+        eye(EyeLidLashes, "lid_lashes", "Lower lash strokes", "Lid skin", (0.0, 1.0, 0.01), "", "The lower lashes drawn as separate short strokes that run down and out from the lower lid's rim, about 0.7 mm apart and 1 to 2 mm long, as KOTOR paints them. The number is how dark a stroke is. At 0 there are none."),
     ]);
     for (k, s) in crate::eyeball::SLIDERS.iter().enumerate() {
         list.push(Control { gpu_only: true, ..row(Ball(k), format!("eye_{}", s.id), s.label.to_string(), "eyes", crate::eyeball::part(k).to_string(), s.min, s.max, s.step, s.unit, s.help) });
@@ -458,6 +468,11 @@ pub fn get(r: &Recipe, field: Field) -> f64 {
         EyeLidLight => r.eyes.lid_light,
         EyeBags => r.eyes.bags,
         EyeBagsMm => r.eyes.bags_mm,
+        EyeLidCreases => r.eyes.lid_creases,
+        EyeLidCreasesMm => r.eyes.lid_creases_mm,
+        EyeLidThin => r.eyes.lid_thin,
+        EyeLidSheen => r.eyes.lid_sheen,
+        EyeLidLashes => r.eyes.lid_lashes,
         Lip(k) => r.lips.values()[k],
         Ball(k) => r.eyes.ball.get(k),
         Brow(k) => r.brows.values()[k],
@@ -554,6 +569,11 @@ pub fn set(r: &mut Recipe, field: Field, v: f64) {
         EyeLidLight => r.eyes.lid_light = v,
         EyeBags => r.eyes.bags = v,
         EyeBagsMm => r.eyes.bags_mm = v,
+        EyeLidCreases => r.eyes.lid_creases = v,
+        EyeLidCreasesMm => r.eyes.lid_creases_mm = v,
+        EyeLidThin => r.eyes.lid_thin = v,
+        EyeLidSheen => r.eyes.lid_sheen = v,
+        EyeLidLashes => r.eyes.lid_lashes = v,
         Lip(k) => *r.lips.field(k) = v,
         Ball(k) => *r.eyes.ball.field(k) = v,
         Brow(k) => *r.brows.field(k) = v,
@@ -595,7 +615,7 @@ mod tests {
     #[test]
     fn every_number_of_the_recipe_has_one_control_with_a_unique_id() {
         let list = controls();
-        assert_eq!(list.len(), 5 + 9 + 3 + 6 + 5 * SET_COUNT + 10 + 18 + 32 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
+        assert_eq!(list.len(), 5 + 9 + 3 + 6 + 5 * SET_COUNT + 10 + 23 + 32 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
         let mut ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
