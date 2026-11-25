@@ -454,6 +454,12 @@ names a missing slider before anything is built.
   chin and back of jaw. But back of jaw/jaw or jaw/chin or jaw/throat or whatever is fine." Reason: sliders kept inside one part need far more
   of them for the same fit (the jaw's targets needed at least 42 against 16 that move everything), and named handles inside one part stalled.
   A fade at a part's border that runs through a feature (the chin's bottom corners) is widened or moved, not kept at 10 mm.
+- **A support is measured along the skin and shaped to its part, not cut as a ball** (roadmap decision 81, 2026-11-25). Distance is
+  geodesic over the mesh with openings as holes, so a brow slider cannot reach the lower lid across the eye. The support's shape follows
+  the anatomy: a band along the brow line, a small patch between the brows, broad areas cut at the hairline on the forehead. Reason: the
+  top of the face's first sliders were fitted over the whole mesh and each moved skin up to 134 mm from its handle, and a straight-line
+  ball would still cross the eye. Every feature's sliders are checked for reach (how far each moves skin from its handle, and its own
+  handle's share of its largest movement), the lips first.
 - **Holes and openings stay out of the supports of sliders that would close them.** A slider that moves the skin around a hole fades to
   zero near it, as the nose's wing sliders do within 8 mm of the nostrils. Other sliders move the hole as a whole.
 
