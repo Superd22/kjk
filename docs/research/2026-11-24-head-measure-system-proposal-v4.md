@@ -436,6 +436,14 @@ items A4 and B5).
 Before a slider is built, its row in the slider map names the one bend, descriptor or proportion it sets, and its hold list. A missing row
 names a missing slider before anything is built.
 
+**Each row also names where the slider's movement comes from** (roadmap decision 83, 2026-11-25). The source is a shape an artist made
+(MakeHuman's 180 sliders are on disk and fit our 4,750 vertices, see `head-notes/kjk-slider-review-makehuman-2026-11-25.md`), or David's
+own sentence describing the movement, or David's early play. A model never decides from pictures what a slider moves and what it drags
+along. Reason: David on 2026-11-25, "Models are not amazing at vision, they don't really know what a brow edge is, or how it's supposed to
+move, or what should draw along and what shouldn't". Of the 86 roadblocks from 2026-11-19 to 2026-11-25, 19 came from how a slider's shape
+was made. Section 9.4's fit then sets values, ranges and a correction inside the support the source gave. Its step 5, sliders taken from
+the leftover's main modes, stays a last resort that David sees named and drawn before it is kept.
+
 ### 9.3 Supports and fades
 
 - A local slider's field is zero outside its support by construction.
@@ -504,7 +512,12 @@ Each slider passes these, on the base head, the starting heads and the presets:
 1. **One name, one main effect.** It moves its own row strongly and its hold list little.
 2. **Gain and steadiness.** Its own row changes steadily with it, without jumps or reversals, by a set amount per unit. The report counts
    presets within 10% of each end. Reason: Tip corner moved the skin 0.24 mm at most and the solve used its whole range of -4 to +4.
-3. **A head is only its settings** (decision 47). Each preset built from its settings alone on a fresh base head matches its stand-in.
+3. **A head is only its settings** (decisions 47 and 82). Each preset built from its settings alone on the shared base head matches its
+   stand-in. The shared base is the kit's base plus each feature's fixed base movement, and never a per-head start shape. This test is run
+   on every feature before David plays, and its sheet shows KOTOR next to the head built from settings alone. Reason: on 2026-11-25 a
+   review found that this test had never been run. Every preset in viewer 2 was a per-head start shape (`starts_all.bin`) plus slider
+   values, the heads at rest still differed by up to 20 mm, and the nose's, the jaw's and the top of the face's scores were all read on
+   top of those starts. David made it a hard requirement (`head-notes/kjk-slider-review-2026-11-25.md`).
 4. **No cancelling.** The cancelling ratio stays under the mark set on nose round 2's presets, which David found good.
 5. **Locality**, on the built head and on generated parts.
 6. **Ends and pair corners**, read with the fault readings on every head, from the starting heads too, with the eyes open and closed near
@@ -614,7 +627,7 @@ lacks. They are merged into `head-paint` before this proposal is folded into the
 | Decision 43 | "Mostly recreate" becomes the done bar of section 12.1 | Set the shares |
 | Decision 48 | "David plays" is free play only, never copying | None |
 | Decision 49 | Shape becomes structure and overlap. Size is a choice per feature. Fault readings get their own proof (section 6.1) | Confirm |
-| Decision 52 | Shape work on single features has gone on all week against it | Retire it, or say it still holds |
+| Decision 52 | Shape work on single features has gone on all week against it | Retired on 2026-11-25 (roadmap decision 84) |
 | Decision 53 | Readings stay in Python until proven and rated, then the ones that run over 57 heads are ported to Rust | Confirm |
 | Decision 62 | A stale calibration warns, it does not stop | None |
 | Decision 70 and the memory note "paint-subagent-rules" | Judges only propose fixes on single pictures, never give verdicts | Confirm |
@@ -705,7 +718,8 @@ These are asked one at a time, each with one line and, where it helps, a picture
 1. Do you accept the done bar of section 12.1, where a head may be a bit off only where the mesh ceiling is too?
 2. Do you accept the three-part guard of section 11.2 in place of decision 72?
 3. May readings stay in Python until they are proven and rated (decision 53)?
-4. Does decision 52 still hold?
+4. Does decision 52 still hold? Answered on 2026-11-25: no. Shape work does not wait for the engine, and decision 52 is retired (roadmap
+   decision 84).
 5. Should judges stay only as proposers of fixes, never as verdicts?
 
 The nose, when it is asked about:
