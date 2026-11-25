@@ -597,6 +597,27 @@ The rule does not compare with KOTOR. KOTOR's own smoothed skin climbs at less t
 old_w_f 5, comm_w_f and the Handmaiden 12), but KOTOR's low-poly heads show a smooth curve in the game's light, and David judged our heads
 fold at the same climbs. So this reading checks our builds only: every new build must climb at 13 degrees or more, and preferably 20.
 
+### The eye's depth and the brow's ridge (`top_v4/depth.py`), for pmha06
+
+The eye's depth is read from the front of the eyeball to three places on the skin, positive when the skin stands in front of the
+eyeball: the top of the opening, the brow on the middle column at KOTOR's brow height, and the cheek 8 mm under the opening. The ridge is
+the sharpest outward bend over 2 mm of skin on the walks of `fold.py`, above their lowest climb.
+
+| Reading (mm, or degrees for the ridge) | Noise | Spread | KOTOR median | Our median | Gap | Ours higher |
+|---|---|---|---|---|---|---|
+| Top of the opening in front of the eyeball | 0.20 | 1.59 | -2.1 | -0.4 | 1.78 | 84% |
+| Brow in front of the eyeball | 0.52 | 3.04 | 7.3 | 5.9 | 1.82 | 21% |
+| Cheek in front of the eyeball | 0.29 | 2.43 | 0.4 | -1.5 | 2.38 | 17% |
+| Ridge along the brow (degrees) | 3.0 | 37.3 | 86 | 65 | 39.7 | 30% |
+
+The first three are clean readings: their noise is a tenth of their spread. They say our eyeball sits 1.7 mm further back behind the top
+of its opening than KOTOR's, on 84% of the heads, so our lids stand in front of the eyeball like the rim of a socket. Our brow and our
+cheek stand back too. This is a likely cause of the deep-set look on many heads. It does not single out pmha06 (+0.5 mm against KOTOR).
+
+The ridge reading fails. It is noisy, it reads KOTOR's faceted brows as sharper than ours, and it does not flag pmha06. The ridge David
+sees is likely a shading line in the game's light that no bend of 2 mm catches. It is left for the roughness against each head's target
+(link 7), as the bump reading is.
+
 ## Where the chain stands
 
 2026-11-24 at night: links 1 and 2 are done. Link 3 has its broken list and waits for the targets of link 7 to prove a reading. The next
