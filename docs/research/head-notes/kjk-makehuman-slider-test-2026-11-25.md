@@ -164,9 +164,44 @@ So from the shared base our lip sliders cannot reach today's mouths. They do wor
 
 Faults. With both sets together, the lip measure cannot read 3 heads (mod_kenobi, mod_kyle_katarn and n_zezkaiellh), which may mean a broken mouth there; they must be looked at. Turned triangles in the mouth are a weak reading here: today's presets already turn 128 on 48 heads, mostly thin triangles inside the slit that `lips.rs` itself leaves out. Ours turn 8 on 1 head (mod_layne), MakeHuman's 2 on 2 heads, and both 9 on 7 heads.
 
+## Step 8. What could carry the start shapes
+
+`step8_carry.py` fits each head's start shape, lined up on the shared base, with two kinds of slider set. It measures only and builds nothing. On the 21 haired heads with a bald reference (decision 71), the skull and the back of the head come from that reference, so hair cannot pull the skull up. The movements are raw offsets with no smoothing.
+
+- "MakeHuman" is its head shape (17), forehead (4), cheek (8), neck (10) and ear (22) sliders, each side its own value from 0 to 1, and its 16 macro shapes from -1 to 1. That is 131 values. A median of 6 sit at a limit per head.
+- "FLAME 10", "FLAME 20" and "FLAME 40" are FLAME's first 10, 20 and 40 shapes, from -3 to 3, as a yardstick.
+
+What is left, in mm: the median over the heads of each head's mean, with the worst head in brackets.
+
+| Zone | The start shape itself | MakeHuman | FLAME 10 | FLAME 20 | FLAME 40 |
+|---|---|---|---|---|---|
+| Forehead | 3.97 (6.5) | 2.38 (3.6) | 3.08 (5.8) | 3.19 (6.1) | 2.33 (4.7) |
+| Brows | 3.66 (6.7) | 2.81 (5.2) | 3.99 (7.9) | 3.90 (7.6) | 3.52 (6.7) |
+| Around the eyes | 2.56 (4.9) | 2.09 (3.5) | 2.96 (5.8) | 3.10 (5.7) | 2.92 (5.3) |
+| The eye's own area | 2.22 (4.8) | 1.61 (2.8) | 2.89 (5.4) | 3.26 (6.1) | 3.02 (5.5) |
+| Nose | 1.84 (3.2) | 2.34 (4.0) | 2.16 (3.8) | 2.32 (4.0) | 2.05 (3.6) |
+| Cheeks | 3.32 (6.0) | 2.34 (3.0) | 2.83 (4.7) | 2.12 (4.2) | 2.01 (3.4) |
+| Mouth | 3.39 (6.2) | 2.90 (5.0) | 2.40 (3.8) | 1.98 (3.1) | 1.73 (2.8) |
+| Chin | 3.88 (7.1) | 2.52 (4.4) | 2.51 (4.8) | 2.70 (4.7) | 2.24 (3.8) |
+| Jaw | 4.48 (7.1) | 2.65 (4.4) | 2.90 (5.3) | 2.65 (4.8) | 2.09 (3.6) |
+| Ears and sides | 9.99 (16.2) | 2.96 (4.1) | 5.59 (9.9) | 4.22 (8.2) | 3.47 (7.3) |
+| Neck | 17.67 (27.6) | 10.34 (16.3) | 7.51 (11.8) | 5.80 (9.1) | 4.61 (8.4) |
+| Skull and back | 9.66 (13.8) | 4.89 (7.1) | 5.58 (8.9) | 4.71 (8.4) | 3.34 (7.7) |
+
+MakeHuman's whole-head sliders carry the ears and the sides best of all the sets, and they carry the skull about as well as FLAME's first 20 shapes. They carry the neck worst. FLAME's first 40 shapes carry the neck and the skull best. No set leaves less than 1.6 mm on any face zone, because the face zones belong to the feature sliders, which this step leaves out. The fit is over the whole head at once, so a set can make one zone worse to help a larger one, as every set does on the nose.
+
+## Step 9. The report on the nose
+
+The sheets put KOTOR's nose next to the three solved sets on all 57 heads, at three quarters and in profile, in six pages: `~/.claude/tools/likeness-fit-data/makehuman_test/nose_report_1.png` to `nose_report_6.png`. The order is the 18 heads with a fault in any set first, then the ten worst by the identity rank, then pmha02, pmha04, pmhc04 and Bastila, then the rest. `nose_report.json` holds the order and every head's readings. In the viewer, `?values=nose_nose.json`, `?values=nose_mh_nose.json` and `?values=nose_nose%2Bmh_nose.json` load each set as the heads' presets.
+
+What the pictures show, after looking at all 57 heads:
+- Our set, solved from the shared base, often crumples the wings and the nostril rims. It does so on pfha06 (9 turned triangles), comm_b_m (13 turned and a trough), mod_hp_pfha01 (a lumpy nose at rank 20), pfha02, pfhb04, pfha05 and p_joleeh. A median of 5 of its 25 values sit at a limit, so the solve pushes it past what its shapes can do from the shared base.
+- MakeHuman's set gives a smooth, whole nose on every head, with the nostrils open. It turns 2 triangles on 1 head (mod_hp_pfha01). Its noses are less sharp than KOTOR's on some heads, for example pmha06's wings and old_a_m's tip.
+- Both together give smooth noses too, and the closest numbers. They crease a nostril rim on a few heads: pmba01 (6 turned), old_b_m (3), n_dorakh (3) and comm_b_m (2). Their trough reads over 0.15 on comm_w_m, n_terenaadareh and n_zezkaiellh.
+
 ## Now
 
-Step 5 is done. Next are steps 6 to 9: the nose's pictures on all 57 heads, the mouth's reach, what could carry the start shapes, and the report.
+The nose's report went to David on 2026-11-25 with the question of step 9. The mouth's report follows his answer. Three heads that the lip measure cannot read with both mouth sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at before the mouth's report.
 
 ## Before step 5
 

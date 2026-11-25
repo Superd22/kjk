@@ -1,5 +1,5 @@
 --- /Users/david/.claude/tools/likeness-fit/hq/viewer2/sliders.js	2026-11-25 21:41:01
-+++ /Users/david/.claude/tools/likeness-fit/hq/mhtest-src/viewer2/sliders.js	2026-11-25 22:49:14
++++ /Users/david/.claude/tools/likeness-fit/hq/mhtest-src/viewer2/sliders.js	2026-11-25 23:03:29
 @@ -44,6 +44,21 @@
    // ?ears=<name>, temporary until David judges it: a step after the build replaces the crumpled ears with a simple ear, an oval plate
    // attached at its front edge with a rim, a bowl and a lobe, raised from the skull under the old ear (ears/ears_<name>.json, written
@@ -34,7 +34,39 @@
        // the rebuilt jaw carries the throat itself, so the throat construction is left out with it: its sliders leave the skull's set
        for (const p of parts) if (p.key === "skull") { const s = JSON.parse(p.text); s.sliders = s.sliders.filter((x) => x.kind !== "throat"); p.text = JSON.stringify(s); }
        const VC = base.length / 3;
-@@ -1272,6 +1292,9 @@
+@@ -394,7 +414,7 @@
+       if (JSON.parse(merged).sliders.length !== meta.length) console.warn(`the merged set has ${JSON.parse(merged).sliders.length} sliders, the feature sets have ${meta.length}`);
+       const index = Object.fromEntries(heads.map((h, i) => [h.name, i]));
+       // the values solved for a head with the most sliders, ranges set from all heads ("full"), as the slider page's "Load this head's solved values"
+-      function solved(name) {
++      let solved = function (name) {
+         const out = new Float64Array(meta.length);
+         let any = false;
+         for (const p of parts) {
+@@ -405,6 +425,22 @@
+           v.forEach((x, i) => { const j = p.place ? p.place[i] : i; if (j >= 0 && j < p.count) out[p.first + j] = x; });
+         }
+         return any ? out : null;
++      }
++      // the MakeHuman slider test: ?values=<file under /nose/data/mhtest/> replaces each head's preset values of the sliders the file names,
++      // and sets every other slider of those sliders' features to rest, so a set solved from the shared base shows as the presets
++      const valuesFile = new URLSearchParams(location.search).get("values");
++      const override = valuesFile ? await getJSON(D + "mhtest/" + valuesFile + VER) : null;
++      if (override) {
++        const at = Object.fromEntries(meta.map((m, k) => [m.feature + ":" + m.name, k]));
++        const solved0 = solved;
++        solved = (name) => {
++          const o = override[name], out = solved0(name) || Float64Array.from(meta, (m) => m.zero || 0);
++          if (!o) return out;
++          const feats = new Set(Object.keys(o).map((k) => k.split(":")[0]));
++          meta.forEach((m, k) => { if (feats.has(m.feature)) out[k] = m.zero || 0; });
++          for (const [key, v] of Object.entries(o)) { if (!(key in at)) throw new Error(`values file names ${key}, which the kit does not have`); out[at[key]] = v; }
++          return out;
++        };
+       }
+       let lastValues = null;
+       let lastName = null;
+@@ -1272,6 +1308,9 @@
      for (const b of o.tabs.querySelectorAll("[data-panel-tab]")) b.addEventListener("click", () => show(b.dataset.panelTab));
      let start = "look";
      try { start = localStorage.getItem("viewer2.panelTab") || "look"; } catch (e) { /* storage may be blocked */ }

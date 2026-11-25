@@ -119,9 +119,9 @@ def rot(yaw, pitch=0.0):
     return Rx @ Ry
 
 
-def render(v, t, R, centre, size=360, scale=1.6, colour=None, light_only=False):
+def render(v, t, R, centre, size=360, scale=1.6, colour=None, two_sided=False):
     """A z-buffered picture, lit from the camera's upper left. v in mm. colour is one RGB per vertex in 0..1, or None for clay.
-    Returns an RGB uint8 array."""
+    two_sided draws triangles facing either way, for meshes whose winding is not ours (KOTOR's). Returns an RGB uint8 array."""
     q = (v - centre) @ R.T
     px = np.c_[size / 2 + q[:, 0] * scale, size / 2 - q[:, 1] * scale, q[:, 2]]
     zb = np.full((size, size), -1e9)
@@ -131,7 +131,7 @@ def render(v, t, R, centre, size=360, scale=1.6, colour=None, light_only=False):
     n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-12
     col = np.full((len(v), 3), 0.82) if colour is None else colour
     for k, tri in enumerate(t):
-        if n[k, 2] <= 0:
+        if n[k, 2] <= 0 and not two_sided:
             continue
         a, b, c = px[tri]
         x0, x1 = int(max(0, min(a[0], b[0], c[0]))), int(min(size - 1, max(a[0], b[0], c[0])))
@@ -154,7 +154,8 @@ def render(v, t, R, centre, size=360, scale=1.6, colour=None, light_only=False):
         front = zz > zb[yy, xx]
         yy, xx, zz = yy[front], xx[front], zz[front]
         zb[yy, xx] = zz
-        sh = 0.35 + 0.65 * max(0.0, float(n[k] @ light))
+        nk = n[k] if n[k, 2] > 0 else -n[k]
+        sh = 0.35 + 0.65 * max(0.0, float(nk @ light))
         cc = (w0[inside][front, None] * col[tri[0]] + w1[inside][front, None] * col[tri[1]] + w2[inside][front, None] * col[tri[2]])
         img[yy, xx] = 255 * np.clip(cc * sh, 0, 1)
     return img.astype(np.uint8)
