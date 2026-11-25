@@ -15,7 +15,8 @@ R3 = os.path.join(DATA, "makehuman_test/inputs/rebuild3")
 KR = os.path.join(DATA, "makehuman_test/inputs/kotor_raw")
 M = json.load(open(need(f"{R3}/targets/meta.json")))
 AX, O, SC = np.array(M["frame"]["axes"]), np.array(M["frame"]["origin"]), M["frame"]["scale"]
-SETS = [("Ours", "nose"), ("MakeHuman", "mh_nose"), ("Both", "nose+mh_nose")]
+# SETS="Label=tag,..." picks the solved sets to draw (b_sn_<tag> and r_sn_<tag>_face.npz); ONLY="head,..." draws only those heads
+SETS = [tuple(x.split("=")) for x in os.environ.get("SETS", "Ours=nose,MakeHuman=mh_nose,Both=nose+mh_nose").split(",")]
 order_r = M["heads"]
 Z, T = zones(), tris()
 skin = u8("skin").astype(bool)
@@ -47,6 +48,8 @@ rest = [h for h in heads() if h not in fault]
 worst = sorted(rest, key=lambda h: -max(v["rank"] for v in info[h].values()))[:10]
 named = [h for h in ["pmha02", "pmha04", "pmhc04", "p_bastilah"] if h not in fault + worst]
 order = fault + worst + named + [h for h in rest if h not in worst + named]
+if os.environ.get("ONLY"):
+    order = [h for h in order if h in os.environ["ONLY"].split(",") or h in fault]
 json.dump({"order": order, "fault": fault, "worst": worst, "info": info}, open(outp + ".json", "w"), indent=0)
 
 

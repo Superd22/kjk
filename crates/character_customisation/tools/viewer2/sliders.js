@@ -7,7 +7,7 @@
 window.HeadSliders = (function () {
   const D = "/nose/data/";
   // keep these equal to VER, EYES_MODULE_VER, the lash sizes and PROPOSED_EYES in nose.js
-  const VER = "?b=51";
+  const VER = "?b=53";
   const EYES_MODULE_VER = "22";
   // the head_sliders module's own version: 39 adds the fold check (fold_setup, fold_marks, fold_blame); 40 the lid smoother (eyes round 6)
   const SLIDERS_MODULE_VER = "53";
