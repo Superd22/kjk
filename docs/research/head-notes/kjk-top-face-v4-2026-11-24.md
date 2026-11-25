@@ -916,6 +916,31 @@ the eyeballs from the moved eyeball-centre vertices. `eye_ceiling` now writes `<
 `link8/viewer2_eyes_b.jpg` (pfha05, comm_a_f, Bastila) show KOTOR, today and the ten fitted handles with the new eyeball, from the front,
 three quarters and in profile.
 
+### The skin lip at the opening, 2026-11-25
+
+David found the new openings good in shape on the flip page (https://claude.ai/artifact/E62GnN5fCepJb5nN6wjXVf). He saw no tear, crease
+or bulge on Zherron, Jolee and pmhc04, but Jolee's skin next to the opening is a little crumpled (to fix when the opening is built for
+real). His one likeness point: our skin forms a small lip where it meets the eyeball, and we have no control of it. It covers part of the
+opening from three quarters on comm_a_f and pfha05, especially at the corners, and not on Jolee or pmhc04. The lip's height is fixed in
+the construction (`curve.rs`: `PIN_RISE` 0.5 mm, `RISE` 0.5 mm per mm within `FLOOR` 1.5 mm).
+
+- `top_v4/lip.py` reads the lip: each skin sample seen from the front gets a height, its distance from the eyeball's centre minus that of
+  the opening's nearest edge point. The lip is the height 0.5 to 1 mm outside the opening, above the straight line from the edge to the
+  height 2.5 to 3 mm out, in four places (upper lid, lower lid, inner and outer corners). A first version without the straight line read
+  2 to 5 mm on KOTOR, the lid's normal climb. KOTOR still reads positive on the upper lid (up to 4 mm on pfha05), because its lid is broadly
+  convex there, so the reading is used to compare our builds with each other, not with KOTOR.
+- With the eyeball moved alone (its ring of 8 vertices), comm_a_f's outer corners read +1.1 and +1.2 mm and pfha05's right upper lid +1.5
+  mm, against at most +0.2 today. Their eyeballs grew the most: pfha05's from a 12.5 to a 20.4 mm radius, comm_a_f's from 13.4 to 19.0
+  mm, each centre moving about 7.5 mm, while the skin round them stayed.
+- `eye_ceiling` with `EYE_BY_SLIDERS` moves the eyeballs instead through Eye depth, Eye height, Eye spacing and Eyeball size, solved by
+  Gauss-Newton on numeric slopes, so the skin round the eye follows; what the sliders cannot reach is made up by moving the ring. They
+  reach KOTOR's eyeball within 0.2 mm on four heads. On pfha05 and comm_a_f, Eye depth and Eyeball size work against each other, and the
+  eyeball stays 1.7 to 3.5 mm too far forward and 0.7 to 1.4 mm too small before the ring makes it up.
+- Built this way (`link8/v2s`), comm_a_f's and pfha05's lip goes back to today's (at most +0.2 mm at the corners), and the openings stay
+  0.1 to 0.4 mm from KOTOR's. But Jolee's left upper lid reads +1.5 mm (her right one -0.1) and pmhc04's upper lid and outer corners +0.3
+  to +0.9 mm, and Jolee shows a deeper fold above the upper lid in viewer 2 (`link8/viewer2_eyes_sliders.jpg`; the flip page has all
+  three builds).
+
 ## Where the chain stands
 
 2026-11-25, midday: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for the targets

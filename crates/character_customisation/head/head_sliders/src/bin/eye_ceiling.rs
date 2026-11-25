@@ -11,7 +11,9 @@
 //! - `<head>_handles.obj`, on the handles in `EYE_FITTED/<head>.json`, when that file exists.
 //!
 //! With `EYE_BALLS`, each eyeball is first moved and scaled as `EYE_BALLS/<head>.json` asks: a list of {"centre" (metres), "scale"}, each
-//! applied to the eyeball whose centre lies nearest. The maker reads the eyeball from its ring of 8 vertices, so only those move.
+//! applied to the eyeball whose centre lies nearest. The maker reads the eyeball from its ring of 8 vertices, so only those move. With
+//! `EYE_BY_SLIDERS` as well, the eyes are moved instead by solving the sliders that move the whole eye, so the skin round them follows,
+//! and the solved values are written to `<head>_values.json`.
 //!
 //! A target file holds, per side ("left" and "right"), the "upper" and "lower" arches from the inner corner to the outer corner, as points
 //! on our eyeball (metres, the fit's frame). `<head>_balls.json` gives our two eyeballs (centre in metres, radius in metres) and the
@@ -113,8 +115,97 @@ fn main() {
         let i = order.iter().position(|n| n == name).unwrap();
         let vc = base.len();
         // without `init_curve`, the set's build skips the curve
-        let mut built = set.build(&smoother, &starts[i * vc..(i + 1) * vc], &values);
-        if let Some(t) = env("EYE_BALLS").and_then(|d| std::fs::read_to_string(d.join(format!("{name}.json"))).ok()) {
+        let start = &starts[i * vc..(i + 1) * vc];
+        let mut values = values;
+        let mut built = set.build(&smoother, start, &values);
+        let balls_file = env("EYE_BALLS").and_then(|d| std::fs::read_to_string(d.join(format!("{name}.json"))).ok());
+        if let (Some(t), true) = (&balls_file, std::env::var("EYE_BY_SLIDERS").is_ok()) {
+            // the eyeballs are moved by the sliders that move the whole eye, so the skin round each eye follows as it will in viewer 2:
+            // Eye depth, Eye height, Eye spacing and Eyeball size are solved together, by Gauss-Newton steps on numeric slopes, so that
+            // each eye's ring of 8 vertices has the asked centre and is scaled by the asked factor, both eyes sharing the sliders
+            let want: Vec<(V3, f64)> = serde_json::from_str::<Vec<serde_json::Value>>(t)
+                .unwrap()
+                .iter()
+                .map(|b| ([0, 1, 2].map(|k| b["centre"][k].as_f64().unwrap()), b["scale"].as_f64().unwrap()))
+                .collect();
+            let edges = head_eye_curve::maker::edges();
+            let ring = |p: &[V3], e: &head_eye_curve::curve::EyeEdges| {
+                let c = e.ring.iter().fold([0.0; 3], |a, &v| add(a, p[v as usize])).map(|x| x / e.ring.len() as f64);
+                let rms = (e.ring.iter().map(|&v| length(sub(p[v as usize], c)).powi(2)).sum::<f64>() / e.ring.len() as f64).sqrt();
+                (c, rms)
+            };
+            let goal: Vec<(V3, f64)> = edges
+                .iter()
+                .map(|e| {
+                    let (c, rms) = ring(&built, e);
+                    let (to, k) = *want.iter().min_by(|a, b| length(sub(a.0, c)).total_cmp(&length(sub(b.0, c)))).unwrap();
+                    (to, rms * k)
+                })
+                .collect();
+            let idx: Vec<usize> = ["depth", "level", "spacing", "ball"].iter().map(|m| set.sliders.iter().position(|s| s.measure == *m && s.kind == "named").expect("eye slider")).collect();
+            // residuals in mm: each eye's centre, and its ring's size times 10, so a radius off by 1 mm weighs as much as a centre off by 1 mm
+            let res = |p: &[V3]| -> Vec<f64> {
+                edges
+                    .iter()
+                    .zip(&goal)
+                    .flat_map(|(e, (to, rms))| {
+                        let (c, r) = ring(p, e);
+                        let d = sub(c, *to);
+                        vec![d[0] * 1000.0, d[1] * 1000.0, d[2] * 1000.0, (r - rms) * 10000.0]
+                    })
+                    .collect()
+            };
+            for _ in 0..8 {
+                let r0 = res(&built);
+                let cols: Vec<Vec<f64>> = idx
+                    .iter()
+                    .map(|&k| {
+                        let mut v = values.clone();
+                        v[k] += 0.05;
+                        res(&set.build(&smoother, start, &v)).iter().zip(&r0).map(|(a, b)| (a - b) / 0.05).collect()
+                    })
+                    .collect();
+                // the normal equations of the 4 sliders, solved by Gaussian elimination
+                let n = idx.len();
+                let mut a = vec![vec![0.0; n + 1]; n];
+                for p in 0..n {
+                    for q in 0..n {
+                        a[p][q] = cols[p].iter().zip(&cols[q]).map(|(x, y)| x * y).sum::<f64>() + if p == q { 1e-6 } else { 0.0 };
+                    }
+                    a[p][n] = -cols[p].iter().zip(&r0).map(|(x, y)| x * y).sum::<f64>();
+                }
+                for p in 0..n {
+                    let m = (p..n).max_by(|&x, &y| a[x][p].abs().total_cmp(&a[y][p].abs())).unwrap();
+                    a.swap(p, m);
+                    for q in p + 1..n {
+                        let f = a[q][p] / a[p][p];
+                        for w in p..=n {
+                            a[q][w] -= f * a[p][w];
+                        }
+                    }
+                }
+                let mut x = vec![0.0; n];
+                for p in (0..n).rev() {
+                    x[p] = (a[p][n] - (p + 1..n).map(|q| a[p][q] * x[q]).sum::<f64>()) / a[p][p];
+                }
+                for (j, &k) in idx.iter().enumerate() {
+                    values[k] += x[j];
+                }
+                built = set.build(&smoother, start, &values);
+            }
+            let r = res(&built);
+            eprintln!("{name}: eye sliders {:?}, left off by {:.2} mm (per eye: centre x, y, z, ring size x10: {:?})", idx.iter().map(|&k| (values[k] * 100.0).round() / 100.0).collect::<Vec<_>>(), (r.iter().map(|x| x * x).sum::<f64>() / r.len() as f64).sqrt(), r.iter().map(|x| (x * 10.0).round() / 10.0).collect::<Vec<_>>());
+            std::fs::write(out.join(format!("{name}_values.json")), serde_json::json!({ "values": values }).to_string()).unwrap();
+            // what the sliders cannot reach (on pfha05 and comm_a_f, Eye depth and Eyeball size work against each other) is made up by
+            // moving the ring itself, as without EYE_BY_SLIDERS
+            for (e, (to, rms)) in edges.iter().zip(&goal) {
+                let (c, r) = ring(&built, e);
+                for &v in &e.ring {
+                    let d = sub(built[v as usize], c);
+                    built[v as usize] = add(*to, d.map(|x| x * rms / r));
+                }
+            }
+        } else if let Some(t) = balls_file {
             let want: Vec<(V3, f64)> = serde_json::from_str::<Vec<serde_json::Value>>(&t)
                 .unwrap()
                 .iter()
