@@ -37,13 +37,14 @@ FADE_GAIN = float(os.environ.get("FADE_GAIN", 2.5))
 FADE_MIN = float(os.environ.get("FADE_MIN", 6))
 MARGIN = float(os.environ.get("MARGIN", 0.15))
 PART_FADE = float(os.environ.get("PART_FADE", 4))
-LID = float(os.environ.get("LID", 6))
+LID = float(os.environ.get("LID", 1))
+LID_FADE = float(os.environ.get("LID_FADE", 3))
 MU = float(os.environ.get("MU", 0.005))
 RIDGE = float(os.environ.get("RIDGE", 0.02))
 FOREHEAD, BROWS, EYES, NOSE, CHEEKS = 1, 2, 3, 4, 5
 # (name, handle x, y, axis, core, R mm, parts, kind). The handle is `top_design.py`'s. Core: ("point",) the handle and its mirror;
 # ("band", x0, x1) the brow line between x0 and x1 mm out, moved up or down to the handle's height; ("area", x0, x1, y0, y1) the skin in
-# that box on each side. Kind "brow" (brows, forehead and temples) stays off the lids; "lid" fades to zero at the opening's ring and stays
+# that box on each side; ("line", x0, y0, x1, y1) the skin within 1.5 mm of that segment seen from the front, on each side. Kind "brow" (brows, forehead and temples) stays off the lids; "lid" fades to zero at the opening's ring and stays
 # under the brow line; "nose" (the skin by the inner corner) fades to zero at the ring.
 SLIDERS = [
     ("Forehead slope", 0, 54, 2, ("area", 0, 22, 44, 58), 6, {FOREHEAD, BROWS}, "brow"),
@@ -54,7 +55,7 @@ SLIDERS = [
     ("Brow height", 30, 13, 1, ("band", 10, 46), 4, {BROWS, FOREHEAD, EYES}, "brow"),
     ("Brow tilt", 48, 13, 1, ("band", 38, 56), 4, {BROWS, FOREHEAD, EYES}, "brow"),
     ("Brow ridge sharpness", 30, 8, 2, ("band", 12, 46), 3, {BROWS, EYES}, "brow"),
-    ("Glabella depth", 0, 12, 2, ("point",), 5, {BROWS, FOREHEAD, EYES, NOSE}, "brow"),
+    ("Glabella depth", 0, 12, 2, ("area", 0, 9, 6, 16), 4, {BROWS, FOREHEAD, EYES, NOSE}, "brow"),
     ("Glabella width", 14, 14, 0, ("point",), 5, {BROWS, FOREHEAD, EYES, NOSE}, "brow"),
     ("Temple width", 58, 30, 0, ("area", 50, 62, 18, 42), 5, {FOREHEAD, BROWS, EYES}, "temple"),
     ("Temple hollow", 54, 5, 0, ("area", 44, 58, -12, 10), 4, {EYES, BROWS, CHEEKS}, "temple"),
@@ -68,6 +69,10 @@ SLIDERS = [
     ("Forehead sides", 30, 45, 2, ("area", 22, 42, 32, 58), 6, {FOREHEAD, BROWS}, "brow"),
     ("Forehead side depth", 52, 55, 2, ("area", 44, 60, 40, 78), 6, {FOREHEAD, BROWS}, "brow"),
     ("Temple depth", 56, 20, 2, ("area", 48, 62, 0, 40), 5, {FOREHEAD, BROWS, EYES}, "temple"),
+    ("Nose to inner corner line", 7, -1, 2, ("line", 0, 2, 13, -4), 2, {NOSE, EYES, BROWS}, "nose"),
+    ("Under the inner corner depth", 18, -10, 2, ("area", 12, 24, -14, -6), 4, {EYES, NOSE, CHEEKS}, "lid"),
+    ("Nose bridge depth", 0, -6, 2, ("area", 0, 4, -10, 2), 4, {NOSE, EYES, BROWS}, "nose"),
+    ("Bridge side depth", 6, -6, 2, ("area", 4, 10, -10, 2), 4, {NOSE, EYES, BROWS}, "nose"),
     ("Upper forehead", 0, 72, 2, ("area", 0, 20, 63, 78), 6, {FOREHEAD}, "brow"),
     ("Upper forehead sides", 30, 72, 2, ("area", 22, 40, 62, 78), 6, {FOREHEAD}, "brow"),
     ("Hairline", 0, 90, 2, ("area", 0, 20, 82, 96), 6, {FOREHEAD}, "brow"),
@@ -116,7 +121,8 @@ def smoothstep(t):
 
 # the edge of the eye's opening, the lid margin: the skin the fit holds (`top_ceiling`'s ring) round each eye, in front of the eyeball.
 # The visible skin's own border with the hidden triangles lies behind the eyeball, where the lid's inside goes out of sight.
-margin = EXT1(flags["held"]).astype(bool) & ~HIDDEN & (np.abs(y) < 8) & (np.abs(x) > 15) & (np.abs(x) < 47) & (z > 5)
+# The outer corner's tip lies 1 to 5 mm deep, so the cut in depth only leaves out the socket's lining behind the eyeball.
+margin = EXT1(flags["held"]).astype(bool) & ~HIDDEN & (np.abs(y) < 8) & (np.abs(x) > 15) & (np.abs(x) < 50) & (z > -3)
 d_ring = geo(margin)
 outer_x = np.abs(x[margin]).max()
 
@@ -152,6 +158,11 @@ for k, (name, hx, hy, a, core, R, parts, kind) in enumerate(SLIDERS):
     elif core[0] == "band":
         dy = y[i] - brow_y(x[i])
         c = free & (np.abs(x) >= core[1]) & (np.abs(x) <= core[2]) & (np.abs(y - brow_y(x) - dy) < 1.5) & (d_ring > 1)
+    elif core[0] == "line":
+        p0, p1 = np.array(core[1:3], float), np.array(core[3:5], float)
+        q = np.c_[np.abs(x), y]
+        u = np.clip((q - p0) @ (p1 - p0) / ((p1 - p0) @ (p1 - p0)), 0, 1)
+        c = free & (np.linalg.norm(q - (p0 + u[:, None] * (p1 - p0)), axis=1) < 1.5)
     else:
         c = free & (np.abs(x) >= core[1]) & (np.abs(x) <= core[2]) & (y >= core[3]) & (y <= core[4])
     cores.append(c)
@@ -169,10 +180,11 @@ for k, (name, hx, hy, a, core, R, parts, kind) in enumerate(SLIDERS):
     w = smoothstep((R + fade[k] - d) / fade[k])
     region = np.isin(label, list(parts)) & ~HIDDEN
     w *= smoothstep(geo(~region & ~HIDDEN) / PART_FADE) * region
+    # the skin's lip that turns into the opening is folded already, so a fade of 2 mm at the margin flipped it at the slightest move
     if kind in ("brow", "temple"):
-        w *= smoothstep((d_ring - LID) / 4)
+        w *= smoothstep((d_ring - LID) / LID_FADE)
     else:
-        w *= smoothstep(d_ring / 2)
+        w *= smoothstep((d_ring - 1) / 5)
     if kind == "lid" and y[hv[k][0]] > 0:
         w *= smoothstep((brow_y(x) - 2 - y) / 3)
     if kind == "temple":
@@ -183,10 +195,50 @@ for k, (name, hx, hy, a, core, R, parts, kind) in enumerate(SLIDERS):
 W = 0.5 * (W + W[:, mir]) * np.array([np.isin(label, list(s[6])) for s in SLIDERS])
 
 
+# V_WEIGHT=<w> weights the skin of the inverted V (within 16 mm of the middle, 12 mm below to 8 mm above the eyes' line, the front of the
+# face) w times in the fields' fit and in each head's values: the fit missed it by 0.5 to 0.8 mm on pmha02 and its V came back (David,
+# 2026-11-25)
+vzone = (np.abs(x) < 16) & (y > -12) & (y < 8) & (z > 12)
+wv = np.where(vzone, float(os.environ.get("V_WEIGHT", 5)), 1.0)
+_Am = (G > 0).astype(float)
+_Lap = (diags(np.ones(N)) - diags(1 / np.maximum(_Am.sum(1).A1, 1)) @ _Am).tocsr()
+LTL = (_Lap.T @ _Lap).tocsr()
+BEND = float(os.environ.get("BEND", 100))
+# BEND_NOSE=<b> sets the penalty of the small sliders by the inner corners and the bridge (kind "nose"): the targets remove the V that the
+# nose's root sliders put into the start with a fairly sharp correction along the V's line, which BEND forbids
+bend_k = np.array([float(os.environ.get("BEND_NOSE", BEND)) if s_[7] == "nose" else BEND for s_ in SLIDERS])
+
+
 def fields(rows, vals):
-    """Each slider's field, fitted on the heads `rows` with their values `vals` vertex by vertex, zero outside its support, mirrored."""
-    M = np.zeros((K, N, 3))
+    """Each slider's field, fitted on the heads `rows` with their values `vals`, zero outside its support, mirrored.
+
+    By default all the fields are solved together, with a penalty of BEND on each field's bend from vertex to vertex (the square of its
+    Laplacian over the visible skin). Fitted vertex by vertex instead (BEND=0), neighbouring vertices took unrelated values, and every
+    slider crumpled the skin at the ends of its range: its sharpest edges bent by 24 degrees at the median against a degree or two for a
+    smooth swell (`crumple.py`). A field is held at 0 outside its support, so the penalty also makes it fade out smoothly."""
     X0 = vals[rows]
+    if BEND > 0:
+        from scipy.sparse.linalg import LinearOperator, cg
+        Gm = X0.T @ X0
+        act = W > 1e-4
+        ridge = RIDGE * np.diag(Gm)[:, None] * (1 + 4 * (1 - W) ** 2)
+        lam = (bend_k * np.diag(Gm).mean())[:, None]
+        pre = np.where(act, 1 / (np.diag(Gm)[:, None] * wv + ridge + lam * LTL.diagonal()[None]), 1.0).ravel()
+
+        def op(z):
+            Z = z.reshape(K, N) * act
+            Y = (Gm @ Z) * wv + ridge * Z + lam * (LTL @ Z.T).T
+            return np.where(act, Y, z.reshape(K, N)).ravel()
+
+        A = LinearOperator((K * N, K * N), matvec=op)
+        P = LinearOperator((K * N, K * N), matvec=lambda z: pre * z)
+        M = np.zeros((K, N, 3))
+        for c in range(3):
+            b = (X0.T @ D[rows, :, c]) * wv * act
+            z, _ = cg(A, b.ravel(), M=P, rtol=1e-8, maxiter=3000)
+            M[:, :, c] = z.reshape(K, N) * act
+        return 0.5 * (M + M[:, mir] * FLIP) * (W > 1e-4)[:, :, None]
+    M = np.zeros((K, N, 3))
     for v in np.flatnonzero(W.max(0) > 1e-4):
         act = np.flatnonzero(W[:, v] > 1e-4)
         A = X0[:, act]
@@ -206,9 +258,10 @@ def fields(rows, vals):
 def solve(h, Mx, mu=0.0):
     """A head's values by least squares on the whole feature, pulled toward its handle values by `mu` per scored vertex."""
     m = evalv & skin(h)
-    A = Mx[:, m].reshape(K, -1).T
+    sw = np.repeat(np.sqrt(wv[m]), 3)
+    A = Mx[:, m].reshape(K, -1).T * sw[:, None]
     lam = mu * m.sum()
-    v = np.linalg.solve(A.T @ A + (lam + 1e-9) * np.eye(K), A.T @ D[h, m].ravel() + lam * V[h])
+    v = np.linalg.solve(A.T @ A + (lam + 1e-9) * np.eye(K), A.T @ (D[h, m].ravel() * sw) + lam * V[h])
     return v, m
 
 
@@ -230,7 +283,8 @@ zones["top of the nose"] = evalv & (label == NOSE)
 zones["whole feature"] = evalv & np.isin(label, [FOREHEAD, BROWS, EYES, NOSE])
 left_in, left_out = {q: [] for q in zones}, {q: [] for q in zones}
 for h in range(H):
-    for Mx, store in ((M, left_in), (fields(learn & (np.arange(H) != h), vals), left_out)):
+    # LEFT_OUT=0 skips the fits with each head left out of the learning, which take a minute with BEND
+    for Mx, store in ((M, left_in),) + (((fields(learn & (np.arange(H) != h), vals), left_out),) if os.environ.get("LEFT_OUT", "1") != "0" else ()):
         v, m = solve(h, Mx, MU)
         Rr = np.linalg.norm(D[h] - np.tensordot(v, Mx, 1), axis=1)
         for q, zm in zones.items():
@@ -239,7 +293,7 @@ print("| Zone | Today's base, no slider | Sliders | Sliders, head left out of th
 print("|---|---|---|---|")
 for q, zm in zones.items():
     nos = np.nanmedian([np.linalg.norm(T[h, zm & skin(h)], axis=1).mean() for h in range(H)])
-    print(f"| {q} | {nos:.2f} | {np.median(left_in[q]):.2f} | {np.median(left_out[q]):.2f} |")
+    print(f"| {q} | {nos:.2f} | {np.median(left_in[q]):.2f} | {np.median(left_out[q]) if left_out[q] else float('nan'):.2f} |")
 print("\n| Slider | Fade (mm) | Handle values over the heads (mm) |")
 print("|---|---|---|")
 for k, (name, *_r) in enumerate(SLIDERS):

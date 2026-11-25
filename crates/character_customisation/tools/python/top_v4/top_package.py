@@ -30,6 +30,8 @@ SHOWN = {
     "Forehead sides": ("Forehead sides", "forehead", "Moves the forehead above the middle of each brow forward or back."),
     "Forehead side depth": ("Forehead side depth", "forehead", "Moves the sides of the forehead, where they turn toward the temples, forward or back."),
     "Temple depth": ("Temple depth", "temples", "Moves the temples forward or back."),
+    "Under the inner corner depth": ("Under the inner corner depth", "lids", "Moves the skin below the inner corner of the eye, beside the nose, forward or back."),
+    "Nose to inner corner line": ("Nose to inner corner line", "brow", "Moves the skin along the line from the top of the nose to the inner corner of the eye forward or back."),
     "Upper forehead": ("Upper forehead", "forehead", "Moves the middle of the upper forehead forward or back."),
     "Upper forehead sides": ("Upper forehead sides", "forehead", "Moves the upper forehead above the middle of each brow forward or back."),
     "Hairline": ("Hairline", "forehead", "Moves the middle of the forehead at the hairline forward or back."),
