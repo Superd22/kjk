@@ -663,8 +663,34 @@ fold. Our lowest climb, in degrees (KOTOR's is 14 on pfhc02, -5 on Jedi Malek an
 
 Holding less of the ring lifts the fold, but no fit reaches 13 degrees. The walk of `fold.py` fails on Jedi Malek's fits and must be
 looked at. So the fold sits in the skin the eye construction owns. Pulling the surface onto KOTOR's does not reach it, and its fix
-belongs to the eye construction (links 8 and 9). The next step is to find which border of the construction lies 5 to 7 mm above the
-opening on our mesh, and to draw it on the nine heads.
+belongs to the eye construction (links 8 and 9). The next step was to find which border of the construction lies 5 to 7 mm above the
+opening on our mesh.
+
+### The fold comes from today's brow sliders
+
+On the base mesh, counted in rings of vertices from the opening's edge, every fold lies at ring 6 to 8. That is beyond the eye curve's
+rim (ring 3) and beyond the skin the smoothing holds still (`keep`, ring 4). It lies 1.4 to 3.4 mm from the border between the mesh's
+zones "around the eyes" and "brows" on all nine heads. On Bastila, which does not fold, that border is 6 mm from her lowest climb.
+
+Each head was then built in viewer 2 with one feature's sliders at rest (`jaw_v4/v2build.mjs` with `REST`), and its lowest climb read in
+degrees:
+
+| Head | Today | Brow sliders at rest | Eye sliders at rest |
+|---|---|---|---|
+| comm_w_f | 10 | 17 | 16 |
+| n_dorakh | -1 | 39 | -2 |
+| n_jedimalek | -24 | 36 | -18 |
+| n_zezkaiellh | 10 | 41 | 10 |
+| old_b_m | 5 | 41 | 1 |
+| p_handmaidenbb | 12 | 16 | 18 |
+| p_joleeh | 8 | 34 | 10 |
+| pfhc02 | -13 | 24 | -11 |
+| pmba01 | 9 | 36 | 10 |
+| p_bastilah (no fold) | 52 | 51 | 45 |
+
+With the brow sliders at rest, no head folds. With the eye sliders at rest, the folds stay. So today's brow sliders make the fold, where
+their push stops at the eye zone. The new brow sliders (link 9) must carry their push smoothly into the skin over the upper lid, as
+`EyeFollow` of the old branch `nose-brow-front` tried. Every new build is checked with the fold rule (13 degrees or more).
 
 ## Where the chain stands
 

@@ -534,10 +534,10 @@ fn main() {
         }
         Err(_) => vec![true; n],
     };
-    // which merged vertices are hidden (inside the eye opening and the mouth) and which are held, for `top_v4/rim_pins.py`
+    // which merged vertices are hidden (inside the eye opening and the mouth), kept still by the smoothing, their zone of `mesh::ZONES` (counted from 1), and held, for `top_v4`
     std::fs::write(
         out.join("flags.json"),
-        serde_json::json!({ "hidden": (0..n).map(|g| mesh.hidden[g]).collect::<Vec<bool>>(), "held": held, "zone": zone }).to_string(),
+        serde_json::json!({ "hidden": (0..n).map(|g| mesh.hidden[g]).collect::<Vec<bool>>(), "keep": (0..n).map(|g| mesh.keep[mesh.first[g] as usize]).collect::<Vec<bool>>(), "label": (0..n).map(|g| mesh.zone[mesh.first[g] as usize]).collect::<Vec<u8>>(), "held": held, "zone": zone }).to_string(),
     )
     .unwrap();
     let names: Vec<String> = std::env::var("CEILING_HEADS").expect("CEILING_HEADS").split(',').map(str::to_string).collect();
