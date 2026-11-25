@@ -1717,3 +1717,32 @@ That ridge lies inside the 4 mm round the opening that the brow fit does not pul
 construction. It is the "skin that covers the eyeball" David marked. The next fix is to lay the skin within about 5 mm outward of the outer
 tip onto KOTOR's depth, and to check it with `corner_white.py` and the cuts. The radial outline is not needed for it, so today's curves
 stay.
+
+### Item 6, the ridge beside the outer corner laid on KOTOR's skin, 2026-11-25 in the evening
+
+David said to try the fix. `link9/splitf/ridge/corner_flat.py` is a test on the native builds of today's curves (`link8/start9_e`), not yet a
+construction. It takes our skin within 6 mm of each opening's outer tip, on its outer side and off the eyeball, and moves it along the depth onto
+KOTOR's skin, fully within 3 mm and fading out at 6 mm. A move over 5 mm is refused, which leaves pmhc04 and pmba01's left eye unchanged (their
+tips read wrong there). `SMOOTH=<rounds>` blurs the move over the skin round the patch, keeping its size. Builds in `link8/start13_flat` (moved
+as is) and `link8/start13_smooth` (8 rounds, also kept in `ridge/builds_smoothed`).
+
+`corner_white.py` on viewer 2's close shots, pixels our white ends further forward than KOTOR's (today, laid on KOTOR, smoothed):
+
+| Eye | Today | Laid on KOTOR | Smoothed |
+|---|---|---|---|
+| Bastila, right, profile | +32 | +18 | +11 |
+| old_a_m, right, profile | +36 | +24 | +24 |
+| pfhc02, right, profile | +40 | +20 | +24 |
+| pmha02, right, profile | +11 | -4 | +9 |
+| pmha02, right, 60 degrees | +20 | +9 | +20 |
+| old_a_m, right, 60 degrees | +18 | +12 | +12 |
+| pfhc02, left, profile | +19 | +19 | +19 |
+| pmha02, left, profile | +44 | +44 | +41 |
+| pmhc04, right, profile | +30 | +30 | +30 (not moved) |
+
+- On the right eyes the white now runs further back, toward KOTOR's sharp tip. Laid on KOTOR as is, the skin beside the corner crumples, because
+  each vertex lands on a different flat triangle of KOTOR's. Smoothed, the crumples mostly go (`ridge/sheet_side2.jpg`: KOTOR, today, laid on
+  KOTOR, smoothed, in profile).
+- The left eyes do not change, although the cuts (`ridge/xsec.png`) show their ridge laid on KOTOR's skin as well. On them the white ends at our
+  opening's own end, under the upper lid's overhang (pmha02's left eye), so the left eyes have a second cause.
+- Two rounds are done, so this goes to David.
