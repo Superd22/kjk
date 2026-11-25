@@ -91,6 +91,8 @@ struct Mesh {
     held: Vec<bool>,
     /// The skin pulled onto KOTOR's: full weight in the zone, and seen from the front.
     pulled: Vec<bool>,
+    /// How many times stiffer than elsewhere the bend penalty is at each vertex.
+    stiff: Vec<f64>,
 }
 
 fn nearest(p: V3, a: V3, b: V3, c: V3) -> (V3, [f64; 3]) {
@@ -201,7 +203,7 @@ fn vertex_normals(p: &[V3], t: &[[u32; 3]]) -> Vec<V3> {
 /// The mesh with every edge whose two ends lie at least half in the nose's zone split at its middle.
 fn split(m: &Mesh, region: &[bool]) -> (Mesh, Vec<[u32; 2]>) {
     let mut p = m.p.clone();
-    let (mut zone, mut hidden, mut held, mut pulled) = (m.zone.clone(), m.hidden.clone(), m.held.clone(), m.pulled.clone());
+    let (mut zone, mut hidden, mut held, mut pulled, mut stiff) = (m.zone.clone(), m.hidden.clone(), m.held.clone(), m.pulled.clone(), m.stiff.clone());
     let mut mids: HashMap<(u32, u32), u32> = HashMap::new();
     let mut parents: Vec<[u32; 2]> = Vec::new();
     let mut mid = |a: u32, b: u32| -> Option<u32> {
@@ -216,6 +218,7 @@ fn split(m: &Mesh, region: &[bool]) -> (Mesh, Vec<[u32; 2]>) {
             hidden.push(m.hidden[a as usize] || m.hidden[b as usize]);
             held.push(false);
             pulled.push(m.pulled[a as usize] && m.pulled[b as usize]);
+            stiff.push(0.5 * (m.stiff[a as usize] + m.stiff[b as usize]));
             (p.len() - 1) as u32
         }))
     };
@@ -242,7 +245,7 @@ fn split(m: &Mesh, region: &[bool]) -> (Mesh, Vec<[u32; 2]>) {
             }
         }
     }
-    (Mesh { p, t, zone, hidden, held, pulled }, parents)
+    (Mesh { p, t, zone, hidden, held, pulled, stiff }, parents)
 }
 
 /// A sparse row of the least squares over the free vertices' coordinates (vertex slot times 3 plus the axis): its weights, the target
@@ -364,10 +367,11 @@ fn fit(m: &Mesh, k_tri: &[[V3; 3]], k_samples: &[(V3, V3)], stiffer: f64, pins: 
         .filter(|&i| slot[i] != usize::MAX || nb[i].iter().any(|&j| slot[j] != usize::MAX))
         .filter(|&i| !nb[i].is_empty())
         .map(|i| {
-            let w = 1.0 / nb[i].len() as f64;
+            let k = m.stiff[i].sqrt();
+            let w = k / nb[i].len() as f64;
             let mut row: Vec<(usize, f64)> = Vec::new();
             if slot[i] != usize::MAX {
-                row.push((slot[i], 1.0));
+                row.push((slot[i], k));
             }
             for &j in &nb[i] {
                 if slot[j] != usize::MAX {
@@ -519,6 +523,15 @@ fn main() {
                 * smoothstep((p[2] + 40.0) / 15.0) * smoothstep((dring[g] - ring_mm) / ring_mm)
         })
         .collect();
+    // with CEILING_BAND="<mm>,<times>", the bend penalty is that many times stronger on the skin within <mm> of the opening's edge (fading
+    // out over half as much again), where the fits folded under the brow, 5 to 7 mm above the opening
+    let stiff: Vec<f64> = match std::env::var("CEILING_BAND") {
+        Ok(t) => {
+            let b: Vec<f64> = t.split(',').map(|x| x.parse().unwrap()).collect();
+            (0..n).map(|g| 1.0 + (b[1] - 1.0) * smoothstep((1.5 * b[0] - dring[g]) / (0.5 * b[0]))).collect()
+        }
+        Err(_) => vec![1.0; n],
+    };
     let tris: Vec<[u32; 3]> = mesh
         .triangles
         .iter()
@@ -574,6 +587,7 @@ fn main() {
         let pulled: Vec<bool> =
             (0..n).map(|g| zone[g] >= 0.9 && dring[g] >= pull_from && !mesh.hidden[g] && !hidden(p0[g], &o_tri, &k_eyes, false)).collect();
         let base = Mesh {
+            stiff: stiff.clone(),
             p: p0,
             t: tris.clone(),
             zone: zone.clone(),

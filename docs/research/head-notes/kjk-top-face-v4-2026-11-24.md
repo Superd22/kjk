@@ -723,11 +723,50 @@ The pictures are `top_face_v4_inputs/link6/fits57_sheet.jpg`: KOTOR, today, the 
 at the penalty of 10, on n_dorakh, pfhc02, old_b_m, pmba01, Bastila, pmha04, Jolee and mod_hp_pfhb02, from the front, three quarters and
 in profile. The fits carry the brow's mass back without today's shelf.
 
+### The stiff band over the upper lid, 2026-11-25
+
+David looked at `fits57_sheet.jpg` and found the fits good at first glance. To fix the last folds, `top_ceiling` takes
+`CEILING_BAND="<mm>,<times>"`. It makes the bend penalty that many times stronger on the skin within that distance of the opening's
+edge, fading out over half as much again. The fit can then still pull the brow toward KOTOR's, but it cannot bend the skin over the upper
+lid sharply enough to fold it.
+
+Three settings were tried on the six folding heads and six others: 10 mm at 3 times, 10 mm at 10 times, and 14 mm at 10 times. The
+last one lifts all six folding heads above 13 degrees. It was then run on all 57 heads as `link6/fit57c`, with the rest of last night's
+best setting (`CEILING_RING=0.5 CEILING_PULL_FROM=4`, from the build with the brow sliders at rest). At the penalty of 10:
+
+| Fit | Brow band | Forehead | Heads that fold | Unsure (13 to 20) | Turned triangles (median, max) | Fold reading fails |
+|---|---|---|---|---|---|---|
+| Last night's best (`fit57b`) | 0.31 / 0.77 | 0.43 / 1.39 | 6 | 13 | 1, 66 | 2 |
+| Stiff band (`fit57c`) | 0.42 / 1.17 | 0.43 / 1.42 | 2 | 7 | 0, 10 | 0 |
+
+The stiff band costs 0.1 mm of distance to KOTOR's brow, which is still three times closer than today's 1.27 mm. The forehead does not
+change. The fold reading now works on every head, because the walk no longer meets a sharp bend.
+
+The two heads that still fold are Jedi Malek (-1.8 degrees) and Canderous (7.1). Both folds sit 2.3 to 2.9 mm above the opening at the
+inner corner, on the eye curve's own skin, where KOTOR's Jedi Malek climbs at -4.5 degrees. That skin belongs to link 8 and is fitted
+again there.
+
+The sheet `link6/band_sheet.jpg` shows KOTOR, last night's fit and the stiff band fit on the six heads and the two, from three quarters,
+in profile and from below. The difference is small at this size. The run script is `link6/band.sh` and the drawing script
+`link6/banddraw.py`.
+
+### The revised order, agreed with David on 2026-11-25
+
+Link 4 found the openings too narrow, the inner corners too far out and the eyeballs set back, and link 6 held the opening as it is
+today. Link 7's targets would carry today's wrong opening and the skin leading up to it, and the bump reading near the eye would read
+against them. So link 8 comes before link 7:
+1. Link 6's folds fixed with the stiff band (done above).
+2. Link 8: the eye opening fitted to KOTOR's bare openings, and the eyeball's depth with it, on all 57 heads. The eyeball's depth was
+   not in link 8 before and is added.
+3. Link 6 run again around the new openings, with the stiff band.
+4. Link 7, the targets.
+5. Link 9, the sliders.
+
 ## Where the chain stands
 
-2026-11-25, morning: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for the targets
-of link 7. Link 5 waits by David's choice. Link 6 has run on all 57 heads: our mesh reaches KOTOR's brow and forehead within 0.3 mm, and
-the best fits fold on 6 heads. Read "Handoff" below.
+2026-11-25, midday: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for the targets
+of link 7. Link 5 waits by David's choice. Link 6 has run on all 57 heads with the stiff band: our mesh reaches KOTOR's brow within
+0.4 mm, and 2 heads fold, both at the inner corner. Link 8 is next, before link 7. Read "Handoff" below.
 
 ## Handoff, written on 2026-11-25 at night for the next conversation
 
@@ -768,7 +807,7 @@ CLAUDE.md asks, and never pushes.
 - **Data**, all in `~/.claude/tools/likeness-fit-data/top_face_v4_inputs/`:
   - `link4/`: `lm.json` (KOTOR's landmarks with the crease fix), `lm_ours.json`, `fold_k.json` and `fold_o.json`, `prof.json`,
     `depth_*.json`, `read.json`, the fold pages and their keys (`fold_key.json`, `fold_key2.json`), the sheets.
-  - `link6/`: the fits on all 57 heads (`fit57` with the ring of 2 mm held, `fit57b` with the ring following, each with its
+  - `link6/`: the fits on all 57 heads (`fit57` with the ring of 2 mm held, `fit57b` with the ring following, `fit57c` with the stiff band, each with its
     `fold_*.json`, `gap_*.json` and `summary.json`), the first fits (`ceil4`, `ceil5`, `ceil6`), the builds (`live/`, `rest_brow/`, `rest_eyes/`) with their starts
     (`ceil_rest_*`), the fold readings of the three builds, `brow_rest.png`, and the drawing scripts `fitdraw.py` and `cols.py`.
   - `link3/ours/` holds the dumps of our heads (with `.npz` caches).
@@ -797,15 +836,12 @@ Everything decided before 2026-11-25 stands (see the earlier sections). Since th
 
 ### What to do next
 
-1. **David looks at the fits.** `top_face_v4_inputs/link6/fits57_sheet.jpg`, then a page in viewer 2's light that compares a fit with
-   today's head (`jaw_v4/fitjob.py` puts a fitted mesh in viewer 2). His question: is the fit's brow and forehead the right direction?
-2. **The six folding fits.** The best run is `link6/fit57b` at the penalty of 10 (`CEILING_RING=0.5 CEILING_PULL_FROM=4`, from the build
-   with the brow sliders at rest). Three of its folds are KOTOR's own steep skin (Jolee, n_admoffh, Kenobi) and three sit at 11 to 12
-   degrees. A guard in the fit that keeps the climb at 13 degrees or more, or a cleaning step after it, is the likely fix. Look also at
-   why `fold.py`'s walk fails on Jedi Malek's and Canderous's fits, and at the 70 turned triangles of the worst head.
+The order changed on 2026-11-25: link 8 comes before link 7 (see "The revised order").
+1. **Link 8**, the eye curve and the eyeball's depth against KOTOR's bare openings, on all 57 heads. The readings of the opening in
+   link 4 (narrower, inner corner further out, eyeball set back) are its first targets. Then pictures for David.
+2. **Link 6 again**, around the new openings, with `CEILING_BAND=14,10 CEILING_RING=0.5 CEILING_PULL_FROM=4`, checked with the fold
+   rule. Jedi Malek and Canderous fold at the inner corner and should be looked at then.
 3. **Link 7, the targets**: the fits cleaned (as `nose_rebuild/clean.py` did) and made symmetric, then the roughness reading against
    each head's target, which must flag the bump list (pmha01, pmha05, old_a_m, pfha05) and pmha06's bump.
-4. **Link 8**, the eye curve against KOTOR's bare openings. The readings of the opening in link 4 (narrower, inner corner further out,
-   eyeball set back) are its first targets.
-5. **Link 9**, the new brow, forehead and eye sliders, with the fold rule as a guard. They must carry the brow's push into the skin over
+4. **Link 9**, the new brow, forehead and eye sliders, with the fold rule as a guard. They must carry the brow's push into the skin over
    the upper lid instead of stopping at the eye zone.
