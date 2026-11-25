@@ -899,6 +899,23 @@ KOTOR's tips each, and pushing the curve out round the eyeball cost 0.3 to 0.4 m
 `link8/eyes_front_v4.jpg` and `link8/eyes_side_v4.jpg` (KOTOR, today, the cleaned outline, corrected twice; the red line is KOTOR's raw
 outline).
 
+### The ten handles on the corrected curves, and viewer 2's light, 2026-11-25
+
+David agreed on 2026-11-25 that each head's eyeball moves to KOTOR's eyeball centre, sized to pass through KOTOR's opening.
+
+The ten handles fitted to the corrected curves (`link8/fitted_c2`, built in `link8/c57h2`) land 0.15 mm from KOTOR's cleaned outline
+(90th percentile 0.29), against 0.11 for the free curve, with the same corners: width -0.59, inner corner +0.26 further out, depths -0.47
+and +0.65. So ten handles are enough, which answers link 8's question on the number of curve points. Some heads need handle values
+outside today's slider ranges: the outer corner's shape on 14 heads, the lower lid's low point place on 7, the outer corner's place on 5,
+and four other handles on one or two heads each.
+
+`top_v4/eyejob.py` writes shooter jobs that show a head of `eye_ceiling` in viewer 2: the difference between the native build with the
+new opening and today's native build is added to viewer 2's own build and to its finer vertices below the lower lids, and viewer 2 places
+the eyeballs from the moved eyeball-centre vertices. `eye_ceiling` now writes `<head>_<kind>.bin` and `.extra.bin` for it. Viewer 2's
+`eyes=shape` hides the lid pieces, the caruncle and the eye's paint. The sheets `link8/viewer2_eyes_a.jpg` (Zherron, Jolee, pmhc04) and
+`link8/viewer2_eyes_b.jpg` (pfha05, comm_a_f, Bastila) show KOTOR, today and the ten fitted handles with the new eyeball, from the front,
+three quarters and in profile.
+
 ## Where the chain stands
 
 2026-11-25, midday: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for the targets

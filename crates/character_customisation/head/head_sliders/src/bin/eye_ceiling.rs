@@ -63,6 +63,13 @@ fn write_obj(path: PathBuf, p: &[V3], t: &[[u32; 3]]) {
     std::fs::write(path, s).unwrap();
 }
 
+/// The positions (metres, float32) of a build and of the finer vertices below its lower lids, for viewer 2 (`top_v4/eyejob.py`).
+fn write_bin(path: PathBuf, p: &[V3], extra: &[V3]) {
+    let flat = |v: &[V3]| v.iter().flat_map(|q| q.map(|x| (x as f32).to_le_bytes())).flatten().collect::<Vec<u8>>();
+    std::fs::write(&path, flat(p)).unwrap();
+    std::fs::write(path.with_extension("extra.bin"), flat(extra)).unwrap();
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let input = Input::open(&PathBuf::from(&args[1]).join("input"));
@@ -132,6 +139,7 @@ fn main() {
             Target::from_handles(&h, r)
         });
         write_obj(out.join(format!("{name}_own.obj")), &p, &seen);
+        write_bin(out.join(format!("{name}_own.bin")), &p, &maker.extra);
         let balls = balls.into_inner().unwrap();
         let doc: Vec<serde_json::Value> = balls
             .iter()
@@ -155,10 +163,12 @@ fn main() {
                 Target::new(up.iter().map(to_dir).collect(), lo.iter().map(to_dir).collect())
             });
             write_obj(out.join(format!("{name}_free.obj")), &p, &seen);
+            write_bin(out.join(format!("{name}_free.bin")), &p, &maker.extra);
         }
         if let Some(h) = fitted.as_ref().and_then(|d| handles(d.join(format!("{name}.json")))) {
             let p = maker.build(&built, &h);
             write_obj(out.join(format!("{name}_handles.obj")), &p, &seen);
+            write_bin(out.join(format!("{name}_handles.bin")), &p, &maker.extra);
         }
         eprintln!("{name} done");
     });
