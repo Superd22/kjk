@@ -95,6 +95,9 @@ for j in jobs:
         continue
     mv = f32(os.path.join(resp_dir, j["name"] + ".bin")) - zero
     key = f"{f}:{name}"
+    # KEEP="feature:name,..." keeps only those of our sliders (MakeHuman's all stay), for adding ours to MakeHuman's one at a time
+    if os.environ.get("KEEP") is not None and not f.startswith("mh") and key not in os.environ["KEEP"].split(","):
+        continue
     if f.startswith("mh"):
         cols.append((key, int(v), mv, 0.0, RANGE))
     elif v == "1":

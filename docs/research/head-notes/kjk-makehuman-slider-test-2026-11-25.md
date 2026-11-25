@@ -199,6 +199,26 @@ What the pictures show, after looking at all 57 heads:
 - MakeHuman's set gives a smooth, whole nose on every head, with the nostrils open. It turns 2 triangles on 1 head (mod_hp_pfha01). Its noses are less sharp than KOTOR's on some heads, for example pmha06's wings and old_a_m's tip.
 - Both together give smooth noses too, and the closest numbers. They crease a nostril rim on a few heads: pmba01 (6 turned), old_b_m (3), n_dorakh (3) and comm_b_m (2). Their trough reads over 0.15 on comm_w_m, n_terenaadareh and n_zezkaiellh.
 
+### Which of our nose sliders add the most to MakeHuman's
+
+David asked whether "MakeHuman's with ours" meant all 46 sliders. It did in the test, so our sliders were then added to MakeHuman's 21 one at a time, each round taking the one that lowers the median gap to the nose's targets most (`solve.py` with `KEEP`).
+
+| Sliders | Gap to the targets (mm, median) |
+|---|---|
+| MakeHuman's 21 alone | 1.83 |
+| plus Upper wing width | 1.76 |
+| plus Nose depth | 1.71 |
+| plus Wing crease depth | 1.63 |
+| plus Wing height | 1.57 |
+| plus Upper side width | 1.53 |
+| plus Side width | 1.48 |
+| plus Wing base height | 1.46 |
+| plus Wing projection | 1.42 |
+| All 46 | 1.20 |
+| Today's presets with start shapes (yardstick) | 1.48 |
+
+No single slider of ours stands out. Each buys 0.02 to 0.08 mm. Six of the first eight are wing sliders, so the wings are where MakeHuman's nose falls short. Upper wing width and Side width each have a known fault at one end.
+
 ## Now
 
 The nose's report went to David on 2026-11-25 with the question of step 9. The mouth's report follows his answer. Three heads that the lip measure cannot read with both mouth sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at before the mouth's report.
