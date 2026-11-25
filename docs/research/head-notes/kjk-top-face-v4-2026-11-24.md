@@ -1217,6 +1217,23 @@ the middle):
   split support (`JAW_SPLIT`, viewer 2's `jaw/split_*.json`) extended to the brow. Every target of link 7 must be rebuilt with the brow
   as skin.
 
+### All 56 heads refitted with the brow as skin, 2026-11-25
+
+David agreed to refit every head. `top_ceiling` ran with `CEILING_BROW_SKIN=-2,35 CEILING_NOSE_FREE=20 CEILING_BAND=6,3 CEILING_RING=0.5
+CEILING_PULL_FROM=4 CEILING_SPLITS=2 CEILING_LAMBDAS=10` from `link8/start6bin`. The fits are kept in `top_face_v4_inputs/link9/brow57`
+(`<head>_split1_l10.obj`, 8,275 vertices).
+- Turned triangles: Jedi Malek 35, Canderous 36, Kenobi 24 (hair in his skin), comm_w_f 20, the rest 3 or fewer.
+- `top_v4/browline.py` reads the brow ridge's line (the front-most point from 0 to 35 mm up, on slices 0 to 48 mm from the middle, both
+  sides) against KOTOR's. The new fits improve it on 39 of 56 heads, but the median only moves from 2.99 to 2.65 mm in height and stays
+  at 1.0 mm in depth. The reading is not proven: on flat brows (Bastila, Meetra, Jaesa) the front-most point wanders up and down, and
+  those heads read worst.
+- The pictures (https://claude.ai/artifact/Ca6EdEHgCQzPFZtpoNT1HR, KOTOR and the new fit from the front and three quarters, clay) show
+  the fault plainly: KOTOR's brows are hard, angled shapes made of flat facets with sharp folds between them (Jolee's V, n_dorakh's thin
+  ridge lines). The fit lands within half a millimetre of KOTOR's surface on average, but it smooths the folds into soft bulges, and the
+  brow's shape does not read. A looser fit sharpens them a little and starts turning triangles over.
+- Open question for David: should our brows carry KOTOR's sharp folds, as named creases the sliders can draw, or should their look come
+  from the painted brow and the light, with the shape only matching KOTOR's mass?
+
 ## Where the chain stands
 
 2026-11-25, afternoon: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for link 7.
