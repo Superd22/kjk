@@ -134,6 +134,12 @@ fn arc(v: &[V3]) -> Vec<f64> {
 }
 
 impl Target {
+    /// The curve of the two arches given as unit directions, each from the inner tip to the outer tip.
+    pub fn new(upper: Vec<V3>, lower: Vec<V3>) -> Self {
+        let (up_s, lo_s) = (arc(&upper), arc(&lower));
+        Target { upper, lower, up_s, lo_s }
+    }
+
     /// The direction at a share (0 at the inner tip, 1 at the outer one) along an arch.
     pub fn at(&self, upper: bool, share: f64) -> V3 {
         let (v, s) = if upper { (&self.upper, &self.up_s) } else { (&self.lower, &self.lo_s) };

@@ -762,11 +762,60 @@ against them. So link 8 comes before link 7:
 4. Link 7, the targets.
 5. Link 9, the sliders.
 
+## Link 8, the eye curve's ceiling (first session, 2026-11-25)
+
+### The tool
+
+The curve's construction cannot be run twice on the same head: rebuilding viewer 2's finished head on its own handles moved the skin by
+up to 2.5 mm. So `crates/character_customisation/head/head_sliders/src/bin/eye_ceiling.rs` builds each head natively from its slider
+values, with viewer 2's slider sets and without the curve, and then lays a curve on it. Rebuilt on its own handles, this gives back
+viewer 2's build to within 0.05 mm everywhere except about 50 vertices under the jaw, where viewer 2 runs the jaw's last steps.
+- `head_eye_curve::maker::Maker::build_on` builds the opening on any curve, not only on one drawn from the handles. `Target::new` makes
+  a curve from two arches of directions.
+- `jaw_v4/v2values.mjs` dumps each head's slider values from viewer 2 (`REST=brow` as `v2build.mjs`).
+- `top_v4/eye_target.py` lays KOTOR's rim of link 1 on our eyeball: each point seen from the front is moved along the depth onto the
+  eyeball's front. Points beyond the eyeball's outline seen from the front are pulled in to 97% of the radius and counted.
+- `top_v4/eye_handles.py` fits the ten handles to the same outline, one curve shared by both eyes, held only to wide bounds.
+- `top_v4/eye_read.py` reads each built opening as `lm.rim` reads KOTOR's, and its distance to KOTOR's rim seen from the front, with no
+  line-up, since the opening's place counts.
+- With `EYE_BALLS`, the tool first moves and scales each eyeball (its ring of 8 vertices) to KOTOR's eyeball centre and radius.
+- The data, the viewer's slider files it builds from, and the pictures are in `top_face_v4_inputs/link8/` (`eyes_sheet.jpg`,
+  `eyes_sheet_small_balls.jpg`, drawn by `draw8.py`).
+
+### The results on all 57 heads
+
+Distances are the medians over the 114 eyes, in mm, seen from the front. "Inner corner" is how much further from the head's middle our
+inner corner sits than KOTOR's.
+
+| Build | Mean distance to KOTOR's rim (median / 90th pct) | Worst point | Width | Height | Inner corner |
+|---|---|---|---|---|---|
+| Today | 0.62 / 1.12 | 1.92 | -1.58 | -0.12 | +1.29 |
+| KOTOR's outline on our eyeball | 0.20 / 0.37 | 0.69 | -0.60 | +0.31 | +0.17 |
+| Ten handles fitted, our eyeball | 0.32 / 0.57 | 0.99 | -0.77 | +0.16 | +0.24 |
+| Today's handles on KOTOR's eyeball | 1.16 / 2.23 | 2.22 | -0.23 | -0.12 | +0.50 |
+| KOTOR's outline on KOTOR's eyeball | 0.18 / 0.22 | 0.60 | -0.28 | +0.30 | +0.16 |
+
+- The construction reaches KOTOR's openings when the curve is KOTOR's: 0.20 mm against 0.62 today.
+- The ten handles lose about 0.1 mm against the free curve. They miss KOTOR's sharp corners, such as n_admoffh's lower point.
+- Our eyeball is too small for many openings. On 50 of the 114 eyes, more than a tenth of KOTOR's rim lies beyond our eyeball's outline
+  seen from the front, so the opening stays 0.6 mm too narrow. These are mostly women's heads (pfha05 37%, comm_b_f, mod_meetra,
+  pfha02). With KOTOR's eyeball, the width gap closes and the 90th percentile falls from 0.37 to 0.22 mm.
+- KOTOR's eyeball is 1.13 times ours at the median (0.88 to 1.72). On the seven heads where it is smaller (Zherron, Jolee, old_w_m and
+  others), the build on KOTOR's eyeball shows no tear in the clay pictures. On 2026-11-21 the same idea under the old press tore Zherron's
+  outer corner and made pmhc04's eye too round (`kjk-eyes-rebuild-2026-11-21.md`), so these heads must be checked in viewer 2's light too.
+
+### What the earlier eye passes warn about
+
+- KOTOR's eyeball radius is a sphere fitted to a front cap of 16 to 33 flat triangles, not a surface.
+- Decision 64 stopped a rebuild around a larger eyeball set back. Decision 77 says the front opening must be KOTOR's.
+- The handles are millimetres on our eyeball, so a new eyeball size changes their meaning and their ranges.
+- The blink depends on the eyeball's size. The opening must not make it worse.
+
 ## Where the chain stands
 
 2026-11-25, midday: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for the targets
 of link 7. Link 5 waits by David's choice. Link 6 has run on all 57 heads with the stiff band: our mesh reaches KOTOR's brow within
-0.4 mm, and 2 heads fold, both at the inner corner. Link 8 is next, before link 7. Read "Handoff" below.
+0.4 mm, and 2 heads fold, both at the inner corner. Link 8 has its first ceiling on all 57 heads (see "Link 8, the eye curve's ceiling"), and waits for David on the eyeball and the curve. Read "Handoff" below.
 
 ## Handoff, written on 2026-11-25 at night for the next conversation
 

@@ -181,6 +181,18 @@ impl Maker {
 
     /// The head `built` (every vertex, metres, the fit's frame) with each eye's opening built on the curve of the handles `h`.
     pub fn build(&mut self, built: &[V3], h: &[f64]) -> Vec<V3> {
+        self.build_on(built, |_, _, _, r| Target::from_handles(h, r))
+    }
+
+    /// The frame the construction works in (mm).
+    pub fn frame(&self) -> Frame {
+        self.frame
+    }
+
+    /// The head `built` with each eye's opening built on the curve that `target` gives for that eye, from the eye's number (0 for "L"),
+    /// its eyeball's centre in `frame()`, its side (1 or -1) and its radius (mm). The ceiling of link 8 of the top of the face draws
+    /// KOTOR's own openings this way, with no handle in between.
+    pub fn build_on(&mut self, built: &[V3], target: impl Fn(usize, V3, f64, f64) -> Target) -> Vec<V3> {
         let frame = self.frame;
         let mut p: Vec<V3> = self.mesh.first.iter().map(|&i| frame.local(built[i as usize])).collect();
         let balls = [0, 1].map(|k| {
@@ -192,7 +204,7 @@ impl Maker {
         for k in 0..2 {
             let (c, r) = balls[k];
             let side = if c[0] >= 0.0 { 1.0 } else { -1.0 };
-            let t = Target::from_handles(h, r);
+            let t = target(k, c, side, r);
             curve::build_eye(&self.mesh, &self.topos[k], &mut p, c, side, r, &t, SIZES, &self.keep[k]);
             self.lids.push(self.lid(&t, c, side, r));
             eyes[k] = (c, side, r);
