@@ -1528,3 +1528,11 @@ Every head was built with the tuck at 0 (`link8/start9_e`) and at 2 mm (`link8/s
 - In the pictures (`link9/splitf/tuck_sheet.jpg`: Bastila, pmhc01 and n_dorakh in profile and three quarters, KOTOR, tuck 0 and tuck 2 mm), 2 mm
   of tuck changes little. What hides the eyeball's side on ours is a wall of skin round the opening: the construction makes the skin rise at least
   0.5 mm per mm from the edge (`RISE`, `PIN_RISE`), and at the outer corner that wall faces sideways. KOTOR's skin there runs flush or behind.
+
+**Round two.** David saw the same wall and asked for round two. The tuck now also shrinks the skin's rise from the edge near the outer corner, by the
+tuck's share (1 at the tip): the first layer's `PIN_RISE` and the height floor's `RISE`. At 0 it still changes nothing. With 2 mm of tuck, the corner's
+depth against KOTOR's barely differs from round one (pmhc01 +2.07 and +1.77, n_dorakh +1.69 and +2.07, Bastila +1.20 and +1.27, against +4.0, +3.4,
++3.4, +3.4, +1.0 and +1.8 at 0). In the pictures (`link9/splitf/tuck_sheet2.jpg`: KOTOR, tuck 0, round one and round two, profile and three quarters)
+the three builds look almost the same. In profile the clearer difference from KOTOR is that KOTOR's eyeball stands out ahead of the skin round it,
+while ours sits back in the skin on every side. That matches link 4's reading that our eyeballs sit 1.7 mm further back behind the top of the opening
+than KOTOR's on 84% of the heads. Two rounds are done, so this goes back to David.

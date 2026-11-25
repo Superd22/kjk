@@ -421,6 +421,9 @@ pub fn build_eye(mesh: &Mesh, topo: &Topo, p: &mut [V3], c: V3, side: f64, r: f6
         }
     }
     let wt = |g: usize| wtuck.get(&g).copied().unwrap_or(0.0);
+    // the tuck's share at a rim vertex, 1 at the outer tip: the skin's rise from the edge (`PIN_RISE`, `RISE`) shrinks by it, so the skin
+    // at the outer corner can lie flush with the eyeball or behind it instead of standing up round it as a wall
+    let flush = |g: usize| if t.tuck > 0.0 { wt(g) / t.tuck } else { 0.0 };
     let mut fl = fl0.clone();
     let mut hh = h0.clone();
     for (&g, &d) in &tgt {
@@ -554,7 +557,8 @@ pub fn build_eye(mesh: &Mesh, topo: &Topo, p: &mut [V3], c: V3, side: f64, r: f6
         }
         let tk = rim_nb.iter().map(|&m| wt(m)).sum::<f64>() / rim_nb.len() as f64;
         if tk > 0.0 {
-            h1 -= tk;
+            let fw = rim_nb.iter().map(|&m| flush(m)).sum::<f64>() / rim_nb.len() as f64;
+            h1 -= tk + fw * rise;
             sunk.insert(g);
         }
         let u = flat(normalize(rim_nb.iter().fold([0.0; 3], |a, &m| add(a, unflat(fl[m])))));
@@ -583,7 +587,7 @@ pub fn build_eye(mesh: &Mesh, topo: &Topo, p: &mut [V3], c: V3, side: f64, r: f6
         let nearest = rim.iter().min_by(|a, b| near(a).total_cmp(&near(b)));
         let base = nearest.map_or(sz.gap, |&l| sz.gap + ws(l) * (sk.floor - sz.gap) - wt(l));
         let lift = if nearest.is_some_and(|l| lower_rim.contains(l)) { sz.lift[1] } else { sz.lift[0] };
-        let hmin = base + RISE * lift * d;
+        let hmin = base + RISE * lift * d * (1.0 - nearest.map_or(0.0, |&l| flush(l)));
         let k = ((h - hmin) / SOFT * 0.5 + 0.5).clamp(0.0, 1.0);
         hh[g] = hmin + (h - hmin) * k + SOFT * k * (1.0 - k);
     }
