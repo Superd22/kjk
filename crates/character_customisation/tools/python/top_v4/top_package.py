@@ -40,6 +40,11 @@ SHOWN = {
     "Under-eye fullness": ("Under-eye fullness", "lids", "Moves the skin below the lower lid forward or back."),
     "Nose bridge depth": ("Nose bridge depth", "brow", "Moves the top of the nose's bridge, between the eyes, forward or back."),
     "Bridge side depth": ("Bridge side depth", "brow", "Moves the skin between the nose's bridge and the inner corners of the eyes forward or back."),
+    "Inner corner skin height": ("Inner corner skin height", "lids", "Moves the skin between the nose's bridge and the inner corner of the eye up or down."),
+    "Inner corner hollow": ("Inner corner hollow", "lids", "Moves the skin just inside the inner corner of the eye, beside the nose, forward or back."),
+    "Side of the nose depth": ("Side of the nose depth", "brow", "Moves the side of the nose's bridge, below the inner corners of the eyes, forward or back."),
+    "Inner corner height": ("Inner corner skin lift", "lids", "Moves the skin just inside the inner corner of the eye up or down."),
+    "Skin above the inner corner height": ("Skin above the inner corner height", "lids", "Moves the skin above the inner corner of the eye, under the start of the brow, up or down."),
 }
 
 # the old eye sliders that the 14 sliders replace; the builds and fits in <start dir> and <fitted dir> must have them at 0

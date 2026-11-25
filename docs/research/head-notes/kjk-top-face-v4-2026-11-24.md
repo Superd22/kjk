@@ -1844,3 +1844,47 @@ eyeball to KOTOR's eye centre and changed its radius (pmhc04's left from 11.8 to
   and old_a_f. The darkest-spot reading tried first is pulled by painted shading and is not used.
 - `top_v4/gaze.py`, a reading from the pictures, failed to find the iris from colour and is not used.
 - The pictures are `link9/gaze/gaze_fixed_sheet.jpg` (KOTOR, today, and the new top of the face with the fix, from the front).
+
+### The inverted V seen from the front, and five more sliders, 2026-11-25 in the evening
+
+David: the profiles are mostly fine; what distracts is an inverted V from the top of the nose to the inner corners of the eyes, seen from
+the front. He asked to iterate until it is fixed or a dead end is reached, without stopping to offer options.
+
+**The reading.** `top_v4/vfront.py` samples the front of the skin on a 1 mm grid from the middle to 16 mm out, 12 mm below to 8 mm above the
+eyes' line. The sideways tilt does not show the V (pmha02's sliders read 32.5 degrees along the line to the inner corner, KOTOR 31.4). With
+`VF_DOWN=1` it reads the downward tilt, and the V is the border between the skin facing down (the brow's underside) and the skin facing up
+(the nose and the cheek): on KOTOR's pmha02 it runs straight across, on ours it rises toward the bridge (`split19/vfd_maps.png`). The reading
+is how much higher that border sits at the bridge (2 to 6 mm out) than near the inner corners (11 to 15 mm out). KOTOR's pmha02 reads 1.8 mm,
+its target 2.9, the 14 sliders 5.2. Over the heads, 8 are more than 2 mm above KOTOR with the 14 sliders, against 3 for the targets.
+
+**Where it comes from.** Side cuts (`split19/vcuts.png`) show our skin 1 to 1.5 mm in front of KOTOR's between 4 and 8 mm out, from 5 mm below
+to 2 mm above the eyes' line. `top14t`, a test set with one slider per head that holds that head's miss, shows the targets themselves in
+viewer 2: pmha02's target has a much weaker V than its 14 sliders, so the sliders miss the target there. The miss (`split19/vdiff.png`) is a
+broad arch 1 to 2 mm deep over the top of the nose and the skin beside it.
+
+**Tried.** Handles at the bridge alone (0/-6, 6/-6, both: pmha02 V 5.2 to 3.8 or 3.9, `top16`), main patterns of the zone's miss as extra
+sliders (`resmode.py`: the miss falls from 0.52 to 0.33 mm but the V barely moves), and a relaxation of the band (earlier section).
+
+**The fix.** `split19/hsearch.py` searches handle places greedily: a grid from the middle to 12 mm out and 10 mm below to 5 mm above the eyes'
+line, moving forward or up, scored by the miss over that zone (median plus 90th percentile, design runs take 2.4 seconds). Five handles were
+kept, all named in `top_package.py`:
+
+| Slider | Handle (mm out, mm up, axis) |
+|---|---|
+| Inner corner skin height | 9, -1, up |
+| Inner corner hollow | 12, -4, forward |
+| Side of the nose depth | 9, -10, forward |
+| Inner corner skin lift | 12, -4, up |
+| Skin above the inner corner height | 12, 2, up |
+
+| Design | Zone miss, median / pmha02 (mm) | Whole feature | Top of the nose | V over KOTOR by 2 mm or more | pmha02's V | Crease over the target by 10 degrees or more |
+|---|---|---|---|---|---|---|
+| 14 sliders | 0.52 / 0.68 | 0.27 | 0.46 | 8 heads | 5.2 | 2 heads |
+| 17 sliders (first three) | 0.34 / 0.28 | 0.24 | 0.33 | 6 | 3.7 | 2 |
+| 19 sliders | 0.27 / 0.20 | 0.21 | 0.27 | 6 | 2.9 | 4 (mod_kyle_katarn, n_mastkavarh, pmba01, comm_w_m) |
+| Targets | | | | 3 | 2.9 | 0 |
+
+With the head left out of the learning, the whole feature goes from 0.36 to 0.30 mm. In viewer 2 (`?top=top19`, `split19/sheet.jpg`: KOTOR, 14
+sliders, 19 sliders and the target on six heads), pmha02's arch now sits as low as in its target, and the four heads the crease reading flags
+look like their targets. The design is `split19/design19s.npz`. The target itself still keeps a softer arch than KOTOR's on pmha02 (2.9 mm
+against 1.8): the fit holds part of the nose there.
