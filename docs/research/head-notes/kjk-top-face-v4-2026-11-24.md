@@ -618,6 +618,54 @@ The ridge reading fails. It is noisy, it reads KOTOR's faceted brows as sharper 
 sees is likely a shading line in the game's light that no bend of 2 mm catches. It is left for the roughness against each head's target
 (link 7), as the bump reading is.
 
+## Link 6, the free fits (first session, 2026-11-25)
+
+David agreed to go from link 4 to link 6 and leave link 5 for later. Yes-or-no pages on today's heads proved hard for him, and a page
+comparing a free fit with today's head is an easier question.
+
+### The tool
+
+`crates/character_customisation/head/head_sliders/src/bin/top_ceiling.rs` is `jaw_ceiling.rs` with the top of the face's region. Build it
+with `CARGO_TARGET_DIR=target-nosetip cargo build --release -p head_sliders --bin top_ceiling`, and run it as
+`target-nosetip/release/top_ceiling ~/.claude/tools/likeness-fit-data/sliders <out>` with `CEILING_HEADS`, `CEILING_SPLITS`,
+`CEILING_LAMBDAS`, `CEILING_EYES=~/.claude/tools/likeness-fit-data/sliders/eyes/kotor_eyes.json`, and optionally `CEILING_START`,
+`CEILING_RING` and `CEILING_PINS`. Four heads take about 30 seconds.
+- The zone runs from 12 mm below the eyes to 75 mm above them, out to 62 mm from the middle, each border faded over 12 to 15 mm. The
+  nose is validated, so it is held, and the skin within 6 mm of it fades in.
+- Only skin seen from the front takes part near the eyes. KOTOR's skin folds into a pocket behind each eyeball, which is left out when
+  KOTOR's other skin or its eyeball sphere lies in front of it. Our mesh holds a lining of the socket behind our eyeball, which is left
+  out when it lies behind the eye's centre. A first version hid our skin behind a sphere of KOTOR's eyeball size, and since KOTOR's
+  eyeballs are larger than ours, it hid our lids too, and the fit did not move them.
+- Our mesh is closed at the eyes by hidden triangles, so the opening's edge is the visible skin next to the hidden skin. The mesh's
+  `keep` flag, which only asks the smoothing to hold a vertex, covers the lid's edge and a ring round each eye, and it is not held within
+  26 mm of the eyes. `flags.json` in the output lists the hidden and held vertices.
+- `top_v4/rim_pins.py` pins our opening's edge onto KOTOR's opening outline of link 1. The pins work (the edge lands within 0.21 mm), but
+  the lid ring's dense skin crumpled round the pinned edge. So the opening is left to link 8, as the plan has it.
+- `CEILING_RING=<mm>` holds the skin within that distance of the opening's edge and fades it in over as much again. With it, the fit
+  starts from viewer 2's build (`jaw_v4/v2build.mjs`, `CEILING_START`), so the ring is the eye curve's. At the bend penalty of 10, no
+  triangle turns on pfhc02, n_dorakh and Bastila, and 9 to 14 turn on Jedi Malek.
+
+### What the fits show about the fold
+
+All nine heads where our brow folds fold at the same height: 5 to 7 mm above the top of the opening (comm_w_f, n_dorakh, Jedi Malek,
+n_zezkaiellh, old_b_m, the Handmaiden, Jolee, pfhc02 and pmba01). A fault that came from KOTOR's shapes would vary from head to head. A
+constant height points at a border of our eye construction: the rim of the eye curve, three rings out from the lid's edge, or the band
+that `refine.rs` adds.
+
+The free fit pulls the brow and the forehead toward KOTOR's, and on Jedi Malek the shelf of today's brow shrinks. It does not remove the
+fold. Our lowest climb, in degrees (KOTOR's is 14 on pfhc02, -5 on Jedi Malek and 33 on n_dorakh):
+
+| Fit | pfhc02 | n_dorakh | Bastila |
+|---|---|---|---|
+| Today | -13 | -1 | 52 |
+| Ring of 4 mm held, penalty 10 / 3 / 1 | -12 / -9 / -7 | -6 / -8 / -7 | 30 / 23 / 6 |
+| Ring of 2 mm held, penalty 10 / 3 / 1 | -9 / -3 / 2 | 9 / 10 / 7 | 33 / 31 / 31 |
+
+Holding less of the ring lifts the fold, but no fit reaches 13 degrees. The walk of `fold.py` fails on Jedi Malek's fits and must be
+looked at. So the fold sits in the skin the eye construction owns. Pulling the surface onto KOTOR's does not reach it, and its fix
+belongs to the eye construction (links 8 and 9). The next step is to find which border of the construction lies 5 to 7 mm above the
+opening on our mesh, and to draw it on the nine heads.
+
 ## Where the chain stands
 
 2026-11-24 at night: links 1 and 2 are done. Link 3 has its broken list and waits for the targets of link 7 to prove a reading. The next
