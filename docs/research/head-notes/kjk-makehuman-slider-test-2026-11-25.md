@@ -102,6 +102,12 @@ David confirmed that he tested our nose. So the three faults are in our set, and
 
 So 18 of the 21 MakeHuman nose sliders worked for David as they are, and none of his three faults was a torn or turned surface.
 
+**MakeHuman's mouth, 2026-11-25.** David played with the MakeHuman mouth tab on the shared base. His verdict: "Otherwise i don't see huge problems". He named two faults, both the same dip.
+- "depth at -1 creates a dip that's weird looking above the top lip"
+- "position back at -1 creates the same dip above the top lip"
+
+He did not name the left corner's creases that the ends test found. So 20 of the 22 MakeHuman mouth sliders worked for him as they are.
+
 ## Step 6. Reach on the nose, first numbers
 
 The values were solved from the shared base for three sets, against the nose's targets, lined up on the face. MakeHuman's use one signed value per slider from -1 to 1, with a pull toward 0.
@@ -126,4 +132,8 @@ The pictures of all 57 heads, the readings lined up on the nose, and the ends te
 
 ## Now
 
-The next step is step 5. David gets the viewer at `http://127.0.0.1:8782/viewer2/index.html?head=pmhc04&hair=none&starts=base&mh=nose,mouth`, with the list of the ends that break, and plays the nose tab first.
+Step 5 is done. Next are steps 6 to 9: the nose's pictures on all 57 heads, the mouth's reach, what could carry the start shapes, and the report.
+
+## Before step 5
+
+The next step was step 5. David gets the viewer at `http://127.0.0.1:8782/viewer2/index.html?head=pmhc04&hair=none&starts=base&mh=nose,mouth`, with the list of the ends that break, and plays the nose tab first.
