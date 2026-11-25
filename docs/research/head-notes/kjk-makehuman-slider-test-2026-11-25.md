@@ -232,9 +232,40 @@ David did not want our sliders picked by brute force: "i'd love a better solutio
 
 Pictures: `~/.claude/tools/likeness-fit-data/makehuman_test/leftover_mh_nose.png` (the maps and the patterns, red outward and blue inward) and `leftover_mh_nose_ends.png` (KOTOR's noses at both ends of each pattern). A pattern only shows where something is missing. What a new slider moves is named by David (decision 83).
 
+### New nose sliders made from what MakeHuman's nose leaves over
+
+David then said decision 83 might not apply here, and asked the model to work out the missing sliders itself and show them in the viewer. `nose_add.py` makes them from the leftover of MakeHuman's solve.
+- The leftover's mean over the heads becomes a fixed base movement, "Nose base". It flattens the front of the tip a little and fills the groove beside the wings.
+- Its first four patterns over the heads become sliders. Each is made mirror-symmetric through MakeHuman's own mirror pairs and smoothed by 8 rounds of Taubin's method. Each is zero within 3 mm of the nostrils' insides and fades in over the next 14 mm. Each is zero within 18 mm of an eyeball's centre and above 4 mm over the eye line, and fades in over 6 mm. One unit moves its largest point by 1 mm in the nose's head frame. All are added after the build's smoothing.
+- They were named from their pictures (`~/.claude/tools/likeness-fit-data/makehuman_test/nose_add_sliders.png`, red outward and blue inward). Lower nose fullness swells the tip and the lower sides. Wing top width pushes the tops of the wings out against the sides of the bridge. Cheek beside the bridge sinks the cheek beside the upper bridge against the skin under the nose. Wing groove fill fills the groove beside the wings against the tip. The names were written into the slider file afterwards, so a new run of `nose_add.py` gives "Nose pattern 1" to "Nose pattern 4" again.
+
+Three faults were found and fixed on the way. The first version turned 247 triangles on 12 heads at the nostrils' sills, and setting Nose pattern 2 to zero removed them (version 4's test 11). A fade at the nostrils and more smoothing brought that to 13. Its ends then creased by up to 169 degrees with a left-to-right difference of 3.7 mm, because the patterns peaked around the eyes' inner corners, where the leftover belongs to the eye construction. The fade at the eyes fixed that. The last flips sat at the outer end of each nostril sill, and the wider nostril fade brought them to 18 on 6 heads.
+
+Readings on all 57 heads, in place, against the shared base at rest with the new base applied:
+
+| Set | Gap to the targets (mm) | Own KOTOR nose nearest | In the nearest 3 | Turned triangles (heads) | Root kinks over 0.38 | Trough over 0.15 | Place gap (mm) | Shading (deg) |
+|---|---|---|---|---|---|---|---|---|
+| MakeHuman's 21 | 1.83 | 23 | 41 | 2 (1) | 0 | 0 | 0.94 | 9.6 |
+| MakeHuman's 21, the base and 4 new | 1.43 | 34 | 51 | 18 (6) | 4 | 6 | 0.93 | 8.5 |
+| Ours and MakeHuman's, 46 | 1.20 | 40 | 52 | 14 (4) | 0 | 3 | 0.78 | 8.1 |
+
+The ends of the new sliders, from the neutral head: no end turns a triangle, and every movement stays on the nose. The left-to-right difference is 0.3 to 0.8 mm. Only Cheek beside the bridge at its high end creases past 45 degrees (72). The faults on the solved heads come from several new sliders stacked at 1.5 to 2.8 units each, on the broad noses of n_dorakh, pmba01, old_b_m and comm_b_m.
+
+In the viewer: `http://127.0.0.1:8782/viewer2/index.html?head=n_dorakh&hair=none&starts=base&mh=nose&nadd=1&tab=nose_add&values=nose_mh_nose%2Badd.json`. The tab "New nose sliders" holds the four new sliders, and "Nose base" is applied without a slider.
+
+## Handoff
+
+This conversation is past the size where a fresh one should take over (decision of 2026-11-22). The next conversation works from this note.
+- **Where it stands.** Steps 1 to 8 are done for the nose and the mouth. Step 9's nose report went to David, with the question of where the nose's slider shapes come from. David answered with a direction rather than a choice: find where MakeHuman's nose falls short and make sliders for it, without asking him to name them. The first such set is above, and it waits for David's play in the viewer.
+- **Open on the nose.** The new set's faults on stacked values (18 turned triangles on 6 heads, 4 root kinks and 6 troughs over their marks), and Cheek beside the bridge at its high end. David's three MakeHuman faults (Position back / forward at its maximum, Hump going down, Tip at -1). Whether to add a fifth or sixth pattern.
+- **Open on the mouth.** The mouth's report (step 9) has not gone to David. Three heads that the lip measure cannot read with both sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at first. David's mouth faults are the dip above the top lip at Depth -1 and at Position back -1. The seven ends that crease the left mouth corner are unexplained.
+- **Done means** David has chosen where each feature's slider shapes come from, and the answer is in the roadmap under "Now and next" and as a decision. That has not happened for either feature yet.
+- **How to run the chain.** The scratch scripts that drive it are in the scratchpad of this conversation (`mouth_run.sh`, `nadd_run.sh`, `nadd_ends.sh`, `blame.py`, `greedy.sh`). They are thin wrappers over the committed scripts in `makehuman_test/`, with the settings named in this note. The stack on port 8782 must be running: `python3 -m http.server 8782 --bind 127.0.0.1 -d ~/.claude/tools/likeness-fit/hq/parallel/mhtest/served`.
+- **Fragile inputs.** The nose's targets and KOTOR meshes live in temporary folders (roadblock row 88). Copy `/private/tmp/claude-501/-Users-david-perso-kjk/6d717032-b5f8-4e19-a95f-347008f7a341/scratchpad/rebuild3/targets` and `/private/tmp/claude-501/-Users-david-perso-kjk/a8cfb3f8-cfbc-4f83-bca8-f38969d59391/scratchpad/kotor_raw` to a lasting folder before anything else.
+
 ## Now
 
-The nose's report went to David on 2026-11-25 with the question of step 9. The mouth's report follows his answer. Three heads that the lip measure cannot read with both mouth sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at before the mouth's report.
+The new nose sliders wait for David's play in the viewer. The mouth's report follows. See "Handoff". Three heads that the lip measure cannot read with both mouth sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at before the mouth's report.
 
 ## Before step 5
 

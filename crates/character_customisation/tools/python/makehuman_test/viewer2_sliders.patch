@@ -1,6 +1,6 @@
 --- /Users/david/.claude/tools/likeness-fit/hq/viewer2/sliders.js	2026-11-25 21:41:01
-+++ /Users/david/.claude/tools/likeness-fit/hq/mhtest-src/viewer2/sliders.js	2026-11-25 23:03:29
-@@ -44,6 +44,21 @@
++++ /Users/david/.claude/tools/likeness-fit/hq/mhtest-src/viewer2/sliders.js	2026-11-25 23:17:12
+@@ -44,6 +44,24 @@
    // ?ears=<name>, temporary until David judges it: a step after the build replaces the crumpled ears with a simple ear, an oval plate
    // attached at its front edge with a rim, a bowl and a lobe, raised from the skull under the old ear (ears/ears_<name>.json, written
    // by the ear session's package.py). Its four sliders (ears/sliders_<name>.json) have no moves of their own: the step reads them.
@@ -17,12 +17,15 @@
 +    { key: "mh_neck", title: "MakeHuman neck", sliders: "mhtest/sliders_mh_neck.json", page: "mhtest/page_mh_neck.json" },
 +    { key: "mh_asym", title: "MakeHuman asymmetry", sliders: "mhtest/sliders_mh_asym.json", page: "mhtest/page_mh_asym.json" }
 +  ];
++  // the new nose sliders made from what MakeHuman's nose leaves over (makehuman_test/nose_add.py): a fixed base and the new sliders
++  // ?nadd=1 loads them, so the earlier links of the test still show the heads without the fixed base
++  if (new URLSearchParams(location.search).get("nadd")) FEATURES.push({ key: "nose_add", title: "New nose sliders", sliders: "mhtest/sliders_nose_add.json", page: "mhtest/page_nose_add.json" });
 +  const MH_ONLY = new URLSearchParams(location.search).get("mh");
 +  for (const f of MH_TABS) if (!MH_ONLY || MH_ONLY.split(",").includes(f.key.slice(3))) FEATURES.push(f);
    const EARS_SET = new URLSearchParams(location.search).get("ears");
    if (EARS_SET) FEATURES.push({ key: "ears", title: "Ears", sliders: `ears/sliders_${EARS_SET}.json`, page: `ears/page_${EARS_SET}.json` });
    // the ear's height over the skull in mm at (x back, y up) in mm from the old ear canal; the oval is turned by the tilt round the
-@@ -257,6 +272,11 @@
+@@ -257,6 +275,11 @@
          Promise.all(FEATURES.map(async (f) => ({ ...f, text: await getText(D + f.sliders + fileVer(f.sliders)), page: await getJSON(D + f.page + fileVer(f.page)) }))),
          typed(D + "fold_hidden.bin" + VER, Uint8Array), getJSON(D + "page.json" + VER), typed(D + "eyes/starts.bin" + VER, Float32Array),
        ]);
@@ -34,7 +37,7 @@
        // the rebuilt jaw carries the throat itself, so the throat construction is left out with it: its sliders leave the skull's set
        for (const p of parts) if (p.key === "skull") { const s = JSON.parse(p.text); s.sliders = s.sliders.filter((x) => x.kind !== "throat"); p.text = JSON.stringify(s); }
        const VC = base.length / 3;
-@@ -394,7 +414,7 @@
+@@ -394,7 +417,7 @@
        if (JSON.parse(merged).sliders.length !== meta.length) console.warn(`the merged set has ${JSON.parse(merged).sliders.length} sliders, the feature sets have ${meta.length}`);
        const index = Object.fromEntries(heads.map((h, i) => [h.name, i]));
        // the values solved for a head with the most sliders, ranges set from all heads ("full"), as the slider page's "Load this head's solved values"
@@ -43,11 +46,10 @@
          const out = new Float64Array(meta.length);
          let any = false;
          for (const p of parts) {
-@@ -405,6 +425,22 @@
-           v.forEach((x, i) => { const j = p.place ? p.place[i] : i; if (j >= 0 && j < p.count) out[p.first + j] = x; });
+@@ -406,6 +429,22 @@
          }
          return any ? out : null;
-+      }
+       }
 +      // the MakeHuman slider test: ?values=<file under /nose/data/mhtest/> replaces each head's preset values of the sliders the file names,
 +      // and sets every other slider of those sliders' features to rest, so a set solved from the shared base shows as the presets
 +      const valuesFile = new URLSearchParams(location.search).get("values");
@@ -63,10 +65,11 @@
 +          for (const [key, v] of Object.entries(o)) { if (!(key in at)) throw new Error(`values file names ${key}, which the kit does not have`); out[at[key]] = v; }
 +          return out;
 +        };
-       }
++      }
        let lastValues = null;
        let lastName = null;
-@@ -1272,6 +1308,9 @@
+       // a fixed movement (the jaw's base) is part of the head, not a slider: it is always applied at 1 and the panel does not list it
+@@ -1272,6 +1311,9 @@
      for (const b of o.tabs.querySelectorAll("[data-panel-tab]")) b.addEventListener("click", () => show(b.dataset.panelTab));
      let start = "look";
      try { start = localStorage.getItem("viewer2.panelTab") || "look"; } catch (e) { /* storage may be blocked */ }
