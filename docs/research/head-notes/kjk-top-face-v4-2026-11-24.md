@@ -1314,26 +1314,33 @@ Everything decided before 2026-11-25 stands (see the earlier sections). Since th
   the cheek stand 1.4 and 1.9 mm further back than KOTOR's.
 - 9 of 57 heads fold under the brow, all 5 to 7 mm above the opening, at the border of the zones "around the eyes" and "brows".
 
+### Decisions of 2026-11-25, afternoon and evening
+
+- The fold rule leaves out the lid's ledge, the first 4 mm above the opening. It still applies to the fold under the brow.
+- The top 20 mm of the nose follows the brow (`CEILING_NOSE_FREE=20`). The rest of the nose stays as validated.
+- The 14 named sliders of the slider map ("Link 9, the sliders") are approved for now. They replace today's 8 brow sliders, Upper lid
+  fullness and Eye prominence.
+- Comparison pages show KOTOR and the new version only, without today's head.
+- KOTOR's brow ridge under the painted brows counts as skin in the fit (`CEILING_BROW_SKIN=-2,35`), with one split of our skin and the
+  band at 6 mm and 3 times. David passed the refit of all 56 heads (`link9/brow57`, https://claude.ai/artifact/Ca6EdEHgCQzPFZtpoNT1HR).
+  Our brows match KOTOR's mass and do not copy its sharp facet folds; the painted brow and the light carry the rest.
+- KOTOR's thick upper lid waits for viewer 2: once the sliders are there, David looks at a few heads from the side next to KOTOR.
+
 ### What to do next
 
-The order agreed on 2026-11-25: link 8 (done but for the lip), link 6 again (run, see "Link 6 run again round the new openings"), then
-link 7, then link 9. Read the link 8 sections from "Link 8, the eye curve's ceiling" on; they hold every tool, folder and number.
-0. **Link 7 is done** (see "Link 7, the targets"). The targets, with the top 20 mm of the nose free, are kept in
-   `top_face_v4_inputs/link7/targets`, their fits in `link7/fits`, today's builds in `link7/today`, and the run script in `link7/pull.sh`.
-   Link 9, the sliders, is next. The lid's ledge waits for viewer 2 (David, 2026-11-25). KOTOR's upper lid is thick: just above the eye
-   its skin runs 3 to 6 mm forward before it climbs, where ours climbs tight against the eyeball. Once link 9's sliders are in viewer 2,
-   David looks at a few heads from the side next to KOTOR. If our upper lids look too thin or sunken, the eye construction gets a thick
-   lid. If they look fine, the ledge is dropped.
-1. **The six folding fits of `link8/fit6`.** Done: David found none of them folded (see "The six folding fits looked at again").
-2. **The lid's stand-off.** After the fit, ours is still short of KOTOR's by 1.8 mm on the upper lid, 1.1 on the lower lid and 2.3 at the
-   inner corner. The skin within 4 mm of the edge is not pulled (`CEILING_PULL_FROM=4`); try pulling from nearer the edge now that the
-   opening is right, then fit the lift handle (`Maker::lift`, `EYE_LIFT_FILE`) on what is left. A high lift alone makes a rim, not KOTOR's
-   ledge. David accepts a lip where KOTOR has one (pmhc04, Jolee).
-3. **Jolee's crumpled skin** next to the opening (David, 2026-11-25), to fix when the opening is built for real.
-4. **Pictures for David** on the flip page (https://claude.ai/artifact/E62GnN5fCepJb5nN6wjXVf, built from viewer 2 shots by
-   `top_v4/eyejob.py` and `jaw_v4/shootn.mjs`; the page's file is in the session's scratchpad, so it is rebuilt from the shots in
-   `link8/shots*/out` if it is lost). Viewer 2 serves from another session's scratch folder; `link8/viewer_data` keeps the slider files.
-5. **Link 7, the targets**: the fits of item 1 cleaned and made symmetric, and the roughness reading against them.
-6. **Link 9, the sliders**: the eye curve's ten handles need wider ranges on some heads (outer corner shape on 14, low point place on 7,
-   outer corner place on 5). Eye depth and Eyeball size work against each other on pfha05 and comm_a_f and cannot reach KOTOR's eyeball
-   there. The new brow sliders must carry their push over the upper lid, with the fold rule as a guard.
+The fresh conversation reads this note from the top, the jaw note's handoff for the split (`kjk-jaw-v4-2026-11-24.md`), and works in
+David's main session.
+
+1. **Targets on the split mesh.** Rebuild link 7's targets from `link9/brow57/<head>_split1_l10.obj` (8,275 vertices). `targets.py`,
+   `coverage.py` and `top_design.py` work on the 4,553 merged vertices today; give them the jaw's split support (`jaw_design_frame.py` with
+   `JAW_SPLIT=<fits dir>`, the fits' `split1_parents.json`). The split here covers the whole mesh, not the jaw's box, so check that the
+   parents file and viewer 2's split format still fit.
+2. **Turned triangles.** The split fits turn 237 triangles over 28 heads (Jedi Malek 35, Canderous 36, Kenobi 24 with hair, comm_w_f 20).
+   Look at where they are before making targets; the slider values' pull guard is the fallback, not the fix.
+3. **Redo link 9 on the new targets**: the coverage count, the 14 sliders, the fold and crease readings, Jedi Malek's and Bao-Dur's
+   turned triangle near the outer corner of the eye.
+4. **Package for viewer 2**: link 8's openings (each head's ten handles, eye position sliders and eyeball) and the 14 sliders, as the jaw
+   did (`jaw_package.py`: kind "after", a fixed base, a page file of the heads' values, split files). The finer vertices below the lower
+   lids must follow the sliders; the preview showed them crumple the lower lid when left behind. Then David moves the sliders himself.
+5. Older open items: the lid's stand-off and lift handle (link 8), Jolee's crumpled skin next to the opening, wider ranges for some of
+   the ten curve handles, and Eye depth against Eyeball size on pfha05 and comm_a_f.
