@@ -1602,3 +1602,87 @@ The worst in profile are pfhc02 (+45), pmha02's left eye, old_b_f, old_w_f, comm
 sheet `link9/splitf/corner_white_ranking.jpg` shows those eight next to four eyes reading +1: on the eight, KOTOR's white runs back to a sharp point
 and ours ends rounder and further forward under the skin; on the four the two look alike. The most negative readings (pfhb02, mod_tcs_bastila,
 n_daraalah, mod_exile_canon, Bastila's left eye) are KOTOR heads with hair modelled over the eye, which hides KOTOR's eyeball.
+
+### Item 6, the press, and the cause upstream, 2026-11-25 at night
+
+A twelfth handle, "Outer corner skin" (`curve::HANDLES`, `Target::press`, `PRESS_REACH` 6 mm), presses the skin outside the opening toward the
+eyeball round the outer tip. At 0 it changes nothing. At 2 and 4 mm it moves the skin up to 3.3 mm on about 80 vertices, but the eyeball's white
+ends at the same place on all nine heads tried (`link9/splitf/press_shots/sheet.jpg`: Bastila and old_a_m, KOTOR, press 0 and press 4 mm). The
+pictures show why: KOTOR's opening runs much further back round the side of the eyeball than ours. Our opening ends too early; no skin beside it
+hides it. The earlier section "The corners seen from the side" already measured this: moving KOTOR's outline straight back onto our eyeball's front
+(today's targets) matches the front view but brings the outer corner about 3 mm too far forward, and moving it toward the eyeball's centre
+(`EYE_PROJECT=radial`) keeps the corners' depth but left the opening 0.9 mm too narrow from the front, because our skin wraps over the eyeball near
+the corners where KOTOR's opening goes on. KOTOR's opening lies at 0.93 to 0.95 of its own eyeball's radius, so its skin passes behind the eyeball
+there.
+
+Also found: pmhc01's fold comes mostly from the brow sliders. Built with the eye's construction only, his left eye reads -4 px, and +30 with the
+14 sliders. Bastila's fold is there without them (+32 and +28).
+
+## Handoff, written on 2026-11-25 late at night for the next conversation
+
+This replaces the handoff above. A fresh conversation reads this note's sections from "Steps 1 to 3 on the split mesh" on, then carries on from
+"What to do next" below. It works in David's main session, runs two rounds of fixes at most between David's looks, shows pictures for every claim
+about looks, writes plain sentences as the project's CLAUDE.md asks, and never pushes. Past about 600,000 tokens it brings this note up to date.
+
+### Where things are
+
+- **Viewer 2** shows the new top of the face with `?top=top14`, for example http://127.0.0.1:8765/viewer2/index.html?head=pmhc03&top=top14. The
+  default without the option is unchanged, byte for byte. The files are `hq/nose/data/eyes/{sliders,page}_top14.json` and
+  `hq/nose/data/brow/{sliders,page,split}_top14.json`, written by `top_v4/top_package.py <design.npz> <start values dir> <fitted dir> <data> top14`
+  with `JAW_SPLIT=<fits>`. `hq/viewer2/sliders.js` loads them (`TOP_SET`), takes a list of splits (the jaw's, then the brow's; 608 brow faces fall
+  on the eyes' finer triangles below the lower lids and are left out), and has the Eyes tab's "Both eyes the same" switch. Backups:
+  `sliders.js.bak-top14` (before the option) and `sliders.js.bak-eyesplit` (before the switch).
+- **The wasm module** `hq/wasm/curve/head_sliders` was rebuilt twice today (SLIDERS_MODULE_VER "53"). Build it with the scratchpad script's
+  recipe: toolchain `~/.rustup/toolchains/1.98.1-aarch64-apple-darwin` first on the PATH, `CARGO_TARGET_DIR=target-wasm cargo build --offline
+  --release -p head_sliders --lib --target wasm32-unknown-unknown`, then `~/.claude/tools/likeness-fit/sliders/bin-tools/bin/wasm-bindgen --target web
+  --no-typescript`. Check every rebuild by building pmha02, Bastila and pmhc03 with `jaw_v4/v2build.mjs` before and after (byte for byte the same
+  without `?top=`). The module before today is in `~/.claude/tools/likeness-fit-data/backups/wasm_curve_head_sliders_before_eye_split_2026-11-25/`.
+  Every change is in `kjk-slider-kit-shared-changes.md`. The module does not yet carry the "Outer corner tuck" and "Outer corner skin" handles
+  (native only, both 0 everywhere).
+- **Rust, native**: `head_eye_curve` has `Maker::build_pair` (each eye on its own handles), `Target::tuck` and `Target::press` (handles 11 and 12,
+  0 by default), `HANDLES` of 12. `head_sliders` has `set::RIGHT` (" right"), `set::N_HANDLES`, `Slider::extend` (go on past the end keys).
+  `eye_ceiling` takes `EYE_EXTEND="Eye depth,Eyeball size"`. `top_ceiling` takes `CEILING_PULL_CORNER=<mm>` and `CEILING_DEBUG`. Build with
+  `CARGO_TARGET_DIR=target-nosetip` and `DYLD_FALLBACK_LIBRARY_PATH=<toolchain>/lib`.
+- **The current chain**, in `~/.claude/tools/likeness-fit-data/top_face_v4_inputs/`:
+  - `link8/fitted_e_copy/` the handles per head (nine heads split: Canderous, pmhc03, pfha02, comm_a_f, pfhc02, pmha04, Zez-Kai Ell, comm_a_f2,
+    pmba01), from `eye_handles.py` with `EYE_SPLIT=0.15` on `link8/targets_c2` (front projection) and the eyeballs of `$TMPDIR/top4/link8/c57h2`.
+  - `link8/start8bin/` the 4,750-position builds with the new openings and the eyes placed with `EYE_EXTEND` (all 56 heads), `link8/start8v/` their
+    slider values.
+  - `link9/brow57t/` the brow fits from those builds (8,275 vertices, `split1_parents.json`, `flags.json`).
+  - `link9/targets_sf/` the targets (`targets.py` with `UNTANGLE=3`), `design14s.npz` the 14 sliders (free values, `top_design.py`), `b14/` each
+    head's slider build. `link9/splitf/design14s.npz` is the same design.
+  - The scratch folder `$TMPDIR/top4` (links `k0`, `k1all`, `k2all`, `lm.json`, `today/`, `link8/values`, `link8/kballs_rim`, `link8/targets_c2`)
+    is still there; it is not durable.
+- **Readings added today**: `top_v4/turned.py` (turned triangles, slivers apart), `corner_white.py` (the outer corner from the side, proven on
+  David's marks, needs viewer 2 shots from `eyeCloseUp(0.12, yaw, 0, side)`), `corner_skin.py`, `protrude.py`, `corner_view.py` and `side_pixels.py`
+  (tried, not proven; do not use them to judge). `eye_read.py` reads the openings (without `EYE_CLEAN` against KOTOR's raw outline).
+- **The marking page** https://claude.ai/artifact/6Vnj9mcD3jXdFE2MrXaSmU holds David's marks (collection `marks`), and can take new pictures for
+  his next marks (files under `img/`, `<head>_<view>_<kotor|ours>.jpg`; the page's head and view lists are at the top of its script).
+
+### What is decided, 2026-11-25 evening and night
+
+- The pull guard against turned triangles is off: the turned triangles on the split mesh cannot be seen. `TURN_GUARD=1` brings it back.
+- Each eye may have its own ten handles. A head is split when both eyes come 0.15 mm closer on average. Viewer 2 shows "Left ..." and "Right ..."
+  sliders when "Both eyes the same" is off; a player may turn it off on any head.
+- Lower lid depth may go below 0. No new slider for blunter corners: only pmhc03 wanted one, by 0.01 mm.
+- Eye depth and Eyeball size go on past their end keys, so the eyeballs reach KOTOR's centres in viewer 2 too.
+- Bao-Dur's and Zez-Kai Ell's gaze is fine now (item 5 closed).
+- The outer corner tuck stays at 0: David found tuck 0 better looking than either round.
+- The outer corner is judged by `corner_white.py` and by eye from the side.
+
+### What to do next
+
+1. **The outer corner, the fix David wants to test.** Lay KOTOR's outline toward the eyeball's centre (`eye_target.py` with `EYE_PROJECT=radial`,
+   probably with `EYE_CLEAN=9` as today) so the outer corner keeps its depth round the side, and let the skin near the corners pass slightly
+   behind the eyeball as KOTOR's does (the tuck, `Target::tuck`, now with the corner in the right place), so the opening is not narrowed by our
+   skin wrapping over it. Refit the handles (`eye_handles.py`, with `EYE_SPLIT=0.15`), build with `eye_ceiling` (`EYE_EXTEND`, `EYE_BY_SLIDERS`,
+   `EYE_BALLS=$TMPDIR/top4/link8/kballs_rim`, `EYE_VALUES=$TMPDIR/top4/link8/values`), and judge on a few heads first: Bastila's right eye, old_a_m,
+   pmhc04, old_b_f, pfhc02 and two heads that read well (pmba01, Bao-Dur). Read `corner_white.py` on viewer 2 shots of the native builds (the
+   `pre` injection of `top_v4/eyejob.py` with `eyeCloseUp` views, as in `$TMPDIR/top4/link9s/press/jobs.json`) and `eye_read.py` for the front
+   match together, and show David the side and front pictures. The front view matched to 0.17 mm today; any loss there must be shown too.
+2. If it works, redo the chain on all heads: openings, the brow fits (`top_ceiling` with the settings in "Steps 1 to 3", from the new builds),
+   `targets.py`, `top_design.py`, `top_package.py`, and give the tuck a slider with a right-eye version if heads need different amounts.
+3. **pmhc01's fold from the sliders.** Look at what the 14 sliders' targets do round his outer corner (+30 px with them, -4 without).
+4. Older open items: the puffy lower lid on the heads with large eyeballs (comm_a_f and the others of item 4), old_w_f's opening 1.3 mm too
+   wide, Jolee's crumpled skin next to the opening, the lid's stand-off, and Eye depth against Eyeball size on pfha05 and comm_a_f. Upper lid
+   fullness and Eye prominence still hold link 8's values under the 14 sliders; removing them needs fits from a start with both at rest.

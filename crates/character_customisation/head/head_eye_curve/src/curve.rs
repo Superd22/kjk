@@ -125,6 +125,10 @@ pub struct Target {
     /// How far the opening's edge goes behind the eyeball's surface at the outer corner (mm), the "Outer corner tuck" handle. KOTOR's
     /// skin passes behind its eyeball there, so the eyeball's side shows from the side (top of the face, item 6).
     pub tuck: f64,
+    /// How far the skin round the outer corner, outside the opening, is pressed toward the eyeball (mm at the tip), the "Outer corner
+    /// skin" handle. On many of our heads a fold of skin there hid the end of the eyeball from the side, where KOTOR's shows to its tip
+    /// (top of the face, item 6, `top_v4/corner_white.py`).
+    pub press: f64,
 }
 
 fn arc(v: &[V3]) -> Vec<f64> {
@@ -140,7 +144,7 @@ impl Target {
     /// The curve of the two arches given as unit directions, each from the inner tip to the outer tip.
     pub fn new(upper: Vec<V3>, lower: Vec<V3>) -> Self {
         let (up_s, lo_s) = (arc(&upper), arc(&lower));
-        Target { upper, lower, up_s, lo_s, tuck: 0.0 }
+        Target { upper, lower, up_s, lo_s, tuck: 0.0, press: 0.0 }
     }
 
     /// The direction at a share (0 at the inner tip, 1 at the outer one) along an arch.
@@ -185,17 +189,19 @@ impl Target {
         };
         let (upper, lower) = (mk(true), mk(false));
         let (up_s, lo_s) = (arc(&upper), arc(&lower));
-        Target { upper, lower, up_s, lo_s, tuck: h.get(10).copied().unwrap_or(0.0).max(0.0) }
+        Target { upper, lower, up_s, lo_s, tuck: h.get(10).copied().unwrap_or(0.0).max(0.0), press: h.get(11).copied().unwrap_or(0.0).max(0.0) }
     }
 }
 
 /// The handles of the opening, in this order. Places and heights are mm along the eyeball's surface in the flat map (toward the temple
 /// and up); the peak places are shares of the way from the inner tip to the outer one; the shapes go from -1 (pointed) to 1 (blunt).
 /// The outer corner's tuck is mm behind the eyeball's surface (`Target::tuck`).
-pub const HANDLES: [&str; 11] = ["Inner corner place", "Inner corner height", "Outer corner place", "Outer corner height", "Upper lid height", "Upper lid peak place", "Lower lid depth", "Lower lid low point place", "Inner corner shape", "Outer corner shape", "Outer corner tuck"];
+pub const HANDLES: [&str; 12] = ["Inner corner place", "Inner corner height", "Outer corner place", "Outer corner height", "Upper lid height", "Upper lid peak place", "Lower lid depth", "Lower lid low point place", "Inner corner shape", "Outer corner shape", "Outer corner tuck", "Outer corner skin"];
 
 /// The share of each arch, from the outer tip, over which the outer corner's tuck fades out.
 pub const TUCK_FADE: f64 = 0.25;
+/// How far from the outer tip (mm along the eyeball) the press of the skin round the outer corner reaches.
+pub const PRESS_REACH: f64 = 6.0;
 
 pub fn arch(s: f64, m: f64, q_in: f64, q_out: f64) -> f64 {
     let m = m.clamp(0.05, 0.95);
@@ -590,6 +596,19 @@ pub fn build_eye(mesh: &Mesh, topo: &Topo, p: &mut [V3], c: V3, side: f64, r: f6
         let hmin = base + RISE * lift * d * (1.0 - nearest.map_or(0.0, |&l| flush(l)));
         let k = ((h - hmin) / SOFT * 0.5 + 0.5).clamp(0.0, 1.0);
         hh[g] = hmin + (h - hmin) * k + SOFT * k * (1.0 - k);
+    }
+    // the skin round the outer corner, outside the opening, pressed toward the eyeball by `press` at the tip, fading out over
+    // `PRESS_REACH`; it stays at least `gap` off the eyeball, or where it already lies if lower
+    if t.press > 0.0 {
+        let tip = flat(*t.upper.last().unwrap());
+        for &g in &region {
+            let d = (fl[g][0] - tip[0]).hypot(fl[g][1] - tip[1]) * r;
+            let x = (1.0 - d / PRESS_REACH).clamp(0.0, 1.0);
+            let w = x * x * (3.0 - 2.0 * x);
+            if w > 0.0 {
+                hh[g] = (hh[g] - t.press * w).max(hh[g].min(sz.gap));
+            }
+        }
     }
     // back to the head
     for &g in region.iter().chain(rim.iter()).chain(under.iter()) {
