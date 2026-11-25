@@ -554,16 +554,22 @@ fn main() {
         }
         None => vec![false; n],
     };
-    let zone: Vec<f64> = (0..n)
-        .map(|g| {
-            if held[g] {
-                return 0.0;
-            }
-            let p = local[g];
-            smoothstep(dn[g] / 6.0) * smoothstep((p[1] + 27.0) / 15.0) * smoothstep((90.0 - p[1]) / 15.0) * smoothstep((74.0 - p[0].abs()) / 12.0)
-                * smoothstep((p[2] + 40.0) / 15.0) * smoothstep((dring[g] - ring_mm) / ring_mm)
-        })
-        .collect();
+    // with CEILING_TOP=<mm>, the zone fades out over the 15 mm below that height above the eyes' line instead of below 90 mm, so that the
+    // fit reaches the top of the forehead; the split keeps the zone of 90 mm, so the split mesh does not change
+    let zone_to = |top: f64| -> Vec<f64> {
+        (0..n)
+            .map(|g| {
+                if held[g] {
+                    return 0.0;
+                }
+                let p = local[g];
+                smoothstep(dn[g] / 6.0) * smoothstep((p[1] + 27.0) / 15.0) * smoothstep((top - p[1]) / 15.0) * smoothstep((74.0 - p[0].abs()) / 12.0)
+                    * smoothstep((p[2] + 40.0) / 15.0) * smoothstep((dring[g] - ring_mm) / ring_mm)
+            })
+            .collect()
+    };
+    let zone = zone_to(std::env::var("CEILING_TOP").ok().and_then(|v| v.parse().ok()).unwrap_or(90.0));
+    let split_zone = zone_to(90.0);
     // with CEILING_BAND="<mm>,<times>", the bend penalty is that many times stronger on the skin within <mm> of the opening's edge (fading
     // out over half as much again), where the fits folded under the brow, 5 to 7 mm above the opening
     let stiff: Vec<f64> = match std::env::var("CEILING_BAND") {
@@ -588,6 +594,7 @@ fn main() {
         }
         Err(_) => vec![true; n],
     };
+    let region: Vec<bool> = (0..n).map(|g| region[g] && split_zone[g] >= 0.5).collect();
     // which merged vertices are hidden (inside the eye opening and the mouth), kept still by the smoothing, their zone of `mesh::ZONES` (counted from 1), and held, for `top_v4`
     std::fs::write(
         out.join("flags.json"),
@@ -665,7 +672,22 @@ fn main() {
         let lo = [0, 1, 2].map(|a| near.iter().map(|q| q[a]).fold(f64::INFINITY, f64::min) - 3.0);
         let hi_ = [0, 1, 2].map(|a| near.iter().map(|q| q[a]).fold(f64::NEG_INFINITY, f64::max) + 3.0);
         let inside = |q: V3| (0..3).all(|a| q[a] >= lo[a] && q[a] <= hi_[a]);
-        let all_k: Vec<[V3; 3]> = kotor_f.iter().filter(|f| f.iter().all(|&i| is_skin(i))).map(|f| f.map(|i| kl[i as usize])).collect();
+        // with CEILING_HAIR=<folder of KOTOR's hair parts>, the bald references' hair rule (`bald::tools::hair_faces`) says which of
+        // KOTOR's triangles are skin instead of the colour flag: KOTOR's forehead triangles are large and span the skin and the painted
+        // hair, so the colour flag left the forehead above 35 to 55 mm out of the fit
+        let hair_rule: Option<Vec<bool>> = std::env::var("CEILING_HAIR").ok().map(|dir| {
+            let k = head_sliders::bald::tools::kotor(&input, std::path::Path::new(&dir), name);
+            head_sliders::bald::tools::hair_faces(&input, name, &k)
+        });
+        let all_k: Vec<[V3; 3]> = kotor_f
+            .iter()
+            .enumerate()
+            .filter(|(fi, f)| match &hair_rule {
+                Some(h) => !h[*fi] || f.iter().all(|&i| is_skin(i)),
+                None => f.iter().all(|&i| is_skin(i)),
+            })
+            .map(|(_, f)| f.map(|i| kl[i as usize]))
+            .collect();
         // KOTOR's pocket behind each eyeball is left out: a triangle whose middle is hidden from the front by KOTOR's other skin or eyeball
         let k_tri: Vec<[V3; 3]> = all_k
             .iter()
@@ -676,6 +698,28 @@ fn main() {
             })
             .copied()
             .collect();
+        // with CEILING_HAIRLINE=<folder of `top_v4/hairline.py`'s `<head>.json`>, KOTOR's surface above the head's hairline is left out:
+        // tufts and plates of hair are part of some heads' face mesh, and the fit pulled the forehead into them
+        let hairline: Option<(Vec<f64>, Vec<f64>)> = std::env::var("CEILING_HAIRLINE").ok().and_then(|dir| {
+            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(PathBuf::from(dir).join(format!("{name}.json"))).ok()?).ok()?;
+            let col = |k: &str| v[k].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect::<Vec<f64>>();
+            let (x, y) = (col("x"), col("y"));
+            (!x.is_empty()).then_some((x, y))
+        });
+        let above_hairline = |p: V3| {
+            hairline.as_ref().is_some_and(|(xs, ys)| {
+                let k = xs.partition_point(|&x| x < p[0]);
+                let y = if k == 0 {
+                    ys[0]
+                } else if k == xs.len() {
+                    ys[k - 1]
+                } else {
+                    let t = (p[0] - xs[k - 1]) / (xs[k] - xs[k - 1]);
+                    ys[k - 1] + t * (ys[k] - ys[k - 1])
+                };
+                p[1] > y
+            })
+        };
         let mut samples = Vec::new();
         for t in &k_tri {
             let c = scale(add(add(t[0], t[1]), t[2]), 1.0 / 3.0);
@@ -688,7 +732,10 @@ fn main() {
             for a in 0..=k {
                 for b in 0..=(k - a) {
                     let (u, v) = (a as f64 / k as f64, b as f64 / k as f64);
-                    samples.push((add(t[0], add(scale(sub(t[1], t[0]), u), scale(sub(t[2], t[0]), v))), nrm));
+                    let q = add(t[0], add(scale(sub(t[1], t[0]), u), scale(sub(t[2], t[0]), v)));
+                    if !above_hairline(q) {
+                        samples.push((q, nrm));
+                    }
                 }
             }
         }

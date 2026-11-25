@@ -1952,3 +1952,87 @@ CLAUDE.md asks, and never pushes.
 5. **David's look at top19 in viewer 2**, with the thick upper lid of KOTOR seen from the side, then links 10 and 11.
 6. Older open items: the puffy lower lids on the large-eyeball heads, old_w_f's opening 1.3 mm too wide, Jolee's crumpled skin by the
    opening, the upper lid's ledge, and pmha02's target keeping a softer arch than KOTOR's at the top of the nose.
+
+## Link 9, the forehead up to the hairline, 2026-11-25 in the evening
+
+David confirmed the gaze is fixed on pmhc04 and pmhc01 with the live paint. He has no more faults on top19, but he finds that the top of
+the face does not reach high enough, and asked to do the forehead while the top of the face is open.
+
+**Decision.** The top of the face goes up to the hairline. The skin above the hairline and the rest of the skull go to another agent at a
+later point.
+
+**The reading.** `reach.py` (scratchpad, to be copied into `top_v4/`) measures how far our skin lies from KOTOR's raw skin by height above
+the eyes' line, on the front of the head within 45 mm of the middle. The figure is the median over the heads of each head's median, in mm.
+`NOHAIR=1` leaves out the 21 haired heads that have a bald reference, because KOTOR's raw skin there is hair.
+
+| Height (mm) | Start | top19 sliders | Targets | Heads |
+|---|---|---|---|---|
+| 0 to 20 | 2.35 | 0.59 | 0.52 | 35 |
+| 20 to 40 | 1.53 | 0.49 | 0.42 | 35 |
+| 40 to 50 | 2.28 | 0.66 | 0.58 | 33 |
+| 50 to 60 | 2.71 | 1.09 | 1.02 | 33 |
+| 60 to 70 | 3.56 | 1.62 | 1.52 | 33 |
+| 70 to 78 | 3.66 | 2.08 | 1.94 | 32 |
+| 78 to 85 | 4.71 | 4.34 | 4.46 | 28 |
+| 85 to 95 | 6.06 | 5.41 | 5.60 | 22 |
+
+**The cause.** `top_ceiling`'s zone fades out between 75 and 90 mm above the eyes' line, so the fit stops moving the skin there. In
+profile along the middle line (`profiles.png`: pmha02, pmhc01, comm_w_m, pmha01, pfha05 and Jedi Malek), KOTOR's upper forehead often stays
+upright up to the hairline, while ours already curves back. Jedi Malek is bald, and his skin already lay close.
+
+**The change.** `top_ceiling` takes `CEILING_TOP=<mm>`. The zone then fades out over the 15 mm below that height instead of below 90 mm.
+The split still uses the zone of 90 mm, so the split mesh and its parents file stay the same as `link9/brow57r`'s, and viewer 2's split
+mesh does not change. The fit is pulled onto KOTOR only where KOTOR's texture says skin, so the hair is left out, and the skin above the
+hairline only follows the bend penalty. The fits with `CEILING_TOP=115` and the settings of `brow57r` are in `link9/brow57h`.
+
+**The real cause, KOTOR's skin flag.** With the zone raised alone (`brow57h`), the gap above 78 mm barely moved. Measured on KOTOR's skin
+flag alone, top19 already lay close, but the flag leaves out most foreheads. It comes from the texture's colour per triangle, and KOTOR's
+forehead triangles are large and span skin and painted hair. So the fit ignored the forehead above 35 to 55 mm on most heads, and the
+whole forehead of Jedi Malek. `reach.py` now has three ways to count KOTOR's skin: `SKIN=1` (the colour flag), `SKULL=1` (all of the
+mesh on the 36 heads of `bald::SKULL_SHOWS`) and `HAIRLINE=<dir>` (all of the mesh below each head's hairline).
+
+**Two changes to `top_ceiling`.**
+- `CEILING_HAIR=<KOTOR's hair parts>` uses the bald references' hair rule (`bald::tools::hair_faces`) instead of the colour flag. Alone
+  (`brow57k`), it pulled the forehead into the tufts and plates of hair that some heads carry in their face mesh: a step on comm_w_m and
+  a bump on pmha02 and pmha01 (`link9/forehead/prof23_0.png`).
+- `CEILING_HAIRLINE=<dir>` leaves out KOTOR's surface above each head's hairline. `top_v4/hairline.py` reads the hairline from new shots of
+  `shootn.mjs`: the kind "albedo" (the texture, unlit) and "pos" with `KVERTS=1 POS_R=0.25 POS_UP=0.05`. A pixel is hair when its colour lies
+  more than 25 Lab units from the head's own cheeks. A fixed rule for dark pixels read dark skin and face paint as hair. The page's
+  KOTOR mesh is lined up with KOTOR's own vertices by iterated closest points (0.01 mm on 51 heads). The sheet of the 48 hairlines kept is
+  `link9/forehead/all.jpg`. No hairline is used on five heads whose line-up misses by 2.6 to 6.9 mm (mod_hp_pfhb02,
+  mod_improved_bastila, mod_meetra, n_dodonnah, p_bastilah), nor on three bald heads whose face paint reads as hair (Jedi Malek, Zez-Kai
+  Ell, Bao-Dur). Five bald heads find no hair and are not cut. The hairlines are in `link9/hairline/`.
+
+**The run.** `brow57l`: `CEILING_HAIRLINE=link9/hairline CEILING_HAIR=bald/hair CEILING_TOP=115` with the settings of `brow57r`. The split
+is the same. Targets in `link9/targets_l` (`UNTANGLE=3`). The sliders are the 19 plus four on the forehead, `link9/splitl/lE.npz`:
+
+| Slider | Handle (mm out, mm up, axis) |
+|---|---|
+| Upper forehead | 0, 72, forward |
+| Upper forehead sides | 30, 72, forward |
+| Hairline | 0, 90, forward |
+| Hairline sides | 30, 88, forward |
+
+Two forehead sliders at 80 mm, or three with a hairline slider, gained less (`splitk/kB`, `kD`). Zone scores of the 23 sliders: forehead
+0.28 mm (0.46 with the head left out), against 0.41 for top19's design; whole feature 0.15 (0.26).
+
+How far our skin lies from KOTOR's below each head's hairline (`HAIRLINE=link9/hairline`), median over the heads, mm:
+
+| Height (mm) | top19 | Targets | top23h | Heads |
+|---|---|---|---|---|
+| 0 to 20 | 0.58 | 0.50 | 0.58 | 48 |
+| 20 to 40 | 0.46 | 0.38 | 0.46 | 48 |
+| 40 to 50 | 0.62 | 0.37 | 0.41 | 43 |
+| 50 to 60 | 0.92 | 0.50 | 0.54 | 42 |
+| 60 to 70 | 1.38 | 0.56 | 0.65 | 30 |
+| 70 to 78 | 1.16 | 0.39 | 0.50 | 15 |
+| 78 to 85 | 1.37 | 0.77 | 0.89 | 8 |
+| 85 to 95 | 1.79 | 0.47 | 0.90 | 5 |
+
+**Viewer 2.** `?top=top23h` (with `oldballs_top23h.json` and `gaze_top23h.json` copied). The profiles (`link9/forehead/prof23h_0.png`)
+show the forehead following KOTOR's up to the hairline on pmhc01 and pfha05, and smooth on comm_w_m, pmha02 and pmha01, whose tufts no
+longer pull. The sheet `link9/forehead/forehead_sheet.jpg` shows KOTOR and top23h on eight heads, in profile in clay and in three quarters
+in the game's light. `top21` and `top23` were steps on the way and are not to be used.
+
+Viewer 2's latest set is now `?top=top23h`, for example http://127.0.0.1:8765/viewer2/index.html?head=pmhc01&top=top23h. It replaces top19
+as the set to look at. The skin above the hairline and the rest of the skull stay for another agent.

@@ -39,7 +39,7 @@ const hair=new Set();for(const h of [v.ours&&v.ours.hair,v.ours&&v.ours.ourHair]
 for(const s of [v.scene,v.sceneK]){const other=s===v.scene?cK:cO;let big=null;s.traverse(o=>{if(!o.isMesh||!o.visible||hair.has(o))return;o.geometry.computeBoundingBox();const b=o.geometry.boundingBox,n=o.geometry.attributes.position.count;if(b.max.y-b.min.y>0.5||other.has(n))return;if(!big||n>big.geometry.attributes.position.count)big=o});
  window.__keep.set(s,{big,mat:big.material,bg:s.background,hidden:[]});s.traverse(o=>{if(o.isMesh&&o!==big&&o.visible){o.visible=false;window.__keep.get(s).hidden.push(o)}})}
 window.__pm=(C,R)=>new THREE.ShaderMaterial({uniforms:{C:{value:new THREE.Vector3(...C)},R:{value:R}},vertexShader:"varying vec3 w;void main(){vec4 p=modelMatrix*vec4(position,1.0);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}",fragmentShader:"uniform vec3 C;uniform float R;varying vec3 w;void main(){gl_FragColor=vec4(clamp((w-C)/R+0.5,0.0,1.0),1.0);}"});
-window.__normals=(on)=>{for(const [s,k] of window.__keep){k.big.material=on==="clay"?(k.cm||(k.cm=new THREE.MeshStandardMaterial({color:0xd9b8a0,roughness:0.7,metalness:0}))):on==="pos"?(k.pm||(k.pm=window.__pm(window.__C,0.08))):on?(k.nm||(k.nm=new THREE.MeshNormalMaterial())):k.mat;s.background=on&&on!=="clay"?new THREE.Color(0,0,0):k.bg;for(const o of k.hidden)o.visible=(!on||on==="clay")&&k.showParts}};
+window.__normals=(on)=>{for(const [s,k] of window.__keep){k.big.material=on==="clay"?(k.cm||(k.cm=new THREE.MeshStandardMaterial({color:0xd9b8a0,roughness:0.7,metalness:0}))):on==="pos"?(k.pm||(k.pm=window.__pm(window.__C,window.__R||0.08))):on==="albedo"?(k.am||(k.am=new THREE.MeshBasicMaterial({map:(Array.isArray(k.mat)?k.mat[0]:k.mat).map||null}))):on?(k.nm||(k.nm=new THREE.MeshNormalMaterial())):k.mat;s.background=on&&on!=="clay"?new THREE.Color(0,0,0):k.bg;for(const o of k.hidden)o.visible=(!on||on==="clay")&&k.showParts}};
 return true})()`;
 const MARKS = `(()=>{const v=headViewer2,o=v.ours;const p=o.eyes.geometry.attributes.position.array,h=p.length/6;const c=[[0,0,0],[0,0,0]];let inner=[null,null];
 for(let s=0;s<2;s++){for(let i=s*h;i<(s+1)*h;i++)for(let k=0;k<3;k++)c[s][k]+=p[3*i+k]/h}
@@ -61,8 +61,11 @@ for (let job; (job = queue.shift()); ) {
   await ev(SETUP);
   if (process.env.DBG) console.error(JSON.stringify(await ev(`(()=>[...window.__keep].map(([s,k])=>[k.big&&k.big.geometry.attributes.position.count])) ()`)));
   const marks = await ev(MARKS);
-  marks.C = [marks.mid, (marks.eyeL[1] + marks.eyeR[1]) / 2 - 0.02, (marks.eyeL[2] + marks.eyeR[2]) / 2 + 0.01]; marks.R = 0.08;
-  await ev(`window.__C=${JSON.stringify(marks.C)}`);
+  // POS_R widens the position shot's range (m, default 0.08) and POS_UP moves its centre up from 2 cm under the eyes, for the forehead
+  marks.C = [marks.mid, (marks.eyeL[1] + marks.eyeR[1]) / 2 - 0.02 + +(process.env.POS_UP || 0), (marks.eyeL[2] + marks.eyeR[2]) / 2 + 0.01]; marks.R = +(process.env.POS_R || 0.08);
+  await ev(`window.__C=${JSON.stringify(marks.C)};window.__R=${marks.R}`);
+  // KVERTS=1 keeps KOTOR's face mesh in world space, to line the shots up with KOTOR's own vertices
+  if (process.env.KVERTS) marks.kverts = await ev(`(()=>{const b=window.__keep.get(headViewer2.sceneK).big;b.updateMatrixWorld();const a=b.geometry.attributes.position,V=new THREE.Vector3(),o=[];for(let i=0;i<a.count;i++){V.fromBufferAttribute(a,i).applyMatrix4(b.matrixWorld);o.push([V.x,V.y,V.z])}return o})()`);
   const r = await ev(`(()=>{const c=document.querySelector("canvas").getBoundingClientRect();return [c.x,c.y,c.width,c.height]})()`);
   const clip = { x: r[0], y: r[1], width: r[2], height: r[3], scale: 1 };
   const meta = { marks, views: {} };
