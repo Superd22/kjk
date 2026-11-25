@@ -984,6 +984,117 @@ upper lid's and the outer corner's stand-off toward KOTOR's, and the folds sit i
 The fit moves the opening a little (0.16 to 0.29 mm from KOTOR's), because only 0.5 mm of skin round the edge is held. The lower lid's
 and the inner corner's stand-off do not move: within 4 mm of the edge the skin is not pulled onto KOTOR's.
 
+### The six folding fits looked at again, 2026-11-25
+
+The script that rebuilt the fold landmarks round the new openings was not kept. `top_v4/lm_build.py` now does it, and it gives back
+`link8/fit6/lm_split0_l10.json` exactly. `$TMPDIR/top4/link8/pull.sh <out> <mm> heads...` runs link 6 round the new openings with the
+stiff band, rebuilds the landmarks, and reads the fold and the gap.
+
+- Pulling the skin from nearer the opening does not remove the folds. Twelve heads were fitted with `CEILING_PULL_FROM` at 1, 2, 3 and
+  4 mm (`$TMPDIR/top4/link8/pull1` to `pull4`). The six folding heads read the same at every distance, except mod_hp_pfhb02, which
+  climbs at 17.8 degrees at 1 mm. Jolee gets worse at 1 and 2 mm (12 degrees, against 23 at 4 mm). The brow band moves from 0.48 to
+  0.45 mm from KOTOR's.
+- Every one of these folds sits 1.5 to 3 mm above the opening. That is the lid's own ledge, not the fold under the brow that the rule of
+  13 degrees was set on (5 to 7 mm above the opening).
+- On three of the six heads the fit copies KOTOR. KOTOR's own skin climbs at -4 degrees on Jedi Malek, 7 on Kenobi and 13 on the
+  Handmaiden at the same place.
+- On the other three (old_w_f, pfhc02 and mod_hp_pfhb02), the fold is on the right eye's middle column only, and KOTOR climbs at 21 to 27
+  degrees there. These are real faults. The build with the new opening is already lopsided before the fit: its right middle column climbs
+  at 22 to 30 degrees, against 30 to 53 on the left. KOTOR's eyeballs and openings are not mirror images on these heads (on
+  mod_hp_pfhb02 the right eyeball sits 1.5 mm lower and the right opening's top 1.4 mm lower), and the new opening follows each side,
+  while the skin above it starts from today's head, which is a mirror image.
+
+David looked at the six on a page (https://claude.ai/artifact/9ukUZpDdUHhzASexF69BzN, pictures in `$TMPDIR/top4/link8/foldpics`, drawn
+by `link8/drawfold.py`) on 2026-11-25. None of our six fits looks folded to him. Only KOTOR's own Jedi Malek looks folded, and ours does
+not. The three lopsided right eyes look fine. So the six fits of `link8/fit6` pass, and the rule of 13 degrees over-flags the lid's
+ledge, 1.5 to 3 mm above the opening. The rule stays for the fold under the brow, 4 mm or more above the opening.
+
+### The lid's stand-off and the fit, 2026-11-25
+
+Item 2 of the handoff was tried on the same twelve heads with `pull.sh` (`BAND=<mm>,<times>` sets the stiff band). The openings were read
+with `eye_read.py` and the stand-off with `lip.py` (`$TMPDIR/top4/link8/lip_pull.json` and `lip_band.json`). Medians over the eyes, ours
+minus KOTOR, in mm, upper lid / lower lid / inner corner / outer corner:
+
+| Fit | Stand-off | Folds under the brow (4 mm or more up) | Brow band gap | Turned triangles (max) |
+|---|---|---|---|---|
+| Pull from 4 mm, band 14 mm at 10 times (`fit6`) | -1.81 / -0.85 / -1.85 / +0.37 | 0 | 0.48 | 7 |
+| Pull from 1 mm, same band | -2.00 / -1.03 / -1.60 / +0.48 | 0 | 0.45 | 6 |
+| Pull from 1 mm, no band | -2.08 / -0.82 / -0.76 / +0.07 | 1 | 0.33 | 54 |
+| Pull from 1 mm, band 6 mm at 10 times | -2.07 / -1.02 / -1.54 / +0.34 | 1 | 0.33 | 11 |
+| Pull from 1 mm, band 14 mm at 3 times | -2.30 / -0.89 / -1.10 / +0.33 | 0 | 0.38 | 26 |
+| Pull from 1 mm, band 6 mm at 3 times | -2.36 / -0.90 / -1.07 / +0.25 | 0 | 0.33 | 29 |
+
+No setting closes the upper lid's 2 mm. Seen from the side (`foldpage/img/lid_slices.png` on the page above), KOTOR's upper lid leaves
+the opening almost level and runs 3 to 6 mm forward before it climbs. Ours climbs close to the eyeball first. On pfhc02, comm_a_f and
+Jolee our skin sits 2 to 5 mm behind KOTOR's, 3 to 10 mm above the opening. So the ledge has to come from the eye construction, by
+pushing the first rings over the upper lid forward instead of outward from the eyeball as the lift does. That is put to David as
+question 3 on the page.
+
+## Link 7, the targets (first session, 2026-11-25)
+
+`top_v4/targets.py <scratch> <fits> <today> <out>` builds the targets and scores them. The target of each head is its build with the new
+opening (`link8/fit6/<head>_start.obj`) plus the fit's movement at the bend penalty of 10, made mirror-symmetric as the jaw's design does.
+Each eye's opening stays its own. The 56 targets are in `$TMPDIR/top4/link7` (`<head>_target.obj`, `scores.json`). Today's heads were
+built in viewer 2 into `$TMPDIR/top4/today` (`v2build.mjs`, no REST).
+
+The score is how far our vertices lie from KOTOR's raw skin, per zone: the median over the heads of each head's median and 90th
+percentile, in mm. The zones are the mesh's own, cut by place in the shared head frame: the glabella within 12 mm of the middle and under
+30 mm above the eyes' line, the temples over 48 mm from the middle, and the lid's ledge within 4 mm above the opening. Only the skin the
+fit moves freely counts, and the lining of the socket is left out.
+
+| Stage | Brows | Glabella | Forehead | Temples | Around the eyes | Lid's ledge |
+|---|---|---|---|---|---|---|
+| Today | 1.33 / 3.31 | 1.30 / 2.51 | 1.77 / 4.68 | 0.76 / 1.79 | 0.86 / 2.44 | 0.70 / 1.66 |
+| New openings, skin not fitted | 1.94 / 3.70 | 1.86 / 3.09 | 2.21 / 5.07 | 0.92 / 1.89 | 0.84 / 2.40 | 0.58 / 1.48 |
+| Fit | 0.60 / 1.30 | 0.37 / 1.33 | 0.53 / 2.73 | 0.44 / 1.06 | 0.56 / 1.54 | 0.47 / 1.10 |
+| Target | 0.63 / 1.35 | 0.41 / 1.35 | 0.63 / 2.78 | 0.49 / 1.09 | 0.58 / 1.51 | 0.51 / 1.12 |
+
+- Making the movement symmetric costs 0.03 to 0.10 mm. The fit's movement lies a median 0.09 mm off its mirror (90th percentile 0.44),
+  and most on mod_hp_pfha01.
+- The forehead's 90th percentile stays high: link 2 found hair built into the forehead's skin on a few KOTOR heads, and the score does
+  not leave those heads out yet.
+- The bump reading of link 3 (`bumps.py` at 6 mm) does not work on our merged mesh. Its vertices are too far apart, so 10 heads get no
+  reading. Where it reads, today, the fit and the target are alike (95th percentile about 2 mm, KOTOR's twice-smoothed skin 1.5 mm). It
+  needs viewer 2's denser dumps before it can judge the targets.
+- `link8/draw7.py` draws KOTOR, today and the target from the front, three quarters and in profile. The pictures of eight heads are on a
+  page for David: https://claude.ai/artifact/W8L5iTTApzdnGBv56YxmF8. On pfhc02 the target carries KOTOR's overhanging brow.
+
+### The crease between the nose and the brow, 2026-11-25
+
+David found the targets like KOTOR's brows at first glance, to be judged for real in viewer 2. He saw pmha02's target crease where the
+nose meets the brow. The fit holds the validated nose and pulls the glabella forward, so a groove forms along the nose's top row.
+- `top_v4/nasion.py` reads the sharpest bend over 1.5 mm on five slices through the top of the nose (0, 3 and 6 mm from the middle),
+  from 8 mm below the eyes' line to 20 mm above it. KOTOR's skin, even smoothed once, bends 14 to 138 degrees there, so it is not a
+  reference. Against today's head, the target is a median 6.7 degrees sharper, and over 10 degrees sharper on 21 of 56 heads (worst:
+  Jedi Malek 56, pmha02 48, pmba01 45, pmhc01 43, against 31, 33, 34 and 21 today). The sharpest bends sit 3 to 6 mm from the middle.
+- `targets.py` with `NOSE_SMOOTH=<rounds>` smooths the target in a band outside the nose (8 mm, fading by 14), with the nose held. At 20
+  rounds pmha02 reads 38 degrees and 10 heads stay over +10, for 0.09 mm more distance to KOTOR on the glabella. But the close-up
+  (`link7/zoom/pmha02_crop.jpg`) shows the groove unchanged: it lies on the nose's own top row, which the smoothing does not move.
+- So the fix has to let the top of the nose follow the brow. The nose belongs to David, so that is his call.
+
+David chose to let the top of the nose follow the brow (2026-11-25). He also saw the same crease on today's head, so it comes from the
+held nose and not from the sliders. `top_ceiling` takes `CEILING_NOSE_FREE=<mm>`: the top <mm> of the nose's zone is not held (the zone
+ends 4.2 mm above the eyes' line on the base head), and it fades into the held nose over 6 mm. `nasion.py` now reads from 20 mm below the
+eyes' line, so that it sees the new border. All 56 heads were fitted with 8, 12, 16 and 20 mm free (`$TMPDIR/top4/link8/nose<mm>`, targets
+in `link7n<mm>`):
+
+| Nose | pmha02 | Jolee | Jedi Malek | pmba01 | Heads over 10 degrees sharper than today | Brows | Glabella |
+|---|---|---|---|---|---|---|---|
+| Today | 33 | 26 | 31 | 34 | | 1.33 | 1.37 |
+| Held | 48 | 32 | 56 | 45 | 20 | 0.62 | 0.45 |
+| Top 8 mm free | 48 | 50 | 39 | 56 | 32 | | |
+| Top 12 mm free | 29 | 45 | 35 | 45 | 10 | 0.53 | 0.36 |
+| Top 16 mm free | 24 | 46 | 37 | 52 | 8 | 0.53 | 0.36 |
+| Top 20 mm free | 19 | 48 | 36 | 52 | 7 | 0.52 | 0.36 |
+
+The close-ups (`link7/nosefree/<head>_close.jpg`, drawn by `link8/draw7n.py`) show pmha02's groove gone at 20 mm. Jolee and pmba01 read
+sharper, and their KOTOR heads have a deep step there. They are on the page for David.
+
+David approved the targets with the top 20 mm of the nose free on 2026-11-25, Jolee and pmba01 included. They are link 7's targets:
+`$TMPDIR/top4/link7n20/<head>_target.obj`, from the fits in `$TMPDIR/top4/link8/nose20` (`pull.sh nose20 4` with
+`CEILING_NOSE_FREE=20`, so `CEILING_BAND=14,10 CEILING_RING=0.5 CEILING_PULL_FROM=4`, from `link8/start6bin`). He will judge them for
+real in viewer 2.
+
 ## Where the chain stands
 
 2026-11-25, afternoon: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for link 7.
@@ -1068,9 +1179,10 @@ Everything decided before 2026-11-25 stands (see the earlier sections). Since th
 
 The order agreed on 2026-11-25: link 8 (done but for the lip), link 6 again (run, see "Link 6 run again round the new openings"), then
 link 7, then link 9. Read the link 8 sections from "Link 8, the eye curve's ceiling" on; they hold every tool, folder and number.
-1. **The six folding fits of `link8/fit6`.** They fold in KOTOR's ledge over the upper lid. Try the stiff band wider or stiffer, or a
-   guard on the climb, as on 2026-11-25 morning, and read them with the rebuilt landmarks (`lm_split0_l10.json`). Check the Handmaiden
-   and Jedi Malek in pictures.
+0. **Link 7 is done** (see "Link 7, the targets"). The targets, with the top 20 mm of the nose free, are kept in
+   `top_face_v4_inputs/link7/targets`, their fits in `link7/fits`, today's builds in `link7/today`, and the run script in `link7/pull.sh`.
+   Link 9, the sliders, is next. The lid's ledge (question 3 of the fold page) is still open with David.
+1. **The six folding fits of `link8/fit6`.** Done: David found none of them folded (see "The six folding fits looked at again").
 2. **The lid's stand-off.** After the fit, ours is still short of KOTOR's by 1.8 mm on the upper lid, 1.1 on the lower lid and 2.3 at the
    inner corner. The skin within 4 mm of the edge is not pulled (`CEILING_PULL_FROM=4`); try pulling from nearer the edge now that the
    opening is right, then fit the lift handle (`Maker::lift`, `EYE_LIFT_FILE`) on what is left. A high lift alone makes a rim, not KOTOR's

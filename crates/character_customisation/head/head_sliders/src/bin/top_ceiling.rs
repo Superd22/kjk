@@ -479,7 +479,11 @@ fn main() {
     // front of 40 mm behind the eyes, each border faded over 12 to 15 mm. The nose is validated (decision 80), so it is held, and the
     // skin within 6 mm of it fades in.
     let nose = 1 + head_sliders::mesh::ZONES.iter().position(|z| *z == "nose").unwrap() as u8;
-    let on_nose: Vec<bool> = (0..n).map(|g| mesh.zone[mesh.first[g] as usize] == nose).collect();
+    // with CEILING_NOSE_FREE=<mm>, the top <mm> of the nose's zone is not held and follows the brow: holding it creased the skin where
+    // the glabella moved onto KOTOR's and the nose's top row stayed (pmha02 and Jolee, David on 2026-11-25)
+    let nose_top = (0..n).filter(|&g| mesh.zone[mesh.first[g] as usize] == nose).map(|g| local[g][1]).fold(f64::NEG_INFINITY, f64::max);
+    let nose_free: f64 = std::env::var("CEILING_NOSE_FREE").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let on_nose: Vec<bool> = (0..n).map(|g| mesh.zone[mesh.first[g] as usize] == nose && local[g][1] <= nose_top - nose_free).collect();
     // `keep` only asks the smoothing to hold a vertex still. It covers the lid's edge and a ring round each eye, which a free fit must
     // move, so it is not held within `EYE_REACH` of the base head's eyes.
     let base_eyes = mesh.eyes.map(|e| base_frame.local(e));
