@@ -1181,7 +1181,10 @@ The order agreed on 2026-11-25: link 8 (done but for the lip), link 6 again (run
 link 7, then link 9. Read the link 8 sections from "Link 8, the eye curve's ceiling" on; they hold every tool, folder and number.
 0. **Link 7 is done** (see "Link 7, the targets"). The targets, with the top 20 mm of the nose free, are kept in
    `top_face_v4_inputs/link7/targets`, their fits in `link7/fits`, today's builds in `link7/today`, and the run script in `link7/pull.sh`.
-   Link 9, the sliders, is next. The lid's ledge (question 3 of the fold page) is still open with David.
+   Link 9, the sliders, is next. The lid's ledge waits for viewer 2 (David, 2026-11-25). KOTOR's upper lid is thick: just above the eye
+   its skin runs 3 to 6 mm forward before it climbs, where ours climbs tight against the eyeball. Once link 9's sliders are in viewer 2,
+   David looks at a few heads from the side next to KOTOR. If our upper lids look too thin or sunken, the eye construction gets a thick
+   lid. If they look fine, the ledge is dropped.
 1. **The six folding fits of `link8/fit6`.** Done: David found none of them folded (see "The six folding fits looked at again").
 2. **The lid's stand-off.** After the fit, ours is still short of KOTOR's by 1.8 mm on the upper lid, 1.1 on the lower lid and 2.3 at the
    inner corner. The skin within 4 mm of the edge is not pulled (`CEILING_PULL_FROM=4`); try pulling from nearer the edge now that the
