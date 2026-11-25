@@ -384,9 +384,9 @@ fn marks_flow(p: vec3<f32>) -> vec3<f32> {
     return safe_normalize(forehead * across + around_eye * radial + rest * down);
 }
 
-// `PoreLandmarks::skin`: how much skin texture a point has, from 0 on the lips and the eye openings to 1 elsewhere.
+// `PoreLandmarks::skin`: how much skin texture a point has, from 0 on the eye openings to 1 elsewhere. The lips are kept free of it by the
+// lip layer's own cover, which follows their painted border.
 fn marks_skin(p: vec3<f32>) -> f32 {
-    let lips = distance_to_segment(p, marks.mouth[0].xyz, marks.mouth[1].xyz);
     let eye = min(distance_to_segment(p, marks.eyes[0].xyz, marks.eyes[1].xyz), distance_to_segment(p, marks.eyes[2].xyz, marks.eyes[3].xyz));
-    return smooth_step(6.0, 11.0, lips) * smooth_step(2.5, 7.5, eye);
+    return smooth_step(2.5, 7.5, eye);
 }

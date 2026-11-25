@@ -43,6 +43,9 @@ struct PaintOut {
     @location(2) height: vec2<u32>,
 }
 
+// The share of the skin's grain, flecks and pore dots kept on the lips.
+const LIP_GRAIN: f32 = 0.33;
+
 @fragment
 fn fs_main(v: VertexOut) -> PaintOut {
     let pt = Point(v.a.x, v.a.y, vec3<f32>(v.a.z, v.a.w, v.b.x), v.b.yzw + frame.origin.xyz, v.c, v.d);
@@ -71,7 +74,7 @@ fn fs_main(v: VertexOut) -> PaintOut {
     let lit_colour = c;
     lips_cover = 0.0;
     c = lips_apply(c, pt);
-    // The lips lie over every pore, crater and grain, so the pore layer paints only the share of the pixel that the lips leave.
+    // The lips lie over every pore, crater, grain and wrinkle, so those layers paint only the share of the pixel that the lips leave.
     let open_skin = 1.0 - lips_cover;
     if (frame.on.x != 0u) {
         c = shading_form_apply(c, pt, open_skin);
@@ -84,10 +87,10 @@ fn fs_main(v: VertexOut) -> PaintOut {
             // The fine lines are thin strokes 0.4 mm wide. At the creases' relief they stand out as scratches, so they take a smaller share.
             let parts = wrinkle_parts(pt);
             let w = parts.x + parts.y + lines_shift(pt);
-            shift = shift + maps_keep(w);
-            maps_height = maps_height + maps_params.relief.x * maps_params.relief.y * (w - (1.0 - MAPS_FINE_RELIEF) * parts.y);
+            shift = shift + open_skin * maps_keep(w);
+            maps_height = maps_height + open_skin * maps_params.relief.x * maps_params.relief.y * (w - (1.0 - MAPS_FINE_RELIEF) * parts.y);
         } else {
-            shift = shift + wrinkle_shift(pt) + lines_shift(pt);
+            shift = shift + open_skin * (wrinkle_shift(pt) + lines_shift(pt));
         }
     }
     if (frame.on.w != 0u) {
@@ -101,7 +104,8 @@ fn fs_main(v: VertexOut) -> PaintOut {
         c = skin_shift(c, shift, 0.0);
     }
     if (frame.on.w != 0u) {
-        let dots = open_skin * pore_dots(pt, v.clip.xy);
+        // A third of the skin's fine grain carries on over the lips, so the grain does not stop at their border.
+        let dots = max(open_skin, LIP_GRAIN) * pore_dots(pt, v.clip.xy);
         if (dots.x != 0.0 || dots.y != 0.0 || dots.z != 0.0) {
             var lab = srgb_to_lab(encode3(c)) + vec3<f32>(dots.x + dots.z, dots.y, DOTS_YELLOW * dots.y);
             lab = vec3<f32>(lab.x, lab.yz * max(1.0 - FLECK_WHITE * dots.z, 0.0));

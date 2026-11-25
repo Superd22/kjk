@@ -187,8 +187,10 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     if (v > v_up + margin || v < v_lo - margin) {
         return c;
     }
-    let d_up = lips_distance(0, u, v, true);
-    let d_lo = lips_distance(1, u, v, false);
+    // The border wobbles by up to about a quarter of a millimetre either way, so it is not a perfect curve.
+    let wobble = 0.25 * lips_noise(vec2<f32>(u, v), 2.0, 101);
+    let d_up = lips_distance(0, u, v, true) + wobble;
+    let d_lo = lips_distance(1, u, v, false) + wobble;
     let d = min(d_up, d_lo);
     let c0 = lips_params.corners.xy;
     let c1 = lips_params.corners.zw;
@@ -311,6 +313,12 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     }
     dark = dark + min(form, 0.0);
     out = shift_lightness(out, dark, 0.0);
+    // The mouth line is a shadow, so it takes some colour out as it darkens, down to 64% of the colour at 18 L*. Darkening alone would keep
+    // the lip's redness and paint the corners a deep red.
+    if (mouth_line > 0.0) {
+        let ml = srgb_to_lab(encode3(out));
+        out = decode3(lab_to_srgb(vec3<f32>(ml.x, ml.yz * clamp(1.0 - mouth_line / 50.0, 0.6, 1.0))));
+    }
     if (form > 0.0) {
         out = shift_lightness(out, form * broken, 0.15);
     }

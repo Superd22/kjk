@@ -31,8 +31,6 @@ pub struct PoreLandmarks {
 /// How far the T-zone reaches from the nose's ridge, from the middle of the forehead and from the chin, in millimetres (a Gaussian's
 /// standard deviation).
 const T_ZONE_REACH: [f64; 3] = [9.0, 26.0, 12.0];
-/// The lips are free of pores within this distance of the line between the mouth's corners, and pores fade in over the next 5 mm.
-const LIPS_MM: f64 = 6.0;
 /// The eye opening is free of pores within this distance of the line between the eye's corners, and pores fade in over the next 5 mm.
 const EYES_MM: f64 = 2.5;
 const FADE_MM: f64 = 5.0;
@@ -101,9 +99,8 @@ impl PoreLandmarks {
 
     /// How much skin texture a point has, from 0 on the lips and the eye openings to 1 elsewhere.
     pub fn skin(&self, p: [f64; 3]) -> f64 {
-        let lips = distance_to_segment(p, self.mouth[0], self.mouth[1]);
         let eye = distance_to_segment(p, self.eyes[0][0], self.eyes[0][1]).min(distance_to_segment(p, self.eyes[1][0], self.eyes[1][1]));
-        smoothstep(LIPS_MM, LIPS_MM + FADE_MM, lips) * smoothstep(EYES_MM, EYES_MM + FADE_MM, eye)
+        smoothstep(EYES_MM, EYES_MM + FADE_MM, eye)
     }
 }
 
