@@ -2044,3 +2044,20 @@ reference 80 mm above the eyes' line (73 against 83 mm), 21 mm narrower at 90 mm
 makes the top of the head a narrow, pointed dome. A ridge of about 1.5 mm also runs down the middle of the forehead and the crown. The
 pictures are in the scratchpad (`forehead/c4_sheet.jpg`, `c4_prof.png`). This sits above the hairline, so it goes to the agent of the
 skull.
+
+## Link 9, the checks on top23h, 2026-11-25 at night
+
+The pictures and readings are in `top_face_v4_inputs/link9/checks/`. The slider builds were written by `link9/splitr/sbuild.py`.
+
+- **The crease where the nose meets the brow** (`nasion.py`, over the targets by 10 degrees or more): 4 heads with top19 (comm_w_m,
+  mod_kyle_katarn, n_mastkavarh, pmba01), 1 head with top23h (mod_kyle_katarn, 28 degrees against 16 for its target).
+- **The fold under the brow** (`fold.py` with `JAW_MESH`, a climb under 13 degrees 4 mm or more above the opening): no head with top19
+  or top23h. The lowest climb is Jolee's, 15 degrees. The walk fails on Canderous's columns, as it did on some fits.
+- **The opening.** None of the 23 sliders narrows the eye's opening by more than 0.01 mm at the ends of its range, at the inner, middle
+  and outer columns. The design holds the opening's ring, so no slider can close it.
+- **The whole-eye sliders** (Eye depth, Eye height and Eye spacing, shot at the ends of their ranges on pmha02 and pfha05,
+  `eyes_*.jpg`). They move the eyeball, the opening and the skin round it together. Eye spacing is clean. Eye height at its top end
+  creases the skin under the brow. Eye depth at its forward end ripples the skin under pfha05's eyes. Both sliders move an oval round
+  each eye whole and fade the movement out by twice the oval (`eyes::tools::whole_weight`). A fade to three times the oval, with or
+  without the oval's top lowered from 12 to 10 mm, changed little (`w_height.jpg`, `w_depth.jpg`; the trial sets were deleted). The cause
+  is not found yet. These are slider ends, so they go to link 10 as its first items.
