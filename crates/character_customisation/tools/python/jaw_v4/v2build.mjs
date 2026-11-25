@@ -1,5 +1,5 @@
 // Writes viewer 2's build of each head, before the rig: the 4,750 positions of our base mesh in the fit's frame (metres), as float32,
-// from the slider kit with the head's solved values. With REST=<feature>, that feature's sliders are set to their rest values, which
+// from the slider kit with the head's solved values. With REST=<feature> (or slider names joined by commas), those sliders are set to their rest values, which
 // gives the base that the feature's sliders move. QUERY is added to the viewer's address, such as "&jaw=v4". Usage: node v2build.mjs <out dir> <head> ..., which writes <out dir>/<head>.bin
 import { spawn } from "node:child_process";
 import { writeFileSync, mkdtempSync, existsSync } from "node:fs";
@@ -24,7 +24,7 @@ for (const head of heads) {
   for (let t = 0; t < 300 && !ok; t++) { await sleep(100); ok = await ev(`(()=>{const v=window.headViewer2;return !!(v&&v.slider.kit&&v.state.shape==="sliders"&&v.ours&&v.ours.slider&&v.kotor&&v.slider.head===${JSON.stringify(head)})})()`); }
   if (!ok) { console.error("STOP: viewer 2 did not build", head); continue; }
   const rest = JSON.stringify(process.env.REST || "");
-  const w = await ev(`(()=>{const k=headViewer2.slider.kit,x=Float64Array.from(headViewer2.slider.values);k.meta.forEach((m,i)=>{if(m.feature===${rest})x[i]=m.zero});return Array.from(k.build(${JSON.stringify(head)},x))})()`);
+  const w = await ev(`(()=>{const k=headViewer2.slider.kit,x=Float64Array.from(headViewer2.slider.values);k.meta.forEach((m,i)=>{if(m.feature===${rest}||${rest}.split(",").includes(m.name))x[i]=m.zero});return Array.from(k.build(${JSON.stringify(head)},x))})()`);
   writeFileSync(`${out}/${head}.bin`, Buffer.from(Float32Array.from(w).buffer));
   console.log(head, w.length / 3, "vertices");
 }

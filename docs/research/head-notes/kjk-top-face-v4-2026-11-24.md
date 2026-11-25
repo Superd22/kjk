@@ -1814,3 +1814,18 @@ from the scratchpad) so that `nasion.py` reads them on the split mesh. The sharp
   leaves pmha02 at 27.5 to 30.3 and mod_kyle_katarn at 31.
 - The crease is in the start already (today's pmha02 reads 33 against a median of 19 over the heads). Where it comes from in the start is not checked yet: pmha02's own nose sliders are the likely cause. The
   fit removes it by moving the nose's top, which no slider shared across heads repeats. Two rounds are done, so this goes to David.
+
+**Option 1, where the crease comes from, 2026-11-25 in the evening.** `jaw_v4/v2build.mjs` now takes slider names in `REST` too. Built in
+viewer 2 with today's sliders, pmha02's crease reads 32.9 degrees, 17.2 with the nose's sliders at rest and 34.6 with the brow's at rest.
+It comes from the nose's root sliders (Root place +3.5, Root height -6.9, Root dip +4.8 on pmha02), which work together: Root place alone at
+rest gives 23.6, Root height alone 68.7. Their push is not cut off at the nose zone's edge. It reaches 6 to 7 mm from 2 to 8 mm above the
+eyes' line and fades to 0.5 mm by 16 mm.
+- The 14 sliders' miss over the top of the nose cannot be told from the three root values: predicted from them with the head left out,
+  the miss goes from 0.54 to 0.56 mm. mod_kyle_katarn has the same crease with quite different root values. So widening the root sliders
+  upward is not the fix.
+- A relaxation of the skin along its normal in a band where the nose meets the brow (`splitr/relax.py`, within 14 mm of the middle, 4 mm
+  below to 14 mm above the eyes' line, 15 rounds) brings every head within 10 degrees of its target: pmha02 21.6, mod_kyle_katarn 20.9,
+  against 16.9 and 16.1 in the targets. Jolee and pmba01 go 4 to 8 degrees softer than their targets. The band moves 0.11 mm further from
+  the targets. But in viewer 2 (`splitr/relax_sheet.jpg`: KOTOR, the 14 sliders and relaxed, on pmha02, mod_kyle_katarn, Jolee and pmba01)
+  pmha02 barely changes, and mod_kyle_katarn shows ripples, because only the 4,553 merged vertices were moved and the split's new vertices
+  were left at their parents' midpoints. Two rounds are done, so this goes to David.
