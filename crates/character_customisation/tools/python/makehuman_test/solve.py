@@ -99,7 +99,9 @@ for j in jobs:
     if os.environ.get("KEEP") is not None and not f.startswith("mh") and key not in os.environ["KEEP"].split(","):
         continue
     if f.startswith("mh"):
-        cols.append((key, int(v), mv, 0.0, RANGE))
+        # WIDE="mh_nose:Width1=1.5,...": a wider range for some of MakeHuman's sliders
+        wide = dict(x.rsplit("=", 1) for x in os.environ.get("WIDE", "").split(",") if x)
+        cols.append((key, int(v), mv, 0.0, float(wide.get(key, RANGE))))
     elif v == "1":
         lo, hi = rng[key]
         cols.append((key, 1, mv, lo, hi))

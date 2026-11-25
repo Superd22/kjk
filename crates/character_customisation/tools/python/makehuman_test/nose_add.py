@@ -61,6 +61,8 @@ nostril = hidden & (np.abs(rm[:, 0]) < 25) & (rm[:, 1] < -25) & (rm[:, 1] > -60)
 if not nostril.any():
     raise SystemExit("no nostril vertices found")
 dist = cKDTree(rm[nostril]).query(rm)[0]
+NOSTRIL = int(os.environ.get("NOSTRIL", "0"))
+nbn = [k for k in nb]
 hole = np.clip((dist - HOLE_NEAR) / HOLE_FADE, 0, 1)
 hole = (hole * hole * (3 - 2 * hole))[:, None]
 # the eyes stay out too: the mask reaches the eyes' inner corners, where the leftover belongs to the eye construction. Each movement is 0
@@ -80,7 +82,13 @@ def clean(m):
             avg = np.array([m[k].mean(0) if len(k) else np.zeros(3) for k in nb])
             m = m + f * (avg - m) * free[:, None]
     m[still] = 0
-    return m * hole
+    m = m * hole
+    # NOSTRIL rounds: the skin inside the nostrils follows the rim by neighbour averaging, as the validated nose's does, instead of
+    # staying still while the rim moves
+    for _ in range(NOSTRIL):
+        avg = np.array([m[k].mean(0) if len(k) else np.zeros(3) for k in nbn])
+        m[nostril] = avg[nostril]
+    return m
 
 
 def world(m):
