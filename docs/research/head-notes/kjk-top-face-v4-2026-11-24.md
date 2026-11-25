@@ -2065,3 +2065,87 @@ The pictures and readings are in `top_face_v4_inputs/link9/checks/`. The slider 
 **Link 9 closed, 2026-11-25 at night.** David agreed to make top23h viewer 2's default. The `?top=` option is gone and the old preview
 sets are deleted (see the shared changes log). Every head in viewer 2 now has the top of the face of version 4. Link 10 is next, starting
 with Eye height and Eye depth at the ends of their ranges.
+
+## Link 9 (the sliders) reopened, local sliders with shaped supports, 2026-11-25 at night
+
+David, trying top23h in viewer 2: "EVERY slider in brow and forehead control 430943 things at once." He is right, and it is a step of
+link 9 (the sliders) that was skipped. The plan asked for named handles fitted with the nose's and the jaw's local method
+(`nose_rebuild/design_local.py`, `jaw_v4/jaw_local.py`), with fades at least 2.5 times the largest movement. `top_v4/top_design.py`
+instead fits each slider's field over the whole mesh by least squares across the heads, so each slider drags along everything that moved
+with its handle across the 56 heads.
+
+How far each of the 23 sliders of `link9/splitl/lE.npz` reaches (the skin it moves by more than a fifth of its largest movement):
+
+- Every slider moves skin 95 to 134 mm from its own handle, which is the whole top of the face.
+- That skin covers 17 to 144 cm² per slider.
+- Several sliders move other places more than their own handle. Brow depth moves its handle by 0.19 of its largest movement, Brow ridge
+  sharpness 0.29, Inner corner skin height 0.35, Side of the nose depth 0.45 and Upper lid fullness 0.46.
+
+**Smarter supports (David agreed, 2026-11-25).** The nose and the jaw cut a slider's support by straight-line distance from its handle
+(a ball, mirrored), with a fade at least a set multiple of the largest movement, parts as hard limits on the jaw (`SUPPORT_PARTS`) and a
+fade before the nostrils. On the top of the face a ball is wrong twice: a straight line crosses the eye's opening, so a brow handle would
+reach the lower lid and the cheek, and anatomy is not round (a brow is a long band, a forehead is broad and flat). The redo uses:
+
+1. **Distance along the skin** (geodesic over the mesh, with the opening a hole), not a straight line. A brow slider cannot jump the eye.
+2. **Supports shaped to the anatomy.** Brow sliders get a band that follows each head's brow line. The skin between the brows gets a
+   small patch. Forehead sliders get broad areas, cut at the hairline (`link9/hairline/`). Temple sliders stop at the eye's outer corner.
+3. **Parts as hard limits.** No brow or forehead slider reaches the lids or the opening's ring. Lid sliders stay off the brow ridge.
+4. **The fade rule of version 4 (section 9.3)**, each fade at least 2.5 times the slider's largest movement.
+
+Then one map per slider of the skin it moves, for David to say where two sliders overlap or one still does too much (that belongs to
+link 10, each slider at both ends). The fit to KOTOR will lose a little against today's global sliders; measure and show how much.
+
+David thinks the same may be why other features' sliders are bad, the lips first: "this might be why our other sliders are bad aswell
+tbf... Like specifically on the lips we might gain from that". That is recorded in the roadmap (decision 81) and in version 4's
+section 9.3.
+
+## Handoff, written on 2026-11-25 at night for the next conversation
+
+This replaces the handoffs above. David starts the new conversation himself. It runs in his main session. Read "Item 6 parked" and
+everything after it, then do "What to do next". Iterate on a fix David asked for until it works on pictures or reaches a dead end. Show
+pictures for every claim about looks. Write plain sentences as the project's CLAUDE.md asks. Always name a link with what it is, such as
+"link 10 (each slider at both ends)", never a bare number. Never push.
+
+### Where things are
+
+- **Viewer 2 (port 8765) shows top23h by default**: link 8's openings, the eye position sliders, and the 23 sliders of
+  `link9/splitl/lE.npz` (the old 8 brow sliders, Upper lid fullness and Eye prominence are gone). `sliders.js` and `paint_live.js` hold
+  `TOP_SET = "top23h"`; the `?top=` option is gone. A new set is packaged with
+  `JAW_SPLIT=link9/brow57l top_package.py <design> link8/start14v link8/fitted_rest ~/.claude/tools/likeness-fit/hq/nose/data <name>`
+  (run from `top_face_v4_inputs`). Then copy `eyes/oldballs_top23h.json` and `eyes/gaze_top23h.json` to the new name, point
+  `TOP_SET` at it, run `restage.sh`, and log it in `kjk-slider-kit-shared-changes.md`.
+- **The chain of top23h**, in `~/.claude/tools/likeness-fit-data/top_face_v4_inputs/`: `link8/start14bin` (start builds),
+  `link9/hairline/` (each head's hairline, `top_v4/hairline.py`), `link9/brow57l` (fits: `CEILING_HAIRLINE=link9/hairline
+  CEILING_HAIR=bald/hair CEILING_TOP=115 CEILING_BROW_SKIN=-2,35 CEILING_NOSE_FREE=20 CEILING_BAND=6,3 CEILING_RING=0.5 CEILING_PULL_FROM=4
+  CEILING_SPLITS=2 CEILING_LAMBDAS=10 CEILING_EYES=sliders/eyes/kotor_eyes.json CEILING_START=link8/start14bin`), `link9/targets_l`
+  (`targets.py`, `UNTANGLE=3`), `link9/splitl/lE.npz` (`top_design.py` with the five inner-corner handles and the four forehead handles in
+  `EXTRA_HANDLES`, see "Link 9, the forehead up to the hairline").
+- **Readings**: `top_v4/reach.py` (gap to KOTOR by height, `HAIRLINE=link9/hairline` for skin below each hairline), `nasion.py` (crease
+  at the top of the nose), `fold.py` with `JAW_MESH` (fold under the brow), `vfront.py` (the inverted V). Slider builds as meshes:
+  `link9/splitr/sbuild.py <design> <targets> <out>`. Shots: `jaw_v4/shootn.mjs` with `SHOOT_GPU=1`; it also takes kinds "albedo" and
+  "pos" and `KVERTS=1`. The scores of top23h are in "Link 9, the checks on top23h".
+
+### What is decided
+
+- The top of the face reaches up to the hairline. The skin above it and the skull go to a later agent (Male C4's narrow skull is noted
+  for it).
+- The outer corner seen from the side stays parked.
+- The sliders are rebuilt as local sliders with supports measured along the skin and shaped to the anatomy (section above).
+
+### What to do next
+
+1. **Link 9 (the sliders), the local redo.** Build `top_v4/top_local.py` from `jaw_v4/jaw_local.py` and `nose_rebuild/design_local.py`
+   with the four rules above, on `link9/targets_l`. Keep the handles' names and places unless a shaped support needs a better place.
+   Measure the fit against lE's (zone scores, `reach.py` by height) and each slider's reach and own-handle share (the table above), and
+   re-run the crease, fold and opening checks.
+2. **One map per slider** of the skin it moves, and the sliders at both ends on a few heads, as pictures for David. Package as a new set
+   in viewer 2 for him to try, and make it the default once he agrees.
+3. **Link 10 (each slider at both ends, pairs, symmetry, variety sheet).** First items: Eye height at its top end creases the skin under
+   the brow, and Eye depth at its forward end ripples the skin under pfha05's eyes (`link9/checks/eyes_*.jpg`). Both come from
+   `eyes::tools::whole_weight`, which moves an oval round each eye whole and fades it by twice the oval; a fade of three times changed
+   little, so the cause is still open. Changing those sliders changes every head's start, so the chain from `link8/start14bin` is run
+   again after.
+4. **Link 11 (David plays with the sliders and gives his verdict).**
+5. Older open items, not on the path unless David asks: the puffy lower lids on the large-eyeball heads, old_w_f's opening 1.3 mm too
+   wide, Jolee's crumpled skin by the opening, the upper lid's ledge, and pmha02's target keeping a softer arch than KOTOR's at the top
+   of the nose.
