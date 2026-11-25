@@ -102,8 +102,10 @@ fn fs_main(v: VertexOut) -> PaintOut {
     }
     if (frame.on.w != 0u) {
         let dots = open_skin * pore_dots(pt, v.clip.xy);
-        if (dots.x != 0.0 || dots.y != 0.0) {
-            c = decode3(lab_to_srgb(srgb_to_lab(encode3(c)) + vec3<f32>(dots.x, dots.y, DOTS_YELLOW * dots.y)));
+        if (dots.x != 0.0 || dots.y != 0.0 || dots.z != 0.0) {
+            var lab = srgb_to_lab(encode3(c)) + vec3<f32>(dots.x + dots.z, dots.y, DOTS_YELLOW * dots.y);
+            lab = vec3<f32>(lab.x, lab.yz * max(1.0 - FLECK_WHITE * dots.z, 0.0));
+            c = decode3(lab_to_srgb(lab));
         }
     }
     if (frame.on.w != 0u && pore_glint_on()) {

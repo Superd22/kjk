@@ -30,7 +30,7 @@ struct PoreParams {
     h: vec4<f32>,
     // The even pores: their spacing in mm, their radius on the nose in mm, their darkness in L* and their redness in a*.
     dots: vec4<f32>,
-    // x: the share of the grid's cells that carry an even pore where the pore map is densest.
+    // x: the share of the grid's cells that carry an even pore where the pore map is densest. y: the light flecks' lightening in L*.
     dots_b: vec4<f32>,
 }
 
@@ -793,18 +793,18 @@ fn pore_glint(c: vec3<f32>, pt: Point, lit: f32) -> vec3<f32> {
 // of the grid. A share of the cells carries a dot, by the pore map. Each dot's radius varies by up to a quarter, and its strength from
 // 30% to 100%, so that most pores are faint and a few stand out. Overlapping dots take
 // the strongest, so a pair never makes a darker blot. `texel` is the pixel's place in the texture. It returns the change of L* and of a*.
-fn pore_dots(pt: Point, texel: vec2<f32>) -> vec2<f32> {
+fn pore_dots(pt: Point, texel: vec2<f32>) -> vec3<f32> {
     let p = pt.position_mm;
     // The derivatives are taken first, while the control flow is the same for every pixel.
     let du = dpdx(p);
     let dv = dpdy(p);
     let d = pore_params.dots;
-    if ((d.z == 0.0 && d.w == 0.0) || marks.present.x == 0u) {
-        return vec2<f32>(0.0);
+    if ((d.z == 0.0 && d.w == 0.0 && pore_params.dots_b.y == 0.0) || marks.present.x == 0u) {
+        return vec3<f32>(0.0);
     }
     let skin = marks_skin(p);
     if (skin == 0.0) {
-        return vec2<f32>(0.0);
+        return vec3<f32>(0.0);
     }
     var pixel = 0.5 * (length(du) + length(dv));
     if (pixel < 1e-5) {
@@ -814,7 +814,7 @@ fn pore_dots(pt: Point, texel: vec2<f32>) -> vec2<f32> {
     let face_down = safe_normalize(marks.chin.xyz - eyes_middle);
     let forehead_fade = 1.0 - smooth_step(FOREHEAD_FADE_MM.x, FOREHEAD_FADE_MM.y, -dot(p - eyes_middle, face_down));
     if (forehead_fade == 0.0) {
-        return vec2<f32>(0.0);
+        return vec3<f32>(0.0);
     }
     let here = pow(pore_regions_at(p), vec2<f32>(pore_params.c.x));
     let keep = clamp(pore_params.dots_b.x * here.x, 0.0, 1.0);
@@ -822,10 +822,17 @@ fn pore_dots(pt: Point, texel: vec2<f32>) -> vec2<f32> {
     let g = vec2<i32>(floor(texel / cell));
     let seed = vec2<u32>(pore_params.seeds.x ^ 0x5BD1E995u, pore_params.seeds.y ^ 0x27D4EB2Fu);
     var dotv = 0.0;
+    var fleck = 0.0;
     for (var i = -1; i <= 1; i = i + 1) {
         for (var j = -1; j <= 1; j = j + 1) {
             let c = g + vec2<i32>(i, j);
             let h = net_hash(c.x, c.y, 0, seed);
+            // The light fleck of the cell: a soft patch between the pores, a little larger than a pore, which every cell has.
+            let hf = net_hash(c.x, c.y, 2, seed);
+            let qf = (vec2<f32>(c) + 0.5 + 0.6 * (vec2<f32>(hash_unit(hf, 0u), hash_unit(hf, 16u)) - 0.5)) * cell;
+            let mf = length(qf - texel) * pixel;
+            let sf = d.x * (0.22 + 0.16 * hash_unit(hf, 32u));
+            fleck = max(fleck, (0.3 + 0.7 * hash_unit(hf, 48u)) * exp(-mf * mf / (2.0 * sf * sf)));
             if (hash_unit(h, 48u) >= keep) {
                 continue;
             }
@@ -838,9 +845,20 @@ fn pore_dots(pt: Point, texel: vec2<f32>) -> vec2<f32> {
         }
     }
     let tone = clamp(sqrt(srgb_to_lab(encode3(frame.base.xyz)).x / TONE_L), 0.5, 1.0);
-    let w = dotv * skin * forehead_fade;
-    return vec2<f32>(-tone * d.z * w, d.w * w);
+    // The texture comes and goes in patches about 6 mm across, as on KOTOR's cheeks: strong in some, nearly smooth in others. Gradient
+    // noise of two octaves has a standard deviation of about 0.2, so the strength runs from about 0.6 to 1.4 times its mean.
+    let patches = clamp(1.0 + 1.8 * fractal_noise(p, DOTS_PATCH_MM, 2u, 0.5, u64_add(seed, vec2<u32>(0x7F4Au, 0u))), 0.4, 1.6);
+    let fade = skin * forehead_fade * patches;
+    let w = dotv * fade;
+    // A pore sits in the shade between the flecks, so the fleck gives way where a pore is.
+    let f = fleck * (1.0 - dotv) * fade * pore_params.dots_b.y;
+    return vec3<f32>(-tone * d.z * w, d.w * w, f);
 }
 
 // The share of an even pore's redness that it also adds in b*, so that the pores are orange-red, as KOTOR's are, not pink.
 const DOTS_YELLOW: f32 = 0.6;
+// How much of its colour strength a light fleck takes away for each L* it adds. On KOTOR's Male A4 the flecks are 3.4 L* lighter and 2.5
+// less in chroma than the skin round them, out of a chroma of about 30.
+const FLECK_WHITE: f32 = 0.025;
+// The size of the patches in which the even pores and the light flecks are stronger or weaker, in mm.
+const DOTS_PATCH_MM: f32 = 6.0;

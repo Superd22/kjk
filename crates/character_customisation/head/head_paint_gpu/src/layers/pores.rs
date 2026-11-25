@@ -87,7 +87,7 @@ impl GpuLayer for PoreLayer {
             f(if on { p.dots_dark } else { 0.0 }),
             f(if on { p.dots_red } else { 0.0 }),
             f(p.dots_fill.clamp(0.0, 1.0)),
-            0,
+            f(if on { p.flecks } else { 0.0 }),
             0,
             0,
         ];
@@ -95,6 +95,6 @@ impl GpuLayer for PoreLayer {
     }
 
     fn paints(&self, id: &str) -> bool {
-        ["pore_density", "pore_gradient", "pore_size", "pore_depth", "pore_stretch", "pore_seed", "grain", "grain_size", "grain_direction", "mottling", "grain_light", "grain_light_size", "grain_dark_points", "grain_light_variation", "grain_light_follow", "pore_crater", "pore_scale", "pore_gleam", "even_pores_dark", "even_pores_red", "even_pores_spacing", "even_pores_size", "even_pores_fill"].contains(&id)
+        ["pore_density", "pore_gradient", "pore_size", "pore_depth", "pore_stretch", "pore_seed", "grain", "grain_size", "grain_direction", "mottling", "grain_light", "grain_light_size", "grain_dark_points", "grain_light_variation", "grain_light_follow", "pore_crater", "pore_scale", "pore_gleam", "even_pores_dark", "even_pores_red", "even_pores_spacing", "even_pores_size", "even_pores_fill", "light_flecks"].contains(&id)
     }
 }

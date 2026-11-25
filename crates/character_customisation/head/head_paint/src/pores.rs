@@ -162,10 +162,13 @@ pub struct Pores {
     pub dots_dark: f64,
     pub dots_red: f64,
     pub dots_fill: f64,
+    /// The light flecks between the even pores: how much a fleck lightens the skin at its middle, in L*. A fleck also takes the skin a
+    /// little toward white. Only the GPU painter reads it.
+    pub flecks: f64,
 }
 
 impl Pores {
-    pub const NONE: Pores = Pores { density: 0.0, t_zone: 0.5, size_mm: 0.2, depth: 0.0, grain: 0.0, grain_mm: 0.5, mottling: 0.0, seed: 0, gradient: 1.0, grain_direction: 0.5, stretch: 0.5, glint: 0.0, glint_mm: 0.45, glint_points: 0.0, glint_variation: 0.5, glint_follow: 0.5, crater: 0.0, crater_scale: 1.0, gleam: 0.0, dots_mm: 0.75, dots_size_mm: 0.2, dots_dark: 0.0, dots_red: 0.0, dots_fill: 0.9 };
+    pub const NONE: Pores = Pores { density: 0.0, t_zone: 0.5, size_mm: 0.2, depth: 0.0, grain: 0.0, grain_mm: 0.5, mottling: 0.0, seed: 0, gradient: 1.0, grain_direction: 0.5, stretch: 0.5, glint: 0.0, glint_mm: 0.45, glint_points: 0.0, glint_variation: 0.5, glint_follow: 0.5, crater: 0.0, crater_scale: 1.0, gleam: 0.0, dots_mm: 0.75, dots_size_mm: 0.2, dots_dark: 0.0, dots_red: 0.0, dots_fill: 0.9, flecks: 0.0 };
 }
 
 /// One region of the pore map: a segment of the face (a point when both ends are the same), how far it reaches, and the pore density and

@@ -140,6 +140,7 @@ pub enum Field {
     DotsDark,
     DotsRed,
     DotsFill,
+    Flecks,
     EyeUpperLash,
     EyeUpperLashMm,
     EyeLowerLash,
@@ -200,7 +201,7 @@ pub struct Control {
 /// The pore layer's defaults, set by eye on 2026-11-20 for the GPU's furrow net. The old defaults were the median of a fit on the noise of
 /// the 512-pixel textures, with pores lighter than the skin and none on the cheeks. The light grains' defaults were set by eye on the
 /// afternoon of 2026-11-20, between the values set by hand on Male B1, Female B4, Male A4 and Canderous of the mod.
-pub const DEFAULT_PORES: Pores = Pores { density: 100.0, t_zone: 1.0, size_mm: 0.24, depth: 9.0, grain: 4.0, grain_mm: 0.4, mottling: 2.5, seed: 5, gradient: 1.0, grain_direction: 0.8, stretch: 0.5, glint: 2.5, glint_mm: 0.45, glint_points: 1.2, glint_variation: 0.5, glint_follow: 1.0, crater: 0.0, crater_scale: 1.0, gleam: 0.0, dots_mm: 0.75, dots_size_mm: 0.2, dots_dark: 0.0, dots_red: 0.0, dots_fill: 0.9 };
+pub const DEFAULT_PORES: Pores = Pores { density: 100.0, t_zone: 1.0, size_mm: 0.24, depth: 9.0, grain: 4.0, grain_mm: 0.4, mottling: 2.5, seed: 5, gradient: 1.0, grain_direction: 0.8, stretch: 0.5, glint: 2.5, glint_mm: 0.45, glint_points: 1.2, glint_variation: 0.5, glint_follow: 1.0, crater: 0.0, crater_scale: 1.0, gleam: 0.0, dots_mm: 0.75, dots_size_mm: 0.2, dots_dark: 0.0, dots_red: 0.0, dots_fill: 0.9, flecks: 0.0 };
 
 /// The recipe whose values are the controls' defaults. Its base tone and shading strength are close to the median of the 57 fitted KOTOR
 /// heads of 2026-11-19, its pores are `DEFAULT_PORES`, and its wrinkles are every set at its own default for a 50-year-old, and it has no forehead lines.
@@ -306,6 +307,7 @@ pub fn controls() -> Vec<Control> {
         gpu(DotsMm, "even_pores_spacing", "Even pores, spacing", "pores", (0.3, 2.0, 0.01), "mm", "How far apart the even pores are, as the size of the grid's cells. KOTOR's player heads have their pores about 0.75 mm apart on the cheek."),
         gpu(DotsSize, "even_pores_size", "Even pores, size", "pores", (0.05, 0.6, 0.01), "mm", "The radius of an even pore on the nose. Pores elsewhere are smaller, as the pore map sets. Each pore's size also varies by up to a quarter."),
         gpu(DotsFill, "even_pores_fill", "Even pores, share of cells", "pores", (0.0, 1.0, 0.01), "", "The share of the grid's cells that carry a pore where the pore map is densest. Away from the nose the share falls as the pore map falls. At 1 every cell there has a pore."),
+        gpu(Flecks, "light_flecks", "Light flecks", "pores", (0.0, 15.0, 0.1), "L*", "Soft light flecks between the even pores, one in each cell of their grid, as light caught on the small bumps of the skin. The number is how much lighter the middle of a fleck is. A fleck also takes the skin a little toward white, and it gives way where a pore is. On KOTOR's player heads the flecks are about 3 to 4 L* lighter than the skin round them on average."),
         plain(Mottling, "mottling", "Mottling", "pores", (0.0, 20.0, 0.05), "L*", "How strong the broad blotches of lighter and darker skin are. They are about 10 mm across on the GPU and 8 mm on the processor."),
         plain(PoreSeed, "pore_seed", "Random pattern", "pores", (0.0, 20.0, 1.0), "", "Picks another random scatter of pores, furrows and mottling."),
     ]);
@@ -424,6 +426,7 @@ pub fn get(r: &Recipe, field: Field) -> f64 {
         DotsDark => r.pores.dots_dark,
         DotsRed => r.pores.dots_red,
         DotsFill => r.pores.dots_fill,
+        Flecks => r.pores.flecks,
         PoreSize => r.pores.size_mm,
         PoreDepth => r.pores.depth,
         Grain => r.pores.grain,
@@ -518,6 +521,7 @@ pub fn set(r: &mut Recipe, field: Field, v: f64) {
         DotsDark => r.pores.dots_dark = v,
         DotsRed => r.pores.dots_red = v,
         DotsFill => r.pores.dots_fill = v,
+        Flecks => r.pores.flecks = v,
         PoreSize => r.pores.size_mm = v,
         PoreDepth => r.pores.depth = v,
         Grain => r.pores.grain = v,
@@ -587,7 +591,7 @@ mod tests {
     #[test]
     fn every_number_of_the_recipe_has_one_control_with_a_unique_id() {
         let list = controls();
-        assert_eq!(list.len(), 5 + 8 + 3 + 6 + 5 * SET_COUNT + 10 + 18 + 31 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
+        assert_eq!(list.len(), 5 + 8 + 3 + 6 + 5 * SET_COUNT + 10 + 18 + 32 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
         let mut ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
