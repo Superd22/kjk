@@ -38,6 +38,8 @@ SHOWN = {
     "Temple hollow": ("Temple hollow", "temples", "Moves the skin beside the outer corner of the eye outward or inward, filling or hollowing the temple."),
     "Upper lid fullness": ("Skin over the lid", "lids", "Moves the skin between the brow and the upper lid forward or back."),
     "Under-eye fullness": ("Under-eye fullness", "lids", "Moves the skin below the lower lid forward or back."),
+    "Nose bridge depth": ("Nose bridge depth", "brow", "Moves the top of the nose's bridge, between the eyes, forward or back."),
+    "Bridge side depth": ("Bridge side depth", "brow", "Moves the skin between the nose's bridge and the inner corners of the eyes forward or back."),
 }
 
 # the old eye sliders that the 14 sliders replace; the builds and fits in <start dir> and <fitted dir> must have them at 0
@@ -88,7 +90,7 @@ json.dump(es, open(f"{DATA}/eyes/sliders_{NAME}.json", "w"))
 # the brow
 names = [str(n) for n in d["names"]]
 fields = [("Top base", d["base"], np.ones(len(heads)), "brow", "")] + [
-    (SHOWN[n][0], d["M"][k], d["values"][:, k], SHOWN[n][1], SHOWN[n][2]) for k, n in enumerate(names)]
+    (*SHOWN.get(n, (n, "brow", "A test field."))[:1], d["M"][k], d["values"][:, k], *SHOWN.get(n, (n, "brow", "A test field."))[1:]) for k, n in enumerate(names)]
 sliders, cols = [], []
 for name, m, vals, grp, hint in fields:
     move = (WORLD(m[:N0]) - o)[GROUP]

@@ -1829,3 +1829,18 @@ eyes' line and fades to 0.5 mm by 16 mm.
   the targets. But in viewer 2 (`splitr/relax_sheet.jpg`: KOTOR, the 14 sliders and relaxed, on pmha02, mod_kyle_katarn, Jolee and pmba01)
   pmha02 barely changes, and mod_kyle_katarn shows ripples, because only the 4,553 merged vertices were moved and the split's new vertices
   were left at their parents' midpoints. Two rounds are done, so this goes to David.
+
+### The eyes looking up, 2026-11-25 in the evening
+
+David saw pmhc04's and pmhc01's eyes looking up at the sky in `?top=top14r`. `?top=top14` does it too, so the old eye sliders are not the
+cause. Each head's eye texture (`eye_texture.py`, recovered into `link9/gaze/eye_texture_found.py`) is KOTOR's eye seen from the front round
+KOTOR's eye centre, drawn at the scale of the eyeball's radius when it was baked. Viewer 2 lays it on the eyeball's front. Link 8 moved each
+eyeball to KOTOR's eye centre and changed its radius (pmhc04's left from 11.8 to 11.0 mm), so the painted iris moved and shrank with it.
+- Viewer 2 now reads the texture at the old radius round the new centre when `?top=` is on (`eyes/oldballs_top14r.json`, see the shared
+  changes log). The live paint, which paints its iris for the new eyeballs, is left as it is.
+- `top_v4/gaze3d.mjs` finds each iris in 3D: KOTOR's from a circle fitted to its eye texture (`link9/gaze/irisfit.py`, OpenCV's Hough
+  circles), carried onto its eyeball through the texture coordinates (`GAZE_UV`), and ours the same way. After the change, our iris centres lie
+  within about 1 mm of KOTOR's on six heads (pmhc01 0.14 and 0.35 mm higher). The circle fit fails on the small textures of pmhc04, n_hussef
+  and old_a_f. The darkest-spot reading tried first is pulled by painted shading and is not used.
+- `top_v4/gaze.py`, a reading from the pictures, failed to find the iris from colour and is not used.
+- The pictures are `link9/gaze/gaze_fixed_sheet.jpg` (KOTOR, today, and the new top of the face with the fix, from the front).
