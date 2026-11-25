@@ -2234,3 +2234,26 @@ where the crease comes from"), and the targets remove it with a fairly sharp cor
 
 The current set is `link9/local/J.npz` (31 sliders), packaged as `?top=top26m`. The front shots in `link9/local/vshots/` are unreliable: the
 camera sometimes ends inside a hair piece and the eyes come out red, and one run hung.
+
+### Where the V starts, 2026-11-25 at night
+
+David: "go fix the V where it starts". The V reading was run on viewer 2's own builds (`jaw_v4/v2build.mjs`, `vfront.py` with kind
+"bin"). `v2build.mjs`'s REST now takes features and slider names in one list. Before, a feature in a list was ignored. The V over the top
+of the nose on pmha02 (KOTOR reads 1.8):
+
+| Build | pmha02 |
+|---|---|
+| Today's viewer 2 (top23h) | 3.2 |
+| The top of the face at rest (the start) | 6.2 |
+| ... and the nose's four root sliders at rest | 4.9 |
+| ... and the whole nose at rest | 6.1 |
+| ... and the eyes and the nose at rest | 4.8 |
+| Every feature's sliders at rest | 4.8 |
+
+- The nose is not where the V starts. Widening the root sliders' fades to 13 to 22 mm, and even smoothing all but the strongest 30% or
+  60% of their push, left pmha02 at 6.2 to 6.7. That trial (`nose_rebuild/root_fade.py`, `?nose=`) was removed.
+- With every slider at rest, the heads' builds still differ by up to 20 mm, and pmha02 still reads 4.8. Each head is built from its own
+  start shape (`starts_all.bin`, which the native `World::load` made with the old eye paste, see `kjk-eye-cleanup-2026-11-22.md`), and
+  every slider adds to it. So pmha02's V lives in its start shape. The global sliders of top23h cancelled it head by head. The local sliders
+  cannot.
+- That start shape is not a slider. A player who builds a head never gets it, which goes against "everything through sliders".
