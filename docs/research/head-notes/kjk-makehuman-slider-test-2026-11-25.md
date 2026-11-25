@@ -88,7 +88,12 @@ In the close-ups, MakeHuman's nose ends are caricatures rather than torn skin. D
 
 ## Step 5. David plays
 
-Not yet done. See "Now".
+**The nose, 2026-11-25.** David played with the nose tabs on the shared base. His words: "The sliders feel good to use. But i haven't tested likeness". He named three faults, and said all three were there before.
+- "root height still creates a V crease."
+- "nose height lowering still creates folds in the skin around the nose where it should just slide imo."
+- "nose width max still creates a fold and a plateau in the skin around the nose where it should just slide imo."
+
+Root height, Nose height and Nose width are our own nose's sliders, so the three faults are in our set, not MakeHuman's. They match the ends test: our Root height at its low end creases by 70 degrees and turns 2 triangles, Nose height at its low end creases the cheek beside the nose by 51 degrees, and Nose width at its high end creases the cheek by 68 degrees. David named no fault in MakeHuman's nose sliders.
 
 ## Step 6. Reach on the nose, first numbers
 
