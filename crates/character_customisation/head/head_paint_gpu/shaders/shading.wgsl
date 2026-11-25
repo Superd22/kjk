@@ -7,7 +7,7 @@ struct ShadingParams {
     a: vec4<f32>,
     // The bump gain in L* per millimetre, the form's lightening and darkening in L* per millimetre, and the form's size from 0 to 1.
     b: vec4<f32>,
-    // The strength of KOTOR's painted structure in lightness and in colour.
+    // The strength of KOTOR's painted structure in lightness and in colour, and the highlight limit in L* (0 is no limit).
     c: vec4<f32>,
 }
 
@@ -39,4 +39,19 @@ fn shading_form_apply(c: vec3<f32>, pt: Point, open_skin: f32) -> vec3<f32> {
         out = decode3(lab_to_srgb(lab + s));
     }
     return out;
+}
+
+// The highlight limit: every layer's lightening of the skin, added up, rolls off toward the limit above the skin's own colour
+// (`skin_tint`), as k tanh(d / k). KOTOR keeps its painted light within about 5 L* of the skin's middle tone for most of the face and leaves
+// the rest to the game's light, so a painted highlight that reaches much higher turns white under the light. The colour keeps its a* and b*.
+fn shading_limit(c: vec3<f32>) -> vec3<f32> {
+    let k = shading_params.c.z;
+    if (k <= 0.0) {
+        return c;
+    }
+    let d = srgb_to_lab(encode3(c)).x - srgb_to_lab(encode3(skin_tint)).x;
+    if (d <= 0.0) {
+        return c;
+    }
+    return shift_lightness(c, k * tanh(d / k) - d, 0.0);
 }

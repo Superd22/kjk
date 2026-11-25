@@ -108,6 +108,9 @@ fn fs_main(v: VertexOut) -> PaintOut {
     }
     maps_height = mix(height_before_pores, maps_height, open_skin);
     maps_gloss = mix(gloss_before_pores, maps_gloss, open_skin);
+    if (frame.on.x != 0u) {
+        c = mix(c, shading_limit(c), open_skin);
+    }
     c = eyes_apply(c, pt);
     c = brows_apply(c, pt);
     c = facial_hair_apply(c, pt, v.clip.xy);
