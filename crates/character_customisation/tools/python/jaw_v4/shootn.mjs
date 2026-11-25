@@ -1,6 +1,6 @@
 // Shoots viewer 2 twice per job: our head and KOTOR's, same camera, once in the game's light and once with normals written as colour.
 // A job's `pre`, when given, is page code run once the head is built, before the shots, such as a fitted mesh put in place of the
-// slider build (`jaw_v4/fitjob.py`). Also writes the landmarks (eye centres, inner corners, nose tip) projected into the picture. Usage: node shootn.mjs <jobs.json> <out dir>
+// slider build (`jaw_v4/fitjob.py`). Also writes the landmarks (eye centres, inner corners, nose tip) projected into the picture. SHOOT_GPU=1 runs Chrome on the real GPU, so viewer 2 has WebGPU and shows the live paint as it does for David. Usage: node shootn.mjs <jobs.json> <out dir>
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync, mkdtempSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,7 +19,7 @@ const FRAME = `(()=>{window.dispatchEvent(new Event("resize"));return new Promis
 const queue = [...jobs];
 async function worker(n) {
 const port = basePort + n;
-const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(tmpdir() + "/v2shade")}`, "--no-first-run", "--mute-audio", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--window-size=1100,900", "about:blank"], { stdio: "ignore" });
+const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(tmpdir() + "/v2shade")}`, "--no-first-run", "--mute-audio", ...(process.env.SHOOT_GPU ? ["--enable-unsafe-webgpu"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]), "--window-size=1100,900", "about:blank"], { stdio: "ignore" });
 chromes.add(chrome);
 let ws;
 for (let i = 0; i < 150; i++) {

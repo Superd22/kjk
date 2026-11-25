@@ -1888,3 +1888,23 @@ With the head left out of the learning, the whole feature goes from 0.36 to 0.30
 sliders, 19 sliders and the target on six heads), pmha02's arch now sits as low as in its target, and the four heads the crease reading flags
 look like their targets. The design is `split19/design19s.npz`. The target itself still keeps a softer arch than KOTOR's on pmha02 (2.9 mm
 against 1.8): the fit holds part of the nose there.
+
+### The eyes looking up, the live paint, 2026-11-25 at night
+
+David: the gaze is not solved. Viewer 2 uses the live paint by default where the browser has WebGPU, which David's has and the headless
+shooter had not, so the fix above only reached the baked texture. `shootn.mjs` now takes `SHOOT_GPU=1` (headless Chrome on Metal has WebGPU),
+and the shots show the fault as David sees it (`link9/gaze/gaze_live_before.jpg`).
+
+The live paint puts each iris at the middle of the skin opening, from the eyeball's centre, moved by the gaze sliders, which are 0 on every
+head (`head_paint::eyeball::iris_centres_on`). With KOTOR's taller openings and the eyeball at KOTOR's centre, that middle sits above KOTOR's
+iris: pmhc04's live iris was 0.19 radii, about 2 mm, above the centre.
+- `top_v4/livegaze.mjs` reads the live iris places (the paint's new `irises()` hook), the eyeballs' centres and radii, on the real GPU.
+- KOTOR's iris centre comes from a circle fitted in KOTOR's own eye texture and carried onto its eyeball (`gaze3d.mjs` with `GAZE_UV`). On
+  39 heads both eyes read within 1 mm of each other, and those heads take that reading. The other 17 take the baked texture's iris
+  (`link9/gaze/bakedfit.py`, a circle fit or the pupil), lowered by 0.67 mm, the median gap between the two methods (across they agree to
+  0.2 mm). Kreia's blind eyes keep 0.
+- Each head's gaze (up and inward, in mm, one value for both eyes) is the mean over its eyes of KOTOR's iris minus the live one, written to
+  `hq/nose/data/eyes/gaze_top19.json` (copy in `link9/gaze/`). pmhc04 goes 1.95 mm down and 0.71 mm inward. pmhc01 stays at height (+0.1)
+  and goes 0.88 mm inward: its irises sat about 0.9 mm too far out on both sides. Over the heads, up goes from -2.0 to +2.9 mm.
+- A reading of the pupils from the rendered pictures (`top_v4/pupils.py`) failed: dark irises and the lid's line pass for pupils.
+- The pictures: `link9/gaze/gaze_live_sheet.jpg` (KOTOR, before and with the gaze, live paint).
