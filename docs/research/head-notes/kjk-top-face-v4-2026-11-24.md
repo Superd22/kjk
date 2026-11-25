@@ -1405,3 +1405,26 @@ across, on the lid's edge, where the skin barely faces the camera. David agreed 
 values freely and only counts the turned triangles; `TURN_GUARD=1` brings the jaw's guard back. `split/design14s.npz` is the design with
 free values. Faults are judged on pictures in viewer 2 (step 4). Zez-Kai Ell's outer corner goes on that list: with free values the edge
 of the upper lid there sits a little differently from the target.
+
+### Step 4, the top of the face in viewer 2, `?top=top14`, 2026-11-25 at night
+
+`top_v4/top_package.py` packages link 8's openings and link 9's sliders for viewer 2, as `jaw_package.py` did for the jaw. It writes these files into
+`hq/nose/data`:
+- `eyes/page_top14.json` holds each head's eye values from link 8's builds (`link8/start6/<head>_values.json`). Those are the ten curve handles fitted to
+  KOTOR's opening, and the eye position sliders that put the eyeball at KOTOR's centre.
+- `eyes/sliders_top14.json` holds the eye sliders. Each range is widened to take every head's new value, for example Eye depth down to -10.
+- `brow/sliders_top14.json`, `brow/page_top14.json` and `brow/split_top14.json` hold the 14 sliders of `split/design14s.npz` in place of today's 8 brow
+  sliders. They are of kind "after". The shared shift is the fixed "Top base", which viewer 2 applies at 1 and does not list. The split's new vertices are
+  in the jaw's split format.
+
+Three sliders were renamed for the panel. Glabella depth and Glabella width became "Between the brows depth" and "Between the brows width". Upper lid
+fullness became "Skin over the lid", because the eyes keep a slider of that name. The eyes' Upper lid fullness and Eye prominence stay for now, with each
+head's values from link 8's builds (0 to 5.4 for Eye prominence). The 14 sliders were learned on top of those values. Removing them needs new fits from a
+start with both at rest.
+
+Viewer 2 (`hq/viewer2/sliders.js`, backup `sliders.js.bak-top14`) takes the temporary option `?top=<name>`, which loads these files. Its split loader now
+takes a list of splits, the jaw's and then the brow's. 608 faces of the brow's split fall on triangles below the lower lids that the eyes' own finer
+triangles already replace. Those faces are left out, and the page warns about them in the console. The pictures show no crack where the two meet.
+
+The sheet `split/viewer2_top14.jpg` shows KOTOR and the new head in viewer 2's light, from the front, three quarters, in profile and close up, on eight
+heads. Zez-Kai Ell's outer corner shows a small pinch in the close-up.
