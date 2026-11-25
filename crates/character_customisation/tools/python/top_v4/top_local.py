@@ -273,6 +273,45 @@ M = fields(learn, vals)
 for _ in range(int(os.environ.get("ALS", 6))):
     vals = np.array([solve(h, M, MU)[0] for h in range(H)])
     M = fields(learn, vals)
+# V_MODES=<n> adds n sliders taken from the leftover in the inverted V's zone (version 4, section 9.4 step 5: when named handles stall, a
+# part's sliders may come from the leftover's main patterns over the heads). How deep KOTOR's V is varies from head to head (-4.4 to 5.6
+# on `vfront.py`), the start heads share theirs, and no named local slider reproduced the difference. Each pattern is taken on the zone
+# (within 20 mm of the middle, 14 mm below to 12 mm above the eyes' line, the front of the face), made mirror-symmetric, smoothed, and
+# faded to 0 within VMODE_FADE mm of the zone.
+MODE_NAMES = []
+V_MODES = int(os.environ.get("V_MODES", 2))
+if V_MODES:
+    from scipy.sparse.linalg import splu
+    patch = (np.abs(x) < 20) & (y > -14) & (y < 12) & (z > 5) & ~HIDDEN
+    res = D[learn] - np.einsum("hk,knc->hnc", vals[learn], M)
+    Xr = res[:, patch].reshape(learn.sum(), -1)
+    _u, _s, vt = np.linalg.svd(Xr - Xr.mean(0), full_matrices=False)
+    d_patch = dijkstra(G, directed=False, indices=np.flatnonzero(patch), min_only=True)
+    vf = float(os.environ.get("VMODE_FADE", 8))
+    free_ = ~patch & (d_patch < vf) & ~HIDDEN & ~margin
+    Uf, Ff = np.flatnonzero(free_), np.flatnonzero(~free_)
+    lu = splu(LTL[Uf][:, Uf].tocsc())
+    extra, ex_h = [], []
+    for j in range(V_MODES):
+        m = np.zeros((N, 3)); m[patch] = vt[j].reshape(-1, 3)
+        m = 0.5 * (m + m[mir] * FLIP)
+        m[~patch] = 0
+        # smoothed: as close to the pattern as it can be on the zone, with a penalty of VMODE_BEND on its bend, and 0 beyond the fade
+        reg = np.flatnonzero(patch | free_)
+        Aq = (diags(patch[reg].astype(float)) + float(os.environ.get("VMODE_BEND", 30)) * LTL[reg][:, reg]).tocsc()
+        m[reg] = splu(Aq).solve(m[reg] * patch[reg, None])
+        mag = np.linalg.norm(m, axis=1)
+        m /= mag.max()
+        i = int(np.argmax(mag))
+        near = np.linalg.norm(ref - ref[i], axis=1) < 25
+        print(f"V pattern {j + 1}: {100 * _s[j] ** 2 / (_s ** 2).sum():.0f}% of the zone's leftover, "
+              f"{100 * (mag[near] ** 2).sum() / (mag ** 2).sum():.0f}% of its movement within 25 mm of its peak")
+        extra.append(m); ex_h.append((i, 2)); MODE_NAMES.append(f"V pattern {j + 1}")
+    M = np.concatenate([M, np.array(extra)])
+    K = len(M)
+    V = np.c_[V, np.zeros((H, len(extra)))]
+    hv += ex_h
+    vals = np.array([solve(h, M, MU)[0] for h in range(H)])
 top = np.isin(label, [FOREHEAD, BROWS, EYES])
 zones = {"glabella": evalv & top & (np.abs(x) < 12) & (y < 30), "temples": evalv & top & (np.abs(x) > 48)}
 rest = ~(zones["glabella"] | zones["temples"])
@@ -301,5 +340,5 @@ for k, (name, *_r) in enumerate(SLIDERS):
 
 if OUT:
     values = np.array([solve(h, M, MU)[0] for h in range(H)])
-    np.savez(OUT, M=M, base=base, values=values, handles=np.array(hv), names=np.array([s[0] for s in SLIDERS]), heads=np.array(heads),
+    np.savez(OUT, M=M, base=base, values=values, handles=np.array(hv), names=np.array([s[0] for s in SLIDERS] + MODE_NAMES), heads=np.array(heads),
              start=start, target=target, evalv=evalv, support=W, handle_values=V)

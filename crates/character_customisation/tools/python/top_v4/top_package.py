@@ -32,6 +32,8 @@ SHOWN = {
     "Temple depth": ("Temple depth", "temples", "Moves the temples forward or back."),
     "Under the inner corner depth": ("Under the inner corner depth", "lids", "Moves the skin below the inner corner of the eye, beside the nose, forward or back."),
     "Nose to inner corner line": ("Nose to inner corner line", "brow", "Moves the skin along the line from the top of the nose to the inner corner of the eye forward or back."),
+    "V pattern 1": ("Nose top V", "brow", "Moves the skin from the top of the nose to the inner corners of the eyes, deepening or flattening the V that the brows' underside draws there."),
+    "V pattern 2": ("Nose top V, second shape", "brow", "A second way the skin between the top of the nose and the inner corners of the eyes differs from head to head."),
     "Upper forehead": ("Upper forehead", "forehead", "Moves the middle of the upper forehead forward or back."),
     "Upper forehead sides": ("Upper forehead sides", "forehead", "Moves the upper forehead above the middle of each brow forward or back."),
     "Hairline": ("Hairline", "forehead", "Moves the middle of the forehead at the hairline forward or back."),

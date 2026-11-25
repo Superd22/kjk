@@ -2257,3 +2257,29 @@ of the nose on pmha02 (KOTOR reads 1.8):
   every slider adds to it. So pmha02's V lives in its start shape. The global sliders of top23h cancelled it head by head. The local sliders
   cannot.
 - That start shape is not a slider. A player who builds a head never gets it, which goes against "everything through sliders".
+
+### The V, third round, 2026-11-25 at night
+
+David let me try the fix after committing. What was tried, in order:
+- **Refilling the starts.** Each start's shape away from the heads' mean was filled in again smoothly from the border of the V's zone
+  (within 20 mm of the middle, 14 mm below to 12 mm above the eyes' line). The V did not drop: 13 heads more than 2 mm over KOTOR's
+  against 12 before, and pmha02 from 5.8 to 4.9. So the V is mostly shared by the start heads. KOTOR's heads differ in how deep their V
+  is (from -4.4 to 5.6), and that difference has to come from a slider. The trial was removed.
+- **Sliders taken from the leftover** (`top_local.py` with `V_MODES=2`, now the default; version 4, section 9.4 step 5). The two main
+  patterns of the leftover in the V's zone take 34% and 16% of it. 88% and 71% of their movement lies within 25 mm of their peak. They
+  are mirrored, smoothed with a bend penalty of 30, and faded out over 8 mm. Viewer 2 shows them as "Nose top V" and "Nose top V, second
+  shape". On the slider builds (`sbuild.py`), 6 heads stand more than 2 mm over KOTOR's (targets 4, lE 3), and pmha02 reads 4.1. Without
+  the smoothing it was 5 heads and 3.8, but the patterns crumpled (16 to 23 degrees at the 99th percentile).
+- **On viewer 2's own builds**, which add the steps after the build, the V is not fixed:
+
+| Head | KOTOR | top23h | top26m before | top26m now |
+|---|---|---|---|---|
+| pmha02 | 1.8 | 3.2 | 4.8 | 4.7 |
+| n_dodonnah | 1.8 | 2.0 | 8.4 | 6.0 |
+| mod_hp_pfhb02 | 5.6 | 2.5 | 6.0 | 4.6 |
+| mod_kyle_katarn | 1.9 | 2.4 | 3.0 | 3.0 |
+| pfhc02 | 4.4 | 3.0 | 3.4 | 2.6 |
+| pmba01 | 5.3 | 4.1 | 4.3 | 4.0 |
+
+The slider builds read better than viewer 2's, so the V must be read on viewer 2's builds (`v2build.mjs` with `QUERY=&top=<set>`, then
+`vfront.py` with kind "bin") from now on. The set is `link9/local/P.npz`, packaged as `?top=top26m`.
