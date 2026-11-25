@@ -20,7 +20,7 @@ from lib import *
 S, out_f = sys.argv[1:3]
 NEW = int(sys.argv[3]) if len(sys.argv) > 3 else 4
 SMOOTH = int(os.environ.get("SMOOTH", "3"))
-R3 = "/private/tmp/claude-501/-Users-david-perso-kjk/6d717032-b5f8-4e19-a95f-347008f7a341/scratchpad/rebuild3"
+R3 = os.path.join(DATA, "makehuman_test/inputs/rebuild3")
 M = json.load(open(need(f"{R3}/targets/meta.json")))
 AX, O, SC = np.array(M["frame"]["axes"]), np.array(M["frame"]["origin"]), M["frame"]["scale"]
 n = M["merged"]

@@ -6,7 +6,7 @@ import json, os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import *
-R3 = "/private/tmp/claude-501/-Users-david-perso-kjk/6d717032-b5f8-4e19-a95f-347008f7a341/scratchpad/rebuild3"
+R3 = os.path.join(DATA, "makehuman_test/inputs/rebuild3")
 order = json.load(open(need(f"{R3}/targets/meta.json")))["heads"]
 src, out = sys.argv[1], sys.argv[2]
 mode = sys.argv[3] if len(sys.argv) > 3 else "none"

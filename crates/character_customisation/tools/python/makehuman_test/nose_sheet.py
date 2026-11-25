@@ -11,8 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from lib import *
 
 S, outp = sys.argv[1:3]
-R3 = "/private/tmp/claude-501/-Users-david-perso-kjk/6d717032-b5f8-4e19-a95f-347008f7a341/scratchpad/rebuild3"
-KR = "/private/tmp/claude-501/-Users-david-perso-kjk/a8cfb3f8-cfbc-4f83-bca8-f38969d59391/scratchpad/kotor_raw"
+R3 = os.path.join(DATA, "makehuman_test/inputs/rebuild3")
+KR = os.path.join(DATA, "makehuman_test/inputs/kotor_raw")
 M = json.load(open(need(f"{R3}/targets/meta.json")))
 AX, O, SC = np.array(M["frame"]["axes"]), np.array(M["frame"]["origin"]), M["frame"]["scale"]
 SETS = [("Ours", "nose"), ("MakeHuman", "mh_nose"), ("Both", "nose+mh_nose")]

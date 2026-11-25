@@ -331,6 +331,18 @@ This section answers David's question of 2026-11-25: will the new approach work?
 
 **What would lower this confidence.** The open wing and groove shapes cannot be fixed without breaking locality. Likeness on the pictures does not follow the readings. The mouth's left corner turns out to be a fault of the base mesh that no slider can fix. The head outside the features cannot be carried without global sliders that tie the face to the skull, which made pointed skulls once before.
 
+## Viewer 2's default since 2026-11-26
+
+David asked for the new sliders to become the default and for the viewer's tabs to be cleaned up. In viewer 2 on port 8765 (`hq/viewer2/sliders.js`, copied to `crates/character_customisation/tools/viewer2/sliders.js`):
+- Every head is built on the shared base (decision 82). `?starts=own` brings back the old start shapes, on which the presets of the jaw, the brow, the cheeks, the eyes and the lips were solved.
+- The Nose tab holds the set of decision 85: MakeHuman's 21 nose sliders (group "MakeHuman"), the fixed base, and the six local sliders (group "Local"), with the ranges set from the heads in step 1 of the triage. It is `web/nose/sliders_mhlocal.json`, and each head's preset comes from `web/nose/values_mhlocal.json`. Our old 25 nose sliders are no longer in the viewer; their files stay on disk.
+- No MakeHuman test tab is shown. The old file is kept as `hq/viewer2/sliders.js.bak-before-mhlocal`.
+- Viewer 2's builds of pmhc04, n_dorakh and Bastila match the test's builds exactly.
+
+The test's own stack on port 8782 was stopped. To play with MakeHuman's mouth again, start it with `python3 -m http.server 8782 --bind 127.0.0.1 -d ~/.claude/tools/likeness-fit/hq/parallel/mhtest/served`.
+
+The nose's targets and KOTOR meshes were copied to `~/.claude/tools/likeness-fit-data/makehuman_test/inputs/` (`rebuild3/targets` and `kotor_raw`), and the scripts of `makehuman_test/` read them there. The shared `nose_owed_checks/` scripts still read the temporary folders, so they must be pointed at the copy before the machine restarts.
+
 ## Handoff
 
 This conversation is past the size where a fresh one should take over (decision of 2026-11-22). The next conversation works from this note.
@@ -338,8 +350,8 @@ This conversation is past the size where a fresh one should take over (decision 
 - **Open on the nose.** Fix the shapes of Wing shape and Groove beside the wings so that they pass their ends over KOTOR's full range: the wing must carry the groove beside it along instead of folding it. Then rerun `triage.py`. The cheek's leftover by the inner eye corner goes to the eyes' work. David confirmed the local set works. The next steps are those of the section on where to go next on the nose. Its open faults are listed under "Local nose sliders, one per part". The earlier pattern set's faults on stacked values (18 turned triangles on 6 heads, 4 root kinks and 6 troughs over their marks), and Cheek beside the bridge at its high end. David's three MakeHuman faults (Position back / forward at its maximum, Hump going down, Tip at -1). Whether to add a fifth or sixth pattern.
 - **Open on the mouth.** The mouth's report (step 9) has not gone to David. Three heads that the lip measure cannot read with both sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at first. David's mouth faults are the dip above the top lip at Depth -1 and at Position back -1. The seven ends that crease the left mouth corner are unexplained.
 - **Done means** David has chosen where each feature's slider shapes come from, and the answer is in the roadmap under "Now and next" and as a decision. That has not happened for either feature yet.
-- **How to run the chain.** The scratch scripts that drive it are in the scratchpad of this conversation (`mouth_run.sh`, `nadd_run.sh`, `nadd_ends.sh`, `blame.py`, `greedy.sh`). They are thin wrappers over the committed scripts in `makehuman_test/`, with the settings named in this note. The stack on port 8782 must be running: `python3 -m http.server 8782 --bind 127.0.0.1 -d ~/.claude/tools/likeness-fit/hq/parallel/mhtest/served`.
-- **Fragile inputs.** The nose's targets and KOTOR meshes live in temporary folders (roadblock row 88). Copy `/private/tmp/claude-501/-Users-david-perso-kjk/6d717032-b5f8-4e19-a95f-347008f7a341/scratchpad/rebuild3/targets` and `/private/tmp/claude-501/-Users-david-perso-kjk/a8cfb3f8-cfbc-4f83-bca8-f38969d59391/scratchpad/kotor_raw` to a lasting folder before anything else.
+- **How to run the chain.** The scratch scripts that drive it are in the scratchpad of this conversation (`mouth_run.sh`, `nadd_run.sh`, `nadd_ends.sh`, `blame.py`, `greedy.sh`). They are thin wrappers over the committed scripts in `makehuman_test/`, with the settings named in this note. The test's stack on port 8782 is stopped; start it when needed: `python3 -m http.server 8782 --bind 127.0.0.1 -d ~/.claude/tools/likeness-fit/hq/parallel/mhtest/served`.
+- **Fragile inputs.** The nose's targets and KOTOR meshes are copied to `~/.claude/tools/likeness-fit-data/makehuman_test/inputs/`. The shared `nose_owed_checks/` scripts (`lib.py`'s `R` and `KOTOR_RAW`) still point at the temporary folders.
 
 ## Now
 

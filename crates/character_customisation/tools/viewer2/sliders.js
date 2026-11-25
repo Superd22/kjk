@@ -1,15 +1,16 @@
 // The head sliders of viewer 2. The slider page's live view (../nose/nose.js, tab "3. Live sliders") is the working example. This file
-// loads the same browser modules and the same files, and builds the head with the same calls. A head is a start shape (starts_all.bin,
-// the head's earlier fit with its nose, jaw, brow, cheeks and eyes taken out) plus the values of every slider. Everything here is in
+// loads the same browser modules and the same files, and builds the head with the same calls. A head is the shared base plus the values
+// of every slider (decision 82). ?starts=own builds each head on its old start shape instead (starts_all.bin, the head's earlier fit with
+// its nose, jaw, brow, cheeks and eyes taken out), which the presets of the jaw, the brow, the cheeks, the eyes and the lips were solved on. Everything here is in
 // the fit's frame, in metres, which is the frame of viewer 2's own head. viewer_map.bin gives, for each of viewer 2's 5,852 vertices,
 // the one of our 4,750 it is a copy of (prep_nose.py writes it).
 window.HeadSliders = (function () {
   const D = "/nose/data/";
   // keep these equal to VER, EYES_MODULE_VER, the lash sizes and PROPOSED_EYES in nose.js
-  const VER = "?b=49";
+  const VER = "?b=51";
   const EYES_MODULE_VER = "22";
   // the head_sliders module's own version: 39 adds the fold check (fold_setup, fold_marks, fold_blame); 40 the lid smoother (eyes round 6)
-  const SLIDERS_MODULE_VER = "50";
+  const SLIDERS_MODULE_VER = "53";
   const EYE_LASH_LENGTH = 1.2, EYE_LASH_THICKNESS = 0.25;
   const PROPOSED_EYES = { "Eyeball size": 1.0 };
   // the eyeball's radius when its slider is at 0, in mm; the slider shows the radius itself
@@ -22,7 +23,9 @@ window.HeadSliders = (function () {
   const EYE_CURVE_VER = "5";
   const MOD_ROOT = "/wasm/curve";
   const FEATURES = [
-    { key: "nose", title: "Nose", sliders: "nose/sliders_r5_slide.json", page: "nose/page_r5_slide.json" },
+    // the nose of decision 85: MakeHuman's 21 nose sliders, a fixed base and six local sliders made from what MakeHuman misses, solved
+    // from the shared base (head-notes/kjk-makehuman-slider-test-2026-11-25.md). Each head's values are in nose/values_mhlocal.json.
+    { key: "nose", title: "Nose", sliders: "nose/sliders_mhlocal.json", page: "nose/page_mhlocal.json", values: "nose/values_mhlocal.json" },
     { key: "jaw", title: "Jaw and chin", sliders: "jaw/sliders.json", page: "jaw/page_throat.json" },
     { key: "brow", title: "Brow and forehead", sliders: "brow/sliders.json", page: "brow/page_nbf.json" },
     { key: "cheeks", title: "Cheekbones and cheeks", sliders: "cheeks/sliders.json", page: "cheeks/page_curve.json" },
@@ -30,8 +33,211 @@ window.HeadSliders = (function () {
     { key: "lips", title: "Lip shape", sliders: "lips/sliders_r2.json", page: "lips/page_r2.json" },
     { key: "skull", title: "Throat and skull", sliders: "skull/sliders.json", page: "skull/page.json" },
   ];
+  // the jaw rebuilt with version 4 (head-notes/kjk-jaw-v4-2026-11-24.md), the default since 2026-11-24: its sliders, page, finer triangles under
+  // the chin (split) and the steps after the build (round: the chin's rounding and the neck transition's smoothing) are jaw/<kind>_v4zi.json
+  const JAW_SET = "v4zi";
+  Object.assign(FEATURES.find((f) => f.key === "jaw"), { sliders: `jaw/sliders_${JAW_SET}.json`, page: `jaw/page_${JAW_SET}.json` });
+  // The top of the face rebuilt with version 4 (head-notes/kjk-top-face-v4-2026-11-24.md): the eyes take link 8's openings
+  // (eyes/<kind>_<set>.json) and the brow takes link 9's sliders, base and split (brow/<kind>_<set>.json)
+  // ?top=<set>, temporary until David judges it: another set of the top of the face, such as link 9's local sliders (top26l)
+  const TOP_SET = new URLSearchParams(location.search).get("top") || "top23h";
+  Object.assign(FEATURES.find((f) => f.key === "brow"), { sliders: `brow/sliders_${TOP_SET}.json`, page: `brow/page_${TOP_SET}.json` });
+  Object.assign(FEATURES.find((f) => f.key === "eyes"), { sliders: `eyes/sliders_${TOP_SET}.json`, page: `eyes/page_${TOP_SET}.json` });
+  const SPLITS = [["jaw", JAW_SET], ["brow", TOP_SET]];
+  // ?ears=<name>, temporary until David judges it: a step after the build replaces the crumpled ears with a simple ear, an oval plate
+  // attached at its front edge with a rim, a bowl and a lobe, raised from the skull under the old ear (ears/ears_<name>.json, written
+  // by the ear session's package.py). Its four sliders (ears/sliders_<name>.json) have no moves of their own: the step reads them.
+  const EARS_SET = new URLSearchParams(location.search).get("ears");
+  if (EARS_SET) FEATURES.push({ key: "ears", title: "Ears", sliders: `ears/sliders_${EARS_SET}.json`, page: `ears/page_${EARS_SET}.json` });
+  // the ear's height over the skull in mm at (x back, y up) in mm from the old ear canal; the oval is turned by the tilt round the
+  // canal and its centre lies (dx, dy) from the canal in the turned frame
+  function earShape(x, y, p) {
+    const a = p.width / 2, bh = p.height / 2, th = (p.tilt * Math.PI) / 180;
+    const xr = x * Math.cos(th) - y * Math.sin(th) - p.dx, yr = x * Math.sin(th) + y * Math.cos(th) - p.dy;
+    const e = Math.hypot(xr / a, yr / bh);
+    const clamp = (v) => Math.min(1, Math.max(0, v));
+    let edge = clamp((1.1 - e) / 0.16); edge = edge * edge * (3 - 2 * edge);
+    const back = clamp((xr + a) / (2 * a)), lobe = clamp((-yr / bh - 0.45) / 0.45);
+    const plate = p.out * (0.18 + 0.82 * Math.pow(back, 0.9)) * (1 - 0.45 * lobe);
+    const rim = 1.8 * Math.exp(-(((e - 0.86) / 0.08) ** 2)) * clamp((xr / a + 0.6) / 0.6) * (1 - lobe);
+    const bowl = -3.2 * Math.exp(-(((xr + 0.3 * a) / (0.38 * a)) ** 2) - ((yr / (0.3 * bh)) ** 2));
+    return edge * Math.max(plate + rim + bowl, 0.4 * plate);
+  }
+  // the ear step on a finished build (VC by 3, metres): each side's inner vertices are placed from its ring by mean value weights,
+  // lifted to the head's skull, then raised by earShape along the ring's normal. s: [size %, height mm, tilt degrees, protrusion mm]
+  // the frame of an ear's ring of points: its centroid, its normal by Newell's method (turned to the side's outside), up and back
+  function ringFrame(R, sign) {
+    const c = [0, 0, 0], n = [0, 0, 0];
+    R.forEach((a, i) => { const b = R[(i + 1) % R.length]; for (let k = 0; k < 3; k++) c[k] += a[k] / R.length; n[0] += (a[1] - b[1]) * (a[2] + b[2]); n[1] += (a[2] - b[2]) * (a[0] + b[0]); n[2] += (a[0] - b[0]) * (a[1] + b[1]); });
+    let l = Math.hypot(...n); const f = n[0] * sign < 0 ? -1 / l : 1 / l;
+    for (let k = 0; k < 3; k++) n[k] *= f;
+    const u = [-n[1] * n[0], 1 - n[1] * n[1], -n[1] * n[2]];
+    l = Math.hypot(...u); for (let k = 0; k < 3; k++) u[k] /= l;
+    const b = [u[1] * n[2] - u[2] * n[1], u[2] * n[0] - u[0] * n[2], u[0] * n[1] - u[1] * n[0]];
+    if (b[2] > 0) for (let k = 0; k < 3; k++) b[k] = -b[k];
+    return { c, n, u, b };
+  }
+  // the pasted ear: the base head's ear moved onto the built head by the frames of the two rings, the rings' gap spread inward by the
+  // harmonic weights h, then sized, moved and tilted round the ear's centre by the sliders, faded to nothing at the ring by f.
+  // s: [size %, height mm, back mm, tilt degrees, protrusion mm]
+  function earPaste(ek, out, s) {
+    for (const side of ek.sides) {
+      const R = side.ring.map((v) => [out[3 * v], out[3 * v + 1], out[3 * v + 2]]);
+      const fh = ringFrame(R, side.sign), fb = ringFrame(side.base_ring, side.sign);
+      const move = (x) => { const d = [x[0] - fb.c[0], x[1] - fb.c[1], x[2] - fb.c[2]]; const a = [0, 1, 2].map((k) => fb.b[k] * d[0] + 0) ; const pb = fb.b[0] * d[0] + fb.b[1] * d[1] + fb.b[2] * d[2], pu = fb.u[0] * d[0] + fb.u[1] * d[1] + fb.u[2] * d[2], pn = fb.n[0] * d[0] + fb.n[1] * d[1] + fb.n[2] * d[2]; return [0, 1, 2].map((k) => fh.c[k] + pb * fh.b[k] + pu * fh.u[k] + pn * fh.n[k]); };
+      const gap = side.base_ring.map((x, j) => { const m = move(x); return [R[j][0] - m[0], R[j][1] - m[1], R[j][2] - m[2]]; });
+      const C = move(side.centre), sc = 1 + s[0] / 100, th = (s[3] * Math.PI) / 180, ct = Math.cos(th), st = Math.sin(th);
+      side.inner.forEach((v, i) => {
+        const P = move(side.base_inner[i]);
+        side.h[i].forEach((w, j) => { for (let k = 0; k < 3; k++) P[k] += w * gap[j][k]; });
+        const d = [P[0] - C[0], P[1] - C[1], P[2] - C[2]];
+        let pb = d[0] * fh.b[0] + d[1] * fh.b[1] + d[2] * fh.b[2], pu = d[0] * fh.u[0] + d[1] * fh.u[1] + d[2] * fh.u[2], pn = d[0] * fh.n[0] + d[1] * fh.n[1] + d[2] * fh.n[2];
+        [pb, pu] = [pb * ct + pu * st, -pb * st + pu * ct];
+        pb = pb * sc + s[2] / 1000; pu = pu * sc + s[1] / 1000; pn = pn * sc + s[4] / 1000;
+        const f = side.f[i];
+        for (let k = 0; k < 3; k++) out[3 * v + k] = P[k] + f * (C[k] + pb * fh.b[k] + pu * fh.u[k] + pn * fh.n[k] - P[k]);
+      });
+    }
+  }
+  // the stitched ear (ears/ears_<set>.json of kind "stitch", the ear session's stitch.py): our skin round the ear (the band) and FLAME's
+  // ear, new vertices, are kept as places on a smooth skull (a quadratic fitted to the band over the plane of the outer ring) plus
+  // heights above it. The sliders move those places round the ear's centre, fully on the ear and fading to nothing at the outer ring,
+  // so the ear slides over the skull and the skin round it follows. Returns the ear's new vertices.
+  // s: [size %, height mm, back mm, tilt degrees, protrusion mm]
+  function earStitch(ek, out, s) {
+    const xs = [];
+    for (const side of ek.sides) {
+      const R = side.ring.map((v) => [out[3 * v], out[3 * v + 1], out[3 * v + 2]]);
+      const { n, u, b } = ringFrame(R, side.sign), c = [0, 1, 2].map((k) => R.reduce((a, p) => a + p[k], 0) / R.length);
+      const proj = (P) => { const d = [P[0] - c[0], P[1] - c[1], P[2] - c[2]]; return [d[0] * b[0] + d[1] * b[1] + d[2] * b[2], d[0] * u[0] + d[1] * u[1] + d[2] * u[2], d[0] * n[0] + d[1] * n[1] + d[2] * n[2]]; };
+      const row = (x, y) => [1, x, y, x * x, y * y, x * y];
+      const band = side.band.map((v) => proj([out[3 * v], out[3 * v + 1], out[3 * v + 2]]));
+      // the skull: the band's heights fitted by a quadratic, by least squares through the normal equations
+      const M = Array.from({ length: 6 }, () => new Array(7).fill(0));
+      for (const [x, y, z] of band) { const r = row(x, y); for (let i = 0; i < 6; i++) { for (let j = 0; j < 6; j++) M[i][j] += r[i] * r[j]; M[i][6] += r[i] * z; } }
+      for (let i = 0; i < 6; i++) {
+        let p = i; for (let k = i + 1; k < 6; k++) if (Math.abs(M[k][i]) > Math.abs(M[p][i])) p = k;
+        [M[i], M[p]] = [M[p], M[i]];
+        for (let k = 0; k < 6; k++) if (k !== i) { const f = M[k][i] / M[i][i]; for (let j = i; j < 7; j++) M[k][j] -= f * M[i][j]; }
+      }
+      const coef = M.map((m, i) => m[6] / m[i]);
+      const skull = (x, y) => row(x, y).reduce((a, r, i) => a + r * coef[i], 0);
+      const C = [side.centre[0] / 1000, side.centre[1] / 1000];
+      const sc = 1 + s[0] / 100, th = (s[3] * Math.PI) / 180, ct = Math.cos(th), st = Math.sin(th);
+      // w is how much a place follows the ear: 1 on the ear and its stitch loop, falling to 0 at the outer ring (side.bandw, harmonic
+      // over the mesh, so it stays smooth where the outer ring runs close to the ear)
+      const slide = (x, y, w) => {
+        const dx = x - C[0], dy = y - C[1];
+        const tx = C[0] + sc * (dx * ct + dy * st) + s[2] / 1000, ty = C[1] + sc * (-dx * st + dy * ct) + s[1] / 1000;
+        return [x + w * (tx - x), y + w * (ty - y)];
+      };
+      const place = (x, y, h) => [0, 1, 2].map((k) => c[k] + x * b[k] + y * u[k] + (skull(x, y) + h) * n[k]);
+      // the skin stays where it is and only its vertices slide: a band vertex takes the skin's height over the skull at the place it
+      // moves to, read from the band before the move by inverse squared distance, so the ear moves over the skin without dragging it
+      const rest = band.map(([x, y, z]) => [x, y, z - skull(x, y)]);
+      const skinAt = (x, y) => {
+        let sw = 0, sh = 0;
+        for (const [qx, qy, h] of rest) { const d2 = (x - qx) ** 2 + (y - qy) ** 2; if (d2 < 1e-14) return h; const w = 1 / d2; sw += w; sh += w * h; }
+        return sh / sw;
+      };
+      side.band.forEach((v, i) => {
+        const [x, y] = band[i], [x2, y2] = slide(x, y, side.bandw[i]), P = place(x2, y2, x2 === x && y2 === y ? rest[i][2] : skinAt(x2, y2));
+        for (let k = 0; k < 3; k++) out[3 * v + k] = P[k];
+      });
+      side.q.forEach(([qx, qy], i) => {
+        const h = side.h[i] / 1000, [x2, y2] = slide(qx / 1000, qy / 1000, 1);
+        xs.push(...place(x2, y2, h * sc + (s[4] / 1000) * Math.min(1, Math.max(0, h / 0.008))));
+      });
+    }
+    return Float32Array.from(xs);
+  }
+  // the floating ear (ears/ears_<set>.json of kind "float", the ear session's float_ear.py): our old ear becomes smooth skin, each of
+  // its inner vertices a harmonic mix of the cut loop lifted to a quadratic skull fitted to the skin round it. FLAME's ear is its own
+  // piece on that skin, its edge sunk under it, and the sliders move only the ear over the skull, so the skin never moves.
+  // s: [size %, height mm, back mm, tilt degrees, protrusion mm]. Returns the ear's vertices.
+  function earFloat(ek, out, s) {
+    const xs = [];
+    for (const side of ek.sides) {
+      const R = side.cut.map((v) => [out[3 * v], out[3 * v + 1], out[3 * v + 2]]);
+      const { n, u, b } = ringFrame(R, side.sign), c = [0, 1, 2].map((k) => R.reduce((a, p) => a + p[k], 0) / R.length);
+      const proj = (P) => { const d = [P[0] - c[0], P[1] - c[1], P[2] - c[2]]; return [d[0] * b[0] + d[1] * b[1] + d[2] * b[2], d[0] * u[0] + d[1] * u[1] + d[2] * u[2], d[0] * n[0] + d[1] * n[1] + d[2] * n[2]]; };
+      const row = (x, y) => [1, x, y, x * x, y * y, x * y];
+      const M = Array.from({ length: 6 }, () => new Array(7).fill(0));
+      for (const v of side.skin) { const [x, y, z] = proj([out[3 * v], out[3 * v + 1], out[3 * v + 2]]), r = row(x, y); for (let i = 0; i < 6; i++) { for (let j = 0; j < 6; j++) M[i][j] += r[i] * r[j]; M[i][6] += r[i] * z; } }
+      for (let i = 0; i < 6; i++) {
+        let p = i; for (let k = i + 1; k < 6; k++) if (Math.abs(M[k][i]) > Math.abs(M[p][i])) p = k;
+        [M[i], M[p]] = [M[p], M[i]];
+        for (let k = 0; k < 6; k++) if (k !== i) { const f = M[k][i] / M[i][i]; for (let j = i; j < 7; j++) M[k][j] -= f * M[i][j]; }
+      }
+      const coef = M.map((m, i) => m[6] / m[i]), skull = (x, y) => row(x, y).reduce((a, r, i) => a + r * coef[i], 0);
+      const place = (x, y, h) => [0, 1, 2].map((k) => c[k] + x * b[k] + y * u[k] + (skull(x, y) + h) * n[k]);
+      // the old ear, smooth: the loop's harmonic mix, put on the skull, with the loop's own height above the skull mixed the same way
+      const loopH = R.map((P) => { const [x, y, z] = proj(P); return z - skull(x, y); });
+      side.inner.forEach((v, i) => {
+        const m = [0, 0, 0]; let hh = 0;
+        side.hw[i].forEach((w, j) => { for (let k = 0; k < 3; k++) m[k] += w * R[j][k]; hh += w * loopH[j]; });
+        const [x, y] = proj(m), P = place(x, y, hh);
+        for (let k = 0; k < 3; k++) out[3 * v + k] = P[k];
+      });
+      // the real skin under the ear wherever it moves: the height above the skull of the skin round the ear and of the smoothed old ear,
+      // read at a place by inverse cubed distance, so the ear sits on the head's own curve and never floats off it
+      const surf = [...side.skin, ...side.cut, ...side.inner].map((v) => { const [x, y, z] = proj([out[3 * v], out[3 * v + 1], out[3 * v + 2]]); return [x, y, z - skull(x, y)]; });
+      const skinAt = (x, y) => {
+        let sw = 0, sh = 0;
+        for (const [qx, qy, h] of surf) { const d2 = (x - qx) ** 2 + (y - qy) ** 2 + 1e-12, w = 1 / (d2 * Math.sqrt(d2)); sw += w; sh += w * h; }
+        return sh / sw;
+      };
+      const C = [side.centre[0] / 1000, side.centre[1] / 1000];
+      const sc = 1 + s[0] / 100, th = (s[3] * Math.PI) / 180, ct = Math.cos(th), st = Math.sin(th);
+      // the flare swings the ear round the line where its front meets the head: the front-most place of the ear's raised part
+      const fl = Math.tan(((s[5] || 0) * Math.PI) / 180);
+      let front = Infinity;
+      side.q.forEach(([qx], i) => { if (side.h[i] > 2) front = Math.min(front, qx / 1000 - C[0]); });
+      side.q.forEach(([qx, qy], i) => {
+        const dx = qx / 1000 - C[0], dy = qy / 1000 - C[1], h = side.h[i] / 1000, e = side.e ? side.e[i] : 1;
+        const x = C[0] + sc * (dx * ct + dy * st) + s[2] / 1000, y = C[1] + sc * (-dx * st + dy * ct) + s[1] / 1000;
+        const lift = h > 0 ? h * sc : h, push = e * (s[4] / 1000 + Math.max(0, dx - front) * sc * fl);
+        xs.push(...place(x, y, skinAt(x, y) + lift + push));
+      });
+    }
+    return Float32Array.from(xs);
+  }
+  function earStep(ek, out, name, s) {
+    if (ek.kind === "stitch" || ek.kind === "float") return;
+    if (ek.kind === "paste") return earPaste(ek, out, s);
+    const d = ek.default;
+    const p = { width: d.width * (1 + s[0] / 100), height: d.height * (1 + s[0] / 100), out: d.out * (1 + s[0] / 200) + s[3], tilt: d.tilt + s[2], dx: d.dx, dy: d.dy + s[1] };
+    for (const side of ek.sides) {
+      const beta = side.beta[name];
+      if (!beta) continue;
+      const R = side.ring.map((v) => [out[3 * v], out[3 * v + 1], out[3 * v + 2]]);
+      const n = [0, 0, 0];
+      R.forEach((a, i) => { const b = R[(i + 1) % R.length]; n[0] += (a[1] - b[1]) * (a[2] + b[2]); n[1] += (a[2] - b[2]) * (a[0] + b[0]); n[2] += (a[0] - b[0]) * (a[1] + b[1]); });
+      let l = Math.hypot(...n), f = n[0] * side.sign < 0 ? -1 / l : 1 / l;
+      for (let k = 0; k < 3; k++) n[k] *= f;
+      const u = [-n[1] * n[0], 1 - n[1] * n[1], -n[1] * n[2]];
+      l = Math.hypot(...u); for (let k = 0; k < 3; k++) u[k] /= l;
+      const b = [u[1] * n[2] - u[2] * n[1], u[2] * n[0] - u[0] * n[2], u[0] * n[1] - u[1] * n[0]];
+      if (b[2] > 0) for (let k = 0; k < 3; k++) b[k] = -b[k];
+      const at = (w, lift) => { const q = [0, 0, 0]; w.forEach((x, j) => { for (let k = 0; k < 3; k++) q[k] += x * R[j][k]; }); for (let k = 0; k < 3; k++) q[k] += (lift / 1000) * n[k]; return q; };
+      const c = at(side.wc, beta[0]);
+      side.inner.forEach((v, i) => {
+        const P = at(side.w[i], beta[i + 1]), X = [P[0] - c[0], P[1] - c[1], P[2] - c[2]];
+        const h = earShape(1000 * (X[0] * b[0] + X[1] * b[1] + X[2] * b[2]), 1000 * (X[0] * u[0] + X[1] * u[1] + X[2] * u[2]), p) / 1000;
+        for (let k = 0; k < 3; k++) out[3 * v + k] = P[k] + h * n[k];
+      });
+    }
+  }
+  // Each head's eye texture is KOTOR's eye seen from the front round KOTOR's eye centre, at the scale of the head's eyeball radius before
+  // link 8 (eye_texture.py). Link 8 put each eyeball at KOTOR's eye centre with a new radius, so the eyeballs read their texture
+  // at the old radius (eyes/oldballs_<name>.json: the old centre and radius in metres). The painted iris then lies where KOTOR's does, at
+  // KOTOR's size, and does not look up or down. The live paint paints its iris for the new eyeballs, so it is left as it is.
+  const oldBalls = fetch(D + `eyes/oldballs_${TOP_SET}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((j) => (j ? j.heads : null)).catch(() => null);
+  let OLD_BALLS = null;
+  oldBalls.then((j) => (OLD_BALLS = j));
   const fileVer = (f) => (/_curve\.json$/.test(f) ? VER + "c" + EYE_CURVE_VER : VER);
-  const GROUPS = [["root", "Root"], ["bridge", "Bridge"], ["tip", "Tip"], ["wings", "Wings"], ["base", "Base"], ["jaw", "Jaw"], ["chin", "Chin"], ["brow", "Brow"], ["forehead", "Forehead"], ["temples", "Temples"], ["cheekbones", "Cheekbones"], ["cheeks", "Cheeks"], ["whole", "Whole eye"], ["size", "Size"], ["lids", "Lids"], ["corners", "Corners"], ["caruncle", "Caruncle"], ["throat", "Throat"], ["skull", "Skull"], ["lips", "Lips"]];
+  const GROUPS = [["makehuman", "MakeHuman"], ["local", "Local"], ["root", "Root"], ["bridge", "Bridge"], ["tip", "Tip"], ["wings", "Wings"], ["base", "Base"], ["jaw", "Jaw"], ["chin", "Chin"], ["brow", "Brow"], ["forehead", "Forehead"], ["temples", "Temples"], ["cheekbones", "Cheekbones"], ["cheeks", "Cheeks"], ["whole", "Whole eye"], ["size", "Size"], ["lids", "Lids"], ["corners", "Corners"], ["caruncle", "Caruncle"], ["throat", "Throat"], ["skull", "Skull"], ["lips", "Lips"]];
+  if (EARS_SET) GROUPS.push(["ear", "Ear"]);
   const fetchOk = async (u) => { const r = await fetch(u, { cache: "no-cache" }); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r; };
   const getJSON = async (u) => (await fetchOk(u)).json();
   const getText = async (u) => (await fetchOk(u)).text();
@@ -54,6 +260,13 @@ window.HeadSliders = (function () {
         Promise.all(FEATURES.map(async (f) => ({ ...f, text: await getText(D + f.sliders + fileVer(f.sliders)), page: await getJSON(D + f.page + fileVer(f.page)) }))),
         typed(D + "fold_hidden.bin" + VER, Uint8Array), getJSON(D + "page.json" + VER), typed(D + "eyes/starts.bin" + VER, Float32Array),
       ]);
+      // every head is built on the shared base (decision 82), unless ?starts=own asks for the old start shapes
+      if (new URLSearchParams(location.search).get("starts") !== "own") {
+        for (let i = 0; i < starts.length / base.length; i++) starts.set(base, i * base.length);
+        for (let i = 0; i < eyeStarts.length / base.length; i++) eyeStarts.set(base, i * base.length);
+      }
+      // the rebuilt jaw carries the throat itself, so the throat construction is left out with it: its sliders leave the skull's set
+      for (const p of parts) if (p.key === "skull") { const s = JSON.parse(p.text); s.sliders = s.sliders.filter((x) => x.kind !== "throat"); p.text = JSON.stringify(s); }
       const VC = base.length / 3;
       const merged = wasm.merge_sets(JSON.stringify(parts.map((p) => JSON.parse(p.text))));
       const builder = new wasm.Builder(base, tris, keep, merged);
@@ -69,6 +282,105 @@ window.HeadSliders = (function () {
       // the finer triangles below the lower lids (head_eye_curve refine.rs): the same for every head, with new vertices after the 4,750
       let refine = builder.refine_parents ? { parents: builder.refine_parents(), weights: builder.refine_weights(), tris: builder.refine_triangles(), parent: builder.refine_parent(), split: builder.refine_split() } : null;
       if (refine && !refine.parents.length) refine = null;
+      // ?jaw=<name> may come with jaw/split_<name>.json: the new vertices of the jaw's finer triangles (jaw_v4/jaw_package.py). They join the
+      // eyes' refinement, after its new vertices. Each lies at its two parents' midpoint of the finished build, and the jaw's sliders move it
+      // further by their "extra" of that vertex.
+      // The brow's split of ?top= joins the same way, after the jaw's. A head triangle that an earlier split already replaced is not split again.
+      const featureSplits = [];
+      for (const [fkey, fset] of refine ? SPLITS : []) {
+        const r = await fetch(D + `${fkey}/split_${fset}.json` + VER, { cache: "no-cache" });
+        if (r.ok) {
+          const sp = await r.json(), E = refine.parents.length / 3, done = new Set(refine.split);
+          let clash = 0;
+          const key3 = (a, b, c) => [a, b, c].sort((x, y) => x - y).join(",");
+          const headTri = new Map();
+          for (let t = 0; t < tris.length / 3; t++) { const k = key3(group[tris[3 * t]], group[tris[3 * t + 1]], group[tris[3 * t + 2]]); if (!headTri.has(k)) headTri.set(k, t); }
+          const parents = [], weights = [], nt = [], np = [], split = new Set(), made = new Map(), sources = [];
+          sp.faces.forEach((face, f) => {
+            const t = headTri.get(key3(...sp.old[f]));
+            if (t === undefined) return;
+            if (done.has(t)) { clash++; return; }
+            const cs = [tris[3 * t], tris[3 * t + 1], tris[3 * t + 2]];
+            const idOf = (m) => cs.find((c) => group[c] === m);
+            const vid = (m) => {
+              if (m < sp.n0) return idOf(m);
+              const [a, b] = sp.parents[m - sp.n0], ia = idOf(a), ib = idOf(b), key = Math.min(ia, ib) + "," + Math.max(ia, ib);
+              if (!made.has(key)) { made.set(key, VC + E + sources.length); parents.push(ia, ib, ia); weights.push(0.5, 0.5, 0); sources.push([ia, ib, m - sp.n0]); }
+              return made.get(key);
+            };
+            nt.push(...face.map(vid)); np.push(t); split.add(t);
+          });
+          const cat = (A, B, T) => { const o = new T(A.length + B.length); o.set(A); o.set(B, A.length); return o; };
+          refine = { parents: cat(refine.parents, parents, Uint32Array), weights: cat(refine.weights, weights, Float32Array), tris: cat(refine.tris, nt, Uint32Array),
+                     parent: cat(refine.parent, np, Uint32Array), split: cat(refine.split, [...split], Uint32Array) };
+          featureSplits.push({ key: fkey, sp, sources, start: E });
+          if (clash) console.warn(`${fkey}/split_${fset}.json: ${clash} faces fall on head triangles an earlier split replaced, and are left out`);
+        } else console.warn(`${fkey}/split_${fset}.json is missing, so the ${fkey} has no finer triangles`);
+      }
+      // ?jaw=<name> may come with jaw/round_<name>.json (jaw_v4/peak_round.py): the chin's region, where a vertex whose triangles fall short of a flat
+      // 360 degrees by more than the cap (a cone's tip, such as Chin height at its top with Chin depth at its bottom) is moved toward its ring's mean,
+      // round after round, on the finished build. No KOTOR chin's free fit is over the cap, so the heads' own chins mostly stay as they are.
+      let jawRound = null;
+      {
+        const r = await fetch(D + `jaw/round_${JAW_SET}.json` + VER, { cache: "no-cache" });
+        if (r.ok) {
+          const jr = await r.json(), inRegion = new Set(jr.region), ring = new Map(), members = new Map();
+          for (const g of jr.region) ring.set(g, new Set());
+          for (const [a, b, c] of jr.tris) for (const [u, v] of [[a, b], [b, c], [c, a]]) { if (ring.has(u)) ring.get(u).add(v); if (ring.has(v)) ring.get(v).add(u); }
+          const used = new Set(jr.tris.flat());
+          for (let i = 0; i < group.length; i++) if (inRegion.has(group[i])) { if (!members.has(group[i])) members.set(group[i], []); members.get(group[i]).push(i); }
+          jawRound = { ...jr, used: [...used], ring: new Map([...ring].map(([g, s]) => [g, [...s]])), members };
+          // the seam's smoothing (jaw_v4/seam_smooth.py): the merged vertices near the seam between the underside and the neck, each with its weight,
+          // smoothed by Taubin's method for a few rounds on every build
+          if (jr.seam) {
+            const sm = jr.seam, nb = new Map(), mem = new Map(), w = new Map(sm.vertices.map((g, i) => [g, sm.weights[i]]));
+            for (const [a, b, c] of sm.tris) for (const [u, v] of [[a, b], [b, c], [c, a]]) { if (!nb.has(u)) nb.set(u, new Set()); if (!nb.has(v)) nb.set(v, new Set()); nb.get(u).add(v); nb.get(v).add(u); }
+            for (let i = 0; i < group.length; i++) if (w.has(group[i])) { if (!mem.has(group[i])) mem.set(group[i], []); mem.get(group[i]).push(i); }
+            jawRound.seamSmooth = { rounds: sm.rounds, w, nb: new Map([...nb].map(([g, s]) => [g, [...s]])), members: mem };
+          }
+        }
+      }
+      const roundPeaks = (out) => {
+        const { cap, rounds, step, region, tris: rt, used, ring, members } = jawRound;
+        const P = new Map(used.map((g) => { const i = 3 * first[g]; return [g, [out[i], out[i + 1], out[i + 2]]]; }));
+        for (let r = 0; r < rounds; r++) {
+          const sum = new Map(region.map((g) => [g, 0]));
+          for (const t of rt) for (let k = 0; k < 3; k++) {
+            const a = t[k]; if (!sum.has(a)) continue;
+            const pa = P.get(a), pb = P.get(t[(k + 1) % 3]), pc = P.get(t[(k + 2) % 3]);
+            const u = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]], w = [pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2]];
+            const cos = (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / Math.hypot(...u) / Math.hypot(...w);
+            sum.set(a, sum.get(a) + Math.acos(Math.max(-1, Math.min(1, cos))));
+          }
+          const moves = [];
+          for (const g of region) {
+            const wgt = Math.max(0, Math.min(1, ((2 * Math.PI - sum.get(g)) * 180 / Math.PI - cap) / cap));
+            if (!wgt) continue;
+            const nb = ring.get(g), m = [0, 0, 0];
+            for (const n of nb) { const q = P.get(n); m[0] += q[0]; m[1] += q[1]; m[2] += q[2]; }
+            const p = P.get(g);
+            moves.push([g, [0, 1, 2].map((c) => p[c] + step * wgt * (m[c] / nb.length - p[c]))]);
+          }
+          if (!moves.length) break;
+          for (const [g, q] of moves) P.set(g, q);
+        }
+        for (const g of region) { const q = P.get(g); for (const i of members.get(g) || []) { out[3 * i] = q[0]; out[3 * i + 1] = q[1]; out[3 * i + 2] = q[2]; } }
+        const ss = jawRound.seamSmooth;
+        if (!ss) return;
+        const Q = new Map([...ss.nb.keys()].map((g) => { const i = 3 * first[g]; return [g, [out[i], out[i + 1], out[i + 2]]]; }));
+        const pass = (f) => {
+          const next = [];
+          for (const [g, wg] of ss.w) {
+            const nb = ss.nb.get(g); if (!nb || !nb.length) continue;
+            const p = Q.get(g), m = [0, 0, 0];
+            for (const n of nb) { const q = Q.get(n); m[0] += q[0]; m[1] += q[1]; m[2] += q[2]; }
+            next.push([g, [0, 1, 2].map((c) => p[c] + f * wg * (m[c] / nb.length - p[c]))]);
+          }
+          for (const [g, q] of next) Q.set(g, q);
+        };
+        for (let r = 0; r < ss.rounds; r++) { pass(0.5); pass(-0.53); }
+        for (const g of ss.w.keys()) { const q = Q.get(g); for (const i of ss.members.get(g) || []) { out[3 * i] = q[0]; out[3 * i + 1] = q[1]; out[3 * i + 2] = q[2]; } }
+      };
       let lastExtra = null;
       const meta = [];
       let eyesText = null;
@@ -77,7 +389,7 @@ window.HeadSliders = (function () {
         p.first = meta.length;
         p.count = sl.length;
         // a curve handle's or a throat slider's rest value is its middle, the base head's, not 0, which would be no eye or no throat
-        sl.forEach((s) => meta.push({ feature: p.key, name: s.name, hint: s.hint, group: s.group, unit: s.unit, kind: s.kind, measure: s.measure, low: s.low, high: s.high, zero: s.kind === "curve" || s.kind === "throat" ? s.mid : 0 }));
+        sl.forEach((s) => meta.push({ feature: p.key, name: s.name, hint: s.hint, group: s.group, unit: s.unit, kind: s.kind, measure: s.measure, low: s.low, high: s.high, zero: s.kind === "curve" || s.kind === "throat" ? s.mid : 0, fixed: !!s.fixed }));
         // the results list their sliders in their own order, so values are matched to the set's sliders by name, as nose.js does
         const names = sl.map((s) => s.name);
         p.place = p.page.sliders ? p.page.sliders.map((s) => names.indexOf(s.name)) : null;
@@ -90,7 +402,7 @@ window.HeadSliders = (function () {
       if (JSON.parse(merged).sliders.length !== meta.length) console.warn(`the merged set has ${JSON.parse(merged).sliders.length} sliders, the feature sets have ${meta.length}`);
       const index = Object.fromEntries(heads.map((h, i) => [h.name, i]));
       // the values solved for a head with the most sliders, ranges set from all heads ("full"), as the slider page's "Load this head's solved values"
-      function solved(name) {
+      let solved = function (name) {
         const out = new Float64Array(meta.length);
         let any = false;
         for (const p of parts) {
@@ -102,14 +414,81 @@ window.HeadSliders = (function () {
         }
         return any ? out : null;
       }
+      // a feature with a values file ({ head: { "feature:slider": value } }) takes each head's preset values from it, and the feature's
+      // other sliders rest
+      const overrides = await Promise.all(parts.filter((p) => p.values).map((p) => getJSON(D + p.values + VER)));
+      if (overrides.length) {
+        const at = Object.fromEntries(meta.map((m, k) => [m.feature + ":" + m.name, k]));
+        const solved0 = solved;
+        solved = (name) => {
+          const out = solved0(name) || Float64Array.from(meta, (m) => m.zero || 0);
+          for (const o of overrides) {
+            if (!o[name]) continue;
+            const feats = new Set(Object.keys(o[name]).map((k) => k.split(":")[0]));
+            meta.forEach((m, k) => { if (feats.has(m.feature)) out[k] = m.zero || 0; });
+            for (const [key, v] of Object.entries(o[name])) { if (!(key in at)) throw new Error(`values file names ${key}, which the kit does not have`); out[at[key]] = v; }
+          }
+          return out;
+        };
+      }
       let lastValues = null;
       let lastName = null;
+      // a fixed movement (the jaw's base) is part of the head, not a slider: it is always applied at 1 and the panel does not list it
+      const fixedAt = meta.map((s, k) => (s.fixed ? k : -1)).filter((k) => k >= 0);
+      const earKit = EARS_SET ? await getJSON(D + `ears/ears_${EARS_SET}.json` + VER) : null;
+      const earsPart = parts.find((p) => p.key === "ears");
       const build = (name, values) => {
+        if (fixedAt.length) { values = Float64Array.from(values); for (const k of fixedAt) values[k] = 1; }
         const i = index[name]; lastValues = values; lastName = name;
         const out = builder.build(starts.subarray(i * VC * 3, (i + 1) * VC * 3), values);
+        if (jawRound) roundPeaks(out);
+        if (earKit) earStep(earKit, out, name, Array.from(values).slice(earsPart.first, earsPart.first + earsPart.count));
         lastExtra = refine ? builder.refine_extra() : null;
+        for (const { key, sp, sources } of featureSplits) {
+          const part = parts.find((p) => p.key === key), x = new Float32Array(3 * sources.length);
+          sources.forEach(([ia, ib], j) => { for (let c = 0; c < 3; c++) x[3 * j + c] = 0.5 * (out[3 * ia + c] + out[3 * ib + c]); });
+          const at = new Map(); sources.forEach((s, j) => { if (!at.has(s[2])) at.set(s[2], []); at.get(s[2]).push(j); });
+          sp.extra.forEach((e, k) => {
+            const v = values[part.first + k];
+            if (!v) return;
+            e.j.forEach((m, i) => { for (const j of at.get(m) || []) for (let c = 0; c < 3; c++) x[3 * j + c] += v * e.d[3 * i + c]; });
+          });
+          const w = new Float32Array(lastExtra.length + x.length); w.set(lastExtra); w.set(x, lastExtra.length); lastExtra = w;
+        }
+        if (refine && refine.ear) {
+          const s = Array.from(values).slice(earsPart.first, earsPart.first + earsPart.count);
+          const x = earKit.kind === "float" ? earFloat(earKit, out, s) : earStitch(earKit, out, s);
+          const w = new Float32Array(lastExtra.length + x.length); w.set(lastExtra); w.set(x, lastExtra.length); lastExtra = w;
+        }
         return out;
       };
+      // the stitched ear's new vertices follow every other new vertex; its triangles replace our ear's in viewer 2's mesh (refinedTopo)
+      if (earKit && earKit.kind === "stitch" && refine) {
+        const start = refine.parents.length / 3, ear = { tris: [], removed: new Set(), parents: [] };
+        for (const side of earKit.sides) {
+          const first = VC + start + ear.parents.length;
+          for (const t of side.tris) ear.tris.push(...t.map((v) => (v >= 0 ? v : first - 1 - v)));
+          for (const t of side.removed) ear.removed.add(t);
+          ear.old = ear.old || new Set();
+          for (const v of side.old) ear.old.add(v);
+          ear.uvFits = ear.uvFits || [];
+          const fit = { ids: side.uvfrom, q: side.uvq, anchor: side.uvanchor, centre: side.centre };
+          ear.uvFits.push(fit);
+          side.parent.forEach((ps, i) => ear.parents.push({ ps, ws: side.pw[i], q: side.q[i], fit }));
+        }
+        refine.ear = ear;
+      }
+      // the floating ear's vertices follow every other new vertex, and its triangles are added; none of ours is removed. Its texture
+      // place and skin weights are those of the plain cheek skin in front of the ear (side.uvanchor).
+      if (earKit && earKit.kind === "float" && refine) {
+        const start = refine.parents.length / 3, ear = { tris: [], removed: new Set(), old: new Set(), uvFits: [], parents: [] };
+        for (const side of earKit.sides) {
+          const first = VC + start + ear.parents.length, ps = side.uvanchor;
+          for (const t of side.tris) ear.tris.push(...t.map((v) => first + v));
+          side.q.forEach(() => ear.parents.push({ ps, ws: ps.map(() => 1 / ps.length) }));
+        }
+        refine.ear = ear;
+      }
       // the fold check of the kit (head_sliders check::Checker): the faults are counted against the head's smoothed start, among the
       // vertices of the eyes' window, with the head's own frame from its eye centres
       const eyesOf = {};
@@ -167,6 +546,7 @@ window.HeadSliders = (function () {
     for (const { tri, vis } of base.values()) {
       const t = headTri.get(key3(vmap[tri[0]], vmap[tri[1]], vmap[tri[2]]));
       // near the mouth viewer 2's triangles are not the head's; none of them is split
+      if (R.ear && (R.ear.removed.has(t) || tri.some((v) => R.ear.old.has(vmap[v])))) continue;
       if (t === undefined || !split.has(t)) { tris0.push(tri); vis0.push(vis); par0.push(t === undefined ? -1 : t); continue; }
       const corner = (x) => tri[[0, 1, 2].find((k) => vmap[tri[k]] === x)];
       const at = (x) => {
@@ -174,10 +554,24 @@ window.HeadSliders = (function () {
         const j = x - VC, ps = [], ws = [];
         for (let k = 0; k < 3; k++) { const w = R.weights[3 * j + k]; if (w > 1e-6) { ps.push(corner(R.parents[3 * j + k])); ws.push(w); } }
         const key = j + ":" + ps.join(",");
-        if (!newOf.has(key)) { newOf.set(key, n + from.length); from.push({ ps, ws }); vm.push(VC + j); }
+        if (!newOf.has(key)) { newOf.set(key, n + from.length); from.push({ ps, ws, jaw: false }); vm.push(VC + j); }
         return newOf.get(key);
       };
       for (const i of byParent.get(t)) { tris0.push([at(R.tris[3 * i]), at(R.tris[3 * i + 1]), at(R.tris[3 * i + 2])]); vis0.push(vis); par0.push(t); }
+    }
+    // the stitched ear: its new vertices take the texture place and skin weights of the nearest vertex of our old ear, and keep the
+    // normals of their own triangles (jaw: true)
+    if (R.ear) {
+      const viewerOf = new Map();
+      vmap.forEach((v, i) => { if (!viewerOf.has(v)) viewerOf.set(v, i); });
+      const at = new Map();
+      const vOf = (x) => {
+        if (x < VC) return viewerOf.get(x);
+        if (!at.has(x)) { at.set(x, n + from.length); const p = R.ear.parents[x - VC - R.parents.length / 3]; from.push({ ps: p.ps.map((v) => viewerOf.get(v)), ws: p.ws, jaw: true, ear: p }); vm.push(x); }
+        return at.get(x);
+      };
+      for (let i = 0; i < R.ear.parents.length; i++) vOf(VC + R.parents.length / 3 + i);
+      for (let i = 0; i < R.ear.tris.length; i += 3) { tris0.push([vOf(R.ear.tris[i]), vOf(R.ear.tris[i + 1]), vOf(R.ear.tris[i + 2])]); vis0.push(true); par0.push(-1); }
     }
     const n2 = n + from.length;
     // split in four at the edges' midpoints, as viewer 2's own mesh
@@ -193,6 +587,30 @@ window.HeadSliders = (function () {
     const total = n2 + edges.length / 2, uv = new Float32Array(2 * total), cu = common.uv;
     uv.set(cu.subarray(0, 2 * n));
     from.forEach(({ ps, ws }, i) => { for (let c = 0; c < 2; c++) uv[2 * (n + i) + c] = ps.reduce((s, p, k) => s + ws[k] * cu[2 * p + c], 0); });
+    // the stitched ear's texture places: a flat projection of its rest places onto the old ear's patch of the texture, fitted by least
+    // squares to the old ear's vertices (texture place against place on the skull), so the ear's texture is smooth and unbroken
+    if (R.ear) {
+      const coefOf = new Map(), viewerOf = new Map();
+      vmap.forEach((v, i) => { if (!viewerOf.has(v)) viewerOf.set(v, i); });
+      for (const fit of R.ear.uvFits) {
+        const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], rhs = [[0, 0, 0], [0, 0, 0]];
+        fit.ids.forEach((v, i) => {
+          const vi = viewerOf.get(v); if (vi === undefined) return;
+          const r = [1, fit.q[i][0], fit.q[i][1]];
+          for (let a = 0; a < 3; a++) { for (let b = 0; b < 3; b++) M[a][b] += r[a] * r[b]; for (let c = 0; c < 2; c++) rhs[c][a] += r[a] * cu[2 * vi + c]; }
+        });
+        const solve = (Mx, y) => { const A = Mx.map((row, i) => [...row, y[i]]); for (let i = 0; i < 3; i++) { let p = i; for (let k = i + 1; k < 3; k++) if (Math.abs(A[k][i]) > Math.abs(A[p][i])) p = k; [A[i], A[p]] = [A[p], A[i]]; for (let k = 0; k < 3; k++) if (k !== i) { const f = A[k][i] / A[i][i]; for (let j = i; j < 4; j++) A[k][j] -= f * A[i][j]; } } return A.map((row, i) => row[3] / row[i]); };
+        coefOf.set(fit, [solve(M, rhs[0]), solve(M, rhs[1])]);
+      }
+      from.forEach((f, i) => {
+        if (!f.ear || !f.ear.fit) return;
+        // the old ear's patch carries the old ear's painted shading, so the projection is shrunk to a twelfth and moved onto the plain
+        // cheek skin in front of the ear (the mean texture place of the band's vertices there)
+        const fit = f.ear.fit, co = coefOf.get(fit), dx = f.ear.q[0] - fit.centre[0], dy = f.ear.q[1] - fit.centre[1];
+        const at = fit.anchor.map((v) => viewerOf.get(v)).filter((v) => v !== undefined);
+        for (let c = 0; c < 2; c++) uv[2 * (n + i) + c] = at.reduce((a, v) => a + cu[2 * v + c], 0) / at.length + 0.08 * (co[c][1] * dx + co[c][2] * dy);
+      });
+    }
     for (let k = 0; k < edges.length / 2; k++) for (let c = 0; c < 2; c++) uv[2 * (n2 + k) + c] = (uv[2 * edges[2 * k] + c] + uv[2 * edges[2 * k + 1] + c]) / 2;
     const fixSkin = (idx, w) => {
       from.forEach(({ ps, ws }, i) => {
@@ -205,9 +623,12 @@ window.HeadSliders = (function () {
     // the normals of the new vertices and of the midpoints next to them: their corners' normals by their weights, so the fine skin
     // shades as smoothly as the head's own triangles did and no flat face of a split triangle shows
     const midNew = [];
-    for (let k = 0; k < edges.length / 2; k++) if (edges[2 * k] >= n || edges[2 * k + 1] >= n) midNew.push(k);
+    // the jaw's new vertices carry real geometry, so they and the midpoints next to them keep the normals of their own triangles
+    const isEye = (v) => v >= n && v < n + from.length && !from[v - n].jaw;
+    for (let k = 0; k < edges.length / 2; k++) if (isEye(edges[2 * k]) || isEye(edges[2 * k + 1])) midNew.push(k);
     const fixNormals = (N) => {
-      from.forEach(({ ps, ws }, i) => {
+      from.forEach(({ ps, ws, jaw }, i) => {
+        if (jaw) return;
         let x = 0, y = 0, z = 0;
         ps.forEach((p, k) => { x += ws[k] * N[3 * p]; y += ws[k] * N[3 * p + 1]; z += ws[k] * N[3 * p + 2]; });
         const l = Math.hypot(x, y, z) || 1, v = 3 * (n + i);
@@ -291,7 +712,8 @@ window.HeadSliders = (function () {
   }
   // the two eyeballs, spheres round the eyeball-centre vertices at each eye's own radius, as one mesh. Their texture coordinates are laid out as viewer 2's
   // eye textures expect: a point made from the unit point (x, y, z) reads (x / 4 + 0.25 + half, y / 2 + 0.5).
-  function eyeballMesh(edges, world, map, clay) {
+  function eyeballMesh(edges, world, map, clay, head) {
+    const old = OLD_BALLS && head && OLD_BALLS[head];
     const R = 20, per = (R + 1) * 2 * R;
     const P = new Float32Array(3 * 2 * per), UV = new Float32Array(2 * 2 * per), idx = [];
     ["L", "R"].forEach((key, e) => {
@@ -301,7 +723,13 @@ window.HeadSliders = (function () {
         const u = [Math.sin(a) * Math.cos(b), Math.sin(a) * Math.sin(b), Math.cos(a)];
         const i = e * per + j;
         for (let k = 0; k < 3; k++) P[3 * i + k] = c[k] + r * u[k];
-        UV[2 * i] = u[0] / 4 + 0.25 + 0.5 * e; UV[2 * i + 1] = u[1] / 2 + 0.5;
+        let t = u;
+        if (old && old[key]) {
+          // the point seen from the front at the old radius; points beyond the texture's outline take its rim
+          const o = old[key], x = u[0] * r / o[3], y = u[1] * r / o[3], q = Math.hypot(x, y);
+          t = q > 0.999 ? [0.999 * x / q, 0.999 * y / q] : [x, y];
+        }
+        UV[2 * i] = t[0] / 4 + 0.25 + 0.5 * e; UV[2 * i + 1] = t[1] / 2 + 0.5;
       }
       for (let ra = 0; ra < R; ra++) for (let b = 0; b < 2 * R; b++) {
         const i0 = e * per + ra * 2 * R + b, i1 = e * per + ra * 2 * R + ((b + 1) % (2 * R));
@@ -400,7 +828,7 @@ window.HeadSliders = (function () {
     const hidden = [...kit.maker.hidden_faces(0), ...kit.maker.hidden_faces(1)];
     const root = new THREE.Group();
     root.matrixAutoUpdate = false;
-    root.add(eyeballMesh(kit.edges, world, o.eyeMap, o.clay));
+    root.add(eyeballMesh(kit.edges, world, o.eyeMap, o.clay, o.head));
     for (const e of [0, 1]) root.add(pieceGroup(kit, e, o.clay ? null : o.map, o.closed));
     foldOnEyes(kit.kit, root, world);
     const balls = ["L", "R"].map((key) => ({ c: eyeCentreOf(kit.edges, world, key), r: eyeRadiusOf(kit.edges, world, key) }));
@@ -710,6 +1138,25 @@ window.HeadSliders = (function () {
     const sections = {};
     const notes = [];
     let tab = "look";
+    // The eye curve's handles and the right eye's differences from them (measure "<handle> right", set.rs RIGHT): with "Both eyes the
+    // same" on, a handle moves both eyes and the differences stay at 0; with it off, each handle shows twice, "Left ..." moving the
+    // handle and "Right ..." moving the right eye alone through its difference. A head whose differences are not all 0 loads with it off.
+    const rightOf = {}, sharedOf = {};
+    K.meta.forEach((s, k) => {
+      if (s.kind !== "curve" || !/ \(right eye\)$/.test(s.name)) return;
+      const j = K.meta.findIndex((t) => t.kind === "curve" && t.feature === s.feature && t.name === s.name.replace(/ \(right eye\)$/, ""));
+      if (j >= 0) { rightOf[j] = k; sharedOf[k] = j; }
+    });
+    let linked = true, cur = null, lastPreset;
+    const lower = (n) => n.charAt(0).toLowerCase() + n.slice(1);
+    const relabel = () => {
+      for (const [j, k] of Object.entries(rightOf)) {
+        if (rows[j]) rows[j].name.textContent = linked ? K.meta[j].name : `Left ${lower(K.meta[j].name)}`;
+        if (rows[k]) rows[k].row.hidden = linked;
+      }
+      for (const b of document.querySelectorAll("[data-eyes-linked]")) b.setAttribute("aria-pressed", linked ? "true" : "false");
+    };
+    const showRight = (k) => { const r = rows[k], j = sharedOf[k]; if (!r || !cur) return; const v = cur[j] + cur[k]; r.input.value = v; r.val.textContent = fmtVal(v, r.s, true); };
     for (const p of K.parts) {
       const sec = el("div", "sl-feature");
       sec.dataset.feature = p.key;
@@ -760,6 +1207,19 @@ window.HeadSliders = (function () {
         prop.dataset.note = `Sets the ${words}, the values proposed as the default for every head. The other eye sliders keep their values.`;
         prop.onclick = () => o.onProposed(PROPOSED_EYES);
         head.append(lidRow, prop);
+        if (Object.keys(rightOf).length) {
+          const link = el("button", "toggle sl-proposed");
+          link.type = "button";
+          link.dataset.eyesLinked = "";
+          link.append(el("span", "opt-label", "Both eyes the same"));
+          link.dataset.note = "When on, each eye opening slider moves both eyes. When off, each one shows twice, once for the left eye and once for the right eye, so the two eyes can differ. Turning it on gives the right eye the left eye's values.";
+          link.onclick = () => {
+            linked = !linked;
+            if (linked && cur) for (const k of Object.values(rightOf)) if (cur[k]) { cur[k] = 0; o.onInput(+k, 0); showRight(+k); }
+            relabel();
+          };
+          head.append(link);
+        }
       }
       const hint = el("p", "hint");
       head.append(hint);
@@ -767,7 +1227,7 @@ window.HeadSliders = (function () {
       head.addEventListener("pointerleave", () => { hint.textContent = ""; });
       sec.append(head);
       sec.append(foldBoxes[foldBoxes.length - 1].root);
-      const items = K.meta.map((s, k) => [s, k]).filter(([s]) => s.feature === p.key);
+      const items = K.meta.map((s, k) => [s, k]).filter(([s]) => s.feature === p.key && !s.fixed);
       const known = new Set(GROUPS.map((g) => g[0]));
       for (const [g, title] of [...GROUPS, [null, "Other"]]) {
         const list = items.filter(([s]) => (g ? s.group === g : !known.has(s.group)));
@@ -790,12 +1250,28 @@ window.HeadSliders = (function () {
           const ends = el("div", "sl-ends");
           const pre = el("span", "sl-preset");
           ends.append(el("span", null, fmtVal(lo, s)), pre, el("span", null, fmtVal(hi, s)));
-          input.addEventListener("input", () => { val.textContent = fmtVal(+input.value, s, true); o.onInput(k, +input.value); });
+          input.addEventListener("input", () => {
+            val.textContent = fmtVal(+input.value, s, true);
+            if (k in sharedOf && cur) {
+              const j = sharedOf[k], d = +input.value - cur[j];
+              cur[k] = d; o.onInput(k, d);
+              return;
+            }
+            if (k in rightOf && cur && !linked) {
+              const r = rightOf[k], keep = cur[k] + cur[r];
+              cur[k] = +input.value; cur[r] = keep - cur[k];
+              o.onInput(k, cur[k]); o.onInput(r, cur[r]);
+              return;
+            }
+            if (cur) cur[k] = +input.value;
+            o.onInput(k, +input.value);
+          });
           row.append(top);
-          if (s.hint) row.append(el("p", "sl-hint", s.hint));
+          if (k in sharedOf) { name.textContent = `Right ${lower(K.meta[sharedOf[k]].name)}`; input.min = K.meta[sharedOf[k]].low; input.max = K.meta[sharedOf[k]].high; input.step = (input.max - input.min) / 400; }
+          if (s.hint && !(k in sharedOf)) row.append(el("p", "sl-hint", s.hint));
           row.append(input, ends);
           grp.append(row);
-          rows[k] = { input, val, pre, s };
+          rows[k] = { input, val, pre, s, name, row };
         }
         sec.append(grp);
       }
@@ -822,17 +1298,23 @@ window.HeadSliders = (function () {
     let start = "look";
     try { start = localStorage.getItem("viewer2.panelTab") || "look"; } catch (e) { /* storage may be blocked */ }
     show(start);
+    relabel();
     return {
       show,
       get tab() { return tab; },
       // puts the values on the sliders, and the head's preset under each one
       sync(values, preset) {
+        cur = Float64Array.from(values);
+        const apart = Object.values(rightOf).some((k) => Math.abs(values[k]) > 1e-9);
+        if (preset !== lastPreset) { linked = !apart; lastPreset = preset; } else if (apart) linked = false;
         rows.forEach((r, k) => {
           if (!r) return;
           r.input.value = values[k];
           r.val.textContent = fmtVal(values[k], r.s, true);
-          r.pre.textContent = preset ? "Preset " + fmtVal(preset[k], r.s, true) : "No preset";
+          r.pre.textContent = preset ? "Preset " + fmtVal(k in sharedOf ? preset[k] + preset[sharedOf[k]] : preset[k], r.s, true) : "No preset";
+          if (k in sharedOf) showRight(k);
         });
+        relabel();
       },
       note(text) { for (const n of notes) n.textContent = text; },
     };
