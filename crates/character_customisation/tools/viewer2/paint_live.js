@@ -58,6 +58,7 @@ window.HeadPaint = (function () {
     return true;
   }
   async function load() {
+    if (topGazeP) await topGazeP;
     const L = await import("/wasm/load.js");
     const V = await import("/paint/gpu_version.js?t=" + Date.now());
     const [m, r, uv, tris, vmap, meshTris] = await Promise.all([
@@ -88,7 +89,15 @@ window.HeadPaint = (function () {
   }
 
   // --- painting ---
-  function fittedOf(name) { return list.map((c) => (recipes[name] && recipes[name][c.id] !== undefined ? recipes[name][c.id] : c.default)); }
+  // With ?top=<name>, the eyes are link 8's and the eyeballs sit at KOTOR's eye centres, so each head's gaze is set again
+  // (/nose/data/eyes/gaze_<name>.json, values by control id) to put the iris where KOTOR's is.
+  const TOP_SET = new URLSearchParams(location.search).get("top");
+  let topGaze = null;
+  const topGazeP = TOP_SET ? fetch(`/nose/data/eyes/gaze_${TOP_SET}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((j) => (topGaze = j && j.heads)).catch(() => null) : null;
+  function fittedOf(name) {
+    const own = Object.assign({}, recipes[name] || {}, (topGaze && topGaze[name]) || {});
+    return list.map((c) => (own[c.id] !== undefined ? own[c.id] : c.default));
+  }
   function request() { seq++; pump(); return seq; }
   async function positionsOf(h) {
     const w = ctx.world(h);
@@ -1519,6 +1528,8 @@ if (lmDebug > 2.5) gl_FragColor = vec4(normal * 0.5 + 0.5, 1.0);
     switchLayer(gi, on) { switches[gi] = on ? 1 : 0; syncSwitches(); request(); },
     view: (k, v) => { if (v !== undefined) setView(k, v); return view[k]; },
     debug: (v) => { U.lmDebug.value = v; ctx.requestRender(); },
+    // the irises' places on the eyeballs' texture, left half then right half: centre x and y, iris radius, pupil share
+    irises: () => [...U.irGeo0.value.toArray(), ...U.irGeo1.value.toArray()],
     skinLight: (on) => { skinLight(on); return skinOn; },
     // Puts the camera `d` metres from the point `at` (three numbers), in the direction `from`, looking at the point.
     aim(at, from, d) {
