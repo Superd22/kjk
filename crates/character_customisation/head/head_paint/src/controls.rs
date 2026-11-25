@@ -567,7 +567,7 @@ mod tests {
     #[test]
     fn every_number_of_the_recipe_has_one_control_with_a_unique_id() {
         let list = controls();
-        assert_eq!(list.len(), 5 + 2 + 3 + 6 + 5 * SET_COUNT + 10 + 18 + 26 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
+        assert_eq!(list.len(), 5 + 8 + 3 + 6 + 5 * SET_COUNT + 10 + 18 + 26 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
         let mut ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();

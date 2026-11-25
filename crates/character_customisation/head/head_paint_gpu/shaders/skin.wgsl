@@ -16,6 +16,8 @@ struct SkinParams {
     zones_a: vec4<f32>,
     zones_b: vec4<f32>,
     zones_c: vec4<f32>,
+    // The standard deviations of the lightness grain in L*, the red grain in a* and the yellow grain in b*, and the grain's size in mm.
+    grain: vec4<f32>,
     points: array<vec4<f32>, 18>,
     table: array<vec4<f32>, 117>,
 }
@@ -76,7 +78,26 @@ fn skin_base(pt: Point) -> vec3<f32> {
     let tb = fb - f32(j0);
     let low = mix(skin_table(i0, j0), skin_table(i0 + 1u, j0), tu);
     let high = mix(skin_table(i0, j0 + 1u), skin_table(i0 + 1u, j0 + 1u), tu);
-    return mix(low, high, tb);
+    return skin_grain(mix(low, high, tb), p);
+}
+
+// The skin grain: three independent band-limited noises, one each for L*, a* and b*, with specks of the grain size and of half and a
+// quarter of it. Gradient noise summed over three octaves at a gain of 0.5 has a standard deviation of about 0.18, which `SKIN_GRAIN_SD`
+// divides out, so each slider is the standard deviation it paints.
+const SKIN_GRAIN_SD: f32 = 0.18;
+const SKIN_GRAIN_SEEDS: array<vec2<u32>, 3> = array<vec2<u32>, 3>(vec2<u32>(0x6A09E667u, 0x3C6EF372u), vec2<u32>(0xA54FF53Au, 0x510E527Fu), vec2<u32>(0x9B05688Cu, 0x1F83D9ABu));
+
+fn skin_grain(c: vec3<f32>, p: vec3<f32>) -> vec3<f32> {
+    let g = skin_params.grain;
+    if (g.x == 0.0 && g.y == 0.0 && g.z == 0.0) {
+        return c;
+    }
+    let n = vec3<f32>(
+        fractal_noise(p, g.w, 3u, 0.5, SKIN_GRAIN_SEEDS[0]),
+        fractal_noise(p, g.w, 3u, 0.5, SKIN_GRAIN_SEEDS[1]),
+        fractal_noise(p, g.w, 3u, 0.5, SKIN_GRAIN_SEEDS[2]),
+    );
+    return decode3(lab_to_srgb(srgb_to_lab(encode3(c)) + g.xyz * n / SKIN_GRAIN_SD));
 }
 
 // The painted light from in front of the face, in L*: the head is taken as a cylinder about the face's up direction, whose radius is 0.78
