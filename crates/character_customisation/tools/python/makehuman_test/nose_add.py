@@ -88,6 +88,26 @@ def world(m):
     return (m @ AX / SC)[group]
 
 
+# MODE=parts (David, 2026-11-25: every pattern slider "touches everything in the nose"): one slider per part of the nose, each fitted only
+# inside its own part. A part is a box in the nose's head frame (mm, eye line at y = 0, x to the head's left, z forward) with soft edges
+# PART_FADE mm wide, mirrored to both sides. Its slider is the first pattern of the leftover inside the box, cut to the box.
+PART_FADE = float(os.environ.get("PART_FADE", "6"))
+PARTS = [  # name, hint, |x| range, y range, z range
+    ("Bridge top", "How high the top line of the bridge stands, from the root to above the tip.", (0, 7), (-28, 4), (-99, 99)),
+    ("Bridge sides", "How full the sides of the bridge are.", (5, 15), (-30, -2), (-99, 99)),
+    ("Tip shape", "The shape of the tip.", (0, 11), (-46, -28), (38, 99)),
+    ("Wing shape", "The shape of the wings round the nostrils.", (9, 24), (-53, -33), (-99, 99)),
+    ("Groove beside the wings", "How deep the groove between the wings and the cheeks is.", (18, 30), (-58, -30), (-99, 40)),
+    ("Cheek beside the bridge", "How deep the cheek beside the bridge sits.", (13, 28), (-30, 0), (-99, 35)),
+]
+
+
+def box(xr, yr, zr):
+    f = lambda v, lo, hi: np.clip((v - lo) / PART_FADE + 0.5, 0, 1) * np.clip((hi - v) / PART_FADE + 0.5, 0, 1)
+    b = f(np.abs(rm[:, 0]), *xr) * f(rm[:, 1], *yr) * f(rm[:, 2], *zr)
+    return b * b * (3 - 2 * b)
+
+
 mean = clean(L.mean(0))
 var = L - L.mean(0)
 U, sv, Vt = np.linalg.svd(var.reshape(len(L), -1), full_matrices=False)
@@ -96,8 +116,19 @@ sliders = [{"name": "Nose base", "kind": "after", "zone": "nose_add", "unit": ""
             **{k: v for k, v in zip(("vertices", "moves"), (lambda W: (np.nonzero(np.abs(W).max(1) > 1e-8)[0].tolist(), None))(world(mean)))}}]
 sliders[0]["moves"] = [round(float(x), 8) for x in world(mean)[sliders[0]["vertices"]].ravel()]
 values = {h: {} for h in M["heads"]}
-for k in range(NEW):
-    m = clean(Vt[k].reshape(n, 3))
+parts = PARTS if os.environ.get("MODE") == "parts" else [None] * NEW
+reach = []
+for k, part in enumerate(parts):
+    if part is None:
+        m = clean(Vt[k].reshape(n, 3))
+    else:
+        sup = box(*part[2:])
+        Up, sp, Vp = np.linalg.svd((var * sup[None, :, None]).reshape(len(L), -1), full_matrices=False)
+        m = clean(Vp[0].reshape(n, 3)) * sup[:, None]
+        U[:, k], sv[k] = Up[:, 0], sp[0]
+        Vt[k] = Vp[0]
+        mag = np.linalg.norm(m, axis=1)
+        reach.append((part[0], float(mag[sup < 0.5].sum() / mag.sum()), float(sp[0] ** 2 / (sp ** 2).sum())))
     peak = np.linalg.norm(m, axis=1).max()
     m = m / peak
     sc = U[:, k] * sv[k] * peak  # each head's value: its score in units of 1 mm at the peak
@@ -105,11 +136,14 @@ for k in range(NEW):
     v = np.nonzero(np.abs(Wm).max(1) > 1e-8)[0]
     lo, hi = float(sc.min()), float(sc.max())
     pad = 0.25 * (hi - lo)
-    sliders.append({"name": f"Nose pattern {k + 1}", "kind": "after", "zone": "nose_add", "unit": "mm", "low": round(lo - pad, 3), "high": round(hi + pad, 3),
-                    "hint": f"Pattern {k + 1} of what MakeHuman's nose leaves over, at 1 mm per unit at its largest point.", "group": "new",
+    name, hint = (part[0], part[1]) if part else (f"Nose pattern {k + 1}", f"Pattern {k + 1} of what MakeHuman's nose leaves over, at 1 mm per unit at its largest point.")
+    sliders.append({"name": name, "kind": "after", "zone": "nose_add", "unit": "mm", "low": round(lo - pad, 3), "high": round(hi + pad, 3),
+                    "hint": hint, "group": "new",
                     "vertices": v.tolist(), "moves": [round(float(x), 8) for x in Wm[v].ravel()]})
     for i, h in enumerate(M["heads"]):
-        values[h][f"nose_add:Nose pattern {k + 1}"] = float(sc[i])
+        values[h][f"nose_add:{name}"] = float(sc[i])
 json.dump({"vertex_count": VC, "sliders": sliders, "fields": []}, open(out_f, "w"))
 json.dump(values, open(out_f.replace(".json", "_values.json"), "w"))
-print(f"wrote {out_f}: the base and {NEW} sliders; shared part's peak {np.linalg.norm(mean, axis=1).max():.2f} mm")
+for r in reach:
+    print(f"{r[0]}: {r[1]:.0%} of its movement outside its own part, its pattern holds {r[2]:.0%} of what varies there")
+print(f"wrote {out_f}: the base and {len(parts)} sliders; shared part's peak {np.linalg.norm(mean, axis=1).max():.2f} mm")

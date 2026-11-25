@@ -266,11 +266,29 @@ The cause is how they were made. A principal mode over the heads spreads over th
 
 **The fix for the next conversation.** Make each new slider local to one part before it is fitted. Cut the nose into its parts (the bridge's top, the bridge's sides, the tip, the wings, the groove beside the wings and the cheek beside the bridge), with supports measured along the skin and faded by at least 2.5 times the largest movement. Then fit each slider's field only inside its own support, from the leftover there, as `nose_rebuild/design_local.py` fits the validated nose's handles. Check every slider's reach (how far it moves skin from its own part) before David plays, and check that no slider moves a part it is not named for.
 
+### Local nose sliders, one per part (2026-11-25)
+
+David allowed one more round. `nose_add.py` with `MODE=parts` cuts the nose into six parts: the top of the bridge, the sides of the bridge, the tip, the wings, the groove beside the wings and the cheek beside the bridge. Each part is a box in the nose's head frame with soft edges 6 mm wide, mirrored to both sides (the boxes are listed in `PARTS`). Each slider is the first pattern of the leftover inside its own box, cut to the box, then made symmetric, smoothed and kept off the nostrils and the eyes as before. The fixed base stays as it was. The boxes are straight-line regions, not supports measured along the skin, which is a simplification of decision 81.
+
+Locality: five of the six sliders put 3% to 7% of their movement outside their own part. Groove beside the wings puts 27% outside. The picture is `~/.claude/tools/likeness-fit-data/makehuman_test/nose_parts_sliders.png`. Bridge sides reaches a little onto the cheek beside the bridge, where Cheek beside the bridge also works.
+
+The ends, from the neutral head: no end turns a triangle. Four ends crease past 45 degrees: Bridge top at its low end (49), Groove beside the wings at its low end (63), and Cheek beside the bridge at its low end (64) and its high end (83). The left-to-right difference is 0.1 to 1.0 mm.
+
+Readings on all 57 heads, in place:
+
+| Set | Gap to the targets (mm) | Own KOTOR nose nearest | In the nearest 3 | Turned triangles (heads) | Root kinks over 0.38 | Trough over 0.15 | Place gap (mm) | Shading (deg) |
+|---|---|---|---|---|---|---|---|---|
+| MakeHuman's 21 | 1.83 | 23 | 41 | 2 (1) | 0 | 0 | 0.94 | 9.6 |
+| MakeHuman's 21, the base and 6 local sliders | 1.54 | 37 | 53 | 0 (0) | 0 | 8 | 0.82 | 8.2 |
+| Ours and MakeHuman's, 46 | 1.20 | 40 | 52 | 14 (4) | 0 | 3 | 0.78 | 8.1 |
+
+Open: the trough at the root on 8 heads, the four ends over 45 degrees, and the overlap of Bridge sides with the cheek. In the viewer: `http://127.0.0.1:8782/viewer2/index.html?head=n_dorakh&hair=none&starts=base&mh=nose&nadd=1&tab=nose_add&values=nose_mh_nose%2Badd.json` (the files `sliders_nose_add.json` and `nose_mh_nose+add.json` now hold this set; the earlier pattern set is not kept).
+
 ## Handoff
 
 This conversation is past the size where a fresh one should take over (decision of 2026-11-22). The next conversation works from this note.
 - **Where it stands.** Steps 1 to 8 are done for the nose and the mouth. Step 9's nose report went to David, with the question of where the nose's slider shapes come from. David answered with a direction rather than a choice: find where MakeHuman's nose falls short and make sliders for it, without asking him to name them. The first such set is above. David played with it and found every slider moving the whole nose. The fix is written under "David's play of the new nose sliders".
-- **Open on the nose.** Make the new sliders local, as written above. Then the new set's faults on stacked values (18 turned triangles on 6 heads, 4 root kinks and 6 troughs over their marks), and Cheek beside the bridge at its high end. David's three MakeHuman faults (Position back / forward at its maximum, Hump going down, Tip at -1). Whether to add a fifth or sixth pattern.
+- **Open on the nose.** The local set waits for David's play. Its open faults are listed under "Local nose sliders, one per part". The earlier pattern set's faults on stacked values (18 turned triangles on 6 heads, 4 root kinks and 6 troughs over their marks), and Cheek beside the bridge at its high end. David's three MakeHuman faults (Position back / forward at its maximum, Hump going down, Tip at -1). Whether to add a fifth or sixth pattern.
 - **Open on the mouth.** The mouth's report (step 9) has not gone to David. Three heads that the lip measure cannot read with both sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at first. David's mouth faults are the dip above the top lip at Depth -1 and at Position back -1. The seven ends that crease the left mouth corner are unexplained.
 - **Done means** David has chosen where each feature's slider shapes come from, and the answer is in the roadmap under "Now and next" and as a decision. That has not happened for either feature yet.
 - **How to run the chain.** The scratch scripts that drive it are in the scratchpad of this conversation (`mouth_run.sh`, `nadd_run.sh`, `nadd_ends.sh`, `blame.py`, `greedy.sh`). They are thin wrappers over the committed scripts in `makehuman_test/`, with the settings named in this note. The stack on port 8782 must be running: `python3 -m http.server 8782 --bind 127.0.0.1 -d ~/.claude/tools/likeness-fit/hq/parallel/mhtest/served`.
