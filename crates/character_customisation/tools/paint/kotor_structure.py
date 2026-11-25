@@ -10,7 +10,7 @@ def mask(px,py):
     nost=(np.abs(px-926)<140)&(py>1160)&(py<1255)
     return face&~temple&~eye&~brow&~mouth&~nost
 rows=collections.defaultdict(list)
-for r in csv.DictReader(open('form_colour.csv')):
+for r in csv.DictReader(open(sys.argv[2] if len(sys.argv)>2 else 'form_colour.csv')):
     rows[r['head']].append([float(r[k]) for k in ['vertex','px','py','x','y','z','L','a','b']])
 NV=4750
 off=np.full((len(rows),NV,3),np.nan); pos=np.zeros((NV,3)); cnt=np.zeros(NV)
