@@ -1786,7 +1786,8 @@ Upper lid fullness and Eye prominence still held today's values under the 14 sli
 
 `top_package.py` now leaves both sliders out of the eyes' set (`GONE`) and checks that the builds and fits have them at 0. It wrote
 `?top=top14r` (`hq/nose/data/eyes/*_top14r.json`, `brow/*_top14r.json`); `?top=top14` is unchanged. In viewer 2 the heads move a median 0
-mm between the two. On heads that had Eye prominence high, the skin round the lid moves up to 15 mm (Jedi Malek 329 vertices over 3 mm,
-pmha02 and Jolee up to 14 mm). The pictures (`link9/splitr/sheet_a.jpg` and `sheet_b.jpg`: KOTOR, the old set and the new one, from the
+mm between the two. On heads that had Eye prominence high, some vertices move up to 15 mm, but those are the 28 to 36 vertices inside
+the eyeball (0.92 of its radius), which the eyeball hides. Most of the skin that moves slides along the surface. Off the old surface, the
+moved skin of Jedi Malek and pmha02 sits a median 0.8 mm, and a tenth of it 3.3 to 4.9 mm. The pictures (`link9/splitr/sheet_a.jpg` and `sheet_b.jpg`: KOTOR, the old set and the new one, from the
 front, three quarters and in profile, on Jedi Malek, pmha02, pmhc04, Jolee, Bastila and pfha05) show small changes: pmha02 and pfha05 lose
 part of the dark line over the upper lid.
