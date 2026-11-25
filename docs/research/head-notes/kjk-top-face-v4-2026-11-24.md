@@ -1344,3 +1344,57 @@ David's main session.
    lids must follow the sliders; the preview showed them crumple the lower lid when left behind. Then David moves the sliders himself.
 5. Older open items: the lid's stand-off and lift handle (link 8), Jolee's crumpled skin next to the opening, wider ranges for some of
    the ten curve handles, and Eye depth against Eyeball size on pfha05 and comm_a_f.
+
+### Steps 1 to 3 on the split mesh, 2026-11-25 at night
+
+The brow's split adds 3,722 vertices, all inside the top of the face's zone (from 19 mm below the eyes' line to 81 mm above it). It
+shares no vertex and no triangle with the jaw's split in viewer 2 (`split_v4zi.json`, 241 vertices), so viewer 2 can carry both splits
+side by side. `targets.py`, `coverage.py` and `top_design.py` now take `JAW_SPLIT=<fits>`. Per-vertex flags reach the new vertices
+through `EXT1` in `jaw_design_frame.py`, which copies the first parent's value.
+
+**Where the fits turn triangles.** `top_v4/turned.py` places each turned patch. All 237 turned triangles lie in the skin round the eyes:
+62% within 2 mm of the opening and 87% within 4 mm. They are tiny, with a median area of 0.19 mm² against 2.2 mm² for a typical
+triangle. 65 of them are slivers, triangles under 0.05 mm² already on the start, which the new opening pinches at the eye corners.
+Turning a sliver cannot be seen, so the tools now count slivers apart. The larger patches sit along the crease above the upper lid
+(Jedi Malek, comm_w_f, Canderous, Kenobi), where the fit moves the skin 4 to 6 mm.
+
+**Targets.** Made symmetric, the movement spreads the turned patches to more heads (251 turned triangles on 29 heads, slivers left
+out). `targets.py` with `UNTANGLE=<rings>` smooths the target's movement over the turned triangles and that many rings round them, until
+none is turned. Smoothing the positions instead shrank the skin and turned new triangles beside the held lid ring. With 3 rings,
+12 turned triangles remain on 5 heads, none in a patch of more than 4. The largest move is 0.86 mm on Kenobi, and the median move is
+0.07 mm. The zone scores do not change. The targets are in `top_face_v4_inputs/link9/split/` (`<head>_target.obj`, `scores.json`).
+
+| Stage | Brows | Glabella | Forehead | Temples | Around the eyes | Lid's ledge |
+|---|---|---|---|---|---|---|
+| Today | 1.26 / 3.17 | 1.28 / 2.51 | 1.75 / 4.27 | 0.79 / 1.78 | 0.90 / 2.42 | 0.71 / 1.69 |
+| Fit, split, brow as skin | 0.33 / 0.71 | 0.28 / 0.59 | 0.54 / 2.87 | 0.28 / 0.60 | 0.38 / 0.98 | 0.43 / 0.92 |
+| Target, untangled | 0.36 / 0.81 | 0.30 / 0.65 | 0.61 / 3.01 | 0.34 / 0.77 | 0.43 / 1.06 | 0.46 / 0.97 |
+
+The brows' target lies 0.36 mm from KOTOR's skin, against 0.52 for link 7's last targets (top 20 mm of the nose free, unsplit).
+
+**Coverage.** The split targets carry more detail, so they need more modes. The whole feature needs 3 modes to reach 0.5 mm, 6 to reach
+0.4, 10 to reach 0.3 and 17 to reach 0.2 (before: 3, 5, 9 and 14). The forehead and the temples still need the most.
+
+**The 14 sliders on the split targets** (`split/design14s.npz`). Every handle stays within 4 mm of its place in the first design.
+
+| Zone | No slider | Sliders | Left out |
+|---|---|---|---|
+| Brows | 1.11 | 0.17 | 0.24 |
+| Glabella | 1.12 | 0.23 | 0.31 |
+| Forehead | 1.73 | 0.41 | 0.58 |
+| Temples | 1.32 | 0.46 | 0.56 |
+| Around the eyes | 0.77 | 0.18 | 0.24 |
+| Top of the nose | 1.44 | 0.47 | 0.62 |
+| Whole feature | 1.03 | 0.26 | 0.34 |
+
+- The slider builds turn small triangles that no target turns, on 13 heads. About 80% of their corners are the split's new vertices.
+  Smoothing each slider's field (`FIELD_SMOOTH`, 2 to 10 rounds) changes nothing, so the cause is not noise in the fields.
+- `top_design.py` now has the jaw's guard: it first weights the vertices of each turned triangle toward the target, then pulls the
+  values toward 0. 13 heads still need a pull of 10 to 50, and 7 heads keep 1 to 5 turned triangles at the strongest pull (Kenobi 35,
+  with hair in his skin). The pull costs those heads 0.05 to 0.12 mm and shrinks their values to about 65%.
+- The close-ups (`split/turned_sheet.jpg`: KOTOR, the fit, the target and the slider build, 24 mm across) show where they are. On Jedi
+  Malek and comm_w_f, the fit's turned triangles lie along the crease above the upper lid, and the target and the sliders smooth them
+  away. On Zez-Kai Ell, a spike of skin at the outer corner turns, in the fit, the target and the sliders alike. On pfhb02, the sliders
+  turn 5 triangles under the lower lid, where the target has none, and a faint crease shows there.
+- Open question for David: should the guard pull hard for 1 to 5 turned triangles near the opening, or should those heads keep their
+  free values and the few triangles be fixed in the sliders' shape?

@@ -28,6 +28,13 @@ def EXT(a):
     return np.concatenate([a, a[..., PARENTS, :].mean(-2)], axis=-2)
 
 
+def EXT1(a):
+    """A per-vertex array over the 4,553 (a flag, a zone label or a weight) with the new vertices after them, taken from their first parent."""
+    if PARENTS is None: return np.asarray(a)
+    a = np.asarray(a)
+    return np.concatenate([a, a[PARENTS[:, 0]]])
+
+
 def head_frame():
     """`Frame::head` of `measure.rs`: the base head's eyes, x across them, y up, z forward, 63 mm between the eyes."""
     e = np.fromfile(f"{D}/base_eyes.bin", "<f8").reshape(2, 3)

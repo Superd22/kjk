@@ -13,7 +13,7 @@ import sys, os, json
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "jaw_v4")]
 import numpy as np
 from common import obj
-from jaw_design_frame import HIDDEN, TRIS, LOCAL, N
+from jaw_design_frame import HIDDEN, TRIS, LOCAL, N, EXT, EXT1
 
 FITS, TARGETS = sys.argv[1:3]
 OUT = sys.argv[3] if len(sys.argv) > 3 else None
@@ -39,8 +39,8 @@ HAIR = {"mod_hp_pfha01", "mod_kenobi", "pfha06", "pmha06", "mod_kyle_katarn"}
 heads = sorted(f[:-len("_target.obj")] for f in os.listdir(TARGETS) if f.endswith("_target.obj"))
 H = len(heads)
 flags = json.load(open(f"{FITS}/flags.json"))
-label, weight = np.array(flags["label"]), np.array(flags["zone"])
-start = np.array([LOCAL(obj(f"{FITS}/{h}_start.obj")[0]) for h in heads])
+label, weight = EXT1(flags["label"]), EXT1(flags["zone"])
+start = np.array([EXT(LOCAL(obj(f"{FITS}/{h}_start.obj")[0])) for h in heads])
 target = np.array([LOCAL(obj(f"{TARGETS}/{h}_target.obj")[0]) for h in heads])
 T = target - start
 learn = np.array([h not in HAIR for h in heads])
@@ -64,9 +64,26 @@ K = len(cand)
 L = np.array([D[:, i, a] for i, a in cand]).T
 
 
+# FIELD_SMOOTH=<rounds> smooths each slider's movement over the visible skin by Taubin's method: on the split mesh the least squares
+# leave the new vertices noisy, and the builds turned small triangles there that no target turns
+if os.environ.get("FIELD_SMOOTH"):
+    from scipy.sparse import coo_matrix, diags
+    _e = np.r_[TRIS[:, [0, 1]], TRIS[:, [1, 2]], TRIS[:, [2, 0]]]; _e = np.r_[_e, _e[:, ::-1]]
+    _A = coo_matrix((np.ones(len(_e)), (_e[:, 0], _e[:, 1])), shape=(N, N)).tocsr(); _A.data[:] = 1
+    _W = diags(1 / np.maximum(_A.sum(1).A1, 1)) @ _A
+
+
 def movements(rows):
     coef, *_ = np.linalg.lstsq(L[rows], D[rows].reshape(rows.sum(), -1), rcond=None)
-    return coef.reshape(K, N, 3)
+    M = coef.reshape(K, N, 3)
+    if os.environ.get("FIELD_SMOOTH"):
+        for k in range(K):
+            m = M[k]
+            for _ in range(int(os.environ["FIELD_SMOOTH"])):
+                m = m + 0.5 * (_W @ m - m); m = m - 0.53 * (_W @ m - m)
+                m[HIDDEN] = M[k, HIDDEN]
+            M[k] = m
+    return M
 
 
 M = movements(learn)
@@ -107,25 +124,42 @@ for z, zm in zones.items():
 
 if OUT:
     # each head's values, with the smallest pull toward 0 that leaves no visible triangle turned over against its start that its own
-    # target does not turn
+    # target does not turn. Slivers, under 0.05 mm² on the start, do not count: the new opening pinches them at the eye corners, and
+    # turning one cannot be seen (`turned.py`).
     vis = ~HIDDEN[TRIS].any(1)
 
     def flipped(v, r):
         n0 = np.cross(r[TRIS[:, 1]] - r[TRIS[:, 0]], r[TRIS[:, 2]] - r[TRIS[:, 0]])
         n1 = np.cross(v[TRIS[:, 1]] - v[TRIS[:, 0]], v[TRIS[:, 2]] - v[TRIS[:, 0]])
-        return ((n0 * n1).sum(1) <= 0) & vis
+        return ((n0 * n1).sum(1) <= 0) & vis & (np.linalg.norm(n0, axis=1) / 2 >= 0.05)
 
+    # as the jaw's guard: first the vertices of each turned triangle are weighted toward the target, 200 more a round, and only then
+    # are the values pulled toward 0
+    Aall = M.reshape(K, -1).T
     values, pulls = [], []
     for h in range(H):
         m = evalv & skin(h)
-        A = M[:, m].reshape(K, -1).T
-        for pull in (0, 0.3, 1, 2, 3, 5, 10, 20, 50):
-            v = np.linalg.solve(A.T @ A + pull * np.eye(K), A.T @ D[h, m].ravel())
-            built = start[h] + base + np.tensordot(v, M, 1)
-            if int((flipped(built, start[h]) & ~flipped(target[h], start[h])).sum()) == 0: break
+        A, E = M[:, m].reshape(K, -1).T, D[h, m].ravel()
+        done = False
+        for pull in (0, 0.3, 1, 3, 10, 30, 50):
+            wts = {}
+            for attempt in range(8):
+                rows, tgt = [A], [E]
+                for i, w in wts.items():
+                    rows.append(np.sqrt(w) * Aall[3 * i:3 * i + 3]); tgt.append(np.sqrt(w) * D[h, i])
+                Aw, Ew = np.vstack(rows), np.concatenate(tgt)
+                v = np.linalg.solve(Aw.T @ Aw + (pull + 1e-9) * np.eye(K), Aw.T @ Ew)
+                built = start[h] + base + np.tensordot(v, M, 1)
+                bad = np.flatnonzero(flipped(built, start[h]) & ~flipped(target[h], start[h]))
+                if len(bad) == 0: done = True; break
+                for t in bad:
+                    for i in TRIS[t]: wts[i] = wts.get(i, 0) + 200
+            if done: break
         values.append(v); pulls.append(pull)
     values = np.array(values)
     print("heads that needed a pull:", {heads[h]: p for h, p in enumerate(pulls) if p})
+    left = {heads[h]: int((flipped(start[h] + base + np.tensordot(values[h], M, 1), start[h]) & ~flipped(target[h], start[h])).sum()) for h in range(H)}
+    print("turned triangles left at that pull:", {h: n for h, n in left.items() if n} or "none")
     print("slider values over the heads (5th and 95th percentiles):")
     for k, (name, *_r) in enumerate(HANDLES):
         print(f"  {name:22s} {np.percentile(values[:, k], 5):6.2f} {np.percentile(values[:, k], 95):6.2f}")

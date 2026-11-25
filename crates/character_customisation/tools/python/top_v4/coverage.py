@@ -9,15 +9,15 @@ head's mean distance from its target, in mm."""
 import sys, os, json
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "jaw_v4")]
 from common import obj
-from jaw_design_frame import HIDDEN, TRIS, LOCAL
+from jaw_design_frame import HIDDEN, TRIS, LOCAL, EXT, EXT1
 from scipy.spatial import cKDTree
 import numpy as np
 
 FITS, TARGETS, OUT = sys.argv[1:4]
 heads = sorted(f[:-len("_target.obj")] for f in os.listdir(TARGETS) if f.endswith("_target.obj"))
 flags = json.load(open(f"{FITS}/flags.json"))
-label, weight = np.array(flags["label"]), np.array(flags["zone"])
-start = np.array([LOCAL(obj(f"{FITS}/{h}_start.obj")[0]) for h in heads])
+label, weight = EXT1(flags["label"]), EXT1(flags["zone"])
+start = np.array([EXT(LOCAL(obj(f"{FITS}/{h}_start.obj")[0])) for h in heads])
 target = np.array([LOCAL(obj(f"{TARGETS}/{h}_target.obj")[0]) for h in heads])
 T = target - start
 ref = start.mean(0)

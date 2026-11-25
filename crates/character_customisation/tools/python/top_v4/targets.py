@@ -1,6 +1,6 @@
 """Link 7 of the top of the face: the targets, and how far each stage lies from KOTOR's skin, zone by zone.
 `targets.py <scratch> <fits> <today> <out>` reads each head's fit (`<fits>/<head>_split0_l10.obj`, from `top_ceiling` at the bend penalty
-of 10), the build it started from (`<head>_start.obj`) and viewer 2's build of today's head (`<today>/<head>.bin`, from `v2build.mjs`).
+of 10, or `_split1_l10.obj` with `JAW_SPLIT=<fits>`), the build it started from (`<head>_start.obj`) and viewer 2's build of today's head (`<today>/<head>.bin`, from `v2build.mjs`).
 
 The target is the build with the new opening plus the fit's movement made mirror-symmetric, as the jaw's design does: each vertex takes
 the mean of its own movement and its mirror point's, flipped across the face. The opening itself stays each eye's own, since the eye curve
@@ -16,17 +16,18 @@ import sys, os, json
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "jaw_v4")]
 from common import *
 from gap import sample
-from jaw_design_frame import FIRST, HIDDEN, TRIS, LOCAL, WORLD
+from jaw_design_frame import FIRST, HIDDEN, TRIS, LOCAL, WORLD, EXT, EXT1, PARENTS
 from scipy.spatial import cKDTree
 
 S, FITS, TODAY, OUT = sys.argv[1:5]
 os.makedirs(OUT, exist_ok=True)
-heads = sorted(f[:-len("_split0_l10.obj")] for f in os.listdir(FITS) if f.endswith("_split0_l10.obj"))
+FIT = f"_split{0 if PARENTS is None else 1}_l10.obj"
+heads = sorted(f[:-len(FIT)] for f in os.listdir(FITS) if f.endswith(FIT))
 flags = json.load(open(f"{FITS}/flags.json"))
-label, weight = np.array(flags["label"]), np.array(flags["zone"])
-start = np.array([LOCAL(obj(f"{FITS}/{h}_start.obj")[0]) for h in heads])
-fit = np.array([LOCAL(obj(f"{FITS}/{h}_split0_l10.obj")[0]) for h in heads])
-today = np.array([LOCAL(np.fromfile(f"{TODAY}/{h}.bin", "<f4").reshape(-1, 3).astype(float)[FIRST]) for h in heads])
+label, weight = EXT1(flags["label"]), EXT1(flags["zone"])
+start = np.array([EXT(LOCAL(obj(f"{FITS}/{h}_start.obj")[0])) for h in heads])
+fit = np.array([LOCAL(obj(f"{FITS}/{h}{FIT}")[0]) for h in heads])
+today = np.array([EXT(LOCAL(np.fromfile(f"{TODAY}/{h}.bin", "<f4").reshape(-1, 3).astype(float)[FIRST])) for h in heads])
 ref = start.mean(0)
 x, y = ref[:, 0], ref[:, 1]
 free = (weight >= 0.9) & ~HIDDEN
@@ -82,7 +83,36 @@ if os.environ.get("NOSE_SMOOTH"):
             _s = _p + 0.5 * (_W @ _p - _p); _s = _s - 0.53 * (_W @ _s - _s)
             _p = _w * _s + (1 - _w) * _p
         target[_h] = _p
-tris =obj(f"{FITS}/{heads[0]}_start.obj")[1]
+# UNTANGLE=<rings> smooths each target's movement where its visible skin turns triangles over against the start: the vertices of the
+# turned triangles and <rings> rings of neighbours round them, a step at a time until none is turned. The split fits turn small patches
+# round the eye openings, and the mirror spreads each one to the other side. Smoothing the positions instead shrank the skin and turned
+# new triangles next to the held lid ring, which does not move. Slivers, the triangles under 0.05 mm² on the start (a typical one is
+# 2.2 mm²), are left as they are: they sit at the eye corners, where the new opening pinches the skin, and turning one cannot be seen.
+if os.environ.get("UNTANGLE"):
+    from scipy.sparse import coo_matrix, diags
+    _e = np.r_[TRIS[:, [0, 1]], TRIS[:, [1, 2]], TRIS[:, [2, 0]]]; _e = np.r_[_e, _e[:, ::-1]]
+    _A = coo_matrix((np.ones(len(_e)), (_e[:, 0], _e[:, 1])), shape=(len(ref), len(ref))).tocsr(); _A.data[:] = 1
+    _W = diags(1 / np.maximum(_A.sum(1).A1, 1)) @ _A
+    _still = HIDDEN | EXT1(flags["held"]).astype(bool)
+    _n = lambda p: np.cross(p[TRIS[:, 1]] - p[TRIS[:, 0]], p[TRIS[:, 2]] - p[TRIS[:, 0]])
+    _left, _moved = {}, []
+    for _h in range(len(heads)):
+        _p, _n0 = target[_h].copy(), _n(start[_h])
+        _vis = ~HIDDEN[TRIS].any(1) & (np.linalg.norm(_n0, axis=1) / 2 >= 0.05)
+        for _ in range(300):
+            _bad = ((_n0 * _n(_p)).sum(1) < 0) & _vis
+            if not _bad.any(): break
+            _r = np.zeros(len(ref)); _r[TRIS[_bad].ravel()] = 1
+            for _k in range(int(os.environ["UNTANGLE"])): _r = np.maximum(_r, (_A @ _r > 0).astype(float))
+            _r = (_r > 0) & ~_still
+            _d = _p - start[_h]
+            _p[_r] += 0.5 * (_W @ _d - _d)[_r]
+        if _bad.any(): _left[heads[_h]] = int(_bad.sum())
+        _moved.append(np.linalg.norm(_p - target[_h], axis=1).max())
+        target[_h] = _p
+    print("untangled: largest move per head, median %.2f mm, worst %.2f (%s); heads still turned: %s"
+          % (np.median(_moved), max(_moved), heads[int(np.argmax(_moved))], _left or "none"))
+tris = obj(f"{FITS}/{heads[0]}{FIT}")[1]
 for k, h in enumerate(heads):
     with open(f"{OUT}/{h}_target.obj", "w") as fo:
         fo.write("".join(f"v {a:.7f} {b:.7f} {c:.7f}\n" for a, b, c in WORLD(target[k])))
