@@ -871,6 +871,34 @@ gone. The outer corner's depth is still unsteady on our heads (its 90th percenti
 are `link8/eyes_front_v3.jpg` and `link8/eyes_side_v3.jpg` (KOTOR, today, the cleaned outline, the ten handles; `draw8fc.py`,
 `draw8sc.py`).
 
+### n_admoffh left out, the corners' depth made steady, and the curve corrected, 2026-11-25
+
+- David: n_admoffh's dip in the middle of its lower lid is not to be made. `eye_target.NOT_A_TARGET` holds it: no curve is built or
+  fitted for it, and the summaries leave it out (112 eyes).
+- The outer corner's depth was off by 6 mm on a tenth of our eyes: at the tip the skin runs steeply back, so a tenth of a millimetre
+  across changes the depth a lot. Four readings were compared (`link8/cornerread.py`). The mean depth of the rim over the last 4 mm
+  toward the corner is the steadiest reading of the skin: on KOTOR's outer corners noise 0.43 mm against a spread of 2.06, our own noise
+  0.46 mm, and our 90th percentile gap 1.6 mm instead of 6.4. The eyeball's surface at the tip is steadier still (noise 0.07) but only
+  repeats the corner's place seen from the front, so it is not used. `eye_read.py` now reads both corners this way.
+- Seen from the front our opening came out 1 mm narrower than its curve, because the lid's edge stands a little above the eyeball and
+  hides it near the corners, where the eyeball is seen almost edge on. `top_v4/eye_correct.py` moves each curve point by how far our
+  opening fell short of KOTOR's at that point, and puts it back on the eyeball. Two rounds (`link8/c57c1`, `link8/c57c2`).
+
+Medians over 112 eyes against KOTOR's cleaned outline (`link8/summary.py`):
+
+| Build | Front distance (90th) | Width | Height | Inner corner further out | Inner corner depth | Outer corner depth (90th of size) |
+|---|---|---|---|---|---|---|
+| Today | 0.61 (1.12) | -1.59 | -0.11 | +1.29 | -0.74 | +0.63 (4.21) |
+| Cleaned outline, new eyeball | 0.33 (0.64) | -1.05 | +0.45 | +0.69 | -0.08 | +0.52 (1.62) |
+| Ten handles fitted to it | 0.36 (0.78) | -1.00 | +0.44 | +0.69 | -0.19 | +0.56 (1.74) |
+| Curve corrected once | 0.14 (0.24) | -0.69 | +0.16 | +0.38 | -0.32 | +0.74 (1.95) |
+| Curve corrected twice | 0.11 (0.15) | -0.50 | +0.10 | +0.21 | -0.44 | +0.79 (2.31) |
+
+Corrected twice, our opening seen from the front lies 0.11 mm from KOTOR's cleaned outline. The corners still stop 0.25 mm short of
+KOTOR's tips each, and pushing the curve out round the eyeball cost 0.3 to 0.4 mm of the corners' depth. The pictures are
+`link8/eyes_front_v4.jpg` and `link8/eyes_side_v4.jpg` (KOTOR, today, the cleaned outline, corrected twice; the red line is KOTOR's raw
+outline).
+
 ## Where the chain stands
 
 2026-11-25, midday: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for the targets

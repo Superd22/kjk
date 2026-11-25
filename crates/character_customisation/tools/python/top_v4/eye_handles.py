@@ -80,6 +80,7 @@ if __name__ == "__main__":
     os.makedirs(O, exist_ok=True)
     report = {}
     for h in heads:
+        # `eye_target.py` writes no curve for the heads of its NOT_A_TARGET
         if not os.path.exists(f"{T}/{h}.json") or not os.path.exists(f"{B}/{h}_balls.json"): continue
         t, balls, vals = json.load(open(f"{T}/{h}.json")), json.load(open(f"{B}/{h}_balls.json")), json.load(open(f"{V}/{h}.json"))
         targets = []

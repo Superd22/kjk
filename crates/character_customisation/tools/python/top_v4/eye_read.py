@@ -7,13 +7,15 @@ Each opening is read as `lm.rim` reads KOTOR's: the place seen from the front wh
   opening's place on the face counts;
 - `gap_max`, the largest of those distances;
 - `width`, `height` and `inner`, our opening's width and height and its inner corner's distance from the head's middle, minus KOTOR's;
-- `inner_depth` and `outer_depth`, each corner's depth behind its own eyeball's centre, ours minus KOTOR's.
+- `inner_depth` and `outer_depth`, each corner's depth behind its own eyeball's centre, ours minus KOTOR's, over the last 4 mm toward it.
 With EYE_CLEAN set, KOTOR's rim is the cleaned one of `eye_target.py`."""
 import sys, os, json
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "jaw_v4")]
 from common import *
 from lm import rim, opening
-from eye_target import our_balls, kotor_arches
+from eye_target import our_balls, kotor_arches, NOT_A_TARGET
+
+CORNER_SPAN = 4.0
 
 
 def sphere(c, r, n=48):
@@ -79,11 +81,17 @@ if __name__ == "__main__":
                 oo = opening(c, ours, xm, s)
                 a, b = measures(oo, xm, s), measures(ko, xm, s)
                 kc = np.array(j[f"eye_centre_{side}"])
-                # each corner's depth behind its own eyeball's centre, ours minus KOTOR's (positive when ours is further forward): the
-                # steadiest of the corner depth readings tried on KOTOR's heads (noise 0.54 mm against a spread of 3.56 mm)
+                # each corner's depth behind its own eyeball's centre, ours minus KOTOR's (positive when ours is further forward), as the
+                # mean depth of the rim over the last 4 mm toward the corner: at the tip itself the skin runs steeply back, and a single
+                # point's depth was off by 6 mm on a tenth of our eyes (on KOTOR's outer corners, noise 0.43 mm against a spread of 2.06)
+                def depth(R, inner):
+                    a = (R[:, 0] - xm) * s
+                    m = a < a.min() + CORNER_SPAN if inner else a > a.max() - CORNER_SPAN
+                    return R[m, 2].mean()
+                kr = np.array(j[f"rim_{side}"])
                 r[side] = {"gap": float(d.mean()), "gap_max": float(d.max()), "width": a[0] - b[0], "height": a[1] - b[1], "inner": a[2] - b[2],
-                           "inner_depth": float((oo["inner_corner"][2] - c[2]) - (ko["inner_corner"][2] - kc[2])),
-                           "outer_depth": float((oo["outer_corner"][2] - c[2]) - (ko["outer_corner"][2] - kc[2])),
+                           "inner_depth": float((depth(ours, True) - c[2]) - (depth(kr, True) - kc[2])),
+                           "outer_depth": float((depth(ours, False) - c[2]) - (depth(kr, False) - kc[2])),
                            "no_depth": int(bad.sum()), "rim": ours.tolist()}
             out[h][kind] = r
         print(h, {k: {s: round(x["gap"], 2) for s, x in v.items()} for k, v in out[h].items()}, flush=True)

@@ -10,6 +10,8 @@ import sys, os, json
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "jaw_v4")]
 from common import *
 
+# Heads whose opening is not a target: their curve is neither built nor fitted, and the readings leave them out of the summaries.
+NOT_A_TARGET = {"n_admoffh": "David, 2026-11-25: the dip in the middle of its lower lid is not to be made"}
 REACH = 0.97
 N = 161
 # With EYE_CLEAN=<mm>, KOTOR's outline is smoothed before use: features shorter than about three times that length go, such as the single
@@ -99,7 +101,7 @@ if __name__ == "__main__":
     reach = {}
     for h in heads:
         j = J[h]
-        if not os.path.exists(f"{B}/{h}_balls.json"): continue
+        if h in NOT_A_TARGET or not os.path.exists(f"{B}/{h}_balls.json"): continue
         back = unframe(h, f"{S}/k0")
         xm = j["mirror_x"]
         out, rr = {}, {}
