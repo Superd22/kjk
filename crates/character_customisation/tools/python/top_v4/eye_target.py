@@ -42,7 +42,13 @@ def arches(rim, inner, outer):
 
 
 def onto(P, c, r):
-    """The points P (head frame, mm) moved along z onto the front of the sphere (c, r), and how many lay beyond its outline."""
+    """The points P (head frame, mm) moved onto the sphere (c, r), and how many lay beyond its outline seen from the front. With
+    EYE_PROJECT=radial, each point moves toward or away from the sphere's centre, which keeps its direction and so its depth round the
+    eyeball. Otherwise it moves along z onto the sphere's front, which keeps the outline seen from the front but loses the depth: KOTOR's
+    outer corner sits about 12 mm behind the top of its opening, round the side of its eyeball."""
+    if os.environ.get("EYE_PROJECT") == "radial":
+        d = P - c
+        return c + r * d / np.linalg.norm(d, axis=1, keepdims=True), 0
     d = P[:, :2] - c[:2]
     k = np.linalg.norm(d, axis=1)
     far = k > REACH * r

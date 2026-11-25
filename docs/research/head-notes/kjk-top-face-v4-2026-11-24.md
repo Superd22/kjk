@@ -811,6 +811,34 @@ inner corner sits than KOTOR's.
 - The handles are millimetres on our eyeball, so a new eyeball size changes their meaning and their ranges.
 - The blink depends on the eyeball's size. The opening must not make it worse.
 
+### The corners seen from the side, 2026-11-25
+
+David asked whether the corners reach far enough back. They did not. KOTOR's outer corner sits a median 11.9 mm behind the top of its
+opening, and its inner corner 3.7 mm. Moving KOTOR's outline straight back onto our eyeball's front matched it seen from the front, but
+brought the outer corner 3.2 mm too far forward on our eyeball and 4.6 mm on KOTOR's. Today's handles reach further back (0.5 mm), because
+today's curve runs round the side of the eyeball.
+
+KOTOR's whole opening lies inside its own fitted eyeball sphere, at 0.93 to 0.95 of its radius (the corners and the top alike). KOTOR's
+eyeball is a cap of flat triangles, and the sphere fitted to its vertices is about 6% too large. So the eyeball was also tried at KOTOR's
+centre with the radius of KOTOR's opening (the mean distance from the centre to its rim, 1.04 times ours at the median, 0.78 to 1.64),
+and `eye_target.py` gained `EYE_PROJECT=radial`, which moves each point of the outline toward the eyeball's centre and keeps its
+direction. Medians over the 114 eyes, ours minus KOTOR's, in mm (`link8/depthcmp.py`; depth positive when ours is further forward):
+
+| Build | Front distance | Width | Inner corner further out | Inner corner depth | Outer corner depth | Top depth |
+|---|---|---|---|---|---|---|
+| Today | 0.62 | -1.58 | +1.29 | -0.16 | -0.53 | +0.12 |
+| Outline moved straight back, our eyeball | 0.20 | -0.60 | +0.17 | -1.28 | +3.21 | +0.32 |
+| Outline moved to the centre, our eyeball | 0.45 | -1.32 | +1.13 | -0.30 | +0.07 | +0.11 |
+| Outline moved straight back, KOTOR's fitted eyeball | 0.18 | -0.28 | +0.16 | +1.58 | +4.56 | +1.24 |
+| Outline moved to the centre, KOTOR's fitted eyeball | 0.75 | +1.21 | -0.33 | +0.94 | +0.16 | +0.80 |
+| Today's handles, eyeball through KOTOR's opening | 1.15 | -1.13 | +0.66 | 0.00 | +0.86 | -0.11 |
+| Outline moved to the centre, eyeball through KOTOR's opening | 0.34 | -0.93 | +0.66 | +0.08 | -0.01 | -0.46 |
+
+The last build is the first to reach both: the corners land at KOTOR's depth, and the front is 0.34 mm from KOTOR's. It is still 0.9 mm
+too narrow seen from the front, because our skin wraps over the eyeball near the corners where KOTOR's opening goes on. The pictures are
+`link8/eyes_front_v2.jpg` and `link8/eyes_side_v2.jpg` (KOTOR, today, the outline moved straight back, and the last build), drawn by
+`draw8f.py` and `draw8s.py`, with KOTOR's rim as red dots and its corners as blue rings in the side views.
+
 ## Where the chain stands
 
 2026-11-25, midday: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for the targets
