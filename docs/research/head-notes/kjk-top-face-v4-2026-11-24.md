@@ -1398,3 +1398,10 @@ The brows' target lies 0.36 mm from KOTOR's skin, against 0.52 for link 7's last
   turn 5 triangles under the lower lid, where the target has none, and a faint crease shows there.
 - Open question for David: should the guard pull hard for 1 to 5 turned triangles near the opening, or should those heads keep their
   free values and the few triangles be fixed in the sliders' shape?
+
+**David's answer, 2026-11-25 at night.** He could not see the turned triangles on the sheet. Close-ups 8 mm across
+(`split/free8.jpg`: the target, the pulled build and the build with free values) show none of them either: they are under a millimetre
+across, on the lid's edge, where the skin barely faces the camera. David agreed to drop the pull. `top_design.py` now solves every head's
+values freely and only counts the turned triangles; `TURN_GUARD=1` brings the jaw's guard back. `split/design14s.npz` is the design with
+free values. Faults are judged on pictures in viewer 2 (step 4). Zez-Kai Ell's outer corner goes on that list: with free values the edge
+of the upper lid there sits a little differently from the target.

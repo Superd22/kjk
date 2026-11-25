@@ -48,7 +48,7 @@ for h in heads:
     R = jd.rot(-35 * side, 10)
     r = Image.new("RGB", (W * len(cols), W + 24), "white"); d = ImageDraw.Draw(r)
     for ci, (lab, v, t, b) in enumerate(meshes):
-        img, at = jd.render(v, t, R, centre, size=W, scale=W / 24)
+        img, at = jd.render(v, t, R, centre, size=W, scale=W / float(os.environ.get("ACROSS", 24)))
         dd = ImageDraw.Draw(img)
         p = LOCAL(obj(cols[ci][1].format(h=h))[0]) if cols[ci][1] else None
         for k in b:

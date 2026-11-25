@@ -133,17 +133,19 @@ if OUT:
         n1 = np.cross(v[TRIS[:, 1]] - v[TRIS[:, 0]], v[TRIS[:, 2]] - v[TRIS[:, 0]])
         return ((n0 * n1).sum(1) <= 0) & vis & (np.linalg.norm(n0, axis=1) / 2 >= 0.05)
 
-    # as the jaw's guard: first the vertices of each turned triangle are weighted toward the target, 200 more a round, and only then
-    # are the values pulled toward 0
+    # with TURN_GUARD=1, the jaw's guard: first the vertices of each turned triangle are weighted toward the target, 200 more a round,
+    # and only then are the values pulled toward 0. It is off by default: on the split mesh the triangles it reacts to are under a
+    # millimetre across on the lid's edge and cannot be seen even 8 mm across, while the pull cost those heads 0.05 to 0.12 mm (David,
+    # 2026-11-25). The turned triangles are still counted.
     Aall = M.reshape(K, -1).T
     values, pulls = [], []
     for h in range(H):
         m = evalv & skin(h)
         A, E = M[:, m].reshape(K, -1).T, D[h, m].ravel()
         done = False
-        for pull in (0, 0.3, 1, 3, 10, 30, 50):
+        for pull in (0, 0.3, 1, 3, 10, 30, 50) if os.environ.get("TURN_GUARD") else (0,):
             wts = {}
-            for attempt in range(8):
+            for attempt in range(8 if os.environ.get("TURN_GUARD") else 1):
                 rows, tgt = [A], [E]
                 for i, w in wts.items():
                     rows.append(np.sqrt(w) * Aall[3 * i:3 * i + 3]); tgt.append(np.sqrt(w) * D[h, i])
@@ -159,7 +161,7 @@ if OUT:
     values = np.array(values)
     print("heads that needed a pull:", {heads[h]: p for h, p in enumerate(pulls) if p})
     left = {heads[h]: int((flipped(start[h] + base + np.tensordot(values[h], M, 1), start[h]) & ~flipped(target[h], start[h])).sum()) for h in range(H)}
-    print("turned triangles left at that pull:", {h: n for h, n in left.items() if n} or "none")
+    print("turned triangles left:", {h: n for h, n in left.items() if n} or "none")
     print("slider values over the heads (5th and 95th percentiles):")
     for k, (name, *_r) in enumerate(HANDLES):
         print(f"  {name:22s} {np.percentile(values[:, k], 5):6.2f} {np.percentile(values[:, k], 95):6.2f}")
