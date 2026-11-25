@@ -1095,6 +1095,98 @@ David approved the targets with the top 20 mm of the nose free on 2026-11-25, Jo
 `CEILING_NOSE_FREE=20`, so `CEILING_BAND=14,10 CEILING_RING=0.5 CEILING_PULL_FROM=4`, from `link8/start6bin`). He will judge them for
 real in viewer 2.
 
+## Link 9, the sliders (first session, 2026-11-25)
+
+### The base
+
+The builds with the new opening (`link8/start6bin`, the fits' `_start.obj`) have every brow slider at rest, with the eye position
+sliders (Eye depth, Eye height, Eye spacing, Eyeball size) and the ten curve handles solved. They are the base the new sliders move. A
+head's movement is its target minus that base.
+
+### The coverage count (`top_v4/coverage.py`)
+
+A plain PCA of the 56 movements, zone by zone, with the shared shift as a fixed base: the median over the heads of each head's mean
+distance from its target, in mm. It is the best any set of that many sliders can do on the zone. `TODAY=<builds>` adds today's head.
+
+| Zone | Vertices | 0 modes | 1 | 2 | 3 | 4 | 6 | 8 | 10 | 12 | Today's head |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Brows | 100 | 1.08 | 0.39 | 0.28 | 0.22 | 0.18 | 0.13 | 0.09 | 0.06 | 0.05 | 3.07 |
+| Glabella | 28 | 1.25 | 0.47 | 0.34 | 0.24 | 0.18 | 0.09 | 0.06 | 0.04 | 0.03 | 2.82 |
+| Forehead | 87 | 2.12 | 0.91 | 0.88 | 0.72 | 0.60 | 0.44 | 0.31 | 0.24 | 0.18 | 2.43 |
+| Temples | 107 | 1.42 | 0.93 | 0.75 | 0.61 | 0.49 | 0.37 | 0.29 | 0.22 | 0.18 | 2.13 |
+| Around the eyes | 483 | 0.78 | 0.33 | 0.28 | 0.24 | 0.19 | 0.15 | 0.10 | 0.07 | 0.06 | 2.72 |
+| Lid's ledge | 86 | 0.70 | 0.29 | 0.21 | 0.17 | 0.12 | 0.06 | 0.04 | 0.03 | 0.02 | 2.09 |
+| Top of the nose | 80 | 1.30 | 0.60 | 0.48 | 0.37 | 0.32 | 0.24 | 0.17 | 0.13 | 0.09 | 1.50 |
+| Whole feature | 971 | 1.06 | 0.66 | 0.52 | 0.47 | 0.43 | 0.37 | 0.30 | 0.27 | 0.22 | 2.54 |
+
+- The whole feature needs 3 modes to reach 0.5 mm, 5 to reach 0.4, 9 to reach 0.3 and 14 to reach 0.2. Today's head lies 2.54 mm from
+  the targets, counted vertex by vertex, which also counts the skin sliding along the surface.
+- The forehead and the temples need the most sliders. The brows, the glabella and the skin round the eyes need few.
+- The shared shift moves every zone 0.4 to 0.9 mm forward and 0.2 to 0.6 mm outward: all of KOTOR's brows sit further forward than ours.
+  It becomes part of the base.
+- Mode 1 (37% of the spread) moves the forehead back or forward, by 1.9 mm at one standard deviation, and nothing else. Mode 2 (23%)
+  moves the brows, the skin round the eyes and the top of the nose back together, and lifts them a little. Mode 3 (8%) moves the brow
+  ridge back and up against the top of the nose forward.
+- The forehead's targets carry hair on the heads link 2 left out (mod_hp_pfha01 and mod_kenobi over the brow and the forehead, pfha06,
+  pmha06 and mod_kyle_katarn over the top of the forehead). The design must leave those heads out of those zones. The count above does
+  not yet.
+
+### The slider map and the first design, 2026-11-25
+
+David approved this map "for now". The 14 sliders replace today's 8 brow sliders and the old eye sliders Upper lid fullness and Eye
+prominence. Eye depth, Eye height, Eye spacing and Eyeball size stay, and so do the opening's ten handles and the nose's own sliders.
+
+`top_v4/top_design.py <fits> <targets> [out.npz]` makes them as the jaw's design does: each slider is one point on the head's left moved
+along one axis by 1 mm per unit, and the rest of the skin follows by least squares across the heads. The shared shift goes into the base.
+The five heads with hair in their skin are left out of the learning, and their values are solved on the rest of their skin. The design is
+`top_face_v4_inputs/link9/design14.npz`, and each head's build from its values is in `link9/b14/<head>_sliders.obj`.
+
+| Slider | Handle (x, y in mm, axis) | Values over the heads (5th to 95th percentile) |
+|---|---|---|
+| Forehead slope | 0.9, 53.7, forward | -5.0 to 5.1 |
+| Forehead roundness | 0.8, 34.7, forward | -4.8 to 5.6 |
+| Forehead width | 43.3, 37.7, outward | -2.0 to 1.9 |
+| Brow depth | 27.4, 12.6, forward | -1.7 to 1.6 |
+| Brow ridge | 31.7, 26.8, forward | -2.8 to 2.4 |
+| Brow height | 27.4, 12.6, up | -1.6 to 1.4 |
+| Brow tilt | 46.1, 12.8, up | -1.5 to 1.2 |
+| Brow ridge sharpness | 29.8, 10.0, forward | -1.8 to 1.5 |
+| Glabella depth | 0.8, 11.5, forward | -2.8 to 2.5 |
+| Glabella width | 15.7, 13.6, outward | -1.3 to 1.1 |
+| Temple width | 57.4, 29.7, outward | -1.6 to 1.5 |
+| Temple hollow | 50.9, 4.6, outward | -0.9 to 1.3 |
+| Upper lid fullness | 28.2, 7.8, forward | -1.8 to 1.5 |
+| Under-eye fullness | 28.1, -8.0, forward | -1.3 to 1.6 |
+
+How far the skin lies from the targets, the median over the heads of each head's mean, in mm. "Left out" learns the sliders without the
+head it scores:
+
+| Zone | No slider | Sliders | Left out |
+|---|---|---|---|
+| Brows | 1.08 | 0.16 | 0.21 |
+| Glabella | 1.13 | 0.24 | 0.29 |
+| Forehead | 2.12 | 0.45 | 0.59 |
+| Temples | 1.41 | 0.38 | 0.47 |
+| Around the eyes | 0.78 | 0.13 | 0.18 |
+| Top of the nose | 1.30 | 0.36 | 0.46 |
+| Whole feature | 1.04 | 0.22 | 0.28 |
+
+- The PCA bound at 14 modes is 0.20 mm, so the named handles lose little.
+- No head folds under the brow (4 mm or more above the opening). The crease at the nose is over 10 degrees sharper than today on 5 heads,
+  against 7 for the targets. Jedi Malek is the worst at 55 degrees.
+- Jedi Malek and Bao-Dur each turn one triangle near the outer corner of the eye, even at the strongest pull toward 0. Their values are
+  pulled hard, which costs Jedi Malek his crease reading.
+- Jolee's sliders land 0.25 mm from her target over the brows. Her target lies 0.8 mm from KOTOR's brow there (a head's median is
+  0.62), because the fit smooths out the dip KOTOR's brow makes toward the middle.
+
+### Viewer 2 preview (`top_v4/topjob.py`)
+
+The sliders are not packaged in viewer 2 yet, and neither is link 8's opening. `topjob.py` writes shooter jobs that lay link 8's native
+build with the new opening plus the sliders' movement over viewer 2's build, as `eyejob.py` does. The finer vertices below the lower lids
+must follow the sliders: left behind, they crumpled the lower lid. In the preview each follows its 3 nearest merged vertices. The real
+packaging must move them properly. Shots are in `link9/shots/out`, and the page for David is
+https://claude.ai/artifact/9cCbTQMmGHzgzTvSrS9vb8 (KOTOR, today and the new top of the face on eight heads).
+
 ## Where the chain stands
 
 2026-11-25, afternoon: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for link 7.
