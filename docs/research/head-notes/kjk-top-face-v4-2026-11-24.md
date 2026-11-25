@@ -963,11 +963,33 @@ wrong. The lip must follow each KOTOR head, not go away.
   skin round the eye, which sits further forward, and the lift only acts within 1.5 mm of the edge. So the lift is the lip's handle, and
   KOTOR's stand-off is for link 6's fit, run again round the new openings, to bring. The lift is fitted only after that, on what is left.
 
+### Link 6 run again round the new openings, 2026-11-25
+
+Every head was built with its new opening (`eye_ceiling` with `EYE_BY_SLIDERS`, `EYE_BALLS=link8/kballs_rim`,
+`EYE_FITTED=link8/fitted_c2`, written to `link8/start6`, the 4,750 positions in `link8/start6bin`), and `top_ceiling` ran from those builds
+with `CEILING_BAND=14,10 CEILING_RING=0.5 CEILING_PULL_FROM=4`, penalties 10 and 3 (`link8/fit6`, 56 heads, n_admoffh left out, 2
+minutes). `fold.py` walks from the opening's top in its landmark file, and the openings have moved, so its landmarks were rebuilt from
+each build's own rims and eyeballs (`link8/fit6/lm_start6.json`, `lm_split0_l10.json`); read against today's landmarks it reported 16
+false folds.
+
+| Build | Brow band | Forehead | Heads that fold | Unsure | Front distance | Upper / lower / inner / outer stand-off minus KOTOR's |
+|---|---|---|---|---|---|---|
+| New openings, before the fit | 2.01 / 3.73 | 2.00 / 4.09 | 1 (n_daraalah 11.1) | 3 | 0.16 | -2.44 / -1.24 / -2.25 / -0.52 |
+| Fitted, penalty 10 | 0.45 / 1.20 | 0.45 / 1.43 | 6 | 13 | 0.29 | -1.80 / -1.13 / -2.26 / -0.16 |
+
+The six folding fits: Jedi Malek 2.5, old_w_f 7.0, pfhc02 7.6, mod_hp_pfhb02 9.4, the Handmaiden 9.5, Kenobi 12.6. The fold reading
+still fails on Canderous. At most 15 triangles turn. The fit carries KOTOR's ledge over the upper lid onto our heads, which brings the
+upper lid's and the outer corner's stand-off toward KOTOR's, and the folds sit in that ledge (`link8/eyes_fit6_front.jpg`,
+`link8/eyes_fit6_side.jpg`: KOTOR, today, the new opening, and the fit, on pmhc04, comm_a_f, pfha05, Jedi Malek and the Handmaiden).
+The fit moves the opening a little (0.16 to 0.29 mm from KOTOR's), because only 0.5 mm of skin round the edge is held. The lower lid's
+and the inner corner's stand-off do not move: within 4 mm of the edge the skin is not pulled onto KOTOR's.
+
 ## Where the chain stands
 
-2026-11-25, midday: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for the targets
-of link 7. Link 5 waits by David's choice. Link 6 has run on all 57 heads with the stiff band: our mesh reaches KOTOR's brow within
-0.4 mm, and 2 heads fold, both at the inner corner. Link 8 has its first ceiling on all 57 heads (see "Link 8, the eye curve's ceiling"), and waits for David on the eyeball and the curve. Read "Handoff" below.
+2026-11-25, afternoon: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for link 7.
+Link 5 waits by David's choice. Link 8 has reached KOTOR's openings: ten handles on a cleaned outline, with each eyeball at KOTOR's centre
+and sized through KOTOR's opening, land 0.15 mm from KOTOR's openings seen from the front, with the corners at KOTOR's depth. David found
+their shape good. Link 6 has run again round the new openings. The lid's stand-off and six folding fits are open. Read "Handoff" below.
 
 ## Handoff, written on 2026-11-25 at night for the next conversation
 
@@ -1026,6 +1048,13 @@ Everything decided before 2026-11-25 stands (see the earlier sections). Since th
 - Link 5 waits. David's judgement goes into pages comparing a fit with today's head.
 - The opening stays a curve construction, fitted on its own in link 8. Link 6 fits the skin outside the lid ring.
 - The fold comes from today's brow sliders. The new brow sliders must carry their push into the skin over the upper lid.
+- Link 8 comes before link 7, so that the targets are built round the right openings (David, 2026-11-25).
+- Each head's eyeball moves to KOTOR's eyeball centre, sized to pass through KOTOR's opening (David, 2026-11-25).
+- KOTOR's low-poly points are not copied: the openings are fitted to KOTOR's outline cleaned over 9 mm (`EYE_CLEAN=9`), and n_admoffh is
+  not a target at all (`eye_target.NOT_A_TARGET`).
+- Ten handles are enough for the curve: on the cleaned and corrected outlines they come within 0.04 mm of a free curve.
+- David found the new openings good in shape (flip page, 2026-11-25). A lip where the skin meets the eye is fine where KOTOR has one, as
+  on pmhc04 and Jolee, and must be controllable.
 
 ### What the readings say about today's heads
 
@@ -1037,12 +1066,20 @@ Everything decided before 2026-11-25 stands (see the earlier sections). Since th
 
 ### What to do next
 
-The order changed on 2026-11-25: link 8 comes before link 7 (see "The revised order").
-1. **Link 8**, the eye curve and the eyeball's depth against KOTOR's bare openings, on all 57 heads. The readings of the opening in
-   link 4 (narrower, inner corner further out, eyeball set back) are its first targets. Then pictures for David.
-2. **Link 6 again**, around the new openings, with `CEILING_BAND=14,10 CEILING_RING=0.5 CEILING_PULL_FROM=4`, checked with the fold
-   rule. Jedi Malek and Canderous fold at the inner corner and should be looked at then.
-3. **Link 7, the targets**: the fits cleaned (as `nose_rebuild/clean.py` did) and made symmetric, then the roughness reading against
-   each head's target, which must flag the bump list (pmha01, pmha05, old_a_m, pfha05) and pmha06's bump.
-4. **Link 9**, the new brow, forehead and eye sliders, with the fold rule as a guard. They must carry the brow's push into the skin over
-   the upper lid instead of stopping at the eye zone.
+The order agreed on 2026-11-25: link 8 (done but for the lip), link 6 again (run, see "Link 6 run again round the new openings"), then
+link 7, then link 9. Read the link 8 sections from "Link 8, the eye curve's ceiling" on; they hold every tool, folder and number.
+1. **The six folding fits of `link8/fit6`.** They fold in KOTOR's ledge over the upper lid. Try the stiff band wider or stiffer, or a
+   guard on the climb, as on 2026-11-25 morning, and read them with the rebuilt landmarks (`lm_split0_l10.json`). Check the Handmaiden
+   and Jedi Malek in pictures.
+2. **The lid's stand-off.** After the fit, ours is still short of KOTOR's by 1.8 mm on the upper lid, 1.1 on the lower lid and 2.3 at the
+   inner corner. The skin within 4 mm of the edge is not pulled (`CEILING_PULL_FROM=4`); try pulling from nearer the edge now that the
+   opening is right, then fit the lift handle (`Maker::lift`, `EYE_LIFT_FILE`) on what is left. A high lift alone makes a rim, not KOTOR's
+   ledge. David accepts a lip where KOTOR has one (pmhc04, Jolee).
+3. **Jolee's crumpled skin** next to the opening (David, 2026-11-25), to fix when the opening is built for real.
+4. **Pictures for David** on the flip page (https://claude.ai/artifact/E62GnN5fCepJb5nN6wjXVf, built from viewer 2 shots by
+   `top_v4/eyejob.py` and `jaw_v4/shootn.mjs`; the page's file is in the session's scratchpad, so it is rebuilt from the shots in
+   `link8/shots*/out` if it is lost). Viewer 2 serves from another session's scratch folder; `link8/viewer_data` keeps the slider files.
+5. **Link 7, the targets**: the fits of item 1 cleaned and made symmetric, and the roughness reading against them.
+6. **Link 9, the sliders**: the eye curve's ten handles need wider ranges on some heads (outer corner shape on 14, low point place on 7,
+   outer corner place on 5). Eye depth and Eyeball size work against each other on pfha05 and comm_a_f and cannot reach KOTOR's eyeball
+   there. The new brow sliders must carry their push over the upper lid, with the fold rule as a guard.
