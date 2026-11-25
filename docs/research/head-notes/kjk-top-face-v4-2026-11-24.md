@@ -1908,3 +1908,47 @@ iris: pmhc04's live iris was 0.19 radii, about 2 mm, above the centre.
   and goes 0.88 mm inward: its irises sat about 0.9 mm too far out on both sides. Over the heads, up goes from -2.0 to +2.9 mm.
 - A reading of the pupils from the rendered pictures (`top_v4/pupils.py`) failed: dark irises and the lid's line pass for pupils.
 - The pictures: `link9/gaze/gaze_live_sheet.jpg` (KOTOR, before and with the gaze, live paint).
+
+## Handoff, written on 2026-11-25 at night for the next conversation
+
+This replaces the handoffs above. A fresh conversation reads this note's sections from "Item 6 parked" on, then carries on from "What to do
+next". It works in David's main session. When David asks for a fix, it iterates until the fix works on pictures or reaches a dead end, and
+does not stop after two rounds to offer options. It shows pictures for every claim about looks, writes plain sentences as the project's
+CLAUDE.md asks, and never pushes.
+
+### Where things are
+
+- **Viewer 2's latest set is `?top=top19`**, for example http://127.0.0.1:8765/viewer2/index.html?head=pmha02&top=top19. It holds link 8's
+  openings without Upper lid fullness and Eye prominence, and the 19 sliders of `link9/split19/design19s.npz` (the 14, plus five beside the
+  nose's bridge, in `top_package.py`'s `SHOWN`). Older sets stay for comparison: `top14` (old eye sliders), `top14r` (14 sliders, old eye
+  sliders at rest), `top16` and `top17` (trials), `top14t` (a test set whose last six sliders turn six heads into their targets).
+- **The chain of top19**, in `~/.claude/tools/likeness-fit-data/top_face_v4_inputs/`: `link8/values_rest`, `link8/fitted_rest` (handles),
+  `link8/start14bin` and `start14v` (builds and values), `link9/brow57r` (brow fits), `link9/targets_sr` (targets), `link9/split19/design19s.npz`.
+  Package with `JAW_SPLIT=link9/brow57r top_package.py <design> link8/start14v link8/fitted_rest <hq/nose/data> <name>`, then copy
+  `eyes/oldballs_top14r.json` to `eyes/oldballs_<name>.json`, and `eyes/gaze_top19.json` to `eyes/gaze_<name>.json`, or the eyes look up.
+- **The gaze.** Viewer 2 shows the live paint where the browser has WebGPU (David's does). With `?top=` it reads each head's gaze from
+  `eyes/gaze_<name>.json` (`paint_live.js`) and maps the baked eye texture at the old eyeball radius (`eyes/oldballs_<name>.json`, `sliders.js`).
+  Shots that must show what David sees use `SHOOT_GPU=1` with `jaw_v4/shootn.mjs`. David has not yet confirmed the gaze on pmhc04 and pmhc01.
+- **Readings added today**: `top_v4/vfront.py` (the V seen from the front, `VF_DOWN=1`), `nasion.py` (now on any heads), `gaze3d.mjs` and
+  `livegaze.mjs` (irises in 3D), `link9/split19/hsearch.py` (greedy search of slider handles), `split19/resmode.py`, `splitr/sbuild.py`
+  (slider builds as meshes). `gaze.py` and `pupils.py` failed and are not to be used.
+- The viewer changes are in `kjk-slider-kit-shared-changes.md`, with backups `sliders.js.bak-oldballs`, `viewer2.js.bak-oldballs` and
+  `paint_live.js.bak-topgaze`.
+
+### What is decided
+
+- The outer corner seen from the side is parked (section "Item 6 parked").
+- Upper lid fullness and Eye prominence are gone from the top of the face; the sliders do their job.
+- The V from the top of the nose to the inner corners: David finds top19 mostly fine.
+
+### What to do next
+
+1. **David's remaining faults.** He has more to give after this conversation; take them one at a time.
+2. **David's check of the gaze** on pmhc04 and pmhc01 with the live paint.
+3. **Link 9, item 2**: the fold reading (13 degrees, 4 mm or more above the opening) and the crease reading on top19. The crease reading
+   flags 4 heads (mod_kyle_katarn, n_mastkavarh, pmba01, comm_w_m) that look like their targets.
+4. **Link 9, item 3**: whether Eye depth, Eye height and Eye spacing cover moving the whole eye, and keeping the opening out of the reach
+   of sliders that could close it.
+5. **David's look at top19 in viewer 2**, with the thick upper lid of KOTOR seen from the side, then links 10 and 11.
+6. Older open items: the puffy lower lids on the large-eyeball heads, old_w_f's opening 1.3 mm too wide, Jolee's crumpled skin by the
+   opening, the upper lid's ledge, and pmha02's target keeping a softer arch than KOTOR's at the top of the nose.
