@@ -135,6 +135,11 @@ pub enum Field {
     PoreCrater,
     PoreScale,
     PoreGleam,
+    DotsMm,
+    DotsSize,
+    DotsDark,
+    DotsRed,
+    DotsFill,
     EyeUpperLash,
     EyeUpperLashMm,
     EyeLowerLash,
@@ -195,7 +200,7 @@ pub struct Control {
 /// The pore layer's defaults, set by eye on 2026-11-20 for the GPU's furrow net. The old defaults were the median of a fit on the noise of
 /// the 512-pixel textures, with pores lighter than the skin and none on the cheeks. The light grains' defaults were set by eye on the
 /// afternoon of 2026-11-20, between the values set by hand on Male B1, Female B4, Male A4 and Canderous of the mod.
-pub const DEFAULT_PORES: Pores = Pores { density: 100.0, t_zone: 1.0, size_mm: 0.24, depth: 9.0, grain: 4.0, grain_mm: 0.4, mottling: 2.5, seed: 5, gradient: 1.0, grain_direction: 0.8, stretch: 0.5, glint: 2.5, glint_mm: 0.45, glint_points: 1.2, glint_variation: 0.5, glint_follow: 1.0, crater: 0.0, crater_scale: 1.0, gleam: 0.0 };
+pub const DEFAULT_PORES: Pores = Pores { density: 100.0, t_zone: 1.0, size_mm: 0.24, depth: 9.0, grain: 4.0, grain_mm: 0.4, mottling: 2.5, seed: 5, gradient: 1.0, grain_direction: 0.8, stretch: 0.5, glint: 2.5, glint_mm: 0.45, glint_points: 1.2, glint_variation: 0.5, glint_follow: 1.0, crater: 0.0, crater_scale: 1.0, gleam: 0.0, dots_mm: 0.75, dots_size_mm: 0.2, dots_dark: 0.0, dots_red: 0.0, dots_fill: 0.9 };
 
 /// The recipe whose values are the controls' defaults. Its base tone and shading strength are close to the median of the 57 fitted KOTOR
 /// heads of 2026-11-19, its pores are `DEFAULT_PORES`, and its wrinkles are every set at its own default for a 50-year-old, and it has no forehead lines.
@@ -296,6 +301,11 @@ pub fn controls() -> Vec<Control> {
         gpu(PoreCrater, "pore_crater", "Pore craters", "pores", (0.0, 1.0, 0.01), "", "How much each pore looks like a small dent lit from above. The edge of the pore nearest the light falls into shadow, and the far edge catches a thin rim of light. At 0 a pore is a dark dot with a soft edge, the same on every side."),
         gpu(PoreScale, "pore_scale", "Stylised pore size", "pores", (1.0, 3.0, 0.05), "×", "How many times larger than their real size the pores are drawn, so that each pore covers enough pixels to show its shaded and lit sides. The number of pores per cm² is divided by the square of this number, so the pores cover the same share of the skin and it does not look pitted. At 1 the pores have their real size."),
         gpu(PoreGleam, "pore_gleam", "Pore gleam", "pores", (0.0, 1.0, 0.01), "", "How much each pore crater gleams, as oily skin does. A small, sharp, nearly white glint sits on the lit lower rim of each crater. It is strongest on the oily skin of the forehead's middle, the nose, the inner cheeks and the chin, and it follows the painted light as the light grains do. The skin around gives up as much light as the glints add, so the skin's tone stays the same at a distance. It shows only while \"Pore craters\" is above 0."),
+        gpu(DotsDark, "even_pores_dark", "Even pores", "pores", (0.0, 25.0, 0.1), "L*", "Soft dark dots spread evenly over the skin, one in each cell of a grid, as KOTOR's player heads show their pores. The number is how much darker the middle of a dot is. They follow the same map as the other pores: densest beside the nose and on the inner cheeks, and sparse round the eyes. At 0 there are none."),
+        gpu(DotsRed, "even_pores_red", "Even pores, redness", "pores", (0.0, 15.0, 0.1), "a*", "How much redder the middle of an even pore is than the skin around it. KOTOR's pores are red-brown, not grey."),
+        gpu(DotsMm, "even_pores_spacing", "Even pores, spacing", "pores", (0.3, 2.0, 0.01), "mm", "How far apart the even pores are, as the size of the grid's cells. KOTOR's player heads have their pores about 0.75 mm apart on the cheek."),
+        gpu(DotsSize, "even_pores_size", "Even pores, size", "pores", (0.05, 0.6, 0.01), "mm", "The radius of an even pore on the nose. Pores elsewhere are smaller, as the pore map sets. Each pore's size also varies by up to a quarter."),
+        gpu(DotsFill, "even_pores_fill", "Even pores, share of cells", "pores", (0.0, 1.0, 0.01), "", "The share of the grid's cells that carry a pore where the pore map is densest. Away from the nose the share falls as the pore map falls. At 1 every cell there has a pore."),
         plain(Mottling, "mottling", "Mottling", "pores", (0.0, 20.0, 0.05), "L*", "How strong the broad blotches of lighter and darker skin are. They are about 10 mm across on the GPU and 8 mm on the processor."),
         plain(PoreSeed, "pore_seed", "Random pattern", "pores", (0.0, 20.0, 1.0), "", "Picks another random scatter of pores, furrows and mottling."),
     ]);
@@ -409,6 +419,11 @@ pub fn get(r: &Recipe, field: Field) -> f64 {
         PoreCrater => r.pores.crater,
         PoreScale => r.pores.crater_scale,
         PoreGleam => r.pores.gleam,
+        DotsMm => r.pores.dots_mm,
+        DotsSize => r.pores.dots_size_mm,
+        DotsDark => r.pores.dots_dark,
+        DotsRed => r.pores.dots_red,
+        DotsFill => r.pores.dots_fill,
         PoreSize => r.pores.size_mm,
         PoreDepth => r.pores.depth,
         Grain => r.pores.grain,
@@ -498,6 +513,11 @@ pub fn set(r: &mut Recipe, field: Field, v: f64) {
         PoreCrater => r.pores.crater = v,
         PoreScale => r.pores.crater_scale = v,
         PoreGleam => r.pores.gleam = v,
+        DotsMm => r.pores.dots_mm = v,
+        DotsSize => r.pores.dots_size_mm = v,
+        DotsDark => r.pores.dots_dark = v,
+        DotsRed => r.pores.dots_red = v,
+        DotsFill => r.pores.dots_fill = v,
         PoreSize => r.pores.size_mm = v,
         PoreDepth => r.pores.depth = v,
         Grain => r.pores.grain = v,
@@ -567,7 +587,7 @@ mod tests {
     #[test]
     fn every_number_of_the_recipe_has_one_control_with_a_unique_id() {
         let list = controls();
-        assert_eq!(list.len(), 5 + 8 + 3 + 6 + 5 * SET_COUNT + 10 + 18 + 26 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
+        assert_eq!(list.len(), 5 + 8 + 3 + 6 + 5 * SET_COUNT + 10 + 18 + 31 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
         let mut ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();

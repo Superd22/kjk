@@ -28,6 +28,10 @@ struct PoreParams {
     // x: how much the grains follow the painted light, from 0 to 1. y: how much each pore is a lit crater, from 0 to 1. z: how many
     // times larger than real the pores are drawn, from 1 to 3. w: how much the craters gleam, from 0 to 1.
     h: vec4<f32>,
+    // The even pores: their spacing in mm, their radius on the nose in mm, their darkness in L* and their redness in a*.
+    dots: vec4<f32>,
+    // x: the share of the grid's cells that carry an even pore where the pore map is densest.
+    dots_b: vec4<f32>,
 }
 
 @group(0) @binding(7) var<uniform> pore_params: PoreParams;
@@ -782,3 +786,61 @@ fn pore_glint(c: vec3<f32>, pt: Point, lit: f32) -> vec3<f32> {
     }
     return out;
 }
+
+// The even pores: soft dots on a jittered grid laid in the texture's own pixels, one candidate point per cell, so that they are evenly
+// spread as KOTOR's player heads show their pores, which also live in their texture. A cell is `dots.x` mm across at the face's pixel
+// size (`PORE_PIXEL_MM`). A grid of 3D points cut by the skin would line its dots up in stripes where the skin crosses between two layers
+// of the grid. A share of the cells carries a dot, by the pore map. Each dot's radius varies by up to a quarter, and its strength from
+// 30% to 100%, so that most pores are faint and a few stand out. Overlapping dots take
+// the strongest, so a pair never makes a darker blot. `texel` is the pixel's place in the texture. It returns the change of L* and of a*.
+fn pore_dots(pt: Point, texel: vec2<f32>) -> vec2<f32> {
+    let p = pt.position_mm;
+    // The derivatives are taken first, while the control flow is the same for every pixel.
+    let du = dpdx(p);
+    let dv = dpdy(p);
+    let d = pore_params.dots;
+    if ((d.z == 0.0 && d.w == 0.0) || marks.present.x == 0u) {
+        return vec2<f32>(0.0);
+    }
+    let skin = marks_skin(p);
+    if (skin == 0.0) {
+        return vec2<f32>(0.0);
+    }
+    var pixel = 0.5 * (length(du) + length(dv));
+    if (pixel < 1e-5) {
+        pixel = PORE_PIXEL_MM;
+    }
+    let eyes_middle = 0.25 * (marks.eyes[0].xyz + marks.eyes[1].xyz + marks.eyes[2].xyz + marks.eyes[3].xyz);
+    let face_down = safe_normalize(marks.chin.xyz - eyes_middle);
+    let forehead_fade = 1.0 - smooth_step(FOREHEAD_FADE_MM.x, FOREHEAD_FADE_MM.y, -dot(p - eyes_middle, face_down));
+    if (forehead_fade == 0.0) {
+        return vec2<f32>(0.0);
+    }
+    let here = pow(pore_regions_at(p), vec2<f32>(pore_params.c.x));
+    let keep = clamp(pore_params.dots_b.x * here.x, 0.0, 1.0);
+    let cell = d.x / PORE_PIXEL_MM;
+    let g = vec2<i32>(floor(texel / cell));
+    let seed = vec2<u32>(pore_params.seeds.x ^ 0x5BD1E995u, pore_params.seeds.y ^ 0x27D4EB2Fu);
+    var dotv = 0.0;
+    for (var i = -1; i <= 1; i = i + 1) {
+        for (var j = -1; j <= 1; j = j + 1) {
+            let c = g + vec2<i32>(i, j);
+            let h = net_hash(c.x, c.y, 0, seed);
+            if (hash_unit(h, 48u) >= keep) {
+                continue;
+            }
+            let q = (vec2<f32>(c) + vec2<f32>(hash_unit(h, 0u), hash_unit(h, 16u))) * cell;
+            let mm = length(q - texel) * pixel;
+            let r = d.y * here.y * (0.75 + 0.5 * hash_unit(h, 32u));
+            let sigma = max(0.6 * r, 0.5 * pixel);
+            let strength = 0.3 + 0.7 * hash_unit(net_hash(c.x, c.y, 1, seed), 0u);
+            dotv = max(dotv, strength * exp(-mm * mm / (2.0 * sigma * sigma)) * min(0.6 * r / sigma, 1.0));
+        }
+    }
+    let tone = clamp(sqrt(srgb_to_lab(encode3(frame.base.xyz)).x / TONE_L), 0.5, 1.0);
+    let w = dotv * skin * forehead_fade;
+    return vec2<f32>(-tone * d.z * w, d.w * w);
+}
+
+// The share of an even pore's redness that it also adds in b*, so that the pores are orange-red, as KOTOR's are, not pink.
+const DOTS_YELLOW: f32 = 0.6;

@@ -154,10 +154,18 @@ pub struct Pores {
     /// How much each crater gleams, as oily skin does: a small near-white glint on its lit rim, strongest on the oily T-zone, nose and
     /// inner cheeks, from 0 to 1. It acts only on craters. Only the GPU painter reads it.
     pub gleam: f64,
+    /// The even pores: soft dots on a jittered grid, one per cell, so that they are evenly spaced as on KOTOR's player heads. Their
+    /// spacing in mm, their radius on the nose in mm, their darkness in L*, their redness in a*, and the share of the grid's cells that
+    /// carry one on the nose. Only the GPU painter reads them.
+    pub dots_mm: f64,
+    pub dots_size_mm: f64,
+    pub dots_dark: f64,
+    pub dots_red: f64,
+    pub dots_fill: f64,
 }
 
 impl Pores {
-    pub const NONE: Pores = Pores { density: 0.0, t_zone: 0.5, size_mm: 0.2, depth: 0.0, grain: 0.0, grain_mm: 0.5, mottling: 0.0, seed: 0, gradient: 1.0, grain_direction: 0.5, stretch: 0.5, glint: 0.0, glint_mm: 0.45, glint_points: 0.0, glint_variation: 0.5, glint_follow: 0.5, crater: 0.0, crater_scale: 1.0, gleam: 0.0 };
+    pub const NONE: Pores = Pores { density: 0.0, t_zone: 0.5, size_mm: 0.2, depth: 0.0, grain: 0.0, grain_mm: 0.5, mottling: 0.0, seed: 0, gradient: 1.0, grain_direction: 0.5, stretch: 0.5, glint: 0.0, glint_mm: 0.45, glint_points: 0.0, glint_variation: 0.5, glint_follow: 0.5, crater: 0.0, crater_scale: 1.0, gleam: 0.0, dots_mm: 0.75, dots_size_mm: 0.2, dots_dark: 0.0, dots_red: 0.0, dots_fill: 0.9 };
 }
 
 /// One region of the pore map: a segment of the face (a point when both ends are the same), how far it reaches, and the pore density and

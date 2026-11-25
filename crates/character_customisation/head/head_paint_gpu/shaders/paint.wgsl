@@ -100,6 +100,12 @@ fn fs_main(v: VertexOut) -> PaintOut {
     if (shift != 0.0) {
         c = skin_shift(c, shift, 0.0);
     }
+    if (frame.on.w != 0u) {
+        let dots = open_skin * pore_dots(pt, v.clip.xy);
+        if (dots.x != 0.0 || dots.y != 0.0) {
+            c = decode3(lab_to_srgb(srgb_to_lab(encode3(c)) + vec3<f32>(dots.x, dots.y, DOTS_YELLOW * dots.y)));
+        }
+    }
     if (frame.on.w != 0u && pore_glint_on()) {
         c = mix(c, pore_glint(c, pt, srgb_to_lab(encode3(lit_colour)).x - srgb_to_lab(encode3(skin_tint)).x), open_skin);
     }
