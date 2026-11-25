@@ -1508,3 +1508,23 @@ Against KOTOR's raw outline, comm_a_f goes from 0.38 to 0.21 mm and comm_a_f2 fr
 0.53 mm too wide, at the corners' tips. In the pictures (`link9/splitf/eyes_extended_sheet.jpg`: comm_a_f, comm_a_f2, pfha05 and old_w_f, KOTOR and new,
 front and three quarters) our openings are smooth almonds where KOTOR's are angular, with a puffier lower lid on these heads. old_w_f stays 1.3 mm too
 wide.
+
+### Item 6, the outer corner seen from the side, first round, 2026-11-25 at night
+
+David skipped item 5: Bao-Dur and Zez-Kai Ell look right to him after the eye changes above.
+
+`eye_read.py`'s `outer_depth` (the outer corner's depth behind its eyeball's centre over the last 4 mm, ours minus KOTOR's, positive when ours is
+further forward) shows the fold David saw. Bastila's (`p_bastilah`) is +1.7 mm. Over the heads the median is +0.7 mm and the 90th percentile +2.3 mm,
+with pmhc01 +3.6 and n_dorakh +3.4.
+
+The construction keeps the opening's edge on the eyeball's surface and makes the skin rise from it. A new eleventh handle, "Outer corner tuck"
+(`head_eye_curve::curve::HANDLES`, `Target::tuck`), sinks the edge, the layers under it and the first layer outside it behind the eyeball's surface by
+that many mm at the outer tip. It fades out over the last quarter of each arch (`TUCK_FADE`), and it lowers the height floor there by the same amount.
+At 0 it changes nothing: comm_a_f, pfha02 and pfha05 build byte for byte as before. It is in the native build only. Viewer 2's module was not rebuilt.
+
+Every head was built with the tuck at 0 (`link8/start9_e`) and at 2 mm (`link8/start9_t2`):
+- The corner's depth moves by a median 0.48 mm per mm of tuck, and the wrong way on a tenth of the eyes. Bastila's left eye goes from +0.99 to +1.24.
+- The distance to KOTOR's outline from the front goes from 0.163 to 0.184 mm.
+- In the pictures (`link9/splitf/tuck_sheet.jpg`: Bastila, pmhc01 and n_dorakh in profile and three quarters, KOTOR, tuck 0 and tuck 2 mm), 2 mm
+  of tuck changes little. What hides the eyeball's side on ours is a wall of skin round the opening: the construction makes the skin rise at least
+  0.5 mm per mm from the edge (`RISE`, `PIN_RISE`), and at the outer corner that wall faces sideways. KOTOR's skin there runs flush or behind.

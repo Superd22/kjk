@@ -269,13 +269,13 @@ impl SliderSet {
         any.then(|| crate::chin_neck::Throat::from_slice(&out))
     }
 
-    /// The ten values of the eye opening's curve (`head_eye_curve::curve::HANDLES`, in that order) for each eye, the head's left first,
+    /// The values of the eye opening's curve (`head_eye_curve::curve::HANDLES`, in that order) for each eye, the head's left first,
     /// when the set has the curve's sliders (`kind` "curve", each named by its handle in `measure`). A slider whose `measure` is a handle
     /// followed by " right" (`RIGHT`) adds its value to that handle on the right eye only, so that the two eyes can differ; at 0 they are
     /// the same. Each value is held within its slider's range, and a handle the set lacks is 0.
-    pub fn curve_handles(&self, values: &[f64]) -> Option<[[f64; 10]; 2]> {
-        let mut out = [f64::NAN; 10];
-        let mut right = [0.0; 10];
+    pub fn curve_handles(&self, values: &[f64]) -> Option<[[f64; N_HANDLES]; 2]> {
+        let mut out = [f64::NAN; N_HANDLES];
+        let mut right = [0.0; N_HANDLES];
         let mut any = false;
         for (s, &v) in self.sliders.iter().zip(values.iter().chain(std::iter::repeat(&0.0))) {
             if s.kind == "curve" {
@@ -378,6 +378,9 @@ static THROAT: std::sync::OnceLock<crate::chin_neck::ThroatShape> = std::sync::O
 pub fn init_throat(shape: crate::chin_neck::ThroatShape) {
     let _ = THROAT.set(shape);
 }
+
+/// The number of the eye curve's handles (`head_eye_curve::curve::HANDLES`).
+pub const N_HANDLES: usize = head_eye_curve::curve::HANDLES.len();
 
 /// The end of a curve slider's `measure` that makes it the right eye's own change to a handle (`SliderSet::curve_handles`).
 pub const RIGHT: &str = " right";

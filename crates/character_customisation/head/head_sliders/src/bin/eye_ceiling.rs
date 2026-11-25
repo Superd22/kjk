@@ -38,14 +38,14 @@ const SETS: [&str; 7] = ["nose/sliders_r5_slide.json", "jaw/sliders_v4zi.json", 
 
 /// The ten handles of each eye, the head's left first, from a values file: a handle's slider sets both eyes, and a slider whose measure
 /// ends with `set::RIGHT` adds to the right eye's.
-fn handles(path: PathBuf) -> Option<[[f64; 10]; 2]> {
+fn handles(path: PathBuf) -> Option<[[f64; head_sliders::set::N_HANDLES]; 2]> {
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
     let a: Vec<serde_json::Value> = match v.as_array() {
         Some(a) => a.clone(),
         None => v["meta"].as_array()?.iter().zip(v["values"].as_array()?).map(|(m, x)| serde_json::json!({ "measure": m["measure"], "value": x })).collect(),
     };
     let value = |name: &str| a.iter().find(|m| m["measure"].as_str() == Some(name)).and_then(|m| m["value"].as_f64()).unwrap_or(0.0);
-    let left: [f64; 10] = std::array::from_fn(|k| value(head_eye_curve::curve::HANDLES[k]));
+    let left: [f64; head_sliders::set::N_HANDLES] = std::array::from_fn(|k| value(head_eye_curve::curve::HANDLES[k]));
     Some([left, std::array::from_fn(|k| left[k] + value(&format!("{}{}", head_eye_curve::curve::HANDLES[k], head_sliders::set::RIGHT)))])
 }
 

@@ -122,6 +122,9 @@ pub struct Target {
     pub lower: Vec<V3>,
     pub up_s: Vec<f64>,
     pub lo_s: Vec<f64>,
+    /// How far the opening's edge goes behind the eyeball's surface at the outer corner (mm), the "Outer corner tuck" handle. KOTOR's
+    /// skin passes behind its eyeball there, so the eyeball's side shows from the side (top of the face, item 6).
+    pub tuck: f64,
 }
 
 fn arc(v: &[V3]) -> Vec<f64> {
@@ -137,7 +140,7 @@ impl Target {
     /// The curve of the two arches given as unit directions, each from the inner tip to the outer tip.
     pub fn new(upper: Vec<V3>, lower: Vec<V3>) -> Self {
         let (up_s, lo_s) = (arc(&upper), arc(&lower));
-        Target { upper, lower, up_s, lo_s }
+        Target { upper, lower, up_s, lo_s, tuck: 0.0 }
     }
 
     /// The direction at a share (0 at the inner tip, 1 at the outer one) along an arch.
@@ -182,13 +185,17 @@ impl Target {
         };
         let (upper, lower) = (mk(true), mk(false));
         let (up_s, lo_s) = (arc(&upper), arc(&lower));
-        Target { upper, lower, up_s, lo_s }
+        Target { upper, lower, up_s, lo_s, tuck: h.get(10).copied().unwrap_or(0.0).max(0.0) }
     }
 }
 
 /// The handles of the opening, in this order. Places and heights are mm along the eyeball's surface in the flat map (toward the temple
 /// and up); the peak places are shares of the way from the inner tip to the outer one; the shapes go from -1 (pointed) to 1 (blunt).
-pub const HANDLES: [&str; 10] = ["Inner corner place", "Inner corner height", "Outer corner place", "Outer corner height", "Upper lid height", "Upper lid peak place", "Lower lid depth", "Lower lid low point place", "Inner corner shape", "Outer corner shape"];
+/// The outer corner's tuck is mm behind the eyeball's surface (`Target::tuck`).
+pub const HANDLES: [&str; 11] = ["Inner corner place", "Inner corner height", "Outer corner place", "Outer corner height", "Upper lid height", "Upper lid peak place", "Lower lid depth", "Lower lid low point place", "Inner corner shape", "Outer corner shape", "Outer corner tuck"];
+
+/// The share of each arch, from the outer tip, over which the outer corner's tuck fades out.
+pub const TUCK_FADE: f64 = 0.25;
 
 pub fn arch(s: f64, m: f64, q_in: f64, q_out: f64) -> f64 {
     let m = m.clamp(0.05, 0.95);
@@ -395,11 +402,33 @@ pub fn build_eye(mesh: &Mesh, topo: &Topo, p: &mut [V3], c: V3, side: f64, r: f6
         }
     }
     let ws = |g: usize| wsink.get(&g).copied().unwrap_or(0.0);
+    // the outer corner's tuck per rim vertex, in mm behind the eyeball's surface: the whole tuck at the outer tip, fading to 0 over
+    // `TUCK_FADE` of each arch
+    let mut wtuck: HashMap<usize, f64> = HashMap::new();
+    if t.tuck > 0.0 {
+        for path in [&up_path, &lo_path] {
+            let mut acc = vec![0.0];
+            for w in path.windows(2) {
+                acc.push(acc.last().unwrap() + length(sub(q0[w[1]], q0[w[0]])));
+            }
+            let total = *acc.last().unwrap();
+            for (i, &g) in path.iter().enumerate() {
+                let x = ((acc[i] / total - (1.0 - TUCK_FADE)) / TUCK_FADE).clamp(0.0, 1.0);
+                let w = t.tuck * x * x * (3.0 - 2.0 * x);
+                let e = wtuck.entry(g).or_insert(0.0);
+                *e = e.max(w);
+            }
+        }
+    }
+    let wt = |g: usize| wtuck.get(&g).copied().unwrap_or(0.0);
     let mut fl = fl0.clone();
     let mut hh = h0.clone();
     for (&g, &d) in &tgt {
         fl[g] = flat(d);
         hh[g] = sz.gap + ws(g) * (-sk.rim - sz.gap);
+        if wt(g) > 0.0 {
+            hh[g] -= wt(g);
+        }
         if ws(g) > 0.0 {
             let o = outward(fl[g]);
             let k = ws(g) * sk.inward / r;
@@ -491,6 +520,10 @@ pub fn build_eye(mesh: &Mesh, topo: &Topo, p: &mut [V3], c: V3, side: f64, r: f6
         let f = x - x.floor();
         let w = ws(rim_closed[i]) * (1.0 - f) + ws(rim_closed[(i + 1) % nr]) * f;
         hh[g] += w * (-sk.rim - sk.under - hh[g]);
+        let tk = wt(rim_closed[i]) * (1.0 - f) + wt(rim_closed[(i + 1) % nr]) * f;
+        if tk > 0.0 {
+            hh[g] -= tk;
+        }
     }
     // 2. the skin round the eye: the rim's move (onto the curve, down to `gap`) spreads over the region as a smooth biharmonic move in
     // 3D, which is nothing at the region's edge, so the skin blends into the face with no step
@@ -514,9 +547,14 @@ pub fn build_eye(mesh: &Mesh, topo: &Topo, p: &mut [V3], c: V3, side: f64, r: f6
         }
         let (mut step, rise) = if rim_nb.iter().all(|m| lower_rim.contains(m)) { (step_lo, rise_lo * sz.lift[1]) } else { (PIN_STEP, PIN_RISE * sz.lift[0]) };
         let w = rim_nb.iter().map(|&m| ws(m)).sum::<f64>() / rim_nb.len() as f64;
-        let h1 = sz.gap + rise + w * (sk.first - sz.gap - rise);
+        let mut h1 = sz.gap + rise + w * (sk.first - sz.gap - rise);
         step += w * (sk.step - step);
         if w > 0.0 {
+            sunk.insert(g);
+        }
+        let tk = rim_nb.iter().map(|&m| wt(m)).sum::<f64>() / rim_nb.len() as f64;
+        if tk > 0.0 {
+            h1 -= tk;
             sunk.insert(g);
         }
         let u = flat(normalize(rim_nb.iter().fold([0.0; 3], |a, &m| add(a, unflat(fl[m])))));
@@ -543,7 +581,7 @@ pub fn build_eye(mesh: &Mesh, topo: &Topo, p: &mut [V3], c: V3, side: f64, r: f6
         let d = if d < FLOOR { d - d * d * d / (4.0 * FLOOR * FLOOR) } else { 0.75 * FLOOR };
         let near = |l: &usize| (fl[*l][0] - fl[g][0]).powi(2) + (fl[*l][1] - fl[g][1]).powi(2);
         let nearest = rim.iter().min_by(|a, b| near(a).total_cmp(&near(b)));
-        let base = nearest.map_or(sz.gap, |&l| sz.gap + ws(l) * (sk.floor - sz.gap));
+        let base = nearest.map_or(sz.gap, |&l| sz.gap + ws(l) * (sk.floor - sz.gap) - wt(l));
         let lift = if nearest.is_some_and(|l| lower_rim.contains(l)) { sz.lift[1] } else { sz.lift[0] };
         let hmin = base + RISE * lift * d;
         let k = ((h - hmin) / SOFT * 0.5 + 0.5).clamp(0.0, 1.0);
