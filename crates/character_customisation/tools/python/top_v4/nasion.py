@@ -48,6 +48,8 @@ if __name__ == "__main__":
     runs = [a.split(":") for a in sys.argv[3:]]
     J = json.load(open(f"{S}/lm.json"))
     heads = sorted(f[:-len("_target.obj")] for f in os.listdir(runs[-1][1]) if f.endswith("_target.obj")) if runs[-1][2] == "target" else sorted(J)
+    # viewer 2's builds may cover only some heads
+    heads = [h for h in heads if all(k != "bin" or os.path.exists(f"{d}/{h}.bin") for _, d, k in runs)]
     out = {}
     for h in heads:
         f, xm = frame(h, f"{S}/k0"), J[h]["mirror_x"]

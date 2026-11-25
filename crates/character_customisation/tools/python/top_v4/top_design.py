@@ -34,6 +34,8 @@ HANDLES = [
     ("Upper lid fullness", 30, 5, 2),
     ("Under-eye fullness", 30, -9, 2),
 ]
+# EXTRA_HANDLES="<name>:<x>:<y>:<axis>;..." adds sliders to try before they join the list
+HANDLES += [(n, float(x), float(y), int(a)) for n, x, y, a in (e.split(":") for e in os.environ.get("EXTRA_HANDLES", "").split(";") if e)]
 HAIR = {"mod_hp_pfha01", "mod_kenobi", "pfha06", "pmha06", "mod_kyle_katarn"}
 
 heads = sorted(f[:-len("_target.obj")] for f in os.listdir(TARGETS) if f.endswith("_target.obj"))

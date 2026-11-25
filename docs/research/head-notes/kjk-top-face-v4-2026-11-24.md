@@ -1791,3 +1791,26 @@ the eyeball (0.92 of its radius), which the eyeball hides. Most of the skin that
 moved skin of Jedi Malek and pmha02 sits a median 0.8 mm, and a tenth of it 3.3 to 4.9 mm. The pictures (`link9/splitr/sheet_a.jpg` and `sheet_b.jpg`: KOTOR, the old set and the new one, from the
 front, three quarters and in profile, on Jedi Malek, pmha02, pmhc04, Jolee, Bastila and pfha05) show small changes: pmha02 and pfha05 lose
 part of the dark line over the upper lid.
+
+### The crease where the nose meets the brow comes back through the sliders, 2026-11-25 in the evening
+
+David saw pmha02's crease where the nose meets the brow in viewer 2 again, although its KOTOR head has none. `nasion.py` now reads only the
+heads that viewer 2 builds were made for. The sliders' own builds are written in the targets' frame by `link9/splitr/sbuild.py` (copied
+from the scratchpad) so that `nasion.py` reads them on the split mesh. The sharpest bend over the top of the nose, in degrees:
+
+| Head | Today | Target with the top 20 mm of the nose free (approved) | Target now | 14 sliders, old set | 14 sliders, new set |
+|---|---|---|---|---|---|
+| pmha02 | 32.9 | 18.9 | 16.9 | 32.2 | 32.5 |
+| mod_kyle_katarn | | | 16.1 | | 32.1 |
+| pmba01 | 33.7 | 51.9 | 40.9 | 48.2 | 48.3 |
+| Jedi Malek | 30.7 | 36.4 | 32.1 | 45.3 | 38.6 |
+
+- The targets keep the fix, and viewer 2 matches the sliders' build within 0.2 mm there. So the sliders bring the crease back, in the old set
+  as in the new one. Removing the old eye sliders did not cause it.
+- At pmha02's crease (3 mm from the middle, 4.4 mm above the eyes' line), the target slides the skin down by 1.15 mm and back by 0.46 mm
+  against the start. The 14 sliders give 0.47 and 0.38.
+- A fifteenth learned slider (`top_design.py` with `EXTRA_HANDLES`, a handle at 0/4, 3/2 or 0/0 mm, forward) leaves pmha02 at 27.5 to 32.6.
+- A hand-shaped bump at the top of the nose, moving down and forward, its two values solved per head (`blend.py`, radius 6 to 10 mm),
+  leaves pmha02 at 27.5 to 30.3 and mod_kyle_katarn at 31.
+- The crease is in the start already (today's pmha02 reads 33 against a median of 19 over the heads) and comes with that head's own nose. The
+  fit removes it by moving the nose's top, which no slider shared across heads repeats. Two rounds are done, so this goes to David.
