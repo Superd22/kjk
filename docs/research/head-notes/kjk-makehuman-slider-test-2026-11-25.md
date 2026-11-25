@@ -95,6 +95,13 @@ In the close-ups, MakeHuman's nose ends are caricatures rather than torn skin. D
 
 David confirmed that he tested our nose. So the three faults are in our set, and MakeHuman's nose has not been played yet. They match the ends test: our Root height at its low end creases by 70 degrees and turns 2 triangles, Nose height at its low end creases the cheek beside the nose by 51 degrees, and Nose width at its high end creases the cheek by 68 degrees.
 
+**MakeHuman's nose, 2026-11-25.** David played with the MakeHuman nose tab on the shared base. His verdict: "Otherwise the rest work. Again, i haven't tested likeness." He named three faults.
+- "position back/forward create a flat plateau against the lip when max value." The ends test read Position (back / forward) at 1 as moving the nose forward by 5.1 mm on average, with 1.2 mm of movement more than 10 mm from the nose and its sharpest crease (20 degrees) at the lip. The crease reading did not flag it.
+- "hump moves the nose down for some reason when moving it up." Measured on our base, Hump at 1 moves the skin it moves down by 3.1 mm on average and forward by only 0.1 mm. So on our base the shape is mostly a downward pull of the bridge, not a hump.
+- "tip down negative value make the nose COMICAL." Tip (down / up) at -1 pulls the tip down by 14.3 mm, the largest movement of any nose slider. It does not tear skin, so the crease reading passed it at 37 degrees.
+
+So 18 of the 21 MakeHuman nose sliders worked for David as they are, and none of his three faults was a torn or turned surface.
+
 ## Step 6. Reach on the nose, first numbers
 
 The values were solved from the shared base for three sets, against the nose's targets, lined up on the face. MakeHuman's use one signed value per slider from -1 to 1, with a pull toward 0.
