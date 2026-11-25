@@ -630,6 +630,7 @@ pub mod fields {
                 measure: key.to_string(),
                 keys: Vec::new(),
                 group: "lips".into(),
+                extend: false,
             });
         }
         crate::set::SliderSet { vertex_count: base.len(), sliders, fields: Vec::new() }

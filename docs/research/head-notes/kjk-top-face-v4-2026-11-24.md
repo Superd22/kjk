@@ -1488,3 +1488,23 @@ because the fitted handles were only applied inside `eye_ceiling`. So viewer 2 s
 The Eyes tab has a "Both eyes the same" switch. When it is on, each handle moves both eyes. When it is off, each handle shows as "Left ..." and
 "Right ...", and the right one moves the right eye alone. A head whose eyes are split loads with it off. Turning it on gives the right eye the left
 eye's values. The sheet `link9/splite/eyes_split_sheet.jpg` shows KOTOR and the new build of six split heads.
+
+### Item 4, the eyeballs that viewer 2 could not place, 2026-11-25 at night
+
+comm_a_f and comm_a_f2 led to a fault on eight heads, all female: pfha05, pfha06, old_a_f, old_w_f, comm_a_f, pfha02, mod_hp_pfha01 and comm_a_f2.
+Link 8 puts each eyeball at KOTOR's centre by solving Eye depth, Eye height, Eye spacing and Eyeball size (`eye_ceiling` with `EYE_BY_SLIDERS`). What
+the sliders could not reach, it made up by moving the eyeball's ring of 8 vertices directly. That move exists only in the native build. Viewer 2 has
+only the slider values, so on these heads its eyeball sat up to 3.5 mm too far forward and up to 1.4 mm too small in radius.
+
+The sliders could not reach because Eye depth's keys end at -5.34 and Eyeball size's at 4.0, and a slider holds its last key's movement past it.
+These heads need Eye depth from -5.6 to -10 and Eyeball size up to 6.5. A slider can now go on along its last two keys' line (`Slider::extend`), set
+only on those two sliders in `eyes/sliders_top14.json`. Solved again with it (`EYE_EXTEND`, `link8/start8`), the eyeball lands within 0.2 to 1.0 mm of
+KOTOR's on all eight heads, against 2.8 to 7.1 mm before, with the same slider values. The skin round the eyes now follows the eyeball and moves up
+to 12 mm against the earlier builds. The eight heads' brows were fitted again (`link9/brow57f`, merged into `link9/brow57t`), and the targets and the
+14 sliders rebuilt on them (`link9/splitf/design14s.npz`, the same distances as before). Viewer 2's opening edge now matches the native build within
+0.1 mm at the median.
+
+Against KOTOR's raw outline, comm_a_f goes from 0.38 to 0.21 mm and comm_a_f2 from 0.34 to 0.22 (both also split). Their openings stay 0.44 and
+0.53 mm too wide, at the corners' tips. In the pictures (`link9/splitf/eyes_extended_sheet.jpg`: comm_a_f, comm_a_f2, pfha05 and old_w_f, KOTOR and new,
+front and three quarters) our openings are smooth almonds where KOTOR's are angular, with a puffier lower lid on these heads. old_w_f stays 1.3 mm too
+wide.

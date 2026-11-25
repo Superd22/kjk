@@ -69,6 +69,10 @@ for hh in ep["heads"]:
         if s is not None: s["counts"] = {str(len(order)): {"values": new_eye[hh["name"]].tolist()}}
 ep["counts"] = [len(order)]
 V = np.array(list(new_eye.values()))
+# Eye depth and Eyeball size go on past their end keys (`Slider::extend`): the heads whose eyeballs sit at KOTOR's centre need them
+# deeper and larger than the keys reach (comm_a_f, pfha05 and six more)
+for s in es["sliders"]:
+    if s["name"] in ("Eye depth", "Eyeball size"): s["extend"] = True
 for s in es["sliders"]:
     j = order.index(s["name"])
     s["low"], s["high"] = float(min(s["low"], V[:, j].min())), float(max(s["high"], V[:, j].max()))

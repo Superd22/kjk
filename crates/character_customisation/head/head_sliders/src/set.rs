@@ -43,6 +43,11 @@ pub struct Slider {
     /// The part of the feature it shapes, for grouping on a page (for the nose: root, bridge, tip, wings or base).
     #[serde(default)]
     pub group: String,
+    /// For a slider with keys: past the first or the last key, the movement goes on along the nearest two keys' line instead of
+    /// staying at the end key's. The eyeball's depth and size need it on the heads whose eyeballs sit deeper or are larger than the
+    /// keys reach (top of the face, link 8).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub extend: bool,
 }
 
 /// A slider's movement at one value: a mix of the set's fields.
@@ -120,6 +125,7 @@ impl Slider {
             measure: String::new(),
             keys: Vec::new(),
             group: String::new(),
+            extend: false,
         }
     }
 
@@ -144,7 +150,7 @@ impl Slider {
         if k.is_empty() {
             return;
         }
-        let v = value.clamp(k[0].value, k[k.len() - 1].value);
+        let v = if self.extend { value } else { value.clamp(k[0].value, k[k.len() - 1].value) };
         let i = k.iter().rposition(|key| key.value <= v).unwrap_or(0).min(k.len().saturating_sub(2));
         let (a, b) = (&k[i], &k[(i + 1).min(k.len() - 1)]);
         let t = if b.value > a.value { (v - a.value) / (b.value - a.value) } else { 0.0 };

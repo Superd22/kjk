@@ -87,6 +87,17 @@ fn main() {
             if f.starts_with("skull") {
                 v["sliders"].as_array_mut().unwrap().retain(|s| s["kind"].as_str() != Some("throat"));
             }
+            // EYE_EXTEND="<name>,<name>" lets those eye sliders go on past their end keys (`Slider::extend`), so that the solve below
+            // can reach eyeballs deeper or larger than the keys do
+            if f.starts_with("eyes") {
+                if let Some(names) = env("EYE_EXTEND").map(|p| p.to_string_lossy().to_string()) {
+                    for sl in v["sliders"].as_array_mut().unwrap() {
+                        if names.split(',').any(|n| sl["name"].as_str() == Some(n)) {
+                            sl["extend"] = serde_json::Value::Bool(true);
+                        }
+                    }
+                }
+            }
             serde_json::from_value(v).unwrap()
         })
         .collect();
