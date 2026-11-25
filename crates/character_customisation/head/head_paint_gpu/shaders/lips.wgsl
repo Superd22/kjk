@@ -120,35 +120,6 @@ fn lips_lines(u: f32, f: f32, lower: bool) -> f32 {
     return min(sum, 1.0);
 }
 
-// The lips' fine creases at (u, f): soft vertical grooves about 1.1 mm apart, a third of them left out, that fan out a little toward the border, each with its own
-// place, strength, length and lean from a hash. x is the groove's darkness and y the light on the ridge just beside it, both from 0 to 1.
-fn lips_creases(u: f32, f: f32, lower: bool) -> vec2<f32> {
-    let spacing = 1.1;
-    let t = (u * (1.0 - 0.18 * f)) / spacing;
-    let k = i32(floor(t));
-    let lip = select(3, 2, lower);
-    var groove = 0.0;
-    var ridge = 0.0;
-    for (var j = -1; j <= 1; j = j + 1) {
-        let h = hash3(k + j, lip, 31, LIPS_SEED);
-        if (hash_unit(h, 0u) < 0.33) {
-            continue;
-        }
-        let lean = 0.5 * (hash_unit(h, 8u) - 0.5) * (f - 0.5);
-        let centre = f32(k + j) + 0.5 + 0.8 * (hash_unit(h, 16u) - 0.5) + lean;
-        let sr = hash_unit(h, 32u);
-        let strength = 0.2 + 0.8 * sr * sr;
-        let start = 0.03 * hash_unit(h, 48u);
-        let end = 0.5 + 0.5 * hash_unit(hash3(k + j, lip, 37, LIPS_SEED), 0u);
-        let width = 0.14 + 0.14 * hash_unit(hash3(k + j, lip, 41, LIPS_SEED), 0u);
-        let along = smooth_step(start, start + 0.1, f) * (1.0 - smooth_step(end - 0.15, end, f));
-        let x = (t - centre) * spacing;
-        groove = groove + strength * along * gauss(x, width);
-        ridge = ridge + strength * along * gauss(x - 2.0 * width, 1.2 * width);
-    }
-    return vec2<f32>(min(groove, 1.0), min(ridge, 1.0));
-}
-
 // Smooth value noise at (u, v) on a grid `cell` mm across, from -1 to 1, with its own seed `k`.
 fn lips_noise(p: vec2<f32>, cell: f32, k: i32) -> f32 {
     let q = p / cell;
@@ -160,6 +131,32 @@ fn lips_noise(p: vec2<f32>, cell: f32, k: i32) -> f32 {
     let c = hash_unit(hash3(i.x, i.y + 1, k, LIPS_SEED), 0u);
     let d = hash_unit(hash3(i.x + 1, i.y + 1, k, LIPS_SEED), 0u);
     return 2.0 * mix(mix(a, b, s.x), mix(c, d, s.x), s.y) - 1.0;
+}
+
+// The lips' surface at (u, d): narrow ridges about 0.8 mm wide that run up the lip and fan out toward its border, with a groove between each
+// ridge and the next. u is across the mouth and d the distance from the line between the lips, both in mm. The ridges bend smoothly by a soft
+// noise and vary in width, and each groove is broken into lengths of 2 to 4 mm of their own depth, with short gaps. Each lip has its own. x is
+// the groove's darkness and y the light along the ridge's crest, both from 0 to 1.
+fn lips_pads(u: f32, d: f32, lower: bool) -> vec2<f32> {
+    let lip = select(5, 4, lower);
+    let bend = 0.6 * lips_noise(vec2<f32>(0.6 * u, 0.3 * d), 2.5, 67 + lip) + 0.15 * lips_noise(vec2<f32>(u, 0.4 * d), 1.2, 71 + lip);
+    let t = (u * (1.0 - 0.07 * d) + bend) / 0.8 + 0.35 * lips_noise(vec2<f32>(u, 0.0), 2.0, 79 + lip);
+    let k = i32(floor(t + 0.5));
+    let x = t - f32(k);
+    // the groove at the column's edge k, broken along d into lengths with their own depth
+    let h0 = hash3(k, lip, 83, LIPS_SEED);
+    let len = 2.0 + 2.0 * hash_unit(h0, 0u);
+    let s = d / len + hash_unit(h0, 16u);
+    let si = i32(floor(s));
+    let sf = s - f32(si);
+    let h1 = hash3(k, si, 89 + lip, LIPS_SEED);
+    let depth = select(0.25 + 0.75 * hash_unit(h1, 0u), 0.0, hash_unit(h1, 16u) < 0.25);
+    let ends = smooth_step(0.0, 0.2, sf) * (1.0 - smooth_step(0.8, 1.0, sf));
+    let groove = depth * ends * gauss(x * 0.8, 0.06 + 0.04 * hash_unit(h1, 32u));
+    // the pad between two grooves, lit across most of its width and lightest in its middle, brighter on some pads and along some lengths
+    let h2 = hash3(k + select(0, -1, x < 0.0), i32(floor(d / 1.7 + hash_unit(h0, 48u))), 97 + lip, LIPS_SEED);
+    let crest = (0.3 + 0.7 * hash_unit(h2, 0u)) * smooth_step(0.06, 0.4, abs(x));
+    return vec2<f32>(min(groove, 1.0), crest);
 }
 
 fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
@@ -277,11 +274,16 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     // of the lips' light survives at the pixel: the creases and soft patches cut the painted light and the gloss into separate streaks.
     let crease_depth = lips_params.halves.z;
     var broken = 1.0;
+    var pad_top = 0.0;
+    var crest_band = 0.0;
     if (crease_depth > 0.0) {
-        let cr = select(0.4 * lips_creases(u, f_up, false), lips_creases(u, f_lo, true), m < 0.0);
-        let on_lip = alpha * front_only * (1.0 - smooth_step(0.8, 1.0, share));
+        let cr = select(0.55 * lips_pads(u, m, false), lips_pads(u, -m, true), m < 0.0);
+        pad_top = cr.y;
+        let on_lip = alpha * front_only * (1.0 - smooth_step(0.8, 1.0, share)) * smooth_step(0.3, 1.0, abs(m));
         let groove = crease_depth * cr.x * on_lip;
-        let ridge = 0.5 * crease_depth * cr.y * on_lip;
+        // The crests catch the light in a band across the middle of the lower lip, and in a thinner one along the upper lip under its border.
+        crest_band = select(0.6 * gauss(f_up - 0.72, 0.14), gauss(f_lo - 0.45, 0.2), m < 0.0) * (1.0 - smooth_step(0.45, 0.9, share));
+        let ridge = crease_depth * cr.y * on_lip * (0.2 + 0.8 * crest_band);
         dark = dark - groove + ridge;
         relief = relief - groove + ridge;
         let patches = smooth_step(-0.2, 0.6, lips_noise(vec2<f32>(u, v), 1.3, 43));
@@ -340,11 +342,23 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
         out = decode3(lab_to_srgb(vec3<f32>(max(ml.x + k * n_l, 0.0), ml.y + k * n_a, ml.z + 0.5 * k * n_a)));
     }
 
+    // The pads' sheen: a whitish light on each pad inside the band, up to 56 L* on a fully wet lip at its brightest pad, which turns the band silver on a dark lip.
+    // The creases only switch it on, so deep grooves do not make it brighter.
+    if (crease_depth > 0.0) {
+        let sheen = 45.0 * min(crease_depth / 4.0, 1.0) * pow(pad_top, 1.5) * crest_band * (0.25 + gloss) * alpha * front_only * select(1.0, maps_params.kept.y, maps);
+        if (sheen > 0.0) {
+            out = shift_lightness(out, sheen, 0.55);
+        }
+    }
+
     // The gloss: whitish light where the lower lip's fullest part faces the viewer, mostly on either side of the middle, broken up by the
     // lip lines into thin vertical streaks and small bright specks, and a weaker light on the upper lip's roll. At 0 the lips are matte.
     if (gloss > 0.0) {
-        let streak_lo = lips_lines(u + 0.52, f_lo, true);
-        let streak_up = lips_lines(u + 0.52, f_up, false);
+        // With creases on, the light breaks into a glint on the top of each pad instead of the thin streaks.
+        let pads_on = min(crease_depth / 4.0, 1.0);
+        let glint = pad_top * pad_top * pad_top;
+        let streak_lo = mix(lips_lines(u + 0.52, f_lo, true), 1.6 * glint, pads_on);
+        let streak_up = mix(lips_lines(u + 0.52, f_up, false), 1.2 * glint, pads_on);
         let cell = vec2<f32>(u, v) / 0.6;
         let ci = vec2<i32>(floor(cell));
         var speck = 0.0;
