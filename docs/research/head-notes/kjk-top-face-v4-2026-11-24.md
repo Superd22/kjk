@@ -2036,3 +2036,11 @@ in the game's light. `top21` and `top23` were steps on the way and are not to be
 
 Viewer 2's latest set is now `?top=top23h`, for example http://127.0.0.1:8765/viewer2/index.html?head=pmhc01&top=top23h. It replaces top19
 as the set to look at. The skin above the hairline and the rest of the skull stay for another agent.
+
+**Male C4 (pmhc04), for the agent of the skull.** David finds pmhc04 odd. It looks the same in top19 and top23h, so the forehead work did
+not cause it. KOTOR's pmhc04 wears a hair volume and has no skull of its own, so our skull comes from the skull sliders aimed at its bald
+reference (`bald/ref/pmhc04_ref.bin`, a skull filled in under the hair). Our skull misses that reference. It is 10 mm narrower than the
+reference 80 mm above the eyes' line (73 against 83 mm), 21 mm narrower at 90 mm (63 against 83 mm), and its top is 4 mm lower. That
+makes the top of the head a narrow, pointed dome. A ridge of about 1.5 mm also runs down the middle of the forehead and the crown. The
+pictures are in the scratchpad (`forehead/c4_sheet.jpg`, `c4_prof.png`). This sits above the hairline, so it goes to the agent of the
+skull.
