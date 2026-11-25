@@ -100,7 +100,7 @@ fn lips_front(u: f32, v: f32) -> f32 {
 // The fine vertical lines across a lip: dark strokes about 1 mm apart, each with its own place, strength and length from a hash.
 fn lips_lines(u: f32, f: f32, lower: bool) -> f32 {
     let spacing = 1.05;
-    let t = (u * (1.0 - 0.18 * f)) / spacing;
+    let t = (u / (1.0 - 0.4 * f)) / spacing;
     let k = i32(floor(t));
     let lip = select(1, 0, lower);
     var sum = 0.0;
@@ -133,14 +133,16 @@ fn lips_noise(p: vec2<f32>, cell: f32, k: i32) -> f32 {
     return 2.0 * mix(mix(a, b, s.x), mix(c, d, s.x), s.y) - 1.0;
 }
 
-// The lips' surface at (u, d): narrow ridges about 0.8 mm wide that run up the lip and fan out toward its border, with a groove between each
+// The lips' surface at (u, d): narrow ridges about 0.8 mm wide that run up the lip and lean in toward the middle of the mouth as they go, with a groove between each
 // ridge and the next. u is across the mouth and d the distance from the line between the lips, both in mm. The ridges bend smoothly by a soft
 // noise and vary in width, and each groove is broken into lengths of 2 to 4 mm of their own depth, with short gaps. Each lip has its own. x is
 // the groove's darkness and y the light along the ridge's crest, both from 0 to 1.
 fn lips_pads(u: f32, d: f32, lower: bool) -> vec2<f32> {
     let lip = select(5, 4, lower);
     let bend = 0.6 * lips_noise(vec2<f32>(0.6 * u, 0.3 * d), 2.5, 67 + lip) + 0.15 * lips_noise(vec2<f32>(u, 0.4 * d), 1.2, 71 + lip);
-    let t = (u * (1.0 - 0.07 * d) + bend) / 0.8 + 0.35 * lips_noise(vec2<f32>(u, 0.0), 2.0, 79 + lip);
+    // Each groove is aimed at a point on the middle line 24 mm from the opening, so that it stands about square to the lip's border: on the
+    // lower lip its lower end leans in toward the chin, on the upper lip its upper end toward the nose, more and more toward the corners.
+    let t = (u / (1.0 - min(d, 18.0) / 24.0) + bend) / 0.8 + 0.35 * lips_noise(vec2<f32>(u, 0.0), 2.0, 79 + lip);
     let k = i32(floor(t + 0.5));
     let x = t - f32(k);
     // the groove at the column's edge k, broken along d into lengths with their own depth
