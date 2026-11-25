@@ -11,7 +11,8 @@ nose and the mouth. That takes out only where the whole head sits, which belongs
 Targets:
 nose   the nose's own targets (nose_rebuild/design.py with CLEAN and ROOT_SRC=live, as the validated nose was made): the cleaned free fit,
        with live's root, weighted by the nose's mask, on the merged vertices in the nose's head frame.
-mouth  each head's free fit (input/heads/<head>/fit_smooth), on the mouth zone of kotor_fit.zones. These are not cleaned targets.
+mouth  with MOUTH_TARGET=preset, each head's preset with its start shape on the mouth zone. Otherwise each head's wrap (input/heads/<head>/wrap) where it lies on KOTOR, on the mouth zone of kotor_fit.zones, and KOTOR's two mouth
+       corners (CORNERS). These are not cleaned targets.
 
 Each value is held in its range: ours in their own range, MakeHuman's in -RANGE to RANGE (RANGE=1 by default). MakeHuman's are pulled toward
 0 by RIDGE_MH (mm^2 of mean squared gap per unit^2, 0.01 by default); ours by RIDGE_OURS per mm^2 (0.001). A MakeHuman slider whose two sides
@@ -49,13 +50,35 @@ if feature == "nose":
     weight = np.array(M["zone"], float) * ~np.array(M["hidden"], bool) * ~np.array(M["held"], bool)
     vid = first
 else:
-    AX, O, SC = np.eye(3), np.zeros(3), 1000.0
-    vid = np.nonzero(Z == "mouth")[0]
-    weight = np.ones(len(vid))
-    TARGET = {h: head_array(h, "fit_smooth").astype(float)[vid] * 1000 for h in names}
+    # the mouth in the head frame of the lip readings (measure::Frame::head, the same frame as the nose's targets). The surface target
+    # is the wrap, our mesh laid on KOTOR's skin, where it lies on KOTOR. The free fit's mouth is 8 mm narrower than KOTOR's and the
+    # wrap's is 5.5 mm narrower, so each head's two mouth corners are also pulled to KOTOR's own corners, read by `sliders lips cols`
+    # (CORNERS, a JSON file { head: { L: [x, y, z], R: [x, y, z] } }), each with the weight of CORNER_W vertices of the surface.
+    M = json.load(open(need(f"{R3}/targets/meta.json")))
+    AX, O, SC = np.array(M["frame"]["axes"]), np.array(M["frame"]["origin"]), M["frame"]["scale"]
+    surf = np.nonzero(Z == "mouth")[0]
+    if os.environ.get("MOUTH_TARGET") == "preset":
+        # the head's preset with its start shape (<preset dir>), which reads closest to KOTOR on every lip reading, on the mouth zone
+        # and with no corner pull. It asks whether the set reaches today's mouth from the shared base.
+        vid, weight = surf, np.ones(len(surf))
+        TARGET = {h: ((f32(os.path.join(preset_dir, f"{h}.bin"))[vid] - O) @ AX.T) * SC for h in names}
+        ONSCAN = {h: np.ones(len(vid), bool) for h in names}
+    else:
+        corners = json.load(open(need(os.environ["CORNERS"])))
+        cw = float(os.environ.get("CORNER_W", "40"))
+        land = {o["name"]: o["vertex"] for o in json.load(open(need(os.path.join(LF, "correspondence.json"))))["landmarks"]}
+        vid = np.r_[surf, land["mouthCornerL"], land["mouthCornerR"]]
+        weight = np.r_[np.ones(len(surf)), cw, cw]
+        TARGET, ONSCAN = {}, {}
+        for h in names:
+            w = head_array(h, "wrap").astype(float)
+            on = head_array(h, "on_scan").astype(bool)
+            TARGET[h] = np.r_[((w[surf] - O) @ AX.T) * SC, [corners[h]["L"]], [corners[h]["R"]]]
+            ONSCAN[h] = np.r_[on[surf], True, True]
 keep = weight > 0.02
 vid, weight = vid[keep], weight[keep]
 TARGET = {h: t[keep] for h, t in TARGET.items()}
+ONSCAN = {h: o[keep] for h, o in ONSCAN.items()} if feature == "mouth" else {h: np.ones(len(vid), bool) for h in names}
 to_frame = lambda p: ((p - O) @ AX.T) * SC
 
 # the sliders: one column per side
@@ -81,9 +104,10 @@ if not cols:
     raise SystemExit(f"no sliders for {sets}")
 print(f"{feature}: {len(set(c[0] for c in cols))} sliders, {len(cols)} columns, {len(vid)} target vertices")
 
-sw = np.sqrt(weight / weight.sum())
 out, stats = {}, []
 for h in names:
+    wh = weight * ONSCAN[h]
+    sw = np.sqrt(wh / wh.sum())
     B0 = f32(os.path.join(rest_dir, f"{h}.bin"))
     P = f32(os.path.join(preset_dir, f"{h}.bin"))
     R, t = rigid(B0[pose_sel], P[pose_sel])
@@ -113,7 +137,7 @@ for h in names:
     gap = np.linalg.norm(TARGET[h] - b - A @ x, axis=1)
     at_lim = sum(1 for k, v in vals.items() if (abs(abs(v) - RANGE) < 1e-3 * RANGE if k.startswith("mh") else (abs(v - rng[k][0]) < 1e-3 or abs(v - rng[k][1]) < 1e-3)) and v != 0)
     out[h] = vals
-    stats.append({"head": h, "gap_before": float(np.average(gap0, weights=weight)), "gap": float(np.average(gap, weights=weight)),
+    stats.append({"head": h, "gap_before": float(np.average(gap0, weights=wh)), "gap": float(np.average(gap, weights=wh)),
                   "gap_p95": float(np.percentile(gap, 95)), "at_limit": at_lim, "sliders": len(vals)})
 json.dump({"values": out, "stats": stats, "sets": sets, "range": RANGE}, open(out_f, "w"), indent=1)
 g = np.array([s["gap"] for s in stats]); g0 = np.array([s["gap_before"] for s in stats]); L = np.array([s["at_limit"] for s in stats])

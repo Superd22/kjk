@@ -130,6 +130,40 @@ Widening the range changes nothing, so MakeHuman's range is not what limits it.
 
 The pictures of all 57 heads, the readings lined up on the nose, and the ends test from the neutral head with solved values are still to come.
 
+## Step 7. Reach on the mouth
+
+**These readings are weaker than the nose's.** The lips have no cleaned targets and no proven fault readings. The readings here are the lip readings of `head_sliders/src/lips.rs` (`sliders lips checks`, built in this worktree), read against KOTOR's own meshes, and a surface gap on the mouth zone.
+
+**The target.** Three targets were tried, and only the third is fair.
+- Each head's free fit (`fit_smooth`) is a poor mouth target. Read with the lip readings, its mouth is 8 mm narrower than KOTOR's and its corners sit 4.6 mm too shallow. The start shape holds that free fit on the mouth (they are 0.01 mm apart), and today's lip sliders move the preset about 3 mm away from it toward KOTOR.
+- The wrap (our mesh laid on KOTOR's skin) also reads 5.5 mm too narrow, because our mesh's mouth corners stop short of KOTOR's when it is laid on KOTOR. Pulling our corner landmarks to KOTOR's corners as well, read by `sliders lips cols`, gave worse heads, up to 14 mm off. Our corner landmark is probably not where the lip readings end the mouth.
+- So the mouth's target is each head's preset with its start shape (`MOUTH_TARGET=preset`). It reads closest to KOTOR on every lip reading. The question becomes whether each set reaches today's mouth from the shared base.
+
+| Set | Gap to today's mouth (mm, median) | Worst head (mm) | Values at a limit per head (median) |
+|---|---|---|---|
+| Today's values on the shared base, not solved | 4.85 | — | — |
+| Our 12 lip sliders | 2.10 | 5.02 | 6 of 12 |
+| MakeHuman's 22 mouth sliders | 1.00 | 1.73 | 1 of 22 |
+| Both, 34 sliders | 0.64 | 1.01 | 2 of 34 |
+| MakeHuman's, range widened to 1.5 (free fit target) | — | — | 0 of 22 |
+
+The lip readings against KOTOR, median over the heads (bias / gap for the proportions, in mm):
+
+| Reading | Today with start shapes | Today's values on the shared base | Ours solved | MakeHuman's solved | Both solved |
+|---|---|---|---|---|---|
+| Front outline | 1.11 | 1.97 | 2.89 | 1.44 | 1.45 |
+| Line between the lips, front | 0.52 | 0.56 | 1.96 | 0.51 | 0.54 |
+| Middle profile | 0.30 | 0.72 | 1.06 | 0.51 | 0.46 |
+| Profile 10 mm out | 0.41 | 0.95 | 1.38 | 0.70 | 0.52 |
+| Width | -1.0 / 1.0 | +7.0 / 7.0 | -3.0 / 5.0 | -1.0 / 1.5 | -1.5 / 2.0 |
+| Corner height | +0.26 / 0.75 | -2.83 / 2.83 | -1.77 / 2.67 | -0.05 / 0.86 | +0.62 / 0.89 |
+| Corner depth | -0.50 / 0.70 | +1.57 / 2.58 | -2.22 / 2.69 | -1.37 / 1.62 | -1.30 / 1.35 |
+| Lower lip height | -0.18 / 0.63 | -0.43 / 1.17 | -1.33 / 1.77 | -1.21 / 1.90 | -1.27 / 1.53 |
+
+So from the shared base our lip sliders cannot reach today's mouths. They do worse on every outline than today's values with no solve at all, with half their values at a limit. MakeHuman's mouth sliders come close to today's presets on the outlines, and both together come closer. Neither reaches the presets' corners and lower lip height. Our lip set has no slider that moves the whole mouth, and the start shapes used to carry the mouth's place.
+
+Faults. With both sets together, the lip measure cannot read 3 heads (mod_kenobi, mod_kyle_katarn and n_zezkaiellh), which may mean a broken mouth there; they must be looked at. Turned triangles in the mouth are a weak reading here: today's presets already turn 128 on 48 heads, mostly thin triangles inside the slit that `lips.rs` itself leaves out. Ours turn 8 on 1 head (mod_layne), MakeHuman's 2 on 2 heads, and both 9 on 7 heads.
+
 ## Now
 
 Step 5 is done. Next are steps 6 to 9: the nose's pictures on all 57 heads, the mouth's reach, what could carry the start shapes, and the report.
