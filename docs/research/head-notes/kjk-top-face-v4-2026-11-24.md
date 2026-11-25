@@ -581,6 +581,22 @@ gaps for link 4: the eye's depth behind the brow and the cheek, and the brow's e
 A second page shows the next heads by the lowest climb, to set the threshold: the five between 8 and 12 degrees (p_joleeh, pmba01,
 comm_w_f, n_zezkaiellh and p_handmaidenbb) and three between 15 and 16 degrees (n_admoffh, pmhc01 and old_w_m).
 
+### David's answers on the second fold page, and the rule
+
+David said the answers are hard to give and he is not sure of them. He called p_joleeh, pmba01, comm_w_f, n_zezkaiellh, p_handmaidenbb
+and pmhc01 folds, and n_admoffh and old_w_m not folds. Over both pages, with our lowest climb in degrees:
+- Every one of the 9 heads at 12 degrees or less is a fold for David (Jedi Malek -24 to the Handmaiden 12).
+- At 15 and 16 degrees he called one of three a fold (pmhc01, against n_admoffh and old_w_m).
+- Every head he saw at 29 degrees or more is not a fold.
+
+The rule: our brow folds when our skin climbs at less than 13 degrees anywhere on the walk from the opening to the brow. From 13 to 20
+degrees is a band where the call is unsure. Today 9 of our 57 heads fold, 3 sit in the band, 16 lie between 20 and 29 degrees (not
+looked at), and 29 climb at 29 degrees or more. David is not asked this yes-or-no question again.
+
+The rule does not compare with KOTOR. KOTOR's own smoothed skin climbs at less than 13 degrees on several heads (Jolee 7, Kenobi 7,
+old_w_f 5, comm_w_f and the Handmaiden 12), but KOTOR's low-poly heads show a smooth curve in the game's light, and David judged our heads
+fold at the same climbs. So this reading checks our builds only: every new build must climb at 13 degrees or more, and preferably 20.
+
 ## Where the chain stands
 
 2026-11-24 at night: links 1 and 2 are done. Link 3 has its broken list and waits for the targets of link 7 to prove a reading. The next
