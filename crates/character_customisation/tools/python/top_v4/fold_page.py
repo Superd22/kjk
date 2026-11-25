@@ -1,5 +1,5 @@
 """The page that asks David which of our brows fold on themselves. One card per head: KOTOR's head beside ours, from three quarters and
-in profile, and a side cut through the brow on the slice where the fold reading finds the largest fold, with KOTOR's skin and ours drawn
+in profile, and a side cut through the brow on the slice where our skin climbs least, with KOTOR's skin and ours drawn
 from the top of the eye opening and the reading's lowest point circled. Each card asks one question.
 Usage: `fold_page.py <shots dir> <fold_k.json> <fold_o.json> "<heads>" <out.html> <key.json>`. The cards are shuffled, and the key maps
 each letter to its head."""
@@ -22,8 +22,9 @@ def b64(im, w):
 
 
 def cut(h):
-    """The side cut on the slice where our lowest climb falls furthest below KOTOR's, both lines moved so the opening's top is at 0."""
-    k = min((k for k in FO[h] if k in FK[h]), key=lambda k: FO[h][k]["lowest"] - FK[h][k]["lowest"])
+    """The side cut on the slice where our skin climbs least, both lines moved so the opening's top is at 0. The first page took the
+    slice where our climb fell furthest below KOTOR's, but David's answers followed our own lowest climb better."""
+    k = min((k for k in FO[h] if k in FK[h]), key=lambda k: FO[h][k]["lowest"])
     fig, ax = plt.subplots(figsize=(3.2, 3.6), dpi=110)
     for D, col, lab, lw in ((FK, "#2b2f36", "KOTOR", 2.0), (FO, "#c0392b", "Ours", 2.0)):
         L = np.array(D[h][k]["line"]); o = L[0]

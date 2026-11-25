@@ -573,7 +573,13 @@ and neither catches it:
   high, but also heads not looked at.
 - The depth of the hollow behind the straight line from the opening's top to the brow's front. KOTOR's hollows are deeper than ours on
   most heads (median 4.6 against 2.7 mm), so it reads nothing.
-pmha06 goes back to David, to say where its fold is.
+pmha06 went back to David. He said it does not fold. Its faults are three others: "a weird bump near the eyes", eyes that "look like
+they're deep in sockets", and "a top ridge" along our brows where KOTOR's low-poly heads show a smooth curve. So the lowest climb agrees
+with every answer of the page. pmha06's bump goes to link 3's bump reading. Its deep-set eyes and its ridge along the brow are likeness
+gaps for link 4: the eye's depth behind the brow and the cheek, and the brow's edge.
+
+A second page shows the next heads by the lowest climb, to set the threshold: the five between 8 and 12 degrees (p_joleeh, pmba01,
+comm_w_f, n_zezkaiellh and p_handmaidenbb) and three between 15 and 16 degrees (n_admoffh, pmhc01 and old_w_m).
 
 ## Where the chain stands
 
