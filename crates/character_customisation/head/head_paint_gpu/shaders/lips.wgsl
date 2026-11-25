@@ -155,9 +155,17 @@ fn lips_pads(u: f32, d: f32, lower: bool) -> vec2<f32> {
     let depth = select(0.25 + 0.75 * hash_unit(h1, 0u), 0.0, hash_unit(h1, 16u) < 0.25);
     let ends = smooth_step(0.0, 0.2, sf) * (1.0 - smooth_step(0.8, 1.0, sf));
     let groove = depth * ends * gauss(x * 0.8, 0.06 + 0.04 * hash_unit(h1, 32u));
-    // the pad between two grooves, lit across most of its width and lightest in its middle, brighter on some pads and along some lengths
-    let h2 = hash3(k + select(0, -1, x < 0.0), i32(floor(d / 1.7 + hash_unit(h0, 48u))), 97 + lip, LIPS_SEED);
-    let crest = (0.3 + 0.7 * hash_unit(h2, 0u)) * smooth_step(0.06, 0.4, abs(x));
+    // The pad between two grooves is lit in cells about 0.9 to 1.3 mm long, each with its own brightness and fading softly into the next, so
+    // the light on the lip breaks into small patches. Each cell is lit across most of the pad's width and lightest in its middle.
+    let pad = k + select(0, -1, x < 0.0);
+    let hp = hash3(pad, lip, 107, LIPS_SEED);
+    let pitch = 0.9 + 0.4 * hash_unit(hp, 0u);
+    let r = d / pitch + hash_unit(hp, 16u);
+    let ri = i32(floor(r));
+    let rf = r - f32(ri);
+    let edge = min(rf, 1.0 - rf) * pitch;
+    let h2 = hash3(pad, ri, 97 + lip, LIPS_SEED);
+    let crest = (0.15 + 0.85 * hash_unit(h2, 0u)) * smooth_step(0.06, 0.4, abs(x)) * (0.4 + 0.6 * smooth_step(0.0, 0.4, edge));
     return vec2<f32>(min(groove, 1.0), crest);
 }
 
@@ -372,7 +380,9 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
         let n_a = 0.65 * lips_noise(p, 1.5, 59) + 0.35 * lips_noise(p, 0.6, 61);
         let k = mottle * alpha * front_only * (1.0 - smooth_step(0.8, 1.0, share));
         let ml = srgb_to_lab(encode3(out));
-        out = decode3(lab_to_srgb(vec3<f32>(max(ml.x + k * n_l, 0.0), ml.y + k * n_a, ml.z + 0.5 * k * n_a)));
+        // The patches' change of colour fades out in the dark of the mouth line, where it would push a near-black colour out of range.
+        let ka = k * smooth_step(10.0, 35.0, ml.x);
+        out = decode3(lab_to_srgb(vec3<f32>(max(ml.x + k * n_l, 0.0), ml.y + ka * n_a, ml.z + 0.5 * ka * n_a)));
     }
 
     // The pads' sheen: a whitish light on each pad inside the band, up to 56 L* on a fully wet lip at its brightest pad, which turns the band silver on a dark lip.

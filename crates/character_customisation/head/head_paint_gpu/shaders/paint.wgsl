@@ -104,10 +104,12 @@ fn fs_main(v: VertexOut) -> PaintOut {
         c = skin_shift(c, shift, 0.0);
     }
     if (frame.on.w != 0u) {
-        // A third of the skin's fine grain carries on over the lips, so the grain does not stop at their border.
-        let dots = max(open_skin, LIP_GRAIN) * pore_dots(pt, v.clip.xy);
+        // A third of the skin's fine grain carries on over the lips, so the grain does not stop at their border. It fades out in the dark of the
+        // mouth line and the corners, where a dot would push a near-black colour out of what a screen can show.
+        let lab0 = srgb_to_lab(encode3(c));
+        let dots = max(open_skin, LIP_GRAIN * smooth_step(15.0, 35.0, lab0.x)) * pore_dots(pt, v.clip.xy);
         if (dots.x != 0.0 || dots.y != 0.0 || dots.z != 0.0) {
-            var lab = srgb_to_lab(encode3(c)) + vec3<f32>(dots.x + dots.z, dots.y, DOTS_YELLOW * dots.y);
+            var lab = lab0 + vec3<f32>(dots.x + dots.z, dots.y, DOTS_YELLOW * dots.y);
             lab = vec3<f32>(lab.x, lab.yz * max(1.0 - FLECK_WHITE * dots.z, 0.0));
             c = decode3(lab_to_srgb(lab));
         }
