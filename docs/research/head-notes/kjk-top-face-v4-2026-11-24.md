@@ -1762,3 +1762,31 @@ seen from the side, so that it does not eat more days. Where it stands:
 - Left in the code: the tuck and the press stay as handles 11 and 12 at 0, native only, which builds every head as before. `corner_flat.py`
   stays in the scratch folder `link9/splitf/ridge/` only.
 - The radial outline is not used. Today's curves (`link8/fitted_e_copy`) stay.
+
+## Link 9, the old eye sliders removed, 2026-11-25 in the evening
+
+Upper lid fullness and Eye prominence still held today's values under the 14 sliders (Upper lid fullness -2.0 to 4.5, Eye prominence 0 to
+5.4, Jedi Malek 5.4 and pmha02 4.4). The chain was run again on all 56 heads with both at 0:
+- `link8/values_rest` and `link8/fitted_rest`: today's values and the fitted handles (`fitted_e`) with both sliders at 0.
+- `link8/start14` (builds, `eye_ceiling` with `EYE_EXTEND`, `EYE_BY_SLIDERS`, `EYE_BALLS=link8/kballs_rim`), `start14bin`, `start14v`. The
+  openings do not move: 0.16 mm from KOTOR's raw outline at the median, as before, and no eye changes by more than 0.03 mm.
+- `link9/brow57r`, the brow fits with the settings of "Steps 1 to 3" (5 minutes). The split's parents file is the same as before.
+- `link9/targets_sr`, the targets (`UNTANGLE=3`). Turned triangles left: 1 to 4 on seven heads, as before.
+- `link9/splitr/design14s.npz`, the 14 sliders. No head needs a pull.
+
+| Zone | Sliders, before | Sliders, old eye sliders at rest | Head left out, before / at rest |
+|---|---|---|---|
+| Brows | 0.16 | 0.17 | 0.24 / 0.24 |
+| Glabella | 0.20 | 0.21 | 0.28 / 0.29 |
+| Forehead | 0.41 | 0.44 | 0.58 / 0.59 |
+| Temples | 0.46 | 0.44 | 0.57 / 0.57 |
+| Around the eyes | 0.19 | 0.19 | 0.24 / 0.24 |
+| Top of the nose | 0.44 | 0.46 | 0.61 / 0.62 |
+| Whole feature | 0.26 | 0.27 | 0.35 / 0.36 |
+
+`top_package.py` now leaves both sliders out of the eyes' set (`GONE`) and checks that the builds and fits have them at 0. It wrote
+`?top=top14r` (`hq/nose/data/eyes/*_top14r.json`, `brow/*_top14r.json`); `?top=top14` is unchanged. In viewer 2 the heads move a median 0
+mm between the two. On heads that had Eye prominence high, the skin round the lid moves up to 15 mm (Jedi Malek 329 vertices over 3 mm,
+pmha02 and Jolee up to 14 mm). The pictures (`link9/splitr/sheet_a.jpg` and `sheet_b.jpg`: KOTOR, the old set and the new one, from the
+front, three quarters and in profile, on Jedi Malek, pmha02, pmhc04, Jolee, Bastila and pfha05) show small changes: pmha02 and pfha05 lose
+part of the dark line over the upper lid.

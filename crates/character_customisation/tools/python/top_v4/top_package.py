@@ -5,7 +5,7 @@ It writes four files into the data dir (viewer 2's `hq/nose/data`):
 - `eyes/page_<name>.json`: the eyes' page with each head's eye values. The eye position sliders, which put the eyeball at KOTOR's
   centre, come from link 8's builds (`<start dir>/<head>_values.json`). Those files keep today's curve handles, so the ten handles
   fitted to KOTOR's opening, and the right eye's differences of a head whose eyes are split, come from `<fitted dir>/<head>.json`.
-  Upper lid fullness and Eye prominence keep the values of the builds, because the sliders were learned on top of them.
+  Upper lid fullness and Eye prominence are left out of the set (`GONE`): the builds have them at rest and the 14 sliders do their job.
 - `eyes/sliders_<name>.json`: the eyes' sliders, with each range widened to take every head's new value, and ten curve sliders more
   whose measure is a handle followed by " right": the right eye's difference from the shared handle, 0 when the eyes are the same.
 - `brow/sliders_<name>.json` and `brow/page_<name>.json`: the 14 sliders of `top_design.py` in place of today's 8 brow sliders, of kind
@@ -40,12 +40,16 @@ SHOWN = {
     "Under-eye fullness": ("Under-eye fullness", "lids", "Moves the skin below the lower lid forward or back."),
 }
 
+# the old eye sliders that the 14 sliders replace; the builds and fits in <start dir> and <fitted dir> must have them at 0
+GONE = ("Upper lid fullness", "Eye prominence")
+
 # the eyes
 ep = json.load(open(f"{DATA}/eyes/page_curve.json"))
 es = json.load(open(f"{DATA}/eyes/sliders_curve.json"))
 meta = json.load(open(f"{FITTED}/{heads[0]}.json"))["meta"]
-eye_at = [k for k, m in enumerate(meta) if m["feature"] == "eyes" and not m["measure"].endswith(" right")]
-order = [s["name"] for s in ep["sliders"]]
+eye_at = [k for k, m in enumerate(meta) if m["feature"] == "eyes" and not m["measure"].endswith(" right") and m["name"] not in GONE]
+es["sliders"] = [s for s in es["sliders"] if s["name"] not in GONE]
+order = [s["name"] for s in ep["sliders"] if s["name"] not in GONE]
 assert [meta[k]["name"] for k in eye_at] == order
 curve = {s["name"]: s for s in es["sliders"] if s["kind"] == "curve"}
 for name, s in list(curve.items()):
@@ -58,6 +62,7 @@ for h in heads:
     start = np.array(json.load(open(f"{START6}/{h}_values.json"))["values"])
     fv = json.load(open(f"{FITTED}/{h}.json"))
     fitted = dict(zip((m["measure"] for m in fv["meta"]), fv["values"]))
+    assert all(abs(fitted.get(n, 0.0)) < 1e-9 and abs(start[k]) < 1e-9 for k, n in enumerate(m["name"] for m in meta) if n in GONE), h
     row = [fitted[meta[k]["measure"]] if meta[k]["kind"] == "curve" else start[k] for k in eye_at]
     row += [fitted.get(f"{curve[n]['measure']} right", 0.0) for n in curve]
     new_eye[h] = np.array(row)
