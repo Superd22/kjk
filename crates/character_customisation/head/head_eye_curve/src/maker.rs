@@ -151,6 +151,8 @@ pub struct Maker {
     pub refine: Refine,
     /// The new vertices of the last build (`refine`), metres, in the fit's frame.
     pub extra: Vec<V3>,
+    /// The lift of the skin at the upper and the lower lid's edge, as `curve::Sizes::lift`.
+    pub lift: [f64; 2],
 }
 
 const LID_LIFT: f64 = 0.08;
@@ -171,7 +173,7 @@ impl Maker {
         });
         let hidden: HashSet<usize> = (0..mesh.triangles.len()).filter(|&t| mesh.triangles[t].iter().any(|&v| mesh.hidden[mesh.group[v as usize] as usize])).collect();
         let refine = Refine::new(&mesh, &topos, [&edges[0].upper, &edges[1].upper], &hidden);
-        Self { mesh, edges, topos, keep, frame: Frame::head(), lids: Vec::new(), refine, extra: Vec::new() }
+        Self { mesh, edges, topos, keep, frame: Frame::head(), lids: Vec::new(), refine, extra: Vec::new(), lift: SIZES.lift }
     }
 
     /// The number of head vertices the mesh has (before merging).
@@ -205,7 +207,7 @@ impl Maker {
             let (c, r) = balls[k];
             let side = if c[0] >= 0.0 { 1.0 } else { -1.0 };
             let t = target(k, c, side, r);
-            curve::build_eye(&self.mesh, &self.topos[k], &mut p, c, side, r, &t, SIZES, &self.keep[k]);
+            curve::build_eye(&self.mesh, &self.topos[k], &mut p, c, side, r, &t, curve::Sizes { lift: self.lift, ..SIZES }, &self.keep[k]);
             self.lids.push(self.lid(&t, c, side, r));
             eyes[k] = (c, side, r);
         }

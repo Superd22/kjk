@@ -258,9 +258,12 @@ pub struct Sizes {
     pub roll: i32,
     pub sink: f64,
     pub blend: f64,
+    /// How many times today's lift the skin gets at the upper and the lower lid's edge: the first layer's rise and the floor's climb
+    /// (`PIN_RISE`, `PIN_LOWER`, `RISE`). KOTOR's lids stand further off the eyeball than ours (link 8 of the top of the face).
+    pub lift: [f64; 2],
 }
 
-pub const SIZES: Sizes = Sizes { gap: 0.15, reach: 15.0, roll: 3, sink: 1.0, blend: 0.12 };
+pub const SIZES: Sizes = Sizes { gap: 0.15, reach: 15.0, roll: 3, sink: 1.0, blend: 0.12, lift: [1.0, 1.0] };
 const UNDER: f64 = 0.03;
 /// The region round the eye that the rim's move spreads over: vertices nearer than this (mm) to the live or the new rim.
 const SPREAD: f64 = 22.0;
@@ -509,7 +512,7 @@ pub fn build_eye(mesh: &Mesh, topo: &Topo, p: &mut [V3], c: V3, side: f64, r: f6
         if rim_nb.is_empty() {
             continue;
         }
-        let (mut step, rise) = if rim_nb.iter().all(|m| lower_rim.contains(m)) { (step_lo, rise_lo) } else { (PIN_STEP, PIN_RISE) };
+        let (mut step, rise) = if rim_nb.iter().all(|m| lower_rim.contains(m)) { (step_lo, rise_lo * sz.lift[1]) } else { (PIN_STEP, PIN_RISE * sz.lift[0]) };
         let w = rim_nb.iter().map(|&m| ws(m)).sum::<f64>() / rim_nb.len() as f64;
         let h1 = sz.gap + rise + w * (sk.first - sz.gap - rise);
         step += w * (sk.step - step);
@@ -539,8 +542,10 @@ pub fn build_eye(mesh: &Mesh, topo: &Topo, p: &mut [V3], c: V3, side: f64, r: f6
         let d = curve_dist(fl[g], &poly) * r;
         let d = if d < FLOOR { d - d * d * d / (4.0 * FLOOR * FLOOR) } else { 0.75 * FLOOR };
         let near = |l: &usize| (fl[*l][0] - fl[g][0]).powi(2) + (fl[*l][1] - fl[g][1]).powi(2);
-        let base = rim.iter().min_by(|a, b| near(a).total_cmp(&near(b))).map_or(sz.gap, |&l| sz.gap + ws(l) * (sk.floor - sz.gap));
-        let hmin = base + RISE * d;
+        let nearest = rim.iter().min_by(|a, b| near(a).total_cmp(&near(b)));
+        let base = nearest.map_or(sz.gap, |&l| sz.gap + ws(l) * (sk.floor - sz.gap));
+        let lift = if nearest.is_some_and(|l| lower_rim.contains(l)) { sz.lift[1] } else { sz.lift[0] };
+        let hmin = base + RISE * lift * d;
         let k = ((h - hmin) / SOFT * 0.5 + 0.5).clamp(0.0, 1.0);
         hh[g] = hmin + (h - hmin) * k + SOFT * k * (1.0 - k);
     }

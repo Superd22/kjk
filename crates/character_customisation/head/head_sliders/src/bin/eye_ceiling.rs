@@ -256,6 +256,31 @@ fn main() {
             write_obj(out.join(format!("{name}_free.obj")), &p, &seen);
             write_bin(out.join(format!("{name}_free.bin")), &p, &maker.extra);
         }
+        // EYE_LIFTS="<a>,<b>,..." builds the curve of EYE_TARGETS once per lift of the lids' edge (both lids), as `<head>_lift<a>.obj`;
+        // EYE_LIFT_FILE names a JSON of {head: [upper, lower]} lifts used for every build after it
+        if let (Some(t), Ok(lifts)) = (targets.as_ref().and_then(|d| std::fs::read_to_string(d.join(format!("{name}.json"))).ok()), std::env::var("EYE_LIFTS")) {
+            let t: serde_json::Value = serde_json::from_str(&t).unwrap();
+            let sides: Vec<(Vec<V3>, Vec<V3>)> = ["left", "right"].iter().filter(|s| !t[**s].is_null()).map(|s| (points(&t[*s]["upper"]), points(&t[*s]["lower"]))).collect();
+            for l in lifts.split(',') {
+                let k: f64 = l.parse().unwrap();
+                maker.lift = [k, k];
+                let p = maker.build_on(&built, |_, c, side, _| {
+                    let w = frame.world(c);
+                    let near = |a: &[V3]| a.iter().map(|q| length(sub(*q, w))).sum::<f64>() / a.len() as f64;
+                    let (up, lo) = sides.iter().min_by(|a, b| near(&a.0).total_cmp(&near(&b.0))).unwrap();
+                    let to_dir = |q: &V3| normalize(to_eye(c, side, frame.local(*q)));
+                    Target::new(up.iter().map(to_dir).collect(), lo.iter().map(to_dir).collect())
+                });
+                write_obj(out.join(format!("{name}_lift{l}.obj")), &p, &seen);
+            }
+            maker.lift = [1.0, 1.0];
+        }
+        if let Some(l) = env("EYE_LIFT_FILE").and_then(|f| std::fs::read_to_string(f).ok()) {
+            let v: serde_json::Value = serde_json::from_str(&l).unwrap();
+            if let Some(a) = v[name.as_str()].as_array() {
+                maker.lift = [a[0].as_f64().unwrap(), a[1].as_f64().unwrap()];
+            }
+        }
         if let Some(h) = fitted.as_ref().and_then(|d| handles(d.join(format!("{name}.json")))) {
             let p = maker.build(&built, &h);
             write_obj(out.join(format!("{name}_handles.obj")), &p, &seen);

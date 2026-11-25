@@ -5,7 +5,9 @@
 The skin is sampled every 0.3 mm and only what is seen from the front is kept. Each sample's height is its distance from the eyeball's
 centre minus that of the nearest point of the opening's edge. The lid normally climbs away from the eye, which is not a lip, so the lip is
 the height 0.5 to 1 mm outside the opening seen from the front, above the straight line from the edge to the height 2.5 to 3 mm out. A lip
-that bulges reads positive. KOTOR's low-poly skin is flat there, so it reads near 0. It is
+that bulges reads positive. KOTOR's upper lid is broadly convex and reads positive too, so this compares our builds with each other.
+`off_<place>` is the stand-off, which also compares with KOTOR: the skin's height 0.5 to 1.5 mm outside the opening above the sphere
+through the opening's edge. It is
 read in four places: the upper lid and the lower lid (their middle 60%, from corner to corner), and the inner and outer corners (within
 4 mm of each tip)."""
 import sys, os, json
@@ -54,11 +56,17 @@ def lip(P, rim, c, xm, s):
     mid = (share > 0.2) & (share < 0.8)
     where = {"upper": upper & mid, "lower": ~upper & mid, "inner": away < lo_a + 4, "outer": away > hi_a - 4}
     r = {}
+    # the stand-off: how far the skin 0.5 to 1.5 mm outside the opening stands from the sphere through the opening's edge (its mean
+    # distance from the eye's centre), the same on KOTOR's heads and ours, so a recessed eye such as pmhc04's reads high on both
+    ball = np.linalg.norm(Q - c, axis=1) - edge_r.mean()
+    off_ring = out & (dd > 0.5) & (dd < 1.5)
     for name, m in where.items():
         a, b = near_ring & m[i], far_ring & m[i]
         if a.sum() >= 5 and b.sum() >= 5:
             # the height 0.75 mm out, above the straight line from the edge to the height 2.75 mm out
             r[name] = float(np.median(rise[a]) - np.median(rise[b]) * 0.75 / 2.75)
+        if (off_ring & m[i]).sum() >= 5:
+            r["off_" + name] = float(np.median(ball[off_ring & m[i]]))
     return r
 
 

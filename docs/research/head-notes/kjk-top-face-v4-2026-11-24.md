@@ -941,6 +941,28 @@ the construction (`curve.rs`: `PIN_RISE` 0.5 mm, `RISE` 0.5 mm per mm within `FL
   to +0.9 mm, and Jolee shows a deeper fold above the upper lid in viewer 2 (`link8/viewer2_eyes_sliders.jpg`; the flip page has all
   three builds).
 
+### The lid's stand-off and a lift handle, 2026-11-25
+
+David on the lip: pmhc04's KOTOR head has one too, because its eye is set back a little, and so does Jolee's, so a lip there is not
+wrong. The lip must follow each KOTOR head, not go away.
+
+- `lip.py` gained the stand-off (`off_<place>`): the skin's height 0.5 to 1.5 mm outside the opening, seen from the front, above the
+  sphere through the opening's edge. It compares with KOTOR: on KOTOR's heads its noise is 0.14 to 0.24 mm against a spread of 0.69 to
+  1.36. KOTOR's lids stand much further off than ours (`link8/lip_all.json`, medians): upper lid 3.8 mm against our 1.0 today and 1.1
+  new, lower lid 1.5 against 0.3, inner corner 3.4 against 0.8 and 1.0, outer corner 1.5 against 0.8 and 0.9. KOTOR's lids are thick
+  ledges; ours hug the eyeball.
+- `head_eye_curve::curve::Sizes::lift` (and `Maker::lift`) is a lift factor per lid, upper and lower, 1 today. It scales the first
+  layer's rise at the lid's edge (`PIN_RISE`, the lower lid's `PIN_LOWER` rise) and the floor's climb (`RISE`). `eye_ceiling` takes
+  `EYE_LIFTS` (a sweep) and `EYE_LIFT_FILE` (per head).
+- All heads were built at lifts 1, 2, 3, 4 and 6 (`link8/lift`, `link8/lip_lift.json`). The opening stays on KOTOR's (0.08 to 0.11 mm
+  from the front). The upper lid's stand-off grows from 1.0 to 2.5 mm and the lower lid's from 0.3 to 1.2, but the inner corner stops at
+  1.3 and the outer corner does not grow. Fitted per head to KOTOR's stand-off (`link8/lifts_fit.json`), the lift reaches the top of the
+  sweep on 33 upper lids and 36 lower lids of 56 heads, and the upper lid stays 1.3 mm short at the median.
+- In the pictures (`link8/eyes_lift_front.jpg`, `link8/eyes_lift_side.jpg`; KOTOR, lifts 1, 3 and 6), a high lift makes a thick rim
+  round the opening, a wall on the lower lid at 6, which is the lip David pointed at and not KOTOR's look. KOTOR's stand-off comes from the
+  skin round the eye, which sits further forward, and the lift only acts within 1.5 mm of the edge. So the lift is the lip's handle, and
+  KOTOR's stand-off is for link 6's fit, run again round the new openings, to bring. The lift is fitted only after that, on what is left.
+
 ## Where the chain stands
 
 2026-11-25, midday: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for the targets
