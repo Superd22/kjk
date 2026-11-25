@@ -2198,3 +2198,62 @@ http://127.0.0.1:8765/viewer2/index.html?head=pmha02&top=top26l. The default sta
   the nose. Skin over the lid and Inner corner hollow at their low ends dent the skin above the inner corner. These sliders fade to zero
   over 2 mm at the lid margin, which is far steeper than the 2.5 times rule. That fade is the likely cause.
 The crease, fold and opening checks have not been run on L7 yet.
+
+### The crumpling and the V, second round, 2026-11-25 at night
+
+David on top26l: "reverse V on the nose is back. also most features when pushed hard make the skin crumple rather than move realistically".
+
+**The crumple reading** (`top_v4/crumple.py`). It sets each slider to its lowest and highest value over the heads, on pmha02, pfha05 and
+comm_w_m. For each visible edge it reads how much the angle between its two triangles changes. Slivers under 0.05 mm² are left out. A
+smooth round swell, laid on the head by hand, reads 4 to 7 degrees at the 99th percentile and 9 to 16 degrees at its largest. With the
+fields fitted vertex by vertex, both the old set lE and L7 read 24 degrees at the median slider's 99th percentile. lE's largest bends
+reach 144 degrees and L7's 45. So the old global sliders crumpled too.
+
+**The fix for the crumpling.** `top_local.py` now solves all the fields together by conjugate gradients. It puts a penalty of BEND times
+the mean of the handles' squared values on each field's bend (the square of its Laplacian over the visible skin), with each field held at
+0 outside its support. BEND=100 is the default. The lid margin was also wrong at the outer corner. Its tip lies 1 to 5 mm deep, so the
+margin now takes held vertices down to 3 mm behind the eyes' line. With BEND=100, the median slider reads 8 degrees at the 99th
+percentile and 14 to 17 at its largest, which is close to a smooth swell. The whole feature's miss is 0.33 mm (L7 0.36, lE 0.15). Still
+over 15 degrees: Brow height (it slides the brow band down into the upper lid), Skin over the lid, Under-eye fullness, and the small
+sliders by the inner corner. Their worst bends sit on the lip of skin that turns into the opening, which is folded already.
+
+**The V** (`vfront.py` with `VF_DOWN=1`, the scratch folder linking `jaw_v4_scratch/k0`, `k1all` and `link4/lm.json`). The number of
+heads whose V stands more than 2 mm above KOTOR's: targets 4, lE 3, L7 7, BEND=100 alone 9 to 10. pmha02 reads 1.8 on KOTOR, 3.1 for its
+target, 3.0 with lE, and 5.3 to 5.8 with the local sets. On pmha02 the local sliders' miss draws the V itself. The skin along the line
+from the top of the nose to each inner corner is left 0.5 to 0.8 mm too far back, and the skin above and below that line is left too far
+forward. Tried:
+- letting the brow sliders reach 1 mm from the lid margin (`LID`, `LID_FADE`): no change;
+- three more sliders, Nose bridge depth, Bridge side depth and Nose to inner corner line (a band along the V's line): pmha02 5.3;
+- weighting the V's zone 5 or 20 times in the fit (`V_WEIGHT`, default 5): pmha02 4.2 and 3.6, but mod_hp_pfhb02 (8.2 against 4.2 for its
+  target), pfhc02 (5.4 against 3.0) and n_dodonnah (3.8 against 1.5) stay over;
+- an area core for Between the brows depth, and a slider for the skin under the inner corner: the miss there shrank, the reading did not;
+- a weaker penalty for the small sliders by the nose (`BEND_NOSE` 10 and 1): pmha02 3.8 to 3.9, but those sliders crumple again (12 to 29
+  degrees).
+The V and the crumpling pull against each other in this zone. pmha02's V comes from its start, from the nose's root sliders (see "Option 1,
+where the crease comes from"), and the targets remove it with a fairly sharp correction that a smooth local slider does not carry.
+
+The current set is `link9/local/J.npz` (31 sliders), packaged as `?top=top26m`. The front shots in `link9/local/vshots/` are unreliable: the
+camera sometimes ends inside a hair piece and the eyes come out red, and one run hung.
+
+### Where the V starts, 2026-11-25 at night
+
+David: "go fix the V where it starts". The V reading was run on viewer 2's own builds (`jaw_v4/v2build.mjs`, `vfront.py` with kind
+"bin"). `v2build.mjs`'s REST now takes features and slider names in one list. Before, a feature in a list was ignored. The V over the top
+of the nose on pmha02 (KOTOR reads 1.8):
+
+| Build | pmha02 |
+|---|---|
+| Today's viewer 2 (top23h) | 3.2 |
+| The top of the face at rest (the start) | 6.2 |
+| ... and the nose's four root sliders at rest | 4.9 |
+| ... and the whole nose at rest | 6.1 |
+| ... and the eyes and the nose at rest | 4.8 |
+| Every feature's sliders at rest | 4.8 |
+
+- The nose is not where the V starts. Widening the root sliders' fades to 13 to 22 mm, and even smoothing all but the strongest 30% or
+  60% of their push, left pmha02 at 6.2 to 6.7. That trial (`nose_rebuild/root_fade.py`, `?nose=`) was removed.
+- With every slider at rest, the heads' builds still differ by up to 20 mm, and pmha02 still reads 4.8. Each head is built from its own
+  start shape (`starts_all.bin`, which the native `World::load` made with the old eye paste, see `kjk-eye-cleanup-2026-11-22.md`), and
+  every slider adds to it. So pmha02's V lives in its start shape. The global sliders of top23h cancelled it head by head. The local sliders
+  cannot.
+- That start shape is not a slider. A player who builds a head never gets it, which goes against "everything through sliders".
