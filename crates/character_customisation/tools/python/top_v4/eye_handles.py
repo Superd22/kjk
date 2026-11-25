@@ -14,8 +14,12 @@ from scipy.optimize import least_squares
 
 HANDLES = ["Inner corner place", "Inner corner height", "Outer corner place", "Outer corner height", "Upper lid height", "Upper lid peak place",
            "Lower lid depth", "Lower lid low point place", "Inner corner shape", "Outer corner shape"]
-LOW = [0, -15, 0, -15, 0, 0.05, 0, 0.05, -3, -3]
+# Lower lid depth may go below 0, a lower lid that curves upward between low corners (Canderous, David on 2026-11-25). EYE_SHAPE_BOUND=<k>
+# widens both corner shapes' bounds from 3 to k, to count the heads that want more.
+LOW = [0, -15, 0, -15, 0, 0.05, -10, 0.05, -3, -3]
 HIGH = [35, 15, 40, 15, 20, 0.95, 20, 0.95, 3, 3]
+if os.environ.get("EYE_SHAPE_BOUND"):
+    LOW[8] = LOW[9] = -float(os.environ["EYE_SHAPE_BOUND"]); HIGH[8] = HIGH[9] = float(os.environ["EYE_SHAPE_BOUND"])
 N = 81
 
 
@@ -61,6 +65,12 @@ def nearest(P, Q):
     return np.linalg.norm(P[:, None] - (A[None] + t[..., None] * AB[None]), axis=-1).min(1)
 
 
+def _residuals(h, tg):
+    up, lo = handle_curve(h)
+    tu, tl = tg
+    return [nearest(tu, up), nearest(up, tu), nearest(tl, lo), nearest(lo, tl)]
+
+
 def fit(targets, h0):
     def res(h):
         up, lo = handle_curve(h)
@@ -94,7 +104,24 @@ if __name__ == "__main__":
         x, gap = fit(targets, h0)
         for i, k in enumerate(idx):
             vals["values"][k] = float(x[i])
-        json.dump(vals, open(f"{O}/{h}.json", "w"))
         report[h] = {"gap": gap, "handles": dict(zip(HANDLES, map(float, x))), "start": dict(zip(HANDLES, map(float, h0)))}
+        # EYE_SPLIT=<mm>: each eye is also fitted on its own, and a head whose eyes come that much closer on average to KOTOR's two
+        # outlines gets its eyes split: the handles take the left eye's fit, and the right eye's differences go into the sliders whose
+        # measure is the handle followed by " right" (`set::RIGHT`). Its other heads keep one curve for both eyes, with differences of 0.
+        if os.environ.get("EYE_SPLIT") and len(t) == 2:
+            sides = list(t)
+            own = [fit([tg], x) for tg in targets]
+            shared = [float(np.mean(np.concatenate(_residuals(x, tg)))) for tg in targets]
+            gain = float(np.mean([a - b[1] for a, b in zip(shared, own)]))
+            split = gain >= float(os.environ["EYE_SPLIT"])
+            left, right = own[sides.index("left")][0], own[sides.index("right")][0]
+            if split:
+                for i, k in enumerate(idx):
+                    vals["values"][k] = float(left[i])
+            for i, n in enumerate(HANDLES):
+                vals["meta"].append({"feature": "eyes", "name": f"{n} right", "kind": "curve", "measure": f"{n} right"})
+                vals["values"].append(float(right[i] - left[i]) if split else 0.0)
+            report[h].update({"split": split, "gain": gain, "left": dict(zip(HANDLES, map(float, left))), "right": dict(zip(HANDLES, map(float, right)))})
+        json.dump(vals, open(f"{O}/{h}.json", "w"))
         print(h, round(gap, 2), np.round(x, 2), flush=True)
     json.dump(report, open(f"{O}/fit.json", "w"), indent=0)

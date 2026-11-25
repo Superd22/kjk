@@ -235,7 +235,7 @@ impl SliderSet {
         }
         if let Some(h) = self.curve_handles(values) {
             if let Some(maker) = CURVE.lock().unwrap().as_mut().filter(|m| m.vertex_count() == p.len()) {
-                p = maker.build(&p, &h);
+                p = maker.build_pair(&p, &h);
             }
         }
         // a set with the throat's sliders ends with the throat built on the outline they set (`chin_neck::ThroatShape`)
@@ -263,24 +263,30 @@ impl SliderSet {
         any.then(|| crate::chin_neck::Throat::from_slice(&out))
     }
 
-    /// The ten values of the eye opening's curve (`head_eye_curve::curve::HANDLES`, in that order), when the set has the curve's
-    /// sliders (`kind` "curve", each named by its handle in `measure`). Each value is held within its slider's range, and a handle the
-    /// set lacks is 0.
-    pub fn curve_handles(&self, values: &[f64]) -> Option<[f64; 10]> {
+    /// The ten values of the eye opening's curve (`head_eye_curve::curve::HANDLES`, in that order) for each eye, the head's left first,
+    /// when the set has the curve's sliders (`kind` "curve", each named by its handle in `measure`). A slider whose `measure` is a handle
+    /// followed by " right" (`RIGHT`) adds its value to that handle on the right eye only, so that the two eyes can differ; at 0 they are
+    /// the same. Each value is held within its slider's range, and a handle the set lacks is 0.
+    pub fn curve_handles(&self, values: &[f64]) -> Option<[[f64; 10]; 2]> {
         let mut out = [f64::NAN; 10];
+        let mut right = [0.0; 10];
         let mut any = false;
         for (s, &v) in self.sliders.iter().zip(values.iter().chain(std::iter::repeat(&0.0))) {
             if s.kind == "curve" {
+                let v = v.clamp(s.low.min(s.high), s.high.max(s.low));
                 if let Some(k) = head_eye_curve::curve::HANDLES.iter().position(|m| *m == s.measure) {
-                    out[k] = v.clamp(s.low.min(s.high), s.high.max(s.low));
+                    out[k] = v;
                     any = true;
+                } else if let Some(k) = s.measure.strip_suffix(RIGHT).and_then(|m| head_eye_curve::curve::HANDLES.iter().position(|h| *h == m)) {
+                    right[k] = v;
                 }
             }
         }
         if !any {
             return None;
         }
-        Some(out.map(|x| if x.is_nan() { 0.0 } else { x }))
+        let left = out.map(|x| if x.is_nan() { 0.0 } else { x });
+        Some([left, std::array::from_fn(|k| left[k] + right[k])])
     }
 
     /// The steps of the set's drawn sliders, with their amounts at `values`, for those whose amount is not 0.
@@ -366,6 +372,9 @@ static THROAT: std::sync::OnceLock<crate::chin_neck::ThroatShape> = std::sync::O
 pub fn init_throat(shape: crate::chin_neck::ThroatShape) {
     let _ = THROAT.set(shape);
 }
+
+/// The end of a curve slider's `measure` that makes it the right eye's own change to a handle (`SliderSet::curve_handles`).
+pub const RIGHT: &str = " right";
 
 static CURVE: std::sync::Mutex<Option<head_eye_curve::maker::Maker>> = std::sync::Mutex::new(None);
 

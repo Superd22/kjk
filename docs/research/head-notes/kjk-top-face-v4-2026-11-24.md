@@ -1428,3 +1428,63 @@ triangles already replace. Those faces are left out, and the page warns about th
 
 The sheet `split/viewer2_top14.jpg` shows KOTOR and the new head in viewer 2's light, from the front, three quarters, in profile and close up, on eight
 heads. Zez-Kai Ell's outer corner shows a small pinch in the close-up.
+
+### The openings ranked against KOTOR's raw outline, and David's list, 2026-11-25 at night
+
+Read against KOTOR's raw outline (`eye_read.py` without `EYE_CLEAN`, `$TMPDIR/top4/link8/c57h2/read_raw.json`), the new openings lie a median 0.17 mm
+from KOTOR's, against 0.15 from the cleaned outline and 1.11 for today's openings. No head's opening is closer to KOTOR's today than in the new build.
+The worst heads are the same either way: Canderous 0.70 mm, pmhc03 0.64, pfha02 0.44, comm_a_f 0.38, old_a_f 0.34 and comm_a_f2 0.34. So the cleaning
+does not explain why pmhc03 looks different.
+- pmhc03's two KOTOR eyes differ. The right one fits at 0.32 mm and the left one at 0.96 mm. The left one has a blunt, cut-off outer end. One curve
+  serves both eyes, so it fits their average, and its Outer corner shape sits at the fit's limit of 3.
+- Canderous's Lower lid depth sits at its lowest value, 0. His corners are low and his lower lid curves upward between them, which the curve cannot
+  make, so his opening is 1.7 mm too wide.
+
+David's list, to work through one item at a time:
+1. Let Lower lid depth go below 0 ("the lower lid curves upward") and refit Canderous and any other head that wants it.
+2. Keep the construction symmetric. Fit pmhc03's opening to his right eye only.
+3. Count how many heads move Outer corner shape past 3 when it is free. A new slider is only worth it if it means something on several heads.
+4. comm_a_f and comm_a_f2: their openings are about 0.6 mm too wide with no handle at a limit. Find why.
+5. Bao-Dur and Zez-Kai Ell look as if their eyes look lower than KOTOR's.
+6. Bastila's outer corner seen from the side. On ours a fold of skin wraps over the end of the eyeball. On KOTOR's the corner is open there, and the
+   side of the eyeball nearly shows. This needs a measure, and probably a slider.
+
+### Items 1 to 3, and each eye on its own handles, 2026-11-25 at night
+
+- **Item 1.** `eye_handles.py` lets Lower lid depth go down to -10. Only Canderous uses it, and the shared curve gains just 0.03 mm.
+- **Item 3.** With the corner shapes free up to 10 (`EYE_SHAPE_BOUND=10`), only pmhc03 goes past 3, for 0.01 mm. No head needs a slider for a
+  blunter corner.
+- **Item 2.** Both bad heads are asymmetric. Fitted to one eye at a time, each eye of Canderous and pmhc03 lies within 0.2 mm of KOTOR's outline.
+  David asked to reproduce both eyes, with a toggle that splits each eye slider into a left and a right one.
+
+**Each eye on its own handles.** `head_sliders` builds each eye on its own ten handles (`Maker::build_pair`). A curve slider whose measure is a
+handle followed by " right" holds how much the right eye differs from the shared handle. At 0 the eyes are the same, and every head built
+without those sliders is unchanged, byte for byte. `eye_handles.py` with `EYE_SPLIT=0.15` fits each eye on its own too. A head whose eyes come
+0.15 mm or more closer on average gets its eyes split. The median head gains only 0.06 mm, which is the freedom of fitting one eye alone. Nine
+heads are split (`link8/fitted_e`, built by `eye_ceiling` into `link8/start7`):
+
+| Head | Gain | Shared curve, left / right eye (mm) | Split, left / right eye (mm) | Width against KOTOR, before / after |
+|---|---|---|---|---|
+| Canderous | 0.71 | 0.56 / 0.85 | 0.09 / 0.14 | +1.74 / +0.69 |
+| pmhc03 | 0.62 | 0.96 / 0.32 | 0.14 / 0.16 | -0.36 / -0.62 |
+| pfha02 | 0.36 | 0.41 / 0.47 | 0.18 / 0.20 | +0.27 / +0.21 |
+| comm_a_f | 0.22 | 0.30 / 0.45 | 0.19 / 0.21 | +0.63 / +0.44 |
+| pfhc02 | 0.22 | 0.32 / 0.27 | 0.18 / 0.13 | +0.24 / +0.23 |
+| pmha04 | 0.22 | 0.30 / 0.22 | 0.16 / 0.15 | -1.10 / -1.14 |
+| Zez-Kai Ell | 0.19 | 0.22 / 0.21 | 0.14 / 0.13 | +0.31 / -0.02 |
+| comm_a_f2 | 0.19 | 0.30 / 0.37 | 0.20 / 0.23 | +0.61 / +0.53 |
+| pmba01 | 0.16 | 0.22 / 0.17 | 0.12 / 0.10 | -0.91 / -0.94 |
+
+The distances are read against KOTOR's raw outline, seen from the front.
+
+The nine heads' brows were fitted again from their new openings (`link9/brow57e`, merged into `link9/brow57s`). The targets and the 14 sliders were
+rebuilt on them (`link9/splite/design14s.npz`), with the same distances to KOTOR as before.
+
+**A packaging bug, fixed.** The first `?top=top14` took the eye values from `link8/start6/<head>_values.json`. Those files keep today's curve handles,
+because the fitted handles were only applied inside `eye_ceiling`. So viewer 2 showed each eyeball at KOTOR's centre with today's opening shape.
+`top_package.py` now takes the handles from the fit (`<fitted dir>/<head>.json`) and the eye positions from the builds.
+
+**Viewer 2.** The module was rebuilt (see the shared changes log). The eyes' set of `?top=top14` has ten more curve sliders, "<handle> (right eye)".
+The Eyes tab has a "Both eyes the same" switch. When it is on, each handle moves both eyes. When it is off, each handle shows as "Left ..." and
+"Right ...", and the right one moves the right eye alone. A head whose eyes are split loads with it off. Turning it on gives the right eye the left
+eye's values. The sheet `link9/splite/eyes_split_sheet.jpg` shows KOTOR and the new build of six split heads.

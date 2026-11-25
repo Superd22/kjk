@@ -186,6 +186,12 @@ impl Maker {
         self.build_on(built, |_, _, _, r| Target::from_handles(h, r))
     }
 
+    /// The head `built` with each eye's opening built on its own handles: `h[0]` for the eye on the head's left (x of 0 or more in
+    /// `frame()`) and `h[1]` for the eye on its right.
+    pub fn build_pair(&mut self, built: &[V3], h: &[[f64; 10]; 2]) -> Vec<V3> {
+        self.build_on(built, |_, _, side, r| Target::from_handles(&h[if side > 0.0 { 0 } else { 1 }], r))
+    }
+
     /// The frame the construction works in (mm).
     pub fn frame(&self) -> Frame {
         self.frame

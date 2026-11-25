@@ -1,11 +1,13 @@
 """The top of the face for viewer 2: link 8's openings and link 9's sliders, as the jaw's `jaw_package.py` packages the jaw.
-`JAW_SPLIT=<fits> top_package.py <design.npz> <start6 dir> <viewer 2 data dir> <name>`.
+`JAW_SPLIT=<fits> top_package.py <design.npz> <start dir> <fitted dir> <viewer 2 data dir> <name>`.
 
 It writes four files into the data dir (viewer 2's `hq/nose/data`):
-- `eyes/page_<name>.json`: the eyes' page with each head's eye values from link 8's builds (`<start6>/<head>_values.json`): the ten curve
-  handles fitted to KOTOR's opening and the eye position sliders that put the eyeball at KOTOR's centre. Upper lid fullness and Eye
-  prominence keep the values of those builds, because the sliders were learned on top of them.
-- `eyes/sliders_<name>.json`: the eyes' sliders, with each range widened to take every head's new value.
+- `eyes/page_<name>.json`: the eyes' page with each head's eye values. The eye position sliders, which put the eyeball at KOTOR's
+  centre, come from link 8's builds (`<start dir>/<head>_values.json`). Those files keep today's curve handles, so the ten handles
+  fitted to KOTOR's opening, and the right eye's differences of a head whose eyes are split, come from `<fitted dir>/<head>.json`.
+  Upper lid fullness and Eye prominence keep the values of the builds, because the sliders were learned on top of them.
+- `eyes/sliders_<name>.json`: the eyes' sliders, with each range widened to take every head's new value, and ten curve sliders more
+  whose measure is a handle followed by " right": the right eye's difference from the shared handle, 0 when the eyes are the same.
 - `brow/sliders_<name>.json` and `brow/page_<name>.json`: the 14 sliders of `top_design.py` in place of today's 8 brow sliders, of kind
   "after" (added after the build's smoothing), and the shared shift as the fixed "Top base", which viewer 2 always applies at 1.
 - `brow/split_<name>.json`: the new vertices of the brow's split in the format of the jaw's split file.
@@ -15,7 +17,7 @@ sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path
 import numpy as np
 from jaw_design_frame import GROUP, WORLD, N0, PARENTS, TRIS
 
-DESIGN, START6, DATA, NAME = sys.argv[1:5]
+DESIGN, START6, FITTED, DATA, NAME = sys.argv[1:6]
 d = np.load(DESIGN)
 heads = [str(h) for h in d["heads"]]
 o = WORLD(np.zeros((1, 3)))[0]
@@ -41,23 +43,36 @@ SHOWN = {
 # the eyes
 ep = json.load(open(f"{DATA}/eyes/page_curve.json"))
 es = json.load(open(f"{DATA}/eyes/sliders_curve.json"))
-any_meta = json.load(open(next(os.path.join(START6, "..", "fitted_c2", f) for f in sorted(os.listdir(os.path.join(START6, "..", "fitted_c2"))))))["meta"]
-eye_at = [k for k, m in enumerate(any_meta) if m["feature"] == "eyes"]
-eye_names = [any_meta[k]["name"] for k in eye_at]
+meta = json.load(open(f"{FITTED}/{heads[0]}.json"))["meta"]
+eye_at = [k for k, m in enumerate(meta) if m["feature"] == "eyes" and not m["measure"].endswith(" right")]
 order = [s["name"] for s in ep["sliders"]]
-assert eye_names == order, (eye_names, order)
-new_eye = {h: np.array(json.load(open(f"{START6}/{h}_values.json"))["values"])[eye_at] for h in heads}
-last = str(ep["counts"][-1])
+assert [meta[k]["name"] for k in eye_at] == order
+curve = {s["name"]: s for s in es["sliders"] if s["kind"] == "curve"}
+for name, s in list(curve.items()):
+    es["sliders"].append({**s, "name": f"{name} (right eye)", "measure": f"{s['measure']} right", "mid": 0.0, "low": -1.0, "high": 1.0,
+                          "hint": f"How much the right eye's {name.lower()} differs from the left eye's. At 0 both eyes are the same."})
+    order.append(f"{name} (right eye)")
+ep["sliders"] = [{"name": n} for n in order]
+new_eye = {}
+for h in heads:
+    start = np.array(json.load(open(f"{START6}/{h}_values.json"))["values"])
+    fv = json.load(open(f"{FITTED}/{h}.json"))
+    fitted = dict(zip((m["measure"] for m in fv["meta"]), fv["values"]))
+    row = [fitted[meta[k]["measure"]] if meta[k]["kind"] == "curve" else start[k] for k in eye_at]
+    row += [fitted.get(f"{curve[n]['measure']} right", 0.0) for n in curve]
+    new_eye[h] = np.array(row)
 for hh in ep["heads"]:
     if hh["name"] not in new_eye: continue
+    hh.setdefault("solved", {}).setdefault("full", {}).setdefault("counts", {})
     for kind in ("full", "held_out"):
-        s = hh.get("solved", {}).get(kind)
-        if s and last in s.get("counts", {}): s["counts"][last]["values"] = new_eye[hh["name"]].tolist()
+        s = hh["solved"].get(kind)
+        if s is not None: s["counts"] = {str(len(order)): {"values": new_eye[hh["name"]].tolist()}}
+ep["counts"] = [len(order)]
 V = np.array(list(new_eye.values()))
-for k, s in enumerate(es["sliders"]):
+for s in es["sliders"]:
     j = order.index(s["name"])
     s["low"], s["high"] = float(min(s["low"], V[:, j].min())), float(max(s["high"], V[:, j].max()))
-ep["note"] = f"Link 8's openings of the top of the face (2026-11-25): each head's eye values from {START6}."
+ep["note"] = f"Link 8's openings of the top of the face (2026-11-25): eye positions from {START6}, the curve's handles from {FITTED}."
 json.dump(ep, open(f"{DATA}/eyes/page_{NAME}.json", "w"))
 json.dump(es, open(f"{DATA}/eyes/sliders_{NAME}.json", "w"))
 

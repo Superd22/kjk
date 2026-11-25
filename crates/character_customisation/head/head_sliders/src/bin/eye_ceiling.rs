@@ -36,18 +36,17 @@ fn read_f32(path: PathBuf) -> Vec<V3> {
 /// Viewer 2's feature sets, in its order: the jaw of version 4 (`v4zi`), and the skull's set without the throat's sliders.
 const SETS: [&str; 7] = ["nose/sliders_r5_slide.json", "jaw/sliders_v4zi.json", "brow/sliders.json", "cheeks/sliders.json", "eyes/sliders_curve.json", "lips/sliders_r2.json", "skull/sliders.json"];
 
-fn handles(path: PathBuf) -> Option<Vec<f64>> {
+/// The ten handles of each eye, the head's left first, from a values file: a handle's slider sets both eyes, and a slider whose measure
+/// ends with `set::RIGHT` adds to the right eye's.
+fn handles(path: PathBuf) -> Option<[[f64; 10]; 2]> {
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
     let a: Vec<serde_json::Value> = match v.as_array() {
         Some(a) => a.clone(),
         None => v["meta"].as_array()?.iter().zip(v["values"].as_array()?).map(|(m, x)| serde_json::json!({ "measure": m["measure"], "value": x })).collect(),
     };
-    Some(
-        head_eye_curve::curve::HANDLES
-            .iter()
-            .map(|h| a.iter().find(|m| m["measure"].as_str() == Some(h)).and_then(|m| m["value"].as_f64()).unwrap_or(0.0))
-            .collect(),
-    )
+    let value = |name: &str| a.iter().find(|m| m["measure"].as_str() == Some(name)).and_then(|m| m["value"].as_f64()).unwrap_or(0.0);
+    let left: [f64; 10] = std::array::from_fn(|k| value(head_eye_curve::curve::HANDLES[k]));
+    Some([left, std::array::from_fn(|k| left[k] + value(&format!("{}{}", head_eye_curve::curve::HANDLES[k], head_sliders::set::RIGHT)))])
 }
 
 fn points(v: &serde_json::Value) -> Vec<V3> {
@@ -227,7 +226,7 @@ fn main() {
         let h = handles(own.join(format!("{name}.json"))).expect("handles");
         let p = maker.build_on(&built, |k, c, side, r| {
             balls.lock().unwrap().push((k, c, side, r));
-            Target::from_handles(&h, r)
+            Target::from_handles(&h[if side > 0.0 { 0 } else { 1 }], r)
         });
         write_obj(out.join(format!("{name}_own.obj")), &p, &seen);
         write_bin(out.join(format!("{name}_own.bin")), &p, &maker.extra);
@@ -282,7 +281,7 @@ fn main() {
             }
         }
         if let Some(h) = fitted.as_ref().and_then(|d| handles(d.join(format!("{name}.json")))) {
-            let p = maker.build(&built, &h);
+            let p = maker.build_pair(&built, &h);
             write_obj(out.join(format!("{name}_handles.obj")), &p, &seen);
             write_bin(out.join(format!("{name}_handles.bin")), &p, &maker.extra);
         }
