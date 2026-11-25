@@ -1556,3 +1556,22 @@ tried. None is proven yet:
   degrees) and pmhc01 (0.76). On shots of all 56 heads at the usual distance (`link9s/side`) each eyeball is only a few dozen pixels, and KOTOR's
   modelled hair and the light on one side swing the counts from 0.3 to 5 (`link9/splitf/side_extremes.jpg`). It needs close shots centred on each eye,
   and heads with hair over the eye left out, before it can be trusted.
+
+### Item 6, option 1, the fit pulls the outer corner, 2026-11-25 at night
+
+David chose to let the brow fit pull the skin at the outer corner. `top_ceiling` takes `CEILING_PULL_CORNER=<mm>`: the skin within that distance of
+each opening's outer corner (the edge vertex furthest from the middle on the base head) is pulled onto KOTOR's even inside `CEILING_PULL_FROM` and
+behind the eyeball's centre. KOTOR's skin near the corner counts as skin under its painted liner and lashes, and is kept although the front view
+cannot see it. `CEILING_DEBUG` prints how many corner vertices are pulled (28 on Bastila at 6 mm).
+
+Six heads, the skin's depth 2 to 8 mm outward of KOTOR's corner on the raw fit (`corner_skin.py`, ours minus KOTOR's, left / right, mm):
+
+| Fit | Bastila | pmhc01 | Jedi Malek | Canderous | pmha02 | comm_w_f |
+|---|---|---|---|---|---|---|
+| As today | +0.56 / +0.51 | +0.72 / +0.35 | -0.59 / -0.63 | +0.13 / -0.55 | +0.84 / +0.51 | +0.35 / +0.34 |
+| Corner pulled, 6 mm | +0.56 / +0.51 | +0.71 / +0.35 | -0.56 / -0.49 | -0.00 / -0.67 | +0.84 / +0.51 | +0.18 / +0.18 |
+| Corner pulled, 10 mm | +0.40 / +0.33 | +0.44 / +0.15 | -0.41 / -0.34 | +0.09 / -0.53 | +0.53 / +0.45 | +0.33 / +0.27 |
+
+At 10 mm the turned triangles grow (pmhc01 from 5 to 37, pmha02 from 9 to 15, Bastila from 0 to 9). The raw fits already read only about +0.5 mm
+on Bastila, while the pictures show a plain difference, so this reading may not be what the eye sees either. Two rounds are done, and this goes back
+to David. The option is off unless set.

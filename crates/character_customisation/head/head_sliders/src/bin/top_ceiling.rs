@@ -524,6 +524,36 @@ fn main() {
             held[g] |= mesh.keep[mesh.first[g] as usize] && !mesh.hidden[g] && dring[g] < ring_mm;
         }
     }
+    // with CEILING_PULL_CORNER=<mm>, the skin within that distance of each opening's outer corner (on the base head, the edge vertex
+    // furthest from the middle on each side) is pulled onto KOTOR's even nearer the edge than CEILING_PULL_FROM: there our skin stood
+    // forward of KOTOR's and hid the end of the eyeball from the side (Bastila, pmhc01; top of the face, item 6). That skin wraps back
+    // behind the eyeball's centre, so it is pulled even where the front view cannot see it
+    let corner_mm: Option<f64> = std::env::var("CEILING_PULL_CORNER").ok().and_then(|v| v.parse::<f64>().ok());
+    let mut corner_g: Vec<usize> = Vec::new();
+    let near_corner: Vec<bool> = match corner_mm {
+        Some(mm) => {
+            let mut edge = vec![false; n];
+            for t in &mesh.triangles {
+                let g = t.map(|i| mesh.group[i as usize] as usize);
+                if g.iter().any(|&x| mesh.hidden[x]) {
+                    for &x in &g {
+                        edge[x] |= !mesh.hidden[x] && near_eye(local[x]);
+                    }
+                }
+            }
+            corner_g = [1.0, -1.0]
+                .iter()
+                .filter_map(|&s| (0..n).filter(|&g| edge[g] && local[g][0] * s > 0.0).max_by(|&a, &b| (local[a][0] * s).total_cmp(&(local[b][0] * s))))
+                .collect();
+            let corners: Vec<V3> = corner_g.iter().map(|&g| local[g]).collect();
+            let near: Vec<bool> = (0..n).map(|g| corners.iter().any(|&c| length(sub(local[g], c)) < mm)).collect();
+            if std::env::var("CEILING_DEBUG").is_ok() {
+                eprintln!("corners {corners:?}: {} vertices near, {} of them free of the ring", near.iter().filter(|&&x| x).count(), (0..n).filter(|&g| near[g] && dring[g] >= 1.0).count());
+            }
+            near
+        }
+        None => vec![false; n],
+    };
     let zone: Vec<f64> = (0..n)
         .map(|g| {
             if held[g] {
@@ -596,7 +626,12 @@ fn main() {
         // KOTOR's: with the ring held, the fits folded where the moved skin met the held ring, 1.5 to 3 mm above the opening
         let pull_from: f64 = std::env::var("CEILING_PULL_FROM").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
         let pulled: Vec<bool> =
-            (0..n).map(|g| zone[g] >= 0.9 && dring[g] >= pull_from && !mesh.hidden[g] && !hidden(p0[g], &o_tri, &k_eyes, false)).collect();
+            (0..n)
+                .map(|g| zone[g] >= 0.9 && !mesh.hidden[g] && (near_corner[g] || (dring[g] >= pull_from && !hidden(p0[g], &o_tri, &k_eyes, false))))
+                .collect();
+        if std::env::var("CEILING_DEBUG").is_ok() {
+            eprintln!("{name}: {} corner vertices pulled, {} in the corner with a zone weight under 0.9", (0..n).filter(|&g| near_corner[g] && pulled[g]).count(), (0..n).filter(|&g| near_corner[g] && zone[g] < 0.9).count());
+        }
         let base = Mesh {
             stiff: stiff.clone(),
             p: p0,
@@ -618,8 +653,12 @@ fn main() {
             let b: Vec<f64> = t.split(',').map(|x| x.parse().unwrap()).collect();
             (b[0], b[1])
         });
+        // with CEILING_PULL_CORNER, KOTOR's skin near each outer corner (this head's own corner on its start) counts as skin, under the
+        // painted liner and lashes, and is kept although the front view cannot see it, since it wraps back past the eyeball
+        let head_corners: Vec<V3> = corner_g.iter().map(|&g| base.p[g]).collect();
+        let at_corner = |q: V3| corner_mm.is_some_and(|mm| head_corners.iter().any(|&c| length(sub(q, c)) < mm));
         let is_skin = |i: u32| {
-            skin.as_ref().is_none_or(|s| s[i as usize]) || brow_skin.is_some_and(|(lo, hi)| (lo..=hi).contains(&kl[i as usize][1]))
+            skin.as_ref().is_none_or(|s| s[i as usize]) || brow_skin.is_some_and(|(lo, hi)| (lo..=hi).contains(&kl[i as usize][1])) || at_corner(kl[i as usize])
         };
         // KOTOR's skin near the pulled skin: within its box, widened by 3 mm
         let near: Vec<V3> = (0..n).filter(|&i| base.pulled[i]).map(|i| base.p[i]).collect();
@@ -631,7 +670,10 @@ fn main() {
         let k_tri: Vec<[V3; 3]> = all_k
             .iter()
             .filter(|t| t.iter().any(|&q| inside(q)))
-            .filter(|t| !hidden(scale(add(add(t[0], t[1]), t[2]), 1.0 / 3.0), &all_k, &k_eyes, true))
+            .filter(|t| {
+                let m = scale(add(add(t[0], t[1]), t[2]), 1.0 / 3.0);
+                at_corner(m) || !hidden(m, &all_k, &k_eyes, true)
+            })
             .copied()
             .collect();
         let mut samples = Vec::new();
