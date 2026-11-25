@@ -93,6 +93,7 @@ pub enum Field {
     StructureLight,
     StructureColour,
     HighlightLimit,
+    InnerSocket,
     SheenCheeks,
     SheenNose,
     SheenChin,
@@ -244,6 +245,7 @@ pub fn controls() -> Vec<Control> {
         gpu(FormDark, "form_dark", "Small creases darker", "shading", (0.0, 40.0, 0.1), "L*", "How much darker the skin is in small creases of the head's shape, such as the crease round each nose wing, the fold of the upper eyelid, the corners of the mouth and the groove under the lower lip. The number is the darkening for each millimetre that the crease sinks into the skin around it."),
         gpu(FormSize, "form_size", "Wider folds", "shading", (0.0, 2.0, 0.01), "", "How much the two sliders above also paint the wider folds and planes of the face, about 7 mm across, such as the fold from the nose to the mouth and the hollow under the cheekbone. At 0 they paint only the creases and ridges about 3 mm across. At 1 they paint the wider folds as strongly as the narrow ones."),
         gpu(HighlightLimit, "highlight_limit", "Highlight limit", "shading", (0.0, 30.0, 0.1), "L*", "The most that all the painted light together can lighten the skin above its own colour. The paint rolls off softly toward this limit and keeps the skin's colour. KOTOR keeps most of its painted light within about 5 L* of the skin's middle tone and leaves the rest to the game's light, so a higher limit makes the skin turn white under the light. At 0 there is no limit."),
+        gpu(InnerSocket, "inner_socket_shade", "Shade at the inner eye corners", "shading", (0.0, 1.0, 0.01), "", "How much of the painted shade the skin keeps between each eye's inner corner and the nose, within about 9 mm. It scales the shade from the head's shape, the small creases and KOTOR's shared structure there. Our eye sockets are deeper there than KOTOR's, so those layers paint that skin dark and red-brown, where KOTOR keeps it fairly light. At 1 the shade is left as it is, and at 0 there is none there."),
         gpu(StructureLight, "structure_light", "KOTOR structure, light and shade", "shading", (0.0, 2.0, 0.01), "", "A test. How strongly the light and shade that KOTOR's player heads share is painted: a lighter middle of the face and nose bridge, lighter cheek planes, and darker mouth corners, jaw and sides. At 1 it is the median of the 14 player heads and Bastila."),
         gpu(StructureColour, "structure_colour", "KOTOR structure, colour", "shading", (0.0, 3.0, 0.01), "", "A test. How strongly the colour pattern that KOTOR's player heads share is painted: warmer cheeks, nose wings and mouth corners, and a cooler forehead, nose bridge and upper lip. At 1 it is the median of the 14 player heads and Bastila."),
         plain(SheenCheeks, "sheen_cheeks", "Cheekbones", "sheen", (0.0, 40.0, 0.1), "L*", "How much lighter the skin is along each cheekbone, at the middle of the highlight."),
@@ -384,6 +386,7 @@ pub fn get(r: &Recipe, field: Field) -> f64 {
         StructureLight => r.shading.structure_light,
         StructureColour => r.shading.structure_colour,
         HighlightLimit => r.shading.highlight_limit,
+        InnerSocket => r.shading.inner_socket,
         SheenCheeks => r.sheen.cheeks,
         SheenNose => r.sheen.nose,
         SheenChin => r.sheen.chin,
@@ -480,6 +483,7 @@ pub fn set(r: &mut Recipe, field: Field, v: f64) {
         StructureLight => r.shading.structure_light = v,
         StructureColour => r.shading.structure_colour = v,
         HighlightLimit => r.shading.highlight_limit = v,
+        InnerSocket => r.shading.inner_socket = v,
         SheenCheeks => r.sheen.cheeks = v,
         SheenNose => r.sheen.nose = v,
         SheenChin => r.sheen.chin = v,
@@ -591,7 +595,7 @@ mod tests {
     #[test]
     fn every_number_of_the_recipe_has_one_control_with_a_unique_id() {
         let list = controls();
-        assert_eq!(list.len(), 5 + 8 + 3 + 6 + 5 * SET_COUNT + 10 + 18 + 32 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
+        assert_eq!(list.len(), 5 + 9 + 3 + 6 + 5 * SET_COUNT + 10 + 18 + 32 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
         let mut ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();

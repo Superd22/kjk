@@ -48,10 +48,12 @@ pub struct Shading {
     pub structure_colour: f64,
     /// The most, in L*, that the painted layers lighten the skin above its own colour, reached softly. Zero is no limit.
     pub highlight_limit: f64,
+    /// The share of the painted shade kept at the inner corners of the eyes, from 0 to 1. One leaves the shade as it is.
+    pub inner_socket: f64,
 }
 
 impl Shading {
-    pub const NONE: Shading = Shading { strength: 0.0, highlight_whiteness: TYPICAL_HIGHLIGHT_WHITENESS, form_light: 0.0, form_dark: 0.0, form_size: 0.0, structure_light: 0.0, structure_colour: 0.0, highlight_limit: 0.0 };
+    pub const NONE: Shading = Shading { strength: 0.0, highlight_whiteness: TYPICAL_HIGHLIGHT_WHITENESS, form_light: 0.0, form_dark: 0.0, form_size: 0.0, structure_light: 0.0, structure_colour: 0.0, highlight_limit: 0.0, inner_socket: 1.0 };
 
     /// The lightness change in L* at strength 1, for a point with this sky light and this bump in millimetres.
     pub fn pattern(sky: f64, bump_mm: f64) -> f64 {
