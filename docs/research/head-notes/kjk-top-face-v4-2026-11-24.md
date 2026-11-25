@@ -1345,7 +1345,7 @@ David's main session.
 5. Older open items: the lid's stand-off and lift handle (link 8), Jolee's crumpled skin next to the opening, wider ranges for some of
    the ten curve handles, and Eye depth against Eyeball size on pfha05 and comm_a_f.
 
-### Steps 1 to 3 on the split mesh, 2026-11-25 at night
+### Steps 1 to 3 on the split mesh, 2026-11-25 in the afternoon
 
 The brow's split adds 3,722 vertices, all inside the top of the face's zone (from 19 mm below the eyes' line to 81 mm above it). It
 shares no vertex and no triangle with the jaw's split in viewer 2 (`split_v4zi.json`, 241 vertices), so viewer 2 can carry both splits
@@ -1399,14 +1399,14 @@ The brows' target lies 0.36 mm from KOTOR's skin, against 0.52 for link 7's last
 - Open question for David: should the guard pull hard for 1 to 5 turned triangles near the opening, or should those heads keep their
   free values and the few triangles be fixed in the sliders' shape?
 
-**David's answer, 2026-11-25 at night.** He could not see the turned triangles on the sheet. Close-ups 8 mm across
+**David's answer, 2026-11-25 in the afternoon.** He could not see the turned triangles on the sheet. Close-ups 8 mm across
 (`split/free8.jpg`: the target, the pulled build and the build with free values) show none of them either: they are under a millimetre
 across, on the lid's edge, where the skin barely faces the camera. David agreed to drop the pull. `top_design.py` now solves every head's
 values freely and only counts the turned triangles; `TURN_GUARD=1` brings the jaw's guard back. `split/design14s.npz` is the design with
 free values. Faults are judged on pictures in viewer 2 (step 4). Zez-Kai Ell's outer corner goes on that list: with free values the edge
 of the upper lid there sits a little differently from the target.
 
-### Step 4, the top of the face in viewer 2, `?top=top14`, 2026-11-25 at night
+### Step 4, the top of the face in viewer 2, `?top=top14`, 2026-11-25 in the afternoon
 
 `top_v4/top_package.py` packages link 8's openings and link 9's sliders for viewer 2, as `jaw_package.py` did for the jaw. It writes these files into
 `hq/nose/data`:
@@ -1429,7 +1429,7 @@ triangles already replace. Those faces are left out, and the page warns about th
 The sheet `split/viewer2_top14.jpg` shows KOTOR and the new head in viewer 2's light, from the front, three quarters, in profile and close up, on eight
 heads. Zez-Kai Ell's outer corner shows a small pinch in the close-up.
 
-### The openings ranked against KOTOR's raw outline, and David's list, 2026-11-25 at night
+### The openings ranked against KOTOR's raw outline, and David's list, 2026-11-25 in the afternoon
 
 Read against KOTOR's raw outline (`eye_read.py` without `EYE_CLEAN`, `$TMPDIR/top4/link8/c57h2/read_raw.json`), the new openings lie a median 0.17 mm
 from KOTOR's, against 0.15 from the cleaned outline and 1.11 for today's openings. No head's opening is closer to KOTOR's today than in the new build.
@@ -1449,7 +1449,7 @@ David's list, to work through one item at a time:
 6. Bastila's outer corner seen from the side. On ours a fold of skin wraps over the end of the eyeball. On KOTOR's the corner is open there, and the
    side of the eyeball nearly shows. This needs a measure, and probably a slider.
 
-### Items 1 to 3, and each eye on its own handles, 2026-11-25 at night
+### Items 1 to 3, and each eye on its own handles, 2026-11-25 in the afternoon
 
 - **Item 1.** `eye_handles.py` lets Lower lid depth go down to -10. Only Canderous uses it, and the shared curve gains just 0.03 mm.
 - **Item 3.** With the corner shapes free up to 10 (`EYE_SHAPE_BOUND=10`), only pmhc03 goes past 3, for 0.01 mm. No head needs a slider for a
@@ -1489,7 +1489,7 @@ The Eyes tab has a "Both eyes the same" switch. When it is on, each handle moves
 "Right ...", and the right one moves the right eye alone. A head whose eyes are split loads with it off. Turning it on gives the right eye the left
 eye's values. The sheet `link9/splite/eyes_split_sheet.jpg` shows KOTOR and the new build of six split heads.
 
-### Item 4, the eyeballs that viewer 2 could not place, 2026-11-25 at night
+### Item 4, the eyeballs that viewer 2 could not place, 2026-11-25 in the afternoon
 
 comm_a_f and comm_a_f2 led to a fault on eight heads, all female: pfha05, pfha06, old_a_f, old_w_f, comm_a_f, pfha02, mod_hp_pfha01 and comm_a_f2.
 Link 8 puts each eyeball at KOTOR's centre by solving Eye depth, Eye height, Eye spacing and Eyeball size (`eye_ceiling` with `EYE_BY_SLIDERS`). What
@@ -1509,7 +1509,7 @@ Against KOTOR's raw outline, comm_a_f goes from 0.38 to 0.21 mm and comm_a_f2 fr
 front and three quarters) our openings are smooth almonds where KOTOR's are angular, with a puffier lower lid on these heads. old_w_f stays 1.3 mm too
 wide.
 
-### Item 6, the outer corner seen from the side, first round, 2026-11-25 at night
+### Item 6, the outer corner seen from the side, first round, 2026-11-25 in the afternoon
 
 David skipped item 5: Bao-Dur and Zez-Kai Ell look right to him after the eye changes above.
 
@@ -1537,7 +1537,7 @@ the three builds look almost the same. In profile the clearer difference from KO
 while ours sits back in the skin on every side. That matches link 4's reading that our eyeballs sit 1.7 mm further back behind the top of the opening
 than KOTOR's on 84% of the heads. Two rounds are done, so this goes back to David.
 
-### Item 6, looking for a measure, 2026-11-25 at night
+### Item 6, looking for a measure, 2026-11-25 in the afternoon
 
 David: tuck 0 looks better than either round, so the tuck stays at 0 and gets no slider for now. To his eye the fix is to pull the skin back at the
 outer corner. He agreed to measure first. Bastila is read on her right eye, which KOTOR's modelled hair does not hide.
@@ -1557,7 +1557,7 @@ tried. None is proven yet:
   modelled hair and the light on one side swing the counts from 0.3 to 5 (`link9/splitf/side_extremes.jpg`). It needs close shots centred on each eye,
   and heads with hair over the eye left out, before it can be trusted.
 
-### Item 6, option 1, the fit pulls the outer corner, 2026-11-25 at night
+### Item 6, option 1, the fit pulls the outer corner, 2026-11-25 in the afternoon
 
 David chose to let the brow fit pull the skin at the outer corner. `top_ceiling` takes `CEILING_PULL_CORNER=<mm>`: the skin within that distance of
 each opening's outer corner (the edge vertex furthest from the middle on the base head) is pulled onto KOTOR's even inside `CEILING_PULL_FROM` and
@@ -1576,7 +1576,7 @@ At 10 mm the turned triangles grow (pmhc01 from 5 to 37, pmha02 from 9 to 15, Ba
 on Bastila, while the pictures show a plain difference, so this reading may not be what the eye sees either. Two rounds are done, and this goes back
 to David. The option is off unless set.
 
-### David's marks on the outer corner, 2026-11-25 at night
+### David's marks on the outer corner, 2026-11-25 in the afternoon
 
 A marking page (https://claude.ai/artifact/6Vnj9mcD3jXdFE2MrXaSmU, close shots of Bastila's right eye and pmhc01's left eye in viewer 2, KOTOR and new,
 in profile, at 60 degrees and near the front) lets David click where KOTOR and ours differ. His marks, all in profile:
@@ -1603,7 +1603,7 @@ sheet `link9/splitf/corner_white_ranking.jpg` shows those eight next to four eye
 and ours ends rounder and further forward under the skin; on the four the two look alike. The most negative readings (pfhb02, mod_tcs_bastila,
 n_daraalah, mod_exile_canon, Bastila's left eye) are KOTOR heads with hair modelled over the eye, which hides KOTOR's eyeball.
 
-### Item 6, the press, and the cause upstream, 2026-11-25 at night
+### Item 6, the press, and the cause upstream, 2026-11-25 in the afternoon
 
 A twelfth handle, "Outer corner skin" (`curve::HANDLES`, `Target::press`, `PRESS_REACH` 6 mm), presses the skin outside the opening toward the
 eyeball round the outer tip. At 0 it changes nothing. At 2 and 4 mm it moves the skin up to 3.3 mm on about 80 vertices, but the eyeball's white
@@ -1618,7 +1618,7 @@ there.
 Also found: pmhc01's fold comes mostly from the brow sliders. Built with the eye's construction only, his left eye reads -4 px, and +30 with the
 14 sliders. Bastila's fold is there without them (+32 and +28).
 
-## Handoff, written on 2026-11-25 late at night for the next conversation
+## Handoff, written on 2026-11-25 in the afternoon for the next conversation
 
 This replaces the handoff above. A fresh conversation reads this note's sections from "Steps 1 to 3 on the split mesh" on, then carries on from
 "What to do next" below. It works in David's main session, runs two rounds of fixes at most between David's looks, shows pictures for every claim
@@ -1659,7 +1659,7 @@ about looks, writes plain sentences as the project's CLAUDE.md asks, and never p
 - **The marking page** https://claude.ai/artifact/6Vnj9mcD3jXdFE2MrXaSmU holds David's marks (collection `marks`), and can take new pictures for
   his next marks (files under `img/`, `<head>_<view>_<kotor|ours>.jpg`; the page's head and view lists are at the top of its script).
 
-### What is decided, 2026-11-25 evening and night
+### What is decided, 2026-11-25 in the afternoon
 
 - The pull guard against turned triangles is off: the turned triangles on the split mesh cannot be seen. `TURN_GUARD=1` brings it back.
 - Each eye may have its own ten handles. A head is split when both eyes come 0.15 mm closer on average. Viewer 2 shows "Left ..." and "Right ..."
