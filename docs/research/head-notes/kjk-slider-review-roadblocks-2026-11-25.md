@@ -106,22 +106,24 @@ Paths are relative to `docs/research/` of the head-paint worktree unless they st
 | 84 | 11-25 | top face | The local redo crumpled, lost fit (0.15 to 0.36 mm), and the inverted V came back. | The V lives in per-head start shapes (`starts_all.bin`, from the old eye paste), which the global sliders cancelled head by head. | 3 rounds | Open | LEGACY | top:2232, :2257 |
 | 85 | 11-25 | mouth | The line between pmha02's lips arches. | The line was never read. Only its two ends were compared. | 1 conv. | Slider built; reading fails check 1 | TARGET | /Users/david/perso/kjk/.claude/worktrees/lips-round4/crates/character_customisation/head/head_sliders/src/lips.rs:505 |
 | 86 | 11-25 | ears | The base ears look broken. Moving an ear crimples the skin, and a large ear clips through the head. | Not recorded. No note exists. | 1 conv. | Open | not found | David's messages of session a368b061, in `/private/tmp/claude-501/-Users-david-perso-kjk/dbdab73b-dd0e-4794-8224-b4736e47af3a/scratchpad/head_user_msgs.txt`:4749-4779 (temporary copy only) |
+| 87 | 11-25 | mouth | Seven of MakeHuman's 44 mouth slider ends crease the left corner of the mouth by 43 to 126 degrees, and Lower lip width turns up to 5 triangles there. The right corner stays clean. | Probably our base's mouth corner differs from MakeHuman's on that side, so the shapes push in a slightly wrong direction there (inf., not checked). | — | Open | MESH | head-notes/kjk-makehuman-slider-test-2026-11-25.md, step 4 |
+| 88 | 11-25 | method | The nose's targets, its KOTOR meshes and its reading caches exist only in two temporary folders under `/private/tmp`, which the machine empties when it restarts. | They were never copied to the tools' data folder. | — | Open | PROCESS | head-notes/kjk-makehuman-slider-test-2026-11-25.md, step 2 |
 
 ## 2. Count by class
 
-| Class | Before v4 (11-19 to 11-23, rows 1–51) | Under v4 (11-24 and 11-25, rows 52–86) |
-|---|---|---|
-| TARGET | 18 | 10 |
-| MESH | 8 | 3 |
-| LEARNED-SLIDER | 6 | 5 |
-| CONSTRUCTION | 5 | 3 |
-| PROCESS | 5 | 1 (plus row 83) |
-| SOLVER | 4 | 3 |
-| FIELD-SHAPE | 2 | 6 |
-| BUG | 2 | 0 |
-| LEGACY | 1 | 2 |
-| Not found | 0 | 2 |
-| **Total** | **51** | **35** |
+| Class | Before v4 (11-19 to 11-23, rows 1–51) | Under v4 (11-24 and 11-25, rows 52–86) | MakeHuman test (11-25, rows 87 on) |
+|---|---|---|---|
+| TARGET | 18 | 10 | 0 |
+| MESH | 8 | 3 | 1 |
+| LEARNED-SLIDER | 6 | 5 | 0 |
+| CONSTRUCTION | 5 | 3 | 0 |
+| PROCESS | 5 | 1 (plus row 83) | 1 |
+| SOLVER | 4 | 3 | 0 |
+| FIELD-SHAPE | 2 | 6 | 0 |
+| BUG | 2 | 0 | 0 |
+| LEGACY | 1 | 2 | 0 |
+| Not found | 0 | 2 | 0 |
+| **Total** | **51** | **35** | **2** |
 
 The nose rebuild of 11-23 counts as "before" by date, although v4 grew out of it. Rows 56 and 71 under v4 are old sliders that v4 exposed as the limit. Rows 59, 63 and 83 are new data-fitted sliders that were built during v4 itself.
 

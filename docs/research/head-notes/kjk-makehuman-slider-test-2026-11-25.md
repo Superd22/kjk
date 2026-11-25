@@ -1,0 +1,117 @@
+# The MakeHuman slider test, 2026-11-25
+
+This note records the test briefed in `../head-briefs/brief-makehuman-slider-test.md`. It serves part B of the roadmap, steps B2, B3 and B5, for every feature. The test asks two questions. The first is what today's sliders reach when every head is built from the shared base and slider values only. The second is whether MakeHuman's 180 sliders are a better source of slider shapes than ours. The nose is the control and the mouth is the trial.
+
+## Where things are
+
+- The worktree is `.claude/worktrees/mh-test`, on the branch `mh-slider-test`, cut from `character-customisation`.
+- The scripts are in `crates/character_customisation/tools/python/makehuman_test/`. Run the Python ones from `~/.claude/tools/likeness-fit/` with `.venv/bin/python -I`.
+- The viewer stack is `~/.claude/tools/likeness-fit/hq/parallel/mhtest/`, served on port 8782. Its page scripts are a copy of viewer 2 in `~/.claude/tools/likeness-fit/hq/mhtest-src/viewer2/`. David's viewer on port 8765 is unchanged.
+- The lasting copies of the pictures, readings and solved values are in `~/.claude/tools/likeness-fit-data/makehuman_test/`. The working files are in this conversation's scratchpad, `/private/tmp/claude-501/-Users-david-perso-kjk/c86350fb-5ede-4721-8979-0b8b4354648e/scratchpad/mh/`.
+- The brief names pmha03, but pmha03 is not one of the 57 test heads. The player heads in the set are pmha01, pmha02, pmha04, pmha05 and pmha06. The test uses pmha02 and pmha04 in its place.
+
+## The tools
+
+- `lib.py` holds the loaders, the zones and a small renderer. Every loader stops with a message when a file or a key is missing.
+- `mhbuild.mjs` builds heads through viewer 2's own kit in a headless browser, like `jaw_v4/v2build.mjs`, but on the test's own stack. It loads the page once. `QUERY="&starts=base"` builds every head on the shared base. `VALUES` replaces chosen slider values, and `JOBS` builds a list of single slider settings from the head at rest. Its builds match David's viewer to the last bit on pmhc04 and Bastila.
+- The page copy has two options. `?starts=base` replaces every head's start shape with the shared base. `?mh=nose,mouth` shows only those MakeHuman tabs. Without `mh`, all ten MakeHuman tabs show.
+- `cat57.py` joins the 57 builds into one file in the nose readings' order, and lines each head up on its preset with the start shapes. `face` lines a head up on the face skin outside the nose and the mouth, which takes out only where the whole head sits. `nose` lines it up on the nose itself.
+- `ends.py` reads single slider ends and pairs. `endpics.py` draws close-ups of the ends that break. `solve.py` solves one slider set's values on all 57 heads from the shared base.
+- The nose readings are `nose_owed_checks/readings.py`, unchanged.
+
+## Step 1. The size of the start shapes
+
+`step1_starts.py` measures how far each head's start shape lies from the shared base. "Posed" first lines the start up on the base with a turn and a shift fitted on the face skin. That takes out where the head sits in space, which is the neck's business, and leaves its shape.
+
+The start shapes sit up to 50 mm from the base before they are lined up, with a median of 15 mm. That shift is the head's place, not its shape. Their turn against the base is 1.2 degrees for the median head and 3.9 degrees at most.
+
+| Zone | Median over the heads (mm) | Largest on any head (mm) |
+|---|---|---|
+| Forehead | 4.0 | 14.6 |
+| Brows | 3.7 | 12.1 |
+| Around the eyes | 2.4 | 11.0 |
+| The eye's own area | 2.1 | 11.9 |
+| Nose | 1.8 | 5.2 |
+| Cheeks | 3.1 | 9.8 |
+| Mouth | 3.5 | 9.5 |
+| Chin | 3.3 | 16.4 |
+| Jaw | 4.2 | 16.9 |
+| Ears and sides | 9.5 | 23.7 |
+| Neck | 18.1 | 41.9 |
+| Skull and back of the head | 8.4 | 32.9 |
+
+The median is taken over each head's own median. The heads whose starts differ most from the base are old_b_m, pfhc02, n_admoffh, comm_b_m and n_terenaadareh.
+
+So on the face the start shapes carry 2 to 4 mm on a typical head, and up to 17 mm on the chin and the jaw. Outside the face they carry 8 to 18 mm on a typical head. A slider set without start shapes has to carry all of it.
+
+Picture: `~/.claude/tools/likeness-fit-data/makehuman_test/step1_sheet.png`. It shows pmha02, pmha04, pmhc04, Bastila, Kreia and Terena Adare coloured by the posed distance from 0 to 8 mm, and the zones on the base.
+
+## Step 2. Today's sets without the start shapes
+
+All 57 heads were built from the shared base, the fixed base movements ("Jaw base" and "Top base") and today's slider values, with no start shape. The nose's values were then solved again from the shared base against the nose's own targets. The targets are the cleaned free fits with live's root, as the validated nose was made. The nose was read twice. "In place" lines the head up on the face, so the nose sits where the face puts it. "Lined up" lines the head up on the nose itself, so only the nose's shape is read.
+
+The yardstick is how far the head sits from the nose's targets over the nose's whole mask, as a median over the heads. Today's presets with their start shapes sit 1.48 mm away. Today's values on the shared base sit 3.38 mm away.
+
+Readings in place, all 57 heads:
+
+| | Root kinks over 0.38 | Trough over 0.15 | Own KOTOR nose nearest | In the nearest 3 | Turned triangles (heads) | Place gap (mm) | Shape gap (mm) | Shading (deg) |
+|---|---|---|---|---|---|---|---|---|
+| Today, with the start shapes | 0 | 5 | 46 | 57 | 0 (0) | 0.63 | 0.32 | 7.5 |
+| Today's values on the shared base | 0 | 2 | 18 | 38 | 0 (0) | 2.02 | 0.39 | 9.1 |
+| Our nose, solved from the shared base | 0 | 1 | 21 | 37 | 44 (13) | 1.00 | 0.41 | 10.0 |
+
+Lined up on the nose itself, today's values on the shared base find their own KOTOR nose nearest on a median rank of 1, with a worst rank of 8. So without the start shapes the nose keeps most of its shape, and loses most of its place. Solving the values again brings the place gap from 2.02 mm to 1.00 mm, but pushes a median of 5 of the 25 values to a limit, and turns 44 triangles on 13 heads.
+
+The turned triangles here are counted against the shared base at rest. The readings script's own "turned" and "brow" readings compare against each head's old root, so they do not apply to heads built on the shared base, and they are left out.
+
+## Step 3. MakeHuman's sliders in the viewer
+
+`package_mh.py` writes MakeHuman's 180 sliders in the kit's format, one tab per zone of the MakeHuman note: nose (21), mouth (22), head shape (17), forehead and brows (7), eyes (34), cheeks (8), chin and jaw (8), ears (22), neck (10) and asymmetry (31). Our own 14 early eye controls are left out.
+
+Each slider is one signed value from -1 to 1. Below 0 it uses MakeHuman's decrease shape, and above 0 its increase shape. In the kit's format that is a slider with keys at -1, 0 and 1. The offsets are scaled by 0.96. The kit smooths every head after its keyed sliders. On the nose and the mouth that keeps nearly all of each shape: the movement keeps its direction with a cosine of 0.95 to 1.0, except the mouth's dimples (0.83 at -1) and laugh lines (0.90 at -1), which are small and sharp.
+
+With every MakeHuman slider at 0, the heads are identical to today's.
+
+## Step 4. The ends
+
+Each MakeHuman nose and mouth slider was set to -1 and to 1 alone on the shared base. Then every pair whose movements meet was set to its four corners. A pair meets when at least 30 vertices move by 10% of each slider's own peak. That gave 151 nose pairs and 152 mouth pairs. As a control, our own nose and lip sliders were set to the ends of their ranges in the same way.
+
+A crease is the largest rise of the angle between two neighbouring skin triangles over the head at rest. An end breaks when its crease passes 45 degrees or it turns a triangle.
+
+**The nose.** One of MakeHuman's 42 single nose ends breaks. Flaring at -1 creases a nostril rim by 52 degrees. No nose end turns a triangle. Our own validated nose has 9 of its 50 range ends over 45 degrees, and Side width at its low end creases by 101 degrees and turns 8 triangles. Thirteen of MakeHuman's 604 nose pair corners break where both sliders are fine alone. The worst is Nostrils angle at -1 with Width at -1, at 108 degrees. Flaring at 1 is in 5 of the 13.
+
+In the close-ups, MakeHuman's nose ends are caricatures rather than torn skin. Depth at -1 flattens the nose so far that both nostrils close to slits. Tip at -1 pulls the tip down by 14 mm into a point. Flaring at -1 and Nostrils angle at -1 pinch one nostril's rim. Picture: `~/.claude/tools/likeness-fit-data/makehuman_test/ends_nose_single.png`.
+
+**The mouth.** Seven of MakeHuman's 44 single mouth ends break. They are Lower lip width at 1 (126 degrees, 1 turned triangle) and at -1 (109 degrees, 5 turned), Position in/out at 1 (111 degrees, 1 turned), Depth at -1 (80 degrees, 1 turned), Height at -1 (62 degrees), Width at 1 (57 degrees) and Lower lip volume at 1 (43 degrees). Every one breaks at the same place, the left corner of the mouth, where the two lips meet. The right corner stays clean. Lower lip width at -1 pulls the lower lip in at that corner, and the others leave a small dark fold there. This is likely the trap the brief names: our base's corner differs from MakeHuman's surface on that side. That is not yet checked. Fourteen pair corners break where both sliders are fine alone, and Width at -1 is in 6 of them. Our own lip sliders break at one range end, Mouth corner depth at its high end (60 degrees). Picture: `~/.claude/tools/likeness-fit-data/makehuman_test/ends_mouth_single.png`.
+
+**Reach and symmetry.** MakeHuman's sliders reach further than the kotor_fit zones they are named for, mostly where the anatomy says they should. Laugh lines and dimples move skin 28 to 32 mm out from the mouth zone, on the cheeks. The nose's Position and Septum angle sliders move the upper lip by 1.5 to 2.6 mm. Every central slider is symmetric to within 0.35 mm, read through MakeHuman's own mirror pairs. The two Position (in / out) sliders move one side on purpose.
+
+## Step 5. David plays
+
+Not yet done. See "Now".
+
+## Step 6. Reach on the nose, first numbers
+
+The values were solved from the shared base for three sets, against the nose's targets, lined up on the face. MakeHuman's use one signed value per slider from -1 to 1, with a pull toward 0.
+
+| Set | Gap to the targets (mm, median) | Worst head (mm) | Values at a limit per head (median, of the set) |
+|---|---|---|---|
+| Today's presets with start shapes (yardstick) | 1.48 | 2.15 | — |
+| Our 25 nose sliders | 1.70 | 3.27 | 5 of 25 |
+| MakeHuman's 21 nose sliders | 1.83 | 2.82 | 2 of 21 |
+| Both, 46 sliders | 1.20 | 2.23 | 2 of 46 |
+| MakeHuman's, range widened to 1.5 | 1.84 | 3.34 | 0 of 21 |
+
+Widening the range changes nothing, so MakeHuman's range is not what limits it.
+
+| Set, in place | Root kinks over 0.38 | Trough over 0.15 | Own KOTOR nose nearest | In the nearest 3 | Turned triangles (heads) | Place gap (mm) | Shape gap (mm) | Shading (deg) |
+|---|---|---|---|---|---|---|---|---|
+| Ours | 0 | 1 | 21 | 37 | 44 (13) | 1.00 | 0.41 | 10.0 |
+| MakeHuman's | 0 | 0 | 23 | 41 | 2 (1) | 0.94 | 0.39 | 9.6 |
+| Both | 0 | 3 | 40 | 52 | 14 (4) | 0.78 | 0.42 | 8.1 |
+
+The pictures of all 57 heads, the readings lined up on the nose, and the ends test from the neutral head with solved values are still to come.
+
+## Now
+
+The next step is step 5. David gets the viewer at `http://127.0.0.1:8782/viewer2/index.html?head=pmhc04&hair=none&starts=base&mh=nose,mouth`, with the list of the ends that break, and plays the nose tab first.
