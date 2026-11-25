@@ -219,6 +219,19 @@ David asked whether "MakeHuman's with ours" meant all 46 sliders. It did in the 
 
 No single slider of ours stands out. Each buys 0.02 to 0.08 mm. Six of the first eight are wing sliders, so the wings are where MakeHuman's nose falls short. Upper wing width and Side width each have a known fault at one end.
 
+### Where MakeHuman's nose falls short
+
+David did not want our sliders picked by brute force: "i'd love a better solution of pin-pointing where we're lacking and how we could \"slidify\" that lack". So the leftover after MakeHuman's solve was read as version 4, section 9.4, step 5 says (`leftover.py`). The leftover is the nose's target minus the head built with MakeHuman's solved values, on the nose's mask.
+
+- On a typical head the leftover is 1.90 mm. Of that, 0.95 mm is the same on every head, mostly on the cheek beside the wings and inside the nostrils. That part is a fixed base movement, not a slider.
+- The part that varies from head to head is 1.64 mm. Its first three patterns hold 26%, 14% and 11% of it. The next ones hold 6% or less each.
+- Pattern 1 moves the side walls of the bridge and the wings outward against the underside and the columella. The KOTOR heads at its one end are pmba01, pmhc04, n_dorakh and n_hussef, which have broad noses with wide, flat sides. At its other end are comm_a_f, pfha05, mod_exile_canon and old_a_f, which have narrow noses.
+- Pattern 2 moves the bridge's sides against the root and the skin beside the nose. Its ends are pfha06, old_w_m, n_dorakh and old_b_m against n_admoffh, p_baodurh, mod_narve_canderous and p_carthh.
+- Pattern 3 moves the nostril sills and the skin under the nose against the groove round the wings. Two of the heads at its one end are mods with finer meshes (mod_hp_pfhb02 and mod_tcs_bastila), so part of it may be the reference's own detail, not a missing slider.
+- The largest misses of all sit inside the nostrils, where the brief warns that MakeHuman's targets were shaped on a surface that differs from ours.
+
+Pictures: `~/.claude/tools/likeness-fit-data/makehuman_test/leftover_mh_nose.png` (the maps and the patterns, red outward and blue inward) and `leftover_mh_nose_ends.png` (KOTOR's noses at both ends of each pattern). A pattern only shows where something is missing. What a new slider moves is named by David (decision 83).
+
 ## Now
 
 The nose's report went to David on 2026-11-25 with the question of step 9. The mouth's report follows his answer. Three heads that the lip measure cannot read with both mouth sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at before the mouth's report.
