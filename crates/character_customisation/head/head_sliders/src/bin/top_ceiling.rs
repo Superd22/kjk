@@ -568,7 +568,11 @@ fn main() {
         // our skin seen from the front: a vertex is hidden by our own skin in front of it, or lies behind the centre of the eye (KOTOR's
         // eye centre, where the fit puts our eyeball), as the lining of our socket does
         let o_tri: Vec<[V3; 3]> = tris.iter().filter(|f| f.iter().all(|&i| !mesh.hidden[i as usize])).map(|f| f.map(|i| p0[i as usize])).collect();
-        let pulled: Vec<bool> = (0..n).map(|g| zone[g] >= 0.9 && !mesh.hidden[g] && !hidden(p0[g], &o_tri, &k_eyes, false)).collect();
+        // with CEILING_PULL_FROM=<mm>, the skin nearer the opening's edge than that moves only with the smoothing and is not pulled onto
+        // KOTOR's: with the ring held, the fits folded where the moved skin met the held ring, 1.5 to 3 mm above the opening
+        let pull_from: f64 = std::env::var("CEILING_PULL_FROM").ok().and_then(|v| v.parse().ok()).unwrap_or(0.0);
+        let pulled: Vec<bool> =
+            (0..n).map(|g| zone[g] >= 0.9 && dring[g] >= pull_from && !mesh.hidden[g] && !hidden(p0[g], &o_tri, &k_eyes, false)).collect();
         let base = Mesh {
             p: p0,
             t: tris.clone(),

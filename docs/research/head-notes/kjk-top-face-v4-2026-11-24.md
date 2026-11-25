@@ -692,11 +692,42 @@ With the brow sliders at rest, no head folds. With the eye sliders at rest, the 
 their push stops at the eye zone. The new brow sliders (link 9) must carry their push smoothly into the skin over the upper lid, as
 `EyeFollow` of the old branch `nose-brow-front` tried. Every new build is checked with the fold rule (13 degrees or more).
 
+### Link 6 on all 57 heads, the night of 2026-11-25
+
+All 57 heads were built in viewer 2 with the brow sliders at rest (`REST=brow`, 90 seconds) and fitted with `top_ceiling` at the bend
+penalties 10, 3 and 1 (5 minutes). `top_v4/gap.py` measures how far each mesh lies from KOTOR's raw skin (`k0`) over the brow band (3 to
+25 mm above the opening) and the forehead (25 to 55 mm), within 45 mm of the middle: the median over the heads of each head's median and
+90th percentile, in mm. The fold count is the heads whose lowest climb is under 13 degrees.
+
+| Mesh | Brow band | Forehead | Heads that fold | Unsure (13 to 20) | Turned triangles (median, max) |
+|---|---|---|---|---|---|
+| Today | 1.27 / 2.79 | 1.40 / 2.96 | 9 | 3 | |
+| Brow sliders at rest | 1.71 / 3.85 | 2.05 / 4.07 | 0 | 2 | |
+| Fit, ring of 2 mm held, penalty 10 | 0.30 / 0.75 | 0.42 / 1.39 | 10 | 14 | 0, 15 |
+| Fit, ring of 2 mm held, penalty 3 | 0.22 / 0.56 | 0.28 / 1.13 | 12 | 17 | 20, 96 |
+| Fit, ring of 2 mm held, penalty 1 | 0.17 / 0.44 | 0.20 / 1.06 | 13 | 13 | 39, 150 |
+| Fit, ring following, penalty 10 | 0.31 / 0.77 | 0.43 / 1.39 | 6 | 13 | 1, 70 |
+| Fit, ring following, penalty 3 | 0.22 / 0.57 | 0.28 / 1.13 | 11 | 14 | 31, 158 |
+| Fit, ring following, penalty 1 | 0.17 / 0.45 | 0.20 / 1.01 | 13 | 10 | 61, 210 |
+
+Our mesh reaches KOTOR's brow and forehead: at the penalty of 10 it lies 0.3 mm from KOTOR's skin over the brow band, against 1.27 mm
+today. The fits do not copy KOTOR's folds: their lowest climb follows KOTOR's only weakly (correlation 0.10). With the ring of 2 mm held,
+the fits folded 1.5 to 3 mm above the opening, where the moved skin met the held ring (mod_hp_pfhb02 climbed at 1 degree where KOTOR
+climbs at 21, and n_dorakh at 7 against 33). So a second run held only the opening's edge (`CEILING_RING=0.5`) and pulled the skin onto
+KOTOR's only from 4 mm out (`CEILING_PULL_FROM=4`), letting the ring follow through the smoothing. At the penalty of 10 it folds on 6
+heads instead of 10, with the same distance to KOTOR, and turns a median of 1 triangle per head (up to 70). Three of the six are heads
+whose own skin climbs that little on KOTOR (Jolee 7, n_admoffh -10, Kenobi 7). The other three climb at 11 to 12 degrees (mod_hp_pfhb02,
+n_dorakh, n_zezkaiellh). `fold.py`'s walk still fails on Jedi Malek and Canderous.
+
+The pictures are `top_face_v4_inputs/link6/fits57_sheet.jpg`: KOTOR, today, the brow sliders at rest and the fit with the ring following
+at the penalty of 10, on n_dorakh, pfhc02, old_b_m, pmba01, Bastila, pmha04, Jolee and mod_hp_pfhb02, from the front, three quarters and
+in profile. The fits carry the brow's mass back without today's shelf.
+
 ## Where the chain stands
 
-2026-11-25, end of the night: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for the
-targets of link 7. Link 5 was left for later by David's choice. Link 6 has its tool and its first fits, and the fits showed that the fold
-comes from today's brow sliders. Read "Handoff" below.
+2026-11-25, morning: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for the targets
+of link 7. Link 5 waits by David's choice. Link 6 has run on all 57 heads: our mesh reaches KOTOR's brow and forehead within 0.3 mm, and
+the best fits fold on 6 heads. Read "Handoff" below.
 
 ## Handoff, written on 2026-11-25 at night for the next conversation
 
@@ -709,7 +740,7 @@ CLAUDE.md asks, and never pushes.
 ### Where things are
 
 - **Code.** Worktree `/Users/david/perso/kjk/.claude/worktrees/head-paint`, branch `character-customisation`, last commit of this session
-  "Top of the face, handoff of 2026-11-25". Python tools in `crates/character_customisation/tools/python/top_v4/`, run with
+  "Top of the face, link 6 on all heads". Python tools in `crates/character_customisation/tools/python/top_v4/`, run with
   `~/.claude/tools/likeness-fit/.venv/bin/python -I`. They import `jaw_v4/common.py` and `jaw_v4/draw.py`.
   - `lm.py <scratch> [heads]` finds the landmarks. With `JAW_OURS=<dumps>` it reads our heads from viewer 2's dumps (lid pieces left
     out, eyeballs split from viewer 2's single eyeball mesh). On our heads the brow is the strongest roll-over from 4 mm above the
@@ -719,6 +750,7 @@ CLAUDE.md asks, and never pushes.
   - `draw.py` draws clay sheets, of our heads too with `JAW_OURS`.
   - `read.py <kotor lm> <our lm> <out>` holds link 4's readings of the opening (size, tilt, corners, outline after the line-up rule,
     identity test). `prof.py` the slices front to back. `depth.py` the eye's depth and the failed ridge reading.
+  - `gap.py <scratch> <lm.json> <out> [heads]` measures how far a mesh lies from KOTOR's raw skin over the brow band and the forehead.
   - `fold.py <scratch> <lm.json> <out> [heads]` is the fold reading: it walks each column's slice along the skin and keeps the lowest
     climb. It reads KOTOR's heads, our dumps with `JAW_OURS`, and any mesh with `JAW_MESH=<path with {h}>`. Its walk fails on some of
     Jedi Malek's free fits, which is not looked at yet.
@@ -728,14 +760,16 @@ CLAUDE.md asks, and never pushes.
   `CARGO_TARGET_DIR=target-nosetip cargo build --release -p head_sliders --bin top_ceiling` (cargo is not on the PATH; see the memory note
   "cargo on the PATH"). Run as `target-nosetip/release/top_ceiling ~/.claude/tools/likeness-fit-data/sliders <out>` with
   `CEILING_HEADS=a,b`, `CEILING_SPLITS=1`, `CEILING_LAMBDAS=10,3,1`, `CEILING_EYES=~/.claude/tools/likeness-fit-data/sliders/eyes/kotor_eyes.json`,
-  `CEILING_RING=2` and `CEILING_START=<folder of viewer 2 builds>`. It writes `<head>_start.obj`, one .obj per penalty, `summary.json`
+  `CEILING_RING=<mm>`, `CEILING_PULL_FROM=<mm>` and `CEILING_START=<folder of viewer 2 builds>`. The best run so far uses
+  `CEILING_RING=0.5 CEILING_PULL_FROM=4` from the builds with the brow sliders at rest. It writes `<head>_start.obj`, one .obj per penalty, `summary.json`
   (turned triangles) and `flags.json` (hidden, keep, zone label and held per merged vertex).
 - **Viewer 2 builds.** `jaw_v4/v2build.mjs <out> heads...` writes each head's build; `REST=brow` or `REST=eyes` sets that feature's
   sliders to rest. Viewer 2 serves on port 8765.
 - **Data**, all in `~/.claude/tools/likeness-fit-data/top_face_v4_inputs/`:
   - `link4/`: `lm.json` (KOTOR's landmarks with the crease fix), `lm_ours.json`, `fold_k.json` and `fold_o.json`, `prof.json`,
     `depth_*.json`, `read.json`, the fold pages and their keys (`fold_key.json`, `fold_key2.json`), the sheets.
-  - `link6/`: the fits (`ceil4`, `ceil5`, `ceil6`), the builds (`live/`, `rest_brow/`, `rest_eyes/`) with their starts
+  - `link6/`: the fits on all 57 heads (`fit57` with the ring of 2 mm held, `fit57b` with the ring following, each with its
+    `fold_*.json`, `gap_*.json` and `summary.json`), the first fits (`ceil4`, `ceil5`, `ceil6`), the builds (`live/`, `rest_brow/`, `rest_eyes/`) with their starts
     (`ceil_rest_*`), the fold readings of the three builds, `brow_rest.png`, and the drawing scripts `fitdraw.py` and `cols.py`.
   - `link3/ours/` holds the dumps of our heads (with `.npz` caches).
   - A scratch folder for the tools holds links `k0`, `k1all` and `k2all` to the same names in
@@ -763,14 +797,15 @@ Everything decided before 2026-11-25 stands (see the earlier sections). Since th
 
 ### What to do next
 
-1. **Link 6 from a build without the fold.** Run `top_ceiling` on all 57 heads from viewer 2's build with the brow sliders at rest
-   (`REST=brow`, `CEILING_RING=2`, penalties 10, 3 and 1). Check with `fold.py` (`JAW_MESH`) that the fits climb at 13 degrees or more,
-   measure how close they come to KOTOR's skin over the brow and the forehead, and count the turned triangles. Look at why `fold.py`'s
-   walk fails on Jedi Malek's fits.
-2. **Pictures for David** of the fits against today's heads and KOTOR's, in viewer 2's light (`jaw_v4/fitjob.py` puts a fitted mesh in
-   viewer 2), and a page that compares a fit with today's head.
+1. **David looks at the fits.** `top_face_v4_inputs/link6/fits57_sheet.jpg`, then a page in viewer 2's light that compares a fit with
+   today's head (`jaw_v4/fitjob.py` puts a fitted mesh in viewer 2). His question: is the fit's brow and forehead the right direction?
+2. **The six folding fits.** The best run is `link6/fit57b` at the penalty of 10 (`CEILING_RING=0.5 CEILING_PULL_FROM=4`, from the build
+   with the brow sliders at rest). Three of its folds are KOTOR's own steep skin (Jolee, n_admoffh, Kenobi) and three sit at 11 to 12
+   degrees. A guard in the fit that keeps the climb at 13 degrees or more, or a cleaning step after it, is the likely fix. Look also at
+   why `fold.py`'s walk fails on Jedi Malek's and Canderous's fits, and at the 70 turned triangles of the worst head.
 3. **Link 7, the targets**: the fits cleaned (as `nose_rebuild/clean.py` did) and made symmetric, then the roughness reading against
    each head's target, which must flag the bump list (pmha01, pmha05, old_a_m, pfha05) and pmha06's bump.
 4. **Link 8**, the eye curve against KOTOR's bare openings. The readings of the opening in link 4 (narrower, inner corner further out,
    eyeball set back) are its first targets.
-5. **Link 9**, the new brow, forehead and eye sliders, with the fold rule as a guard.
+5. **Link 9**, the new brow, forehead and eye sliders, with the fold rule as a guard. They must carry the brow's push into the skin over
+   the upper lid instead of stopping at the eye zone.
