@@ -8,8 +8,19 @@ use head_paint::shading::ShapeMaps;
 use head_paint::sheen::{SheenLandmarks, sheen_weights};
 
 /// How many 32-bit floats the vertex buffer holds per layout vertex: the layout point (2), the sky light, the bump in millimetres, the
-/// three sheen weights, the point of the head in millimetres (3), and the form at its two scales in millimetres (2).
-pub const VERTEX_FLOATS: usize = 12;
+/// three sheen weights, the point of the head in millimetres (3), the form at its two scales in millimetres (2), and KOTOR's painted
+/// structure (3).
+pub const VERTEX_FLOATS: usize = 15;
+
+/// KOTOR's painted structure at each vertex of our mesh: the median, over the 14 player heads and Bastila, of how much the bake's L*, a*
+/// and b* differ from that head's typical skin colour. The eyes, the brows, the lips, the nostrils and the hair are left out and fade to
+/// zero. It is a test of whether this structure is what our paint lacks (written by the `form_colour` study, 2026-11-25).
+const KOTOR_STRUCTURE: &[u8] = include_bytes!("kotor_structure.f32");
+
+fn kotor_structure(m: usize) -> [f64; 3] {
+    let at = |k: usize| KOTOR_STRUCTURE.get(4 * (3 * m + k)..4 * (3 * m + k) + 4).map_or(0.0, |b| f64::from(f32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+    [at(0), at(1), at(2)]
+}
 
 /// One head, ready to paint.
 pub struct PreparedHead {
@@ -46,7 +57,7 @@ impl PreparedHead {
         let mut vertices = Vec::with_capacity(VERTEX_FLOATS * layout.uv.len());
         for (uv, &m) in layout.uv.iter().zip(&layout.layout_to_mesh) {
             let p = positions[m];
-            let fields = [uv[0], uv[1], maps.sky[m], maps.bump_mm[m], sheen[m][0], sheen[m][1], sheen[m][2], 1000.0 * p[0] - origin_mm[0], 1000.0 * p[1] - origin_mm[1], 1000.0 * p[2] - origin_mm[2], maps.form_mm[m][0], maps.form_mm[m][1]];
+            let fields = [uv[0], uv[1], maps.sky[m], maps.bump_mm[m], sheen[m][0], sheen[m][1], sheen[m][2], 1000.0 * p[0] - origin_mm[0], 1000.0 * p[1] - origin_mm[1], 1000.0 * p[2] - origin_mm[2], maps.form_mm[m][0], maps.form_mm[m][1], kotor_structure(m)[0], kotor_structure(m)[1], kotor_structure(m)[2]];
             vertices.extend(fields.map(|v| v as f32));
         }
         let detail = HeadDetail::new(&layout.uv, &layout.triangles, &layout.layout_to_mesh, &positions);

@@ -13,6 +13,8 @@ struct VertexIn {
     @location(2) b: vec4<f32>,
     // The form at its two scales in millimetres.
     @location(3) c: vec2<f32>,
+    // KOTOR's painted structure: the change of L*, a* and b*.
+    @location(4) d: vec3<f32>,
 }
 
 struct VertexOut {
@@ -20,6 +22,7 @@ struct VertexOut {
     @location(0) a: vec4<f32>,
     @location(1) b: vec4<f32>,
     @location(2) c: vec2<f32>,
+    @location(3) d: vec3<f32>,
 }
 
 @vertex
@@ -29,6 +32,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     out.a = v.a;
     out.b = v.b;
     out.c = v.c;
+    out.d = v.d;
     return out;
 }
 
@@ -41,7 +45,7 @@ struct PaintOut {
 
 @fragment
 fn fs_main(v: VertexOut) -> PaintOut {
-    let pt = Point(v.a.x, v.a.y, vec3<f32>(v.a.z, v.a.w, v.b.x), v.b.yzw + frame.origin.xyz, v.c);
+    let pt = Point(v.a.x, v.a.y, vec3<f32>(v.a.z, v.a.w, v.b.x), v.b.yzw + frame.origin.xyz, v.c, v.d);
     let maps = maps_on();
     maps_height = 0.0;
     maps_gloss = 0.0;

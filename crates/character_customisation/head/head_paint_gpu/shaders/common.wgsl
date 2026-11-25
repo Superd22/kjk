@@ -27,6 +27,8 @@ struct Point {
     position_mm: vec3<f32>,
     // How far the point stands out of the skin around it at the two form scales, in millimetres.
     form_mm: vec2<f32>,
+    // KOTOR's painted structure at the point: the change of L*, a* and b* (`head.rs`).
+    structure: vec3<f32>,
 }
 
 // ---- 64-bit unsigned numbers as two 32-bit halves: x is the low half, y the high half ----

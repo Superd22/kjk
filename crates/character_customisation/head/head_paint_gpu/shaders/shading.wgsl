@@ -7,6 +7,8 @@ struct ShadingParams {
     a: vec4<f32>,
     // The bump gain in L* per millimetre, the form's lightening and darkening in L* per millimetre, and the form's size from 0 to 1.
     b: vec4<f32>,
+    // The strength of KOTOR's painted structure in lightness and in colour.
+    c: vec4<f32>,
 }
 
 @group(0) @binding(1) var<uniform> shading_params: ShadingParams;
@@ -30,5 +32,11 @@ fn shading_form_apply(c: vec3<f32>, pt: Point, open_skin: f32) -> vec3<f32> {
     let form = pt.form_mm.x + shading_params.b.w * pt.form_mm.y * (9.0 / 49.0);
     let raw = shading_params.b.y * max(form, 0.0) + shading_params.b.z * min(form, 0.0);
     let detail = open_skin * FORM_LIMIT * tanh(raw / FORM_LIMIT);
-    return skin_shift(c, detail, FORM_WHITENESS);
+    var out = skin_shift(c, detail, FORM_WHITENESS);
+    let s = pt.structure * vec3<f32>(shading_params.c.x, shading_params.c.y, shading_params.c.y) * open_skin;
+    if (any(s != vec3<f32>(0.0))) {
+        let lab = srgb_to_lab(encode3(out));
+        out = decode3(lab_to_srgb(lab + s));
+    }
+    return out;
 }

@@ -42,10 +42,14 @@ pub struct Shading {
     pub form_dark: f64,
     /// How much of the wider form, at `FORM_SCALES[1]`, the two terms add to the narrow form at `FORM_SCALES[0]`.
     pub form_size: f64,
+    /// How strongly KOTOR's painted structure changes the lightness. One paints the median of the target heads.
+    pub structure_light: f64,
+    /// How strongly KOTOR's painted structure changes the colour.
+    pub structure_colour: f64,
 }
 
 impl Shading {
-    pub const NONE: Shading = Shading { strength: 0.0, highlight_whiteness: TYPICAL_HIGHLIGHT_WHITENESS, form_light: 0.0, form_dark: 0.0, form_size: 0.0 };
+    pub const NONE: Shading = Shading { strength: 0.0, highlight_whiteness: TYPICAL_HIGHLIGHT_WHITENESS, form_light: 0.0, form_dark: 0.0, form_size: 0.0, structure_light: 0.0, structure_colour: 0.0 };
 
     /// The lightness change in L* at strength 1, for a point with this sky light and this bump in millimetres.
     pub fn pattern(sky: f64, bump_mm: f64) -> f64 {
