@@ -161,6 +161,17 @@ fn lips_pads(u: f32, d: f32, lower: bool) -> vec2<f32> {
     return vec2<f32>(min(groove, 1.0), crest);
 }
 
+// Shifts the lightness by `delta` L*. A darker colour keeps its hue but loses colour in step with the lightness, as a shadow does, so a
+// deep shadow such as the inside of the mouth never turns a pure, clipped red.
+fn lips_darken(c: vec3<f32>, delta: f32) -> vec3<f32> {
+    if (delta >= 0.0) {
+        return shift_lightness(c, delta, 0.0);
+    }
+    let lab = srgb_to_lab(encode3(c));
+    let l = max(lab.x + delta, 0.0);
+    return decode3(lab_to_srgb(vec3<f32>(l, lab.yz * min((l + 10.0) / (lab.x + 10.0), 1.0))));
+}
+
 fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     if (lips_params.misc.y == 0.0) {
         return c;
@@ -312,7 +323,19 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
         maps_gloss = mix(maps_gloss, clamp(maps_params.gloss.w * (0.5 + gloss), 0.0, 1.0), clamp(alpha * front_only * (1.0 - 0.6 * to_corner), 0.0, 1.0));
     }
     dark = dark + min(form, 0.0);
-    out = shift_lightness(out, dark, 0.0);
+    out = lips_darken(out, dark);
+    // Each mouth corner sits in a soft shadow about 5 mm wide along the line between the lips and 3 mm tall, half as dark as the mouth line
+    // at its middle, which also covers the skin just
+    // past the corner, where the shape's lips often reach further than the painted ones. It is a shadow, so it takes the colour out with
+    // the light, by a third at its middle, and at least in step with the lightness, so that a deep shadow never turns a pure, clipped red.
+    let flat = vec2<f32>(1.0, 1.7);
+    let corner_flat = min(length((vec2<f32>(u, v) - c0) * flat), length((vec2<f32>(u, v) - c1) * flat));
+    let corner_shade = 0.5 * lips_params.shades.x * gauss(corner_flat, 2.5) * (1.0 - 0.5 * alpha);
+    if (corner_shade > 0.0) {
+        let cl = srgb_to_lab(encode3(out));
+        let l = max(cl.x - corner_shade, 0.0);
+        out = decode3(lab_to_srgb(vec3<f32>(l, cl.yz * min(l / max(cl.x, 1.0), 1.0 - min(corner_shade / 50.0, 0.35)))));
+    }
     // The mouth line is a shadow, so it takes some colour out as it darkens, down to 64% of the colour at 18 L*. Darkening alone would keep
     // the lip's redness and paint the corners a deep red.
     if (mouth_line > 0.0) {
