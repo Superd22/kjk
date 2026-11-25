@@ -253,11 +253,24 @@ The ends of the new sliders, from the neutral head: no end turns a triangle, and
 
 In the viewer: `http://127.0.0.1:8782/viewer2/index.html?head=n_dorakh&hair=none&starts=base&mh=nose&nadd=1&tab=nose_add&values=nose_mh_nose%2Badd.json`. The tab "New nose sliders" holds the four new sliders, and "Nose base" is applied without a slider.
 
+### David's play of the new nose sliders (2026-11-25)
+
+David's words:
+- "lower nose fullness touches the top of the nose wayy too much"
+- "same for wing top width, they seem to affect more the top of the nose than the wings..."
+- "Cheek beside the bridge touch the nostrils aswell"
+- "wing groove fill touches everything in the nose aswell..."
+- "It looks like they're ALL tied to many other sliders"
+
+The cause is how they were made. A principal mode over the heads spreads over the whole nose by construction, because it is the best single pattern for the whole mask. Version 4 (section 9.4, step 5) already says a mode is kept only when it is compact and moves one patch, and section 9.3 says a support follows the part (decision 81). These four broke both rules. The fades at the nostrils and the eyes only cut the edges.
+
+**The fix for the next conversation.** Make each new slider local to one part before it is fitted. Cut the nose into its parts (the bridge's top, the bridge's sides, the tip, the wings, the groove beside the wings and the cheek beside the bridge), with supports measured along the skin and faded by at least 2.5 times the largest movement. Then fit each slider's field only inside its own support, from the leftover there, as `nose_rebuild/design_local.py` fits the validated nose's handles. Check every slider's reach (how far it moves skin from its own part) before David plays, and check that no slider moves a part it is not named for.
+
 ## Handoff
 
 This conversation is past the size where a fresh one should take over (decision of 2026-11-22). The next conversation works from this note.
-- **Where it stands.** Steps 1 to 8 are done for the nose and the mouth. Step 9's nose report went to David, with the question of where the nose's slider shapes come from. David answered with a direction rather than a choice: find where MakeHuman's nose falls short and make sliders for it, without asking him to name them. The first such set is above, and it waits for David's play in the viewer.
-- **Open on the nose.** The new set's faults on stacked values (18 turned triangles on 6 heads, 4 root kinks and 6 troughs over their marks), and Cheek beside the bridge at its high end. David's three MakeHuman faults (Position back / forward at its maximum, Hump going down, Tip at -1). Whether to add a fifth or sixth pattern.
+- **Where it stands.** Steps 1 to 8 are done for the nose and the mouth. Step 9's nose report went to David, with the question of where the nose's slider shapes come from. David answered with a direction rather than a choice: find where MakeHuman's nose falls short and make sliders for it, without asking him to name them. The first such set is above. David played with it and found every slider moving the whole nose. The fix is written under "David's play of the new nose sliders".
+- **Open on the nose.** Make the new sliders local, as written above. Then the new set's faults on stacked values (18 turned triangles on 6 heads, 4 root kinks and 6 troughs over their marks), and Cheek beside the bridge at its high end. David's three MakeHuman faults (Position back / forward at its maximum, Hump going down, Tip at -1). Whether to add a fifth or sixth pattern.
 - **Open on the mouth.** The mouth's report (step 9) has not gone to David. Three heads that the lip measure cannot read with both sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at first. David's mouth faults are the dip above the top lip at Depth -1 and at Position back -1. The seven ends that crease the left mouth corner are unexplained.
 - **Done means** David has chosen where each feature's slider shapes come from, and the answer is in the roadmap under "Now and next" and as a decision. That has not happened for either feature yet.
 - **How to run the chain.** The scratch scripts that drive it are in the scratchpad of this conversation (`mouth_run.sh`, `nadd_run.sh`, `nadd_ends.sh`, `blame.py`, `greedy.sh`). They are thin wrappers over the committed scripts in `makehuman_test/`, with the settings named in this note. The stack on port 8782 must be running: `python3 -m http.server 8782 --bind 127.0.0.1 -d ~/.claude/tools/likeness-fit/hq/parallel/mhtest/served`.
@@ -265,7 +278,7 @@ This conversation is past the size where a fresh one should take over (decision 
 
 ## Now
 
-The new nose sliders wait for David's play in the viewer. The mouth's report follows. See "Handoff". Three heads that the lip measure cannot read with both mouth sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at before the mouth's report.
+The new nose sliders must be made local (see David's play of them). The mouth's report follows. See "Handoff". Three heads that the lip measure cannot read with both mouth sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at before the mouth's report.
 
 ## Before step 5
 
