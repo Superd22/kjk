@@ -2061,3 +2061,7 @@ The pictures and readings are in `top_face_v4_inputs/link9/checks/`. The slider 
   each eye whole and fade the movement out by twice the oval (`eyes::tools::whole_weight`). A fade to three times the oval, with or
   without the oval's top lowered from 12 to 10 mm, changed little (`w_height.jpg`, `w_depth.jpg`; the trial sets were deleted). The cause
   is not found yet. These are slider ends, so they go to link 10 as its first items.
+
+**Link 9 closed, 2026-11-25 at night.** David agreed to make top23h viewer 2's default. The `?top=` option is gone and the old preview
+sets are deleted (see the shared changes log). Every head in viewer 2 now has the top of the face of version 4. Link 10 is next, starting
+with Eye height and Eye depth at the ends of their ranges.
