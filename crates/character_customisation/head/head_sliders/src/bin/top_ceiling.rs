@@ -32,6 +32,13 @@ const ROUNDS: usize = 6;
 /// A pair of points further apart than this, or facing more than `FACING` apart, is not used (mm, cosine).
 const REACH: f64 = 6.0;
 const FACING: f64 = 0.3;
+
+/// `FACING`, or `CEILING_FACING` when it is set: at the outer end of Jolee's brow KOTOR's skin juts forward where ours already turns to
+/// the side, and the pairs there were thrown out, so the fit left her brow 4 mm behind KOTOR's.
+fn facing() -> f64 {
+    static F: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *F.get_or_init(|| std::env::var("CEILING_FACING").ok().and_then(|v| v.parse().ok()).unwrap_or(FACING))
+}
 /// The spacing of the points sampled on KOTOR's surface (mm).
 const SAMPLE: f64 = 0.5;
 const CELL: f64 = 2.0;
@@ -172,7 +179,7 @@ impl Grid {
                 for z in -r..=r {
                     let Some(list) = self.cells.get(&[c[0] + x, c[1] + y, c[2] + z]) else { continue };
                     for &i in list {
-                        if !seen.insert(i) || dot(normals[i as usize], n) < FACING {
+                        if !seen.insert(i) || dot(normals[i as usize], n) < facing() {
                             continue;
                         }
                         let t = &tri[i as usize];
@@ -604,7 +611,16 @@ fn main() {
         let skin: Option<Vec<bool>> =
             input.has(&format!("extra/heads/{name}/kotor_skin")).then(|| input.u8s(&format!("extra/heads/{name}/kotor_skin")).iter().map(|&s| s != 0).collect());
         let kl: Vec<V3> = kotor_v.iter().map(|&q| frame.local(q)).collect();
-        let is_skin = |i: u32| skin.as_ref().is_none_or(|s| s[i as usize]);
+        // KOTOR's skin flag comes from the texture's colour, and the dark painted brows left the brow ridge out of the fit (Jolee's and
+        // pfhc02's outer brow stayed 3 to 4 mm behind KOTOR's). With CEILING_BROW_SKIN=<low>,<high> every vertex between those heights
+        // above the eyes' line counts as skin.
+        let brow_skin: Option<(f64, f64)> = std::env::var("CEILING_BROW_SKIN").ok().map(|t| {
+            let b: Vec<f64> = t.split(',').map(|x| x.parse().unwrap()).collect();
+            (b[0], b[1])
+        });
+        let is_skin = |i: u32| {
+            skin.as_ref().is_none_or(|s| s[i as usize]) || brow_skin.is_some_and(|(lo, hi)| (lo..=hi).contains(&kl[i as usize][1]))
+        };
         // KOTOR's skin near the pulled skin: within its box, widened by 3 mm
         let near: Vec<V3> = (0..n).filter(|&i| base.pulled[i]).map(|i| base.p[i]).collect();
         let lo = [0, 1, 2].map(|a| near.iter().map(|q| q[a]).fold(f64::INFINITY, f64::min) - 3.0);

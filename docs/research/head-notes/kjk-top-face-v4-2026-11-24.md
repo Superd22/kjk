@@ -1185,7 +1185,37 @@ The sliders are not packaged in viewer 2 yet, and neither is link 8's opening. `
 build with the new opening plus the sliders' movement over viewer 2's build, as `eyejob.py` does. The finer vertices below the lower lids
 must follow the sliders: left behind, they crumpled the lower lid. In the preview each follows its 3 nearest merged vertices. The real
 packaging must move them properly. Shots are in `link9/shots/out`, and the page for David is
-https://claude.ai/artifact/9cCbTQMmGHzgzTvSrS9vb8 (KOTOR, today and the new top of the face on eight heads).
+https://claude.ai/artifact/9cCbTQMmGHzgzTvSrS9vb8 (KOTOR and the new top of the face on eight heads). David asked for KOTOR and the new
+version only, without today's head, on every comparison page.
+
+### Jolee's brow, and KOTOR's painted brows left out of the fit, 2026-11-25
+
+David on the viewer 2 page: Jolee's new brow looks nothing like KOTOR's. From the front, the curve from the middle of the nose to the end
+of the eyebrow is completely wrong, as if it was not a target. The sliders land 0.25 mm from her target, so the fault is in the target.
+
+The brow ridge's line (the front-most point of each slice from 0 to 35 mm above the eyes' line, height / depth in mm, by distance from
+the middle):
+
+| Jolee | 0 | 8 | 16 | 24 | 32 | 40 | 48 |
+|---|---|---|---|---|---|---|---|
+| KOTOR | 7.5/31.1 | 7.9/30.2 | 10.8/28.5 | 9.6/27.2 | 11.1/24.7 | 12.3/19.2 | 7.8/9.2 |
+| Target of link 7 | 2.7/29.8 | 6.9/29.4 | 8.1/28.1 | 11.3/24.8 | 15.5/21.2 | 15.3/15.2 | 12.1/6.2 |
+| Brow as skin, split, band 6 mm at 3 times | 5.3/29.8 | 5.3/29.3 | 9.0/27.7 | 11.7/25.4 | 12.0/22.6 | 11.3/17.1 | 11.0/8.5 |
+
+- What did not change it: a weaker or no stiff band, bend penalties down to 0.3, a split alone, and pairing surfaces that face further
+  apart (`CEILING_FACING`, added to `top_ceiling`).
+- The cause: the fit pulls only toward KOTOR's triangles whose three vertices are skin, and the skin flag (`kotor_skin`) comes from the
+  texture's colour. The painted brows are dark, so 2 of the 10 vertices at Jolee's outer brow and 3 of 7 at pfhc02's are not skin, and
+  the brow ridge was left out of the fit. `CEILING_BROW_SKIN=<low>,<high>` counts every KOTOR vertex between those heights above the
+  eyes' line as skin. Alone it moves Jolee's outer brow from 4 to 2.6 mm behind KOTOR's.
+- With the brow as skin, one split (`CEILING_SPLITS=2`) and the band at 6 mm and 3 times (`$TMPDIR/top4/link8/jsk2`), Jolee's outer brow
+  comes to KOTOR's height and stays 2 mm behind it. At the bend penalty of 3, pfhc02's outer brow comes to KOTOR's height too. Jolee turns
+  1 triangle at the penalty of 10 and 8 at 3.
+- From the front Jolee still does not read like KOTOR (the picture is on the page above): KOTOR's sharp V between the brows is made of
+  hard facets that the fit rounds off, and her bare openings look larger than KOTOR's with its lid pieces hidden.
+- The split adds vertices (8,275 against 4,553). The slider design and viewer 2 work on the 4,553 today, so a split brow needs the jaw's
+  split support (`JAW_SPLIT`, viewer 2's `jaw/split_*.json`) extended to the brow. Every target of link 7 must be rebuilt with the brow
+  as skin.
 
 ## Where the chain stands
 
