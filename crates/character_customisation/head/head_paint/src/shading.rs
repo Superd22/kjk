@@ -24,6 +24,10 @@ pub const BUMP_GAIN: f64 = 0.73;
 pub const SKY_REFERENCE: f64 = 0.476;
 /// The highlight whiteness of a typical KOTOR head: the median share of the lightening that is white.
 pub const TYPICAL_HIGHLIGHT_WHITENESS: f64 = 0.54;
+/// The two scales of the form terms, in metres. The small one picks out creases and ridges a few millimetres wide, such as the crease
+/// round a nose wing, the ridges of the philtrum and the border of the lips. The larger one picks out the folds and planes of the face,
+/// such as the nose-to-mouth fold and the hollow under the cheekbone.
+pub const FORM_SCALES: [f64; 2] = [0.003, 0.007];
 
 /// The settings of the shading layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,10 +36,16 @@ pub struct Shading {
     pub strength: f64,
     /// The share of the lightening that goes toward white instead of keeping the skin's colour, from 0 to 1.
     pub highlight_whiteness: f64,
+    /// How much lighter a ridge of the small-scale form is, in L* per millimetre that it stands out.
+    pub form_light: f64,
+    /// How much darker a crease of the small-scale form is, in L* per millimetre that it sinks.
+    pub form_dark: f64,
+    /// How much of the wider form, at `FORM_SCALES[1]`, the two terms add to the narrow form at `FORM_SCALES[0]`.
+    pub form_size: f64,
 }
 
 impl Shading {
-    pub const NONE: Shading = Shading { strength: 0.0, highlight_whiteness: TYPICAL_HIGHLIGHT_WHITENESS };
+    pub const NONE: Shading = Shading { strength: 0.0, highlight_whiteness: TYPICAL_HIGHLIGHT_WHITENESS, form_light: 0.0, form_dark: 0.0, form_size: 0.0 };
 
     /// The lightness change in L* at strength 1, for a point with this sky light and this bump in millimetres.
     pub fn pattern(sky: f64, bump_mm: f64) -> f64 {
@@ -55,17 +65,20 @@ pub struct ShapeMaps {
     pub sky: Vec<f64>,
     /// How far the vertex stands out of the surface around it at `BUMP_SCALE`, in millimetres. It is negative in a crease.
     pub bump_mm: Vec<f64>,
+    /// How far the vertex stands out of the surface around it at each of the `FORM_SCALES`, in millimetres.
+    pub form_mm: Vec<[f64; 2]>,
 }
 
 impl ShapeMaps {
     /// Computes the maps from the head's current shape. A vertex that no triangle uses gets the values at which the layer changes nothing.
     pub fn compute(positions: &[[f64; 3]], triangles: &[[u32; 3]]) -> Self {
         let surface = Surface::new(positions, triangles);
-        let mut maps = ShapeMaps { sky: vec![SKY_REFERENCE; positions.len()], bump_mm: vec![0.0; positions.len()] };
+        let mut maps = ShapeMaps { sky: vec![SKY_REFERENCE; positions.len()], bump_mm: vec![0.0; positions.len()], form_mm: vec![[0.0; 2]; positions.len()] };
         for i in 0..positions.len() {
             if surface.is_used(i) {
                 maps.sky[i] = surface.horizon(i, SKY_REACH).sky().uniform;
                 maps.bump_mm[i] = 1000.0 * surface.bump(i, BUMP_SCALE);
+                maps.form_mm[i] = FORM_SCALES.map(|s| 1000.0 * surface.bump(i, s));
             }
         }
         maps
@@ -118,7 +131,7 @@ mod tests {
 
     #[test]
     fn zero_strength_changes_nothing() {
-        let none = Shading { strength: 0.0, highlight_whiteness: 0.7 };
+        let none = Shading { strength: 0.0, highlight_whiteness: 0.7, ..Shading::NONE };
         for (sky, bump) in [(0.0, 0.0), (0.9, 3.0), (0.2, -4.0)] {
             let d = none.lightness_shift(sky, bump);
             assert_eq!(d, 0.0);
@@ -128,7 +141,7 @@ mod tests {
 
     #[test]
     fn a_crease_is_darker_and_a_bump_is_lighter() {
-        let s = Shading { strength: 1.0, highlight_whiteness: 0.5 };
+        let s = Shading { strength: 1.0, highlight_whiteness: 0.5, ..Shading::NONE };
         let crease = s.lightness_shift(0.15, -2.0);
         let bump = s.lightness_shift(0.7, 3.0);
         assert!(crease < -5.0 && bump > 5.0, "{crease} {bump}");

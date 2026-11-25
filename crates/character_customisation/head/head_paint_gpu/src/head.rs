@@ -8,8 +8,8 @@ use head_paint::shading::ShapeMaps;
 use head_paint::sheen::{SheenLandmarks, sheen_weights};
 
 /// How many 32-bit floats the vertex buffer holds per layout vertex: the layout point (2), the sky light, the bump in millimetres, the
-/// three sheen weights, and the point of the head in millimetres (3).
-pub const VERTEX_FLOATS: usize = 10;
+/// three sheen weights, the point of the head in millimetres (3), and the form at its two scales in millimetres (2).
+pub const VERTEX_FLOATS: usize = 12;
 
 /// One head, ready to paint.
 pub struct PreparedHead {
@@ -46,7 +46,7 @@ impl PreparedHead {
         let mut vertices = Vec::with_capacity(VERTEX_FLOATS * layout.uv.len());
         for (uv, &m) in layout.uv.iter().zip(&layout.layout_to_mesh) {
             let p = positions[m];
-            let fields = [uv[0], uv[1], maps.sky[m], maps.bump_mm[m], sheen[m][0], sheen[m][1], sheen[m][2], 1000.0 * p[0] - origin_mm[0], 1000.0 * p[1] - origin_mm[1], 1000.0 * p[2] - origin_mm[2]];
+            let fields = [uv[0], uv[1], maps.sky[m], maps.bump_mm[m], sheen[m][0], sheen[m][1], sheen[m][2], 1000.0 * p[0] - origin_mm[0], 1000.0 * p[1] - origin_mm[1], 1000.0 * p[2] - origin_mm[2], maps.form_mm[m][0], maps.form_mm[m][1]];
             vertices.extend(fields.map(|v| v as f32));
         }
         let detail = HeadDetail::new(&layout.uv, &layout.triangles, &layout.layout_to_mesh, &positions);

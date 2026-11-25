@@ -5,7 +5,7 @@
 struct ShadingParams {
     // The strength, the highlight whiteness, the sky gain in L* and the sky light at which the layer changes nothing.
     a: vec4<f32>,
-    // The bump gain in L* per millimetre.
+    // The bump gain in L* per millimetre, the form's lightening and darkening in L* per millimetre, and the form's size from 0 to 1.
     b: vec4<f32>,
 }
 
@@ -15,4 +15,20 @@ struct ShadingParams {
 fn shading_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     let pattern = shading_params.a.z * (pt.sky - shading_params.a.w) + shading_params.b.x * max(pt.bump_mm, 0.0);
     return skin_shift(c, shading_params.a.x * pattern + skin_front(pt), shading_params.a.y);
+}
+
+// The share of a form term's lightening that goes toward white. The small ridges keep the skin's colour, as KOTOR paints them.
+const FORM_WHITENESS: f32 = 0.1;
+
+// The most a form term moves the lightness, in L*. The tight bends of the ear and the nostrils would otherwise turn white or black.
+const FORM_LIMIT: f32 = 14.0;
+
+// The small-scale form: lighter on small ridges and darker in small creases, on the skin the lips leave (`open_skin`). The 3 mm term is
+// always on, and the 7 mm term is added by the share the size slider gives. A bump grows with the square of its scale for the same bend
+// of the surface, so the 7 mm term is divided by (7 / 3)² to paint the same bend as strongly.
+fn shading_form_apply(c: vec3<f32>, pt: Point, open_skin: f32) -> vec3<f32> {
+    let form = pt.form_mm.x + shading_params.b.w * pt.form_mm.y * (9.0 / 49.0);
+    let raw = shading_params.b.y * max(form, 0.0) + shading_params.b.z * min(form, 0.0);
+    let detail = open_skin * FORM_LIMIT * tanh(raw / FORM_LIMIT);
+    return skin_shift(c, detail, FORM_WHITENESS);
 }

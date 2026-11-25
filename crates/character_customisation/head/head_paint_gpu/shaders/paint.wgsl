@@ -11,12 +11,15 @@ struct VertexIn {
     @location(1) a: vec4<f32>,
     // The third sheen weight, and the point of the head in millimetres.
     @location(2) b: vec4<f32>,
+    // The form at its two scales in millimetres.
+    @location(3) c: vec2<f32>,
 }
 
 struct VertexOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) a: vec4<f32>,
     @location(1) b: vec4<f32>,
+    @location(2) c: vec2<f32>,
 }
 
 @vertex
@@ -25,6 +28,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     out.clip = vec4<f32>(v.uv.x * 2.0 - 1.0, v.uv.y * 2.0 - 1.0, 0.0, 1.0);
     out.a = v.a;
     out.b = v.b;
+    out.c = v.c;
     return out;
 }
 
@@ -37,7 +41,7 @@ struct PaintOut {
 
 @fragment
 fn fs_main(v: VertexOut) -> PaintOut {
-    let pt = Point(v.a.x, v.a.y, vec3<f32>(v.a.z, v.a.w, v.b.x), v.b.yzw + frame.origin.xyz);
+    let pt = Point(v.a.x, v.a.y, vec3<f32>(v.a.z, v.a.w, v.b.x), v.b.yzw + frame.origin.xyz, v.c);
     let maps = maps_on();
     maps_height = 0.0;
     maps_gloss = 0.0;
@@ -65,6 +69,9 @@ fn fs_main(v: VertexOut) -> PaintOut {
     c = lips_apply(c, pt);
     // The lips lie over every pore, crater and grain, so the pore layer paints only the share of the pixel that the lips leave.
     let open_skin = 1.0 - lips_cover;
+    if (frame.on.x != 0u) {
+        c = shading_form_apply(c, pt, open_skin);
+    }
     let height_before_pores = maps_height;
     let gloss_before_pores = maps_gloss;
     var shift = 0.0;

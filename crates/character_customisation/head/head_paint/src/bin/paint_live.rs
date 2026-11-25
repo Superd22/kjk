@@ -124,7 +124,7 @@ fn recipe_of(name: &str, shading: &Value, detail: &Value) -> Recipe {
             unnatural_degrees: number(tone, "unnatural_degrees"),
             ..BaseTone::from_pigments(number(tone, "melanin"), number(tone, "haemoglobin"))
         },
-        shading: Shading { strength: number(&fit["shading"], "strength"), highlight_whiteness: number(&fit["shading"], "highlight_whiteness") },
+        shading: Shading { strength: number(&fit["shading"], "strength"), highlight_whiteness: number(&fit["shading"], "highlight_whiteness"), ..Shading::NONE },
         sheen: Sheen { cheeks: number(&fit["sheen"], "cheeks"), nose: number(&fit["sheen"], "nose"), chin: number(&fit["sheen"], "chin") },
         wrinkles,
         forehead: forehead_of(name),
