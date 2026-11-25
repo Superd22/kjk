@@ -12,6 +12,11 @@ from common import *
 
 REACH = 0.97
 N = 161
+# With EYE_CLEAN=<mm>, KOTOR's outline is smoothed before use: features shorter than about three times that length go, such as the single
+# low-poly points of pfha05's and n_admoffh's lower lids, in depth as well. The two corners are real sharp turns and are kept: the
+# smoothing fades out over CORNER mm at each end of an arch.
+CLEAN = float(os.environ.get("EYE_CLEAN", "0"))
+CORNER = 2.0
 
 
 def our_balls(name, k0, balls_dir):
@@ -39,6 +44,35 @@ def arches(rim, inner, outer):
     b = [rim[(inner - k) % n] for k in range((inner - outer) % n + 1)]
     a, b = np.array(a), np.array(b)
     return (a, b) if a[:, 1].mean() > b[:, 1].mean() else (b, a)
+
+
+def smooth(P, sigma):
+    """An arch (inner corner to outer corner, mm) smoothed along its length by a Gaussian of `sigma` mm, with both ends kept."""
+    if sigma <= 0: return P
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
+    step = 0.1
+    g = np.arange(0, s[-1] + step / 2, step)
+    Q = np.c_[[np.interp(g, s, P[:, k]) for k in range(3)]].T
+    k = int(4 * sigma / step)
+    # each end is mirrored through itself, so the smoothing keeps the arch's direction there
+    w = np.exp(-0.5 * (np.arange(-k, k + 1) * step / sigma) ** 2); w /= w.sum()
+    blur = lambda A: np.c_[[np.convolve(np.r_[2 * A[0] - A[k:0:-1], A, 2 * A[-1] - A[-2:-k - 2:-1]][:, d], w, mode="valid") for d in range(3)]].T
+    S = blur(Q)
+    # a blur alone shrinks the opening (by 0.25 mm at its top for a 9 mm cleaning), so what a second blur would take off is added back:
+    # this keeps the broad shape, and the short features stay gone
+    S = 2 * S - blur(S)
+    t = np.clip(np.minimum(g, g[-1] - g) / CORNER, 0, 1)
+    fade = (t * t * (3 - 2 * t))[:, None]
+    out = Q + fade * (S - Q)
+    return np.c_[[np.interp(s, g, out[:, d]) for d in range(3)]].T
+
+
+def kotor_arches(j, side):
+    """KOTOR's opening on one side as its upper and lower arches (head frame, mm), cleaned when EYE_CLEAN is set."""
+    rim = np.array(j[f"rim_{side}"])
+    away = (rim[:, 0] - j["mirror_x"]) * (1 if side == "left" else -1)
+    up, lo = arches(rim, int(np.argmin(away)), int(np.argmax(away)))
+    return smooth(up, CLEAN / 3), smooth(lo, CLEAN / 3)
 
 
 def onto(P, c, r):
@@ -72,10 +106,7 @@ if __name__ == "__main__":
         for c, r in our_balls(h, f"{S}/k0", B):
             side = "left" if c[0] > xm else "right"
             if f"rim_{side}" not in j: continue
-            rim = np.array(j[f"rim_{side}"])
-            s = 1 if side == "left" else -1
-            away = (rim[:, 0] - xm) * s
-            up, lo = arches(rim, int(np.argmin(away)), int(np.argmax(away)))
+            up, lo = kotor_arches(j, side)
             up, nu = onto(resample(up), c, r)
             lo, nl = onto(resample(lo), c, r)
             out[side] = {"upper": back(up).tolist(), "lower": back(lo).tolist()}

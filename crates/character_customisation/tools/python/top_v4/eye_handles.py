@@ -69,7 +69,8 @@ def fit(targets, h0):
             r += [nearest(tu, up), nearest(up, tu), nearest(tl, lo), nearest(lo, tl)]
         return np.concatenate(r)
     x0 = np.clip(h0, LOW, HIGH)
-    best = least_squares(res, x0, bounds=(LOW, HIGH), x_scale=[2, 2, 2, 2, 2, 0.1, 2, 0.1, 0.5, 0.5])
+    # a robust loss: beyond 0.3 mm a point's pull grows only with its distance, so one stray point of KOTOR's outline cannot drag the curve
+    best = least_squares(res, x0, bounds=(LOW, HIGH), x_scale=[2, 2, 2, 2, 2, 0.1, 2, 0.1, 0.5, 0.5], loss="soft_l1", f_scale=0.3)
     return best.x, float(np.mean(res(best.x)))
 
 

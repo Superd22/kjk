@@ -839,6 +839,38 @@ too narrow seen from the front, because our skin wraps over the eyeball near the
 `link8/eyes_front_v2.jpg` and `link8/eyes_side_v2.jpg` (KOTOR, today, the outline moved straight back, and the last build), drawn by
 `draw8f.py` and `draw8s.py`, with KOTOR's rim as red dots and its corners as blue rings in the side views.
 
+### KOTOR's outline cleaned, and the corners' depth, 2026-11-25
+
+David does not want the low-poly points copied: pfha05's points in the middle of her lower and upper lids, and n_admoffh's lower point
+that sticks out. The sharpest bend over 1.5 mm, away from the corners, is 21 degrees on the median lid and over 45 on only 6 of 228 lids
+(mod_keanu's upper lids, pfhc02, n_admoffh, pfha05 and Canderous's lower lids, `link8/spikes.py`). But pfha05's and n_admoffh's points
+are 5 to 8 mm wide, so a short cleaning leaves them.
+
+- `eye_target.py` gained `EYE_CLEAN=<mm>`: each arch is blurred along its length (a Gaussian of a third of that length, in depth too),
+  and what a second blur would take off is added back, so the opening does not shrink (the top drops 0.08 mm at 9 mm, against 0.25
+  without the step). The two corners are kept: the cleaning fades out over 2 mm at each end. At 9 mm the outline moves a median 0.32 mm
+  at its furthest point per eye (0.72 at most, pfhc02). pfha05's points go, n_admoffh's lower point becomes a rounded dip, and smooth
+  heads such as Bastila barely change (`link8/outlines_cleaned.png`, red raw, green 6 mm, blue 9 mm). 9 mm is used.
+- `eye_read.py` compares with the cleaned outline when `EYE_CLEAN` is set, and reads each corner's depth behind its own eyeball's centre
+  (the steadiest corner depth tried on KOTOR's heads: noise 0.54 mm, spread 3.56). Where our opening reaches past the eyeball's outline
+  seen from the front, the skin beside the edge is the inside of the head seen through the opening; such points take the nearest good
+  depth. Today's head has such points on 44 of 114 eyes (2 of 72 points each at the median), right at the outer corner.
+- `eye_handles.py` fits with a robust loss (`soft_l1`, 0.3 mm), so a stray point cannot drag the curve.
+
+All heads were built on the cleaned outline with the eyeball through KOTOR's opening (`link8/c57c`, today in `link8/c57t`). Medians over
+the 114 eyes, ours minus KOTOR's cleaned outline, in mm:
+
+| Build | Front distance (90th) | Width | Height | Inner corner further out | Inner corner depth | Outer corner depth |
+|---|---|---|---|---|---|---|
+| Today | 0.61 (1.12) | -1.58 | -0.12 | +1.29 | -0.90 | +0.29 |
+| Cleaned outline, new eyeball | 0.33 (0.64) | -1.05 | +0.44 | +0.69 | +0.15 | +0.62 |
+| Ten handles fitted to it, new eyeball | 0.36 (0.76) | -1.04 | +0.44 | +0.69 | +0.12 | +0.55 |
+
+On the cleaned outline the ten handles come within 0.03 mm of the free curve, so ten handles look enough once the low-poly points are
+gone. The outer corner's depth is still unsteady on our heads (its 90th percentile is 6 mm off), so it is not trusted yet. The pictures
+are `link8/eyes_front_v3.jpg` and `link8/eyes_side_v3.jpg` (KOTOR, today, the cleaned outline, the ten handles; `draw8fc.py`,
+`draw8sc.py`).
+
 ## Where the chain stands
 
 2026-11-25, midday: links 1, 2 and 4 are done. Link 3 has its broken list and the fold rule, and its bump reading waits for the targets

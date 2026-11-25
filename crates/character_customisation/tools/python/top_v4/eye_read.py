@@ -6,12 +6,14 @@ Each opening is read as `lm.rim` reads KOTOR's: the place seen from the front wh
 - `gap`, the mean distance in mm, seen from the front, from each point of KOTOR's rim to our rim and back, with no line-up, since the
   opening's place on the face counts;
 - `gap_max`, the largest of those distances;
-- `width`, `height` and `inner`, our opening's width and height and its inner corner's distance from the head's middle, minus KOTOR's."""
+- `width`, `height` and `inner`, our opening's width and height and its inner corner's distance from the head's middle, minus KOTOR's;
+- `inner_depth` and `outer_depth`, each corner's depth behind its own eyeball's centre, ours minus KOTOR's.
+With EYE_CLEAN set, KOTOR's rim is the cleaned one of `eye_target.py`."""
 import sys, os, json
 sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "jaw_v4")]
 from common import *
 from lm import rim, opening
-from eye_target import our_balls
+from eye_target import our_balls, kotor_arches
 
 
 def sphere(c, r, n=48):
@@ -61,12 +63,28 @@ if __name__ == "__main__":
                 s = 1 if side == "left" else -1
                 ours = rim(v, t, sphere(c, rad), c)
                 if ours is None: continue
-                k = np.array(j[f"rim_{side}"])
+                # where our opening reaches past the eyeball's outline seen from the front, the skin beside the edge is the inside of the
+                # head seen through the opening, behind the eyeball; those points keep their place seen from the front but take the depth
+                # of the nearest point whose skin lies in front of the eyeball's back
+                bad = ours[:, 2] < c[2] - rad
+                if bad.all(): continue
+                good = np.where(~bad)[0]
+                for i in np.where(bad)[0]:
+                    ours[i, 2] = ours[good[np.argmin(np.abs(good - i))], 2]
+                # KOTOR's rim, cleaned when EYE_CLEAN is set (`eye_target.py`)
+                up, lo = kotor_arches(j, side)
+                k = np.r_[up, lo[::-1][1:-1]]
                 d = np.r_[to_seg(k[:, :2], ours[:, :2]), to_seg(ours[:, :2], k[:, :2])]
                 ko = {n: np.array(j[f"{n}_{side}"]) for n in ("inner_corner", "outer_corner", "upper_top", "lower_bottom")}
-                a, b = measures(opening(c, ours, xm, s), xm, s), measures(ko, xm, s)
+                oo = opening(c, ours, xm, s)
+                a, b = measures(oo, xm, s), measures(ko, xm, s)
+                kc = np.array(j[f"eye_centre_{side}"])
+                # each corner's depth behind its own eyeball's centre, ours minus KOTOR's (positive when ours is further forward): the
+                # steadiest of the corner depth readings tried on KOTOR's heads (noise 0.54 mm against a spread of 3.56 mm)
                 r[side] = {"gap": float(d.mean()), "gap_max": float(d.max()), "width": a[0] - b[0], "height": a[1] - b[1], "inner": a[2] - b[2],
-                           "rim": ours.tolist()}
+                           "inner_depth": float((oo["inner_corner"][2] - c[2]) - (ko["inner_corner"][2] - kc[2])),
+                           "outer_depth": float((oo["outer_corner"][2] - c[2]) - (ko["outer_corner"][2] - kc[2])),
+                           "no_depth": int(bad.sum()), "rim": ours.tolist()}
             out[h][kind] = r
         print(h, {k: {s: round(x["gap"], 2) for s, x in v.items()} for k, v in out[h].items()}, flush=True)
     json.dump(out, open(out_path, "w"))
