@@ -1746,3 +1746,19 @@ as is) and `link8/start13_smooth` (8 rounds, also kept in `ridge/builds_smoothed
 - The left eyes do not change, although the cuts (`ridge/xsec.png`) show their ridge laid on KOTOR's skin as well. On them the white ends at our
   opening's own end, under the upper lid's overhang (pmha02's left eye), so the left eyes have a second cause.
 - Two rounds are done, so this goes to David.
+
+### Item 6 parked, 2026-11-25 in the evening
+
+David looked at the smoothed build: the skin beside the outer corner is torn into folds, and the eye is destroyed. He parked the outer corner
+seen from the side, so that it does not eat more days. Where it stands:
+- The fault is real and measured. `corner_white.py` reads it on viewer 2's close shots and matches David's marks. The other readings
+  (`corner_skin.py`, `protrude.py`, `corner_view.py`, `side_pixels.py`) are not proven.
+- Tried without success, each with its pictures above: the tuck (`Target::tuck`, two rounds), the press (`Target::press`), the brow fit
+  pulling the corner (`CEILING_PULL_CORNER`), KOTOR's outline laid toward the eyeball's centre (`EYE_PROJECT=radial`, worse from the front
+  and no gain from the side), and the skin beside the tip laid on KOTOR's (better reading on the right eyes, but it tears the skin).
+- What is known of the cause. On the right eyes, a ridge of skin 2 to 4 mm beside the outer tip stands 2 to 4 mm in front of it and hides the
+  end of the eyeball from the side (`radial/occl.py`, `radial/xsec.png`). On the left eyes, the opening itself ends early under the upper lid's
+  overhang. A clean fix would shape that skin inside the eye's construction, not move vertices afterwards.
+- Left in the code: the tuck and the press stay as handles 11 and 12 at 0, native only, which builds every head as before. `corner_flat.py`
+  stays in the scratch folder `link9/splitf/ridge/` only.
+- The radial outline is not used. Today's curves (`link8/fitted_e_copy`) stay.
