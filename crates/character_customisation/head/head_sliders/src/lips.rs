@@ -23,9 +23,10 @@ pub const PROPORTIONS: [(&str, &str); 9] = [
     ("lip_line", "How deep the line between the lips sinks behind the two lips in the middle (mm)"),
 ];
 
-/// The readings of the outlines: the profile down the middle, the profile 10 mm to each side, and each half of the lips seen from
-/// the front.
-pub const READINGS: [&str; 3] = ["middle profile", "profile 10 mm", "front"];
+/// The readings of the outlines: the profile down the middle, the profile 10 mm to each side, each half of the lips seen from the
+/// front, and each half of the line between the lips seen from the front. The corners' height only compares the line's ends, so a
+/// line that arches or dips between the middle and a corner is read by the last one.
+pub const READINGS: [&str; 4] = ["middle profile", "profile 10 mm", "front", "front line"];
 /// The side profiles' distance from the middle, in mm.
 pub const SIDE_X: f64 = 10.0;
 /// How deep the line between the lips may show in a profile outline, behind the less prominent lip, in mm. KOTOR's lips part in a
@@ -308,6 +309,10 @@ pub fn measure_with(surface: &Surface, guide: Option<f64>) -> Result<Lips, &'sta
             pts
         })
     }));
+    outlines.push(std::array::from_fn(|s| {
+        let cols = &columns[s];
+        (cols.len() > 10).then(|| cols.iter().map(|c| [c.x.abs(), c.line[1] - anchor[1]]).collect())
+    }));
     let corners: Vec<&Column> = columns.iter().filter_map(|c| c.last()).collect();
     let mean = |f: &dyn Fn(&Column) -> f64| corners.iter().map(|c| f(c)).sum::<f64>() / corners.len() as f64;
     let width = columns.iter().map(|c| c.last().map_or(0.0, |c| c.x.abs())).sum::<f64>();
@@ -335,7 +340,7 @@ pub fn measure_with(surface: &Surface, guide: Option<f64>) -> Result<Lips, &'sta
 
 /// The pass mark of each reading's outline gap, in mm: the gap between the 5% most alike pairs of KOTOR's heads (checks of
 /// 2026-11-22, round 2). Below it, ours is as close to KOTOR as two nearly identical KOTOR heads are.
-pub const OUTLINE_MARKS: [f64; 3] = [0.35, 0.55, 0.90];
+pub const OUTLINE_MARKS: [f64; 4] = [0.35, 0.55, 0.90, 0.30];
 /// The pass mark of each proportion, in its unit: a quarter of KOTOR's spread (10th to 90th percentile). The line's depth is not
 /// scored (KOTOR's lips part on most heads, and the depth is capped).
 pub const PROPORTION_MARKS: [f64; 9] = [3.1, 1.0, 1.2, 0.76, 1.06, 1.1, 1.7, 0.52, f64::INFINITY];
@@ -960,7 +965,7 @@ pub mod tools {
                                 };
                                 let Some(o) = o else { continue };
                                 draw_lips(&mut fr, &mut sd, &k, &o, palette[i % 4], 0, false);
-                                let g: Vec<String> = (0..3).map(|r| reading_gap(&k, &o, r).map_or("-".into(), |g| format!("{g:.1}"))).collect();
+                                let g: Vec<String> = (0..READINGS.len()).map(|r| reading_gap(&k, &o, r).map_or("-".into(), |g| format!("{g:.1}"))).collect();
                                 text.push_str(&format!(" {}:{}", label.chars().next().unwrap(), g.join("/")));
                             }
                         }
@@ -1062,15 +1067,15 @@ pub mod tools {
                     "name": n,
                     "kotor": k.as_ref().map(|k| k.proportions.clone()),
                     "subdivided": s.as_ref().map(|s| s.proportions.clone()),
-                    "wobble": (0..3).map(|r| k.as_ref().zip(s.as_ref()).and_then(|(k, s)| reading_gap(k, s, r))).collect::<Vec<_>>(),
-                    "ours": variants.iter().enumerate().map(|(vi, (label, _))| json!({"label": label, "gaps": (0..3).map(|r| k.as_ref().zip(o[vi].as_ref()).and_then(|(k, o)| reading_gap(k, o, r))).collect::<Vec<_>>(), "proportions": o[vi].as_ref().map(|o| o.proportions.clone())})).collect::<Vec<_>>(),
+                    "wobble": (0..READINGS.len()).map(|r| k.as_ref().zip(s.as_ref()).and_then(|(k, s)| reading_gap(k, s, r))).collect::<Vec<_>>(),
+                    "ours": variants.iter().enumerate().map(|(vi, (label, _))| json!({"label": label, "gaps": (0..READINGS.len()).map(|r| k.as_ref().zip(o[vi].as_ref()).and_then(|(k, o)| reading_gap(k, o, r))).collect::<Vec<_>>(), "proportions": o[vi].as_ref().map(|o| o.proportions.clone())})).collect::<Vec<_>>(),
                 })).collect();
                 let ks: Vec<(&String, &Lips)> = rows.iter().filter_map(|(n, k, _, _)| Some((n, k.as_ref()?))).collect();
                 let mut pairs: Vec<(f64, String, String)> = Vec::new();
                 for i in 0..ks.len() {
                     for j in i + 1..ks.len() {
-                        let g: Vec<f64> = (0..3).filter_map(|r| reading_gap(ks[i].1, ks[j].1, r)).collect();
-                        if g.len() == 3 { pairs.push((g.iter().sum::<f64>() / 3.0, ks[i].0.clone(), ks[j].0.clone())); }
+                        let g: Vec<f64> = (0..READINGS.len()).filter_map(|r| reading_gap(ks[i].1, ks[j].1, r)).collect();
+                        if g.len() == READINGS.len() { pairs.push((g.iter().sum::<f64>() / READINGS.len() as f64, ks[i].0.clone(), ks[j].0.clone())); }
                     }
                 }
                 pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -1170,7 +1175,7 @@ pub mod tools {
                     let Ok(m0) = measure_ours(&zero, &live.mesh.triangles) else { return json!({"name": name, "error": "our lips cannot be read"}) };
                     // LIPS_STRICT=1 counts every turned triangle, those inside the slit too
                     let sl = if std::env::var("LIPS_STRICT").is_ok() { vec![false; live.mesh.triangles.len()] } else { slit(&zero, &live.mesh.triangles, &m0) };
-                    let live_gaps: Vec<Option<f64>> = (0..3).map(|r| reading_gap(&k, &m0, r)).collect();
+                    let live_gaps: Vec<Option<f64>> = (0..READINGS.len()).map(|r| reading_gap(&k, &m0, r)).collect();
                     let parts = |x: &[f64]| -> (f64, usize, Option<Lips>) {
                         let p = live.with(name, x);
                         let folds = folds(&checker, &p.iter().map(|&q| live.frame.world(q)).collect::<Vec<_>>(), &sl).iter().filter(|r| **r).count();
@@ -1178,7 +1183,7 @@ pub mod tools {
                             Ok(m) => {
                                 let nose = ((m.nose[0] - m0.nose[0]).powi(2) + (m.nose[1] - m0.nose[1]).powi(2)).sqrt();
                                 // an outline worse than today's costs steeply, since the guard refuses it
-                                let worse: f64 = (0..3).map(|r| match (reading_gap(&k, &m, r), live_gaps[r]) { (Some(a), Some(b)) => (50.0 * ((a - b).max(0.0) / OUTLINE_MARKS[r]).powi(2)), _ => 0.0 }).sum();
+                                let worse: f64 = (0..READINGS.len()).map(|r| match (reading_gap(&k, &m, r), live_gaps[r]) { (Some(a), Some(b)) => (50.0 * ((a - b).max(0.0) / OUTLINE_MARKS[r]).powi(2)), _ => 0.0 }).sum();
                                 (cost(&k, &m) + worse + (nose / 0.5).powi(2) + 3.0 * folds as f64, folds, Some(m))
                             }
                             Err(_) => (1e9, folds, None),
@@ -1211,7 +1216,7 @@ pub mod tools {
                             }
                         }
                     }
-                    let gaps = |o: &Lips| (0..3).map(|r| reading_gap(&k, o, r)).collect::<Vec<_>>();
+                    let gaps = |o: &Lips| (0..READINGS.len()).map(|r| reading_gap(&k, o, r)).collect::<Vec<_>>();
                     // the guard: of the tries below, the cheapest with no turned triangle outside the slit, no outline worse than live
                     // and no lip height past KOTOR's from the side today's head is on. The tries are shares of the move, each also
                     // with the two lip heights left out, and the whole move with one slider left out.
@@ -1285,7 +1290,7 @@ pub mod tools {
                         }
                     }
                     let (a, b) = (measure_at(&v0).unwrap(), measure_at(&v).unwrap());
-                    let g = |o: &Lips| (0..3).map(|r| reading_gap(&k, o, r).map_or("-".into(), |g| format!("{g:.2}"))).collect::<Vec<_>>().join(" ");
+                    let g = |o: &Lips| (0..READINGS.len()).map(|r| reading_gap(&k, o, r).map_or("-".into(), |g| format!("{g:.2}"))).collect::<Vec<_>>().join(" ");
                     let moved: Vec<String> = idx.iter().filter(|&&i| (v[i] - v0[i]).abs() > 1e-9).map(|&i| format!("{} {:.2}->{:.2}", live.set.sliders[i].name, v0[i], v[i])).collect();
                     format!("{name}: cost {:.1} -> {:.1}; gaps live {} -> {}; width {:.1} -> {:.1} (KOTOR {:.1}); corner depth {:.1} -> {:.1} (KOTOR {:.1})\n  {}", f(&v0), best, g(&a), g(&b), a.proportions[0], b.proportions[0], k.proportions[0], a.proportions[6], b.proportions[6], k.proportions[6], moved.join(", "))
                 });
@@ -1307,7 +1312,7 @@ pub mod tools {
                 let p = live.with(name, &x);
                 let m = measure_ours(&p, &live.mesh.triangles).unwrap();
                 let f = folds(&checker, &p.iter().map(|&q| live.frame.world(q)).collect::<Vec<_>>(), &sl).iter().filter(|r| **r).count();
-                println!("gaps {:?} cost {:.2} folds {f}", (0..3).map(|r| reading_gap(&k, &m, r)).collect::<Vec<_>>(), cost(&k, &m));
+                println!("gaps {:?} cost {:.2} folds {f}", (0..READINGS.len()).map(|r| reading_gap(&k, &m, r)).collect::<Vec<_>>(), cost(&k, &m));
                 if std::env::var("LIPS_COLS").is_ok() {
                     for c in m.columns[0].iter().step_by(2).take(12) {
                         println!("  x {:4.1} line {:6.2} crest {:6.2} border {:6.2} {:6.2}", c.x, c.line[1], c.upper[1], c.border_up, c.border_down);
@@ -1344,7 +1349,7 @@ pub mod tools {
                     for (dir, colour, word) in [(today, [255, 220, 60], "today"), (new, [80, 230, 110], "ours")] {
                         let p: Vec<V3> = crate::chin_neck::tools::read_bin(dir, name).unwrap();
                         let o = measure_ours(&p, &mesh.triangles).unwrap();
-                        let g: Vec<String> = (0..3).map(|r| reading_gap(&k, &o, r).map_or("-".into(), |g| format!("{g:.2}"))).collect();
+                        let g: Vec<String> = (0..READINGS.len()).map(|r| reading_gap(&k, &o, r).map_or("-".into(), |g| format!("{g:.2}"))).collect();
                         col(&p, &mesh.triangles, Some(&o), colour, &format!("{word} {}", g.join(" ")));
                     }
                     let _ = frame;
@@ -1403,7 +1408,7 @@ pub mod tools {
                     let outside = any.iter().filter(|&&t| !sl[t]).count();
                     let at: Vec<String> = any.iter().take(4).map(|&t| { let c = live.mesh.triangles[t].map(|i| p[i as usize]); format!("({:.1},{:.1},{:.1}){}", (c[0][0] + c[1][0] + c[2][0]) / 3.0, (c[0][1] + c[1][1] + c[2][1]) / 3.0, (c[0][2] + c[1][2] + c[2][2]) / 3.0, if sl[t] { "s" } else { "" }) }).collect();
                     let k = kotor(input, name).ok();
-                    let worse = match (&k, measure_ours(&p, &live.mesh.triangles)) { (Some(k), Ok(m)) => (0..3).any(|r| match (reading_gap(k, &m, r), reading_gap(k, &m0, r)) { (Some(a), Some(b)) => a > b + 1e-9, (None, Some(_)) => true, _ => false }), _ => false };
+                    let worse = match (&k, measure_ours(&p, &live.mesh.triangles)) { (Some(k), Ok(m)) => (0..READINGS.len()).any(|r| match (reading_gap(k, &m, r), reading_gap(k, &m0, r)) { (Some(a), Some(b)) => a > b + 1e-9, (None, Some(_)) => true, _ => false }), _ => false };
                     format!("{name:22} turned outside slit {outside} anywhere {} faults {} worse {worse} {}", any.len(), checker.faults(&pw).total(), at.join(" "))
                 });
                 for r in rows { println!("{r}"); }

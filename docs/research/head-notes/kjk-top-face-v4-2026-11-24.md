@@ -1812,5 +1812,5 @@ from the scratchpad) so that `nasion.py` reads them on the split mesh. The sharp
 - A fifteenth learned slider (`top_design.py` with `EXTRA_HANDLES`, a handle at 0/4, 3/2 or 0/0 mm, forward) leaves pmha02 at 27.5 to 32.6.
 - A hand-shaped bump at the top of the nose, moving down and forward, its two values solved per head (`blend.py`, radius 6 to 10 mm),
   leaves pmha02 at 27.5 to 30.3 and mod_kyle_katarn at 31.
-- The crease is in the start already (today's pmha02 reads 33 against a median of 19 over the heads) and comes with that head's own nose. The
+- The crease is in the start already (today's pmha02 reads 33 against a median of 19 over the heads). Where it comes from in the start is not checked yet: pmha02's own nose sliders are the likely cause. The
   fit removes it by moving the nose's top, which no slider shared across heads repeats. Two rounds are done, so this goes to David.
