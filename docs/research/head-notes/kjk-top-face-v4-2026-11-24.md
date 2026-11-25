@@ -1575,3 +1575,30 @@ Six heads, the skin's depth 2 to 8 mm outward of KOTOR's corner on the raw fit (
 At 10 mm the turned triangles grow (pmhc01 from 5 to 37, pmha02 from 9 to 15, Bastila from 0 to 9). The raw fits already read only about +0.5 mm
 on Bastila, while the pictures show a plain difference, so this reading may not be what the eye sees either. Two rounds are done, and this goes back
 to David. The option is off unless set.
+
+### David's marks on the outer corner, 2026-11-25 at night
+
+A marking page (https://claude.ai/artifact/6Vnj9mcD3jXdFE2MrXaSmU, close shots of Bastila's right eye and pmhc01's left eye in viewer 2, KOTOR and new,
+in profile, at 60 degrees and near the front) lets David click where KOTOR and ours differ. His marks, all in profile:
+- Bastila: on ours, "Skin covers the eyeball", "the skin folds and so hides the corner"; on KOTOR, "The corner's tip", at about the same place, a
+  little further back.
+- pmhc01: on ours, "Skin covers the eyeball", "not as bad as Bastila's"; on KOTOR, "The corner's tip", further back (about 30 pixels of 560).
+So the fault is that seen from the side, KOTOR's opening shows its outer tip, while on ours a fold of skin in front of the corner hides it. The
+reading to build: seen from the side, how far back the opening's edge stays in sight.
+
+**The reading.** `top_v4/corner_white.py` reads viewer 2's side shots, aimed at each eyeball with `eyeCloseUp(0.12, yaw, 0, side)` so that every eye
+is framed alike (`link9s/side2`, all 56 heads, each eye in profile and at 60 degrees, `?top=top14`, `eyes=shape`). It finds where the eyeball's white
+ends toward the back of the head, and gives how many pixels further forward ours ends than KOTOR's in a picture 560 pixels wide. It matches David's
+marks: Bastila's right eye reads +28 and pmhc01's left eye +30. A ray reading in 3D (`corner_view.py`) did not: it read pmhc01 the wrong way round.
+
+| View | Median | 10th percentile | 90th percentile | Eyes over 15 px |
+|---|---|---|---|---|
+| Left eye, profile | +4 | -9 | +22 | 10 of 51 |
+| Right eye, profile | +10 | -13 | +29 | 19 of 54 |
+| Left eye, 60 degrees | +2 | -11 | +21 | 12 of 55 |
+| Right eye, 60 degrees | +0 | -18 | +20 | 11 of 56 |
+
+The worst in profile are pfhc02 (+45), pmha02's left eye, old_b_f, old_w_f, comm_a_m, pmhc01's left eye, old_a_m and pmhc04 (+29 to +34). The
+sheet `link9/splitf/corner_white_ranking.jpg` shows those eight next to four eyes reading +1: on the eight, KOTOR's white runs back to a sharp point
+and ours ends rounder and further forward under the skin; on the four the two look alike. The most negative readings (pfhb02, mod_tcs_bastila,
+n_daraalah, mod_exile_canon, Bastila's left eye) are KOTOR heads with hair modelled over the eye, which hides KOTOR's eyeball.
