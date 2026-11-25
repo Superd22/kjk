@@ -12,8 +12,8 @@
 //! 7. the lipstick's colour in Lab, and the lower lip's light in L*;
 //! 8. the mouth line, the liner, the light rim and the lip lines, in L*;
 //! 9. the two corners' (u, v);
-//! 10. the half widths of the x < 0 and the x > 0 side, and two unused numbers;
-//! 11. the gloss, the shadow under the lower lip in L*, and two unused numbers.
+//! 10. the half widths of the x < 0 and the x > 0 side, the creases' depth in L* and the mottling in L*;
+//! 11. the gloss, the shadow under the lower lip in L*, the wet inner lip's strength, and the painted lower lip light in L*.
 //!
 //! Storage buffer: the upper border's `v` at each sample, then the lower border's, then the opening's, then the front map's `w`, row by
 //! row from the lowest `v`, with NaN where the head has no surface.
@@ -26,7 +26,7 @@ use head_paint::pigment::SpectralModel;
 pub struct LipLayer {
     model: Option<SpectralModel>,
     /// What the storage buffer was made from: the head's curves and the shape sliders.
-    key: Option<(Vec<u64>, [u64; 5])>,
+    key: Option<(Vec<u64>, [u64; 10])>,
     shape: Option<LipShape>,
 }
 
@@ -47,7 +47,7 @@ impl GpuLayer for LipLayer {
             self.key = None;
             return LayerWords { uniform: vec![0; 48], storage };
         };
-        let key = (head_key(head), [lips.upper_mm, lips.lower_mm, lips.width_mm, lips.bow_mm, lips.lopsided_mm].map(f64::to_bits));
+        let key = (head_key(head), [lips.upper_mm, lips.lower_mm, lips.width_mm, lips.bow_mm, lips.lopsided_mm, lips.bow_width_mm, lips.corner_point_mm, lips.taper_up, lips.taper_lo, lips.bow_peaks].map(f64::to_bits));
         let mut storage = None;
         if input.new_head || self.key.as_ref() != Some(&key) {
             let shape = LipShape::new(lips, head);
@@ -78,8 +78,8 @@ impl GpuLayer for LipLayer {
             f(stick[0]), f(stick[1]), f(stick[2]), f(lips.highlight),
             f(lips.mouth_line), f(lips.liner), f(lips.white_roll), f(lips.lines),
             f(c[0][0]), f(c[0][1]), f(c[1][0]), f(c[1][1]),
-            f(-c[0][0]), f(c[1][0]), 0, 0,
-            f(lips.gloss.clamp(0.0, 1.0)), f(lips.shadow), 0, 0,
+            f(-c[0][0]), f(c[1][0]), f(lips.creases), f(lips.mottle),
+            f(lips.gloss.clamp(0.0, 1.0)), f(lips.shadow), f(lips.wet_band), f(lips.painted_light),
         ];
         LayerWords { uniform, storage }
     }

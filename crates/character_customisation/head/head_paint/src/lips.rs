@@ -51,7 +51,7 @@ pub struct Slider {
 }
 
 /// The lip sliders, in the order of the fields of `Lips`.
-pub const SLIDERS: [Slider; 21] = [
+pub const SLIDERS: [Slider; 30] = [
     Slider { id: "blood", label: "Lip redness", min: 0.0, max: 1.0, default: 0.25, step: 0.002, unit: "", help: "How much more blood the lips have than the skin. The natural lip colour is the skin's own pigments with this much more blood, so it follows the skin tone. More blood makes the lips both redder and darker, so a light pink lip needs a negative lip darkness too. At 0 the lips are the skin's colour." },
     Slider { id: "darkness", label: "Lip darkness", min: -30.0, max: 45.0, default: -6.0, step: 0.1, unit: "L*", help: "How much darker the natural lip colour is than the redness alone makes it, in L*. A negative value makes the lips paler." },
     Slider { id: "tint_degrees", label: "Lip tint", min: -40.0, max: 40.0, default: -12.0, step: 0.5, unit: "degrees", help: "Turns the natural lip colour's hue. A negative value makes the lips pinker, and a positive value browner or more orange." },
@@ -73,6 +73,15 @@ pub const SLIDERS: [Slider; 21] = [
     Slider { id: "liner", label: "Lip liner", min: 0.0, max: 30.0, default: 3.0, step: 0.1, unit: "L*", help: "How much darker a thin band just inside the border is, in L*, like a lip liner. At 0 there is none." },
     Slider { id: "white_roll", label: "Light rim", min: 0.0, max: 15.0, default: 2.0, step: 0.1, unit: "L*", help: "How much lighter the thin ridge of skin just outside the border is, in L*. Real lips have this pale rim, most of all along the upper lip." },
     Slider { id: "lines", label: "Lip lines", min: 0.0, max: 15.0, default: 3.0, step: 0.1, unit: "L*", help: "How dark the fine vertical lines across the lips are, in L*. They are about 1 mm apart and are most visible on the lower lip." },
+    Slider { id: "bow_width_mm", label: "Cupid's bow width", min: -4.0, max: 8.0, default: 0.0, step: 0.05, unit: "mm", help: "Moves the two peaks of the Cupid's bow away from the middle by this many millimetres, and widens the dip between them to match. A negative value brings the peaks closer together. At 0 each peak sits at 22% of the way from the middle to the corner." },
+    Slider { id: "corner_point_mm", label: "Pointed corners", min: -2.0, max: 4.0, default: 0.0, step: 0.05, unit: "mm", help: "Pulls both painted borders toward the line between the lips over the outer 40% of each side, by up to this many millimetres from 85% of the way to the corner, so the lips thin into pointed ends. A negative value makes the ends fuller and blunter." },
+    Slider { id: "wet_band", label: "Wet inner lip", min: 0.0, max: 30.0, default: 0.0, step: 0.1, unit: "", help: "How strongly the band of the lower lip just under the line between the lips shows its wet inner side: redder and darker, about 2 mm tall, fading toward the corners. KOTOR paints this band on most heads whose lips part a little. At 0 there is none." },
+    Slider { id: "painted_light", label: "Painted lower lip light", min: 0.0, max: 30.0, default: 0.0, step: 0.1, unit: "L*", help: "How much lighter a painted band of light across the top of the lower lip is, in L*, as KOTOR bakes the light into its textures. It lies just under the wet band, is palest in the middle and fades toward the corners. At 0 there is none." },
+    Slider { id: "taper_up", label: "Upper lip taper", min: 0.0, max: 0.9, default: 0.0, step: 0.01, unit: "", help: "From this share of the way to each corner outward, the upper lip's paint narrows smoothly to a point at the corner. 0.55 starts the taper a little past the middle of each side. At 0 the upper lip keeps its own rounded end." },
+    Slider { id: "taper_lo", label: "Lower lip taper", min: 0.0, max: 0.9, default: 0.0, step: 0.01, unit: "", help: "From this share of the way to each corner outward, the lower lip's paint narrows smoothly to a point at the corner, so the lower lip reads as a V. At 0 the lower lip keeps its own rounded end." },
+    Slider { id: "bow_peaks", label: "Cupid's bow peaks", min: 0.0, max: 0.6, default: 0.0, step: 0.01, unit: "", help: "Where the two peaks of the Cupid's bow sit, as a share of the way from the middle to each corner. The border's own bow is replaced by a smooth line with two peaks there, raised by the Cupid's bow slider, with a dip half as deep in the middle. At 0 the border keeps its own bow." },
+    Slider { id: "creases", label: "Lip creases", min: 0.0, max: 20.0, default: 0.0, step: 0.1, unit: "L*", help: "How deep the lips' fine vertical creases are, in L*. The creases lie about 1.1 mm apart, each a soft dark groove with a lighter ridge beside it, of its own length and strength, and 40% as deep on the upper lip. They also break up the lips' light into separate streaks, as KOTOR paints them. At 0 the lips have none." },
+    Slider { id: "mottle", label: "Lip mottling", min: 0.0, max: 10.0, default: 0.0, step: 0.1, unit: "L*", help: "How much the lips' colour varies in soft patches about 1.5 mm and 0.6 mm across, in L*. Each patch is a little lighter or darker, and redder or paler by as much. At 0 the lips' colour is even." },
 ];
 
 /// The lip sliders. Their meaning, ranges and defaults are in `SLIDERS`.
@@ -99,6 +108,15 @@ pub struct Lips {
     pub liner: f64,
     pub white_roll: f64,
     pub lines: f64,
+    pub bow_width_mm: f64,
+    pub corner_point_mm: f64,
+    pub wet_band: f64,
+    pub painted_light: f64,
+    pub taper_up: f64,
+    pub taper_lo: f64,
+    pub bow_peaks: f64,
+    pub creases: f64,
+    pub mottle: f64,
 }
 
 impl Lips {
@@ -125,6 +143,15 @@ impl Lips {
         liner: 3.0,
         white_roll: 2.0,
         lines: 3.0,
+        bow_width_mm: 0.0,
+        corner_point_mm: 0.0,
+        wet_band: 0.0,
+        painted_light: 0.0,
+        taper_up: 0.0,
+        taper_lo: 0.0,
+        bow_peaks: 0.0,
+        creases: 0.0,
+        mottle: 0.0,
     };
 
     /// Lips that paint nothing: no extra colour and no light or shade. The shape sliders keep their defaults.
@@ -135,8 +162,8 @@ impl Lips {
         self.blood == 0.0 && self.darkness == 0.0 && self.tint_degrees == 0.0 && self.stick == 0.0 && self.upper_shade == 0.0 && self.highlight == 0.0 && self.shadow == 0.0 && self.mouth_line == 0.0 && self.liner == 0.0 && self.white_roll == 0.0 && self.lines == 0.0
     }
 
-    pub fn values(&self) -> [f64; 21] {
-        [self.blood, self.darkness, self.tint_degrees, self.stick, self.stick_lightness, self.stick_chroma, self.stick_hue, self.softness_mm, self.upper_mm, self.lower_mm, self.width_mm, self.bow_mm, self.lopsided_mm, self.upper_shade, self.highlight, self.gloss, self.shadow, self.mouth_line, self.liner, self.white_roll, self.lines]
+    pub fn values(&self) -> [f64; 30] {
+        [self.blood, self.darkness, self.tint_degrees, self.stick, self.stick_lightness, self.stick_chroma, self.stick_hue, self.softness_mm, self.upper_mm, self.lower_mm, self.width_mm, self.bow_mm, self.lopsided_mm, self.upper_shade, self.highlight, self.gloss, self.shadow, self.mouth_line, self.liner, self.white_roll, self.lines, self.bow_width_mm, self.corner_point_mm, self.wet_band, self.painted_light, self.taper_up, self.taper_lo, self.bow_peaks, self.creases, self.mottle]
     }
 
     pub fn field(&mut self, k: usize) -> &mut f64 {
@@ -161,7 +188,16 @@ impl Lips {
             17 => &mut self.mouth_line,
             18 => &mut self.liner,
             19 => &mut self.white_roll,
-            _ => &mut self.lines,
+            20 => &mut self.lines,
+            21 => &mut self.bow_width_mm,
+            22 => &mut self.corner_point_mm,
+            23 => &mut self.wet_band,
+            24 => &mut self.painted_light,
+            25 => &mut self.taper_up,
+            26 => &mut self.taper_lo,
+            27 => &mut self.bow_peaks,
+            28 => &mut self.creases,
+            _ => &mut self.mottle,
         }
     }
 
@@ -526,6 +562,11 @@ pub struct LipShape {
     pub corners: [[f64; 2]; 2],
 }
 
+/// `v` on a polyline at `u`, as the paint reads its curves, for tools that compare them.
+pub fn hermite_at(pts: &[[f64; 2]], u: f64) -> f64 {
+    hermite(pts, u)
+}
+
 /// `v` on a polyline at `u`, by a cubic Hermite curve with slopes that keep it monotone between points, and straight on past its ends.
 fn hermite(pts: &[[f64; 2]], u: f64) -> f64 {
     let n = pts.len();
@@ -579,11 +620,54 @@ impl LipShape {
         // The share of the half width, 0 at the middle and 1 at the corner, of an original u.
         let share = |u: f64| (u / if u < 0.0 { half[0] } else { half[1] }).abs().min(1.0);
         let taper = |s: f64| (1.0 - s.powf(2.5)).max(0.0);
-        let bow = |s: f64| 0.8 * (-((s - 0.22) / 0.2).powi(2)).exp() - (-(s / 0.14).powi(2)).exp();
+        // The bow's peaks sit at 22% of the half width, moved out by `bow_width_mm`, and the dip and the peaks widen with them.
+        let bow = |s: f64, h: f64| {
+            let k = ((0.22 + lips.bow_width_mm / h) / 0.22).clamp(0.25, 3.5);
+            0.8 * (-((s - 0.22 * k) / (0.2 * k)).powi(2)).exp() - (-(s / (0.14 * k)).powi(2)).exp()
+        };
+        // The pull toward the line over the outer 40% of each half. A pull grows smoothly from 0 at 60% of the half width to the full
+        // amount at 85%, and the borders stop short of the opening, so they run into a point. A push away from the line is full at 80%
+        // and back to 0 at the corner, so the corner itself stays where it is.
+        let point = |s: f64| {
+            if lips.corner_point_mm >= 0.0 {
+                let t = ((s - 0.6) / 0.25).clamp(0.0, 1.0);
+                lips.corner_point_mm * t * t * (3.0 - 2.0 * t)
+            } else {
+                lips.corner_point_mm * (std::f64::consts::PI * ((s - 0.6) / 0.4).clamp(0.0, 1.0)).sin().powi(2)
+            }
+        };
         // The lopsidedness changes smoothly across the middle, over 8 mm on each side, so the middle has no step.
         let lop = |u: f64| { let t = ((u + 8.0) / 16.0).clamp(0.0, 1.0); lips.lopsided_mm * (2.0 * t * t * (3.0 - 2.0 * t) - 1.0) };
-        let upper: Vec<[f64; 2]> = head.upper.iter().map(|&p| { let s = share(p[0]); stretch([p[0], p[1] + (lips.upper_mm + lop(p[0])) * taper(s) + lips.bow_mm * bow(s)]) }).collect();
-        let lower: Vec<[f64; 2]> = head.lower.iter().map(|&p| { let s = share(p[0]); stretch([p[0], p[1] - (lips.lower_mm + lop(p[0])) * taper(s)]) }).collect();
+        let side_half = |u: f64| if u < 0.0 { half[0] } else { half[1] };
+        // A border pulled toward the opening stops 0.3 mm short of it.
+        let opening_at = |u: f64| hermite(&head.opening, u);
+        // With `bow_peaks` set, the border's own bow over the middle 60% of each side is replaced: the border holds the middle's
+        // height out to the peaks and then falls smoothly to its own height at 60%, the two peaks rise `bow_mm` above it at `bow_peaks` of the way to each corner, and
+        // the middle dips half as much.
+        let base_up = |u: f64| hermite(&head.upper, u);
+        let peaks = |u: f64, s: f64| -> f64 {
+            let h = side_half(u);
+            let (v0, v6) = (base_up(0.0), base_up(0.6 * h * u.signum()));
+            let sp = lips.bow_peaks.min(0.5);
+            let t = ((s - sp) / (0.6 - sp)).clamp(0.0, 1.0);
+            let line = v0 + (v6 - v0) * t * t * (3.0 - 2.0 * t);
+            let bump = (-((s - lips.bow_peaks) / 0.16).powi(2)).exp() - 0.5 * (-(s / 0.1).powi(2)).exp();
+            let blend = 1.0 - ((s - 0.55) / 0.1).clamp(0.0, 1.0);
+            blend * (line + lips.bow_mm * bump) + (1.0 - blend) * base_up(u)
+        };
+        let upper: Vec<[f64; 2]> = head.upper.iter().map(|&p| {
+            let s = share(p[0]);
+            let own = if lips.bow_peaks > 0.0 { peaks(p[0], s) } else { p[1] + lips.bow_mm * bow(s, side_half(p[0])) };
+            let v = own + (lips.upper_mm + lop(p[0])) * taper(s);
+            let pulled = if point(s) > 0.0 { (v - point(s)).max(opening_at(p[0]) + 0.3).min(v) } else { v - point(s) };
+            stretch([p[0], pulled])
+        }).collect();
+        let lower: Vec<[f64; 2]> = head.lower.iter().map(|&p| {
+            let s = share(p[0]);
+            let v = p[1] - (lips.lower_mm + lop(p[0])) * taper(s);
+            let pulled = if point(s) > 0.0 { (v + point(s)).min(opening_at(p[0]) - 0.3).max(v) } else { v + point(s) };
+            stretch([p[0], pulled])
+        }).collect();
         let opening: Vec<[f64; 2]> = head.opening.iter().map(|&p| stretch(p)).collect();
         let (upper, lower, opening) = (rising(upper), rising(lower), rising(opening));
         let new_corners = [upper[0], upper[n - 1]];
@@ -609,7 +693,53 @@ impl LipShape {
                 })
                 .collect()
         };
-        LipShape { u0, upper: sample(&upper), lower: sample(&lower), opening: sample(&opening), corners: new_corners }
+        let (mut upper, mut lower, opening) = (sample(&upper), sample(&lower), sample(&opening));
+        // The tapers: from `taper_up` (`taper_lo`) of the way to each corner outward, the upper (lower) lip's painted height above
+        // (below) the opening is held under a straight line that runs from its height there to 0 at the corner, so the lip runs
+        // into a point as KOTOR paints it. A lip already thinner than the line keeps its own height. The held height is then
+        // smoothed over 1 mm each way, three times, from 0.75 mm inside the taper's start to the corner, so that no corner shows
+        // where the lip meets the line. The smoothing only ever lowers the height, so it never makes a lip fuller, and it stops
+        // short of a Cupid's bow peak just inside the taper's start. At 0 there is no taper.
+        let at_u = |i: usize| u0 + i as f64 * STEP_MM;
+        let reach = (1.0 / STEP_MM).round().max(1.0) as usize;
+        for (curve, start, sign) in [(&mut upper, lips.taper_up, 1.0), (&mut lower, lips.taper_lo, -1.0)] {
+            if start <= 0.0 {
+                continue;
+            }
+            for c in new_corners.map(|c| c[0]) {
+                let h_end = c.abs();
+                let from = start.min(0.95) * c;
+                let i0 = (((from - u0) / STEP_MM).round().max(0.0) as usize).min(count - 1);
+                let h0 = (sign * (curve[i0] - opening[i0])).max(0.0);
+                let mut h: Vec<f64> = (0..count).map(|i| sign * (curve[i] - opening[i])).collect();
+                let mut zone = Vec::new();
+                for i in 0..count {
+                    let u = at_u(i);
+                    if u * c <= 0.0 || u.abs() > h_end {
+                        continue;
+                    }
+                    if u.abs() >= from.abs() - 0.75 {
+                        zone.push(i);
+                    }
+                    if u.abs() < from.abs() {
+                        continue;
+                    }
+                    let t = ((u.abs() - from.abs()) / (h_end - from.abs())).clamp(0.0, 1.0);
+                    h[i] = h[i].min(h0 * (1.0 - t));
+                }
+                for _ in 0..3 {
+                    let prev = h.clone();
+                    for &i in &zone {
+                        let w = &prev[i.saturating_sub(reach)..(i + reach + 1).min(count)];
+                        h[i] = h[i].min(w.iter().sum::<f64>() / w.len() as f64);
+                    }
+                }
+                for &i in &zone {
+                    curve[i] = opening[i] + sign * h[i];
+                }
+            }
+        }
+        LipShape { u0, upper, lower, opening, corners: new_corners }
     }
 }
 

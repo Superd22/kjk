@@ -248,12 +248,15 @@ impl BeardHead {
             edges[k] = [cheek + strip * ((y - sideburn_top) - cheek), -jm - NECK_DEPTH_MM * scale, behind_ear, in_nose];
             sideburn_share[k] = strip.max(0.5 * along * along);
             // The moustache lies between the upper lip and the nose, and its sides follow the folds from the nose's wings down to the
-            // mouth's corners.
+            // mouth's corners. The soul patch and the chin grow right up to the lower lip's own border, and the chin up beside the
+            // corners to the mouth's height, as KOTOR paints its stubble. Fading them by height under the lip's middle, as before
+            // 2026-11-23, left a bare band under the whole lower lip and a bare wedge beside each corner.
             let fold = wing_x + 2.0 * scale + (corner_x + 3.0 * scale - wing_x - 2.0 * scale) * smooth(nose_base, 0.0, y);
+            let to_lip = smooth(0.0, 1.0 * scale, lips_mm[k]);
             let w = [
                 smooth(fold + 4.0 * scale, fold - 2.0 * scale, ax) * smooth(-5.0, 0.5, y) * smooth(-0.6, -0.3, ny),
-                smooth(14.0 * scale, 7.0 * scale, ax) * smooth(lower_y - 21.0 * scale, lower_y - 14.0 * scale, y) * smooth(lower_y - 1.0 * scale, lower_y - 4.5 * scale, y),
-                smooth(34.0 * scale, 20.0 * scale, ax) * smooth(lower_y - 1.0 * scale, lower_y - 6.0 * scale, y) * smooth(-3.0, 4.0, jm),
+                smooth(14.0 * scale, 7.0 * scale, ax) * smooth(lower_y - 21.0 * scale, lower_y - 14.0 * scale, y) * smooth(2.0 * scale, -1.0 * scale, y) * to_lip,
+                smooth(34.0 * scale, 20.0 * scale, ax) * smooth(1.0 * scale, -2.0 * scale, y) * to_lip * smooth(-3.0, 4.0, jm),
                 (0.5 + 0.5 * smooth(8.0 * scale, 24.0 * scale, ax)) * smooth(-14.0 * scale, -6.0 * scale, jm) * smooth(26.0 * scale, 14.0 * scale, jm) * smooth(-2.0, -10.0, y),
                 smooth(corner_x, corner_x + 9.0 * scale, ax) * smooth(6.0 * scale, 16.0 * scale, jm) * smooth(ear[2] + 20.0 * scale, ear[2] + 30.0 * scale, z),
                 smooth(ear[2] + 32.0 * scale, ear[2] + 20.0 * scale, z) * smooth(32.0 * scale, 45.0 * scale, ax) * smooth(4.0 * scale, 12.0 * scale, jm),
