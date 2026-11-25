@@ -11,12 +11,18 @@ struct VertexIn {
     @location(1) a: vec4<f32>,
     // The third sheen weight, and the point of the head in millimetres.
     @location(2) b: vec4<f32>,
+    // The form at its two scales in millimetres.
+    @location(3) c: vec2<f32>,
+    // KOTOR's painted structure: the change of L*, a* and b*.
+    @location(4) d: vec3<f32>,
 }
 
 struct VertexOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) a: vec4<f32>,
     @location(1) b: vec4<f32>,
+    @location(2) c: vec2<f32>,
+    @location(3) d: vec3<f32>,
 }
 
 @vertex
@@ -25,6 +31,8 @@ fn vs_main(v: VertexIn) -> VertexOut {
     out.clip = vec4<f32>(v.uv.x * 2.0 - 1.0, v.uv.y * 2.0 - 1.0, 0.0, 1.0);
     out.a = v.a;
     out.b = v.b;
+    out.c = v.c;
+    out.d = v.d;
     return out;
 }
 
@@ -37,7 +45,7 @@ struct PaintOut {
 
 @fragment
 fn fs_main(v: VertexOut) -> PaintOut {
-    let pt = Point(v.a.x, v.a.y, vec3<f32>(v.a.z, v.a.w, v.b.x), v.b.yzw + frame.origin.xyz);
+    let pt = Point(v.a.x, v.a.y, vec3<f32>(v.a.z, v.a.w, v.b.x), v.b.yzw + frame.origin.xyz, v.c, v.d);
     let maps = maps_on();
     maps_height = 0.0;
     maps_gloss = 0.0;
@@ -65,6 +73,9 @@ fn fs_main(v: VertexOut) -> PaintOut {
     c = lips_apply(c, pt);
     // The lips lie over every pore, crater and grain, so the pore layer paints only the share of the pixel that the lips leave.
     let open_skin = 1.0 - lips_cover;
+    if (frame.on.x != 0u) {
+        c = shading_form_apply(c, pt, open_skin);
+    }
     let height_before_pores = maps_height;
     let gloss_before_pores = maps_gloss;
     var shift = 0.0;
@@ -89,6 +100,14 @@ fn fs_main(v: VertexOut) -> PaintOut {
     if (shift != 0.0) {
         c = skin_shift(c, shift, 0.0);
     }
+    if (frame.on.w != 0u) {
+        let dots = open_skin * pore_dots(pt, v.clip.xy);
+        if (dots.x != 0.0 || dots.y != 0.0 || dots.z != 0.0) {
+            var lab = srgb_to_lab(encode3(c)) + vec3<f32>(dots.x + dots.z, dots.y, DOTS_YELLOW * dots.y);
+            lab = vec3<f32>(lab.x, lab.yz * max(1.0 - FLECK_WHITE * dots.z, 0.0));
+            c = decode3(lab_to_srgb(lab));
+        }
+    }
     if (frame.on.w != 0u && pore_glint_on()) {
         c = mix(c, pore_glint(c, pt, srgb_to_lab(encode3(lit_colour)).x - srgb_to_lab(encode3(skin_tint)).x), open_skin);
     }
@@ -97,6 +116,9 @@ fn fs_main(v: VertexOut) -> PaintOut {
     }
     maps_height = mix(height_before_pores, maps_height, open_skin);
     maps_gloss = mix(gloss_before_pores, maps_gloss, open_skin);
+    if (frame.on.x != 0u) {
+        c = mix(c, shading_limit(c), open_skin);
+    }
     c = eyes_apply(c, pt);
     c = brows_apply(c, pt);
     c = facial_hair_apply(c, pt, v.clip.xy);

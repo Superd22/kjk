@@ -88,6 +88,7 @@ impl GpuLayer for SkinLayer {
         words.extend(v[0..4].iter().map(|&x| f(x)));
         words.extend(v[4..12].iter().map(|&x| f(x)));
         words.extend([f(v[12]), f(v[13].max(0.05)), f(if self.points.is_some() { v[14] } else { 0.0 }), 0]);
+        words.extend([f(v[15]), f(v[16]), f(v[17]), f(v[18].max(0.1))]);
         let points = self.points.clone().unwrap_or_else(|| vec![[0.0; 3]; 18]);
         for p in &points {
             words.extend([f(p[0]), f(p[1]), f(p[2]), 0]);

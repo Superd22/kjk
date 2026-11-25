@@ -74,8 +74,9 @@ impl GpuLayer for EyeLayer {
         for c in [lash, lch_to_linear(p.liner_colour), lch_to_linear(p.shadow_colour)] {
             w.extend(row([c[0], c[1], c[2], 0.0]));
         }
-        w.extend(row([p.lid_light, p.bags, p.bags_mm, 0.0]));
+        w.extend(row([p.lid_light, p.bags, p.bags_mm, p.lid_lashes]));
         w.extend(row([red[0], red[1], red[2], p.lid_red]));
+        w.extend(row([p.lid_creases, p.lid_creases_mm.max(0.3), p.lid_thin, p.lid_sheen]));
         match (on, shapes, detail) {
             (true, Some(s), Some(d)) => {
                 for side in 0..2 {

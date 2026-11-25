@@ -204,6 +204,18 @@ pub struct EyePaint {
     pub bags: f64,
     /// How far below the lower lid's edge that crease runs, in millimetres.
     pub bags_mm: f64,
+    /// The lid skin's fine creases, which run parallel to both lid edges: how much darker a crease is, in L*. The skin between two creases
+    /// is a little lighter, as a ridge that catches the light.
+    pub lid_creases: f64,
+    /// How far apart those creases are, in millimetres, on the lower lid. The upper lid's are a quarter further apart.
+    pub lid_creases_mm: f64,
+    /// How much warmer and pinker the thin skin of the lids is, in a*.
+    pub lid_thin: f64,
+    /// How much lighter the rounded middle of the upper lid is, in L*, as it catches the light.
+    pub lid_sheen: f64,
+    /// The lower lashes drawn as separate short strokes that run down and out from the lower lid's rim, as KOTOR paints them: how dark
+    /// a stroke is, from 0 to 1.
+    pub lid_lashes: f64,
     /// The eyeball's iris, pupil and eye white (`eyeball.rs`). They are painted whether the rest of the eye paint is on or not.
     pub ball: crate::eyeball::Eyeball,
 }
@@ -233,6 +245,11 @@ impl EyePaint {
         lid_light: 0.0,
         bags: 0.0,
         bags_mm: 7.0,
+        lid_creases: 0.0,
+        lid_creases_mm: 0.9,
+        lid_thin: 0.0,
+        lid_sheen: 0.0,
+        lid_lashes: 0.0,
         ball: crate::eyeball::Eyeball::DEFAULT,
     };
 

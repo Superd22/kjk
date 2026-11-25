@@ -87,6 +87,13 @@ pub enum Field {
     Unnatural,
     ShadingStrength,
     HighlightWhiteness,
+    FormLight,
+    FormDark,
+    FormSize,
+    StructureLight,
+    StructureColour,
+    HighlightLimit,
+    InnerSocket,
     SheenCheeks,
     SheenNose,
     SheenChin,
@@ -129,6 +136,12 @@ pub enum Field {
     PoreCrater,
     PoreScale,
     PoreGleam,
+    DotsMm,
+    DotsSize,
+    DotsDark,
+    DotsRed,
+    DotsFill,
+    Flecks,
     EyeUpperLash,
     EyeUpperLashMm,
     EyeLowerLash,
@@ -151,6 +164,11 @@ pub enum Field {
     EyeLidLight,
     EyeBags,
     EyeBagsMm,
+    EyeLidCreases,
+    EyeLidCreasesMm,
+    EyeLidThin,
+    EyeLidSheen,
+    EyeLidLashes,
     /// A lip slider, by its place in `lips::SLIDERS`.
     Lip(usize),
     /// An eyeball slider, by its place in `eyeball::SLIDERS`.
@@ -189,14 +207,14 @@ pub struct Control {
 /// The pore layer's defaults, set by eye on 2026-11-20 for the GPU's furrow net. The old defaults were the median of a fit on the noise of
 /// the 512-pixel textures, with pores lighter than the skin and none on the cheeks. The light grains' defaults were set by eye on the
 /// afternoon of 2026-11-20, between the values set by hand on Male B1, Female B4, Male A4 and Canderous of the mod.
-pub const DEFAULT_PORES: Pores = Pores { density: 100.0, t_zone: 1.0, size_mm: 0.24, depth: 9.0, grain: 4.0, grain_mm: 0.4, mottling: 2.5, seed: 5, gradient: 1.0, grain_direction: 0.8, stretch: 0.5, glint: 2.5, glint_mm: 0.45, glint_points: 1.2, glint_variation: 0.5, glint_follow: 1.0, crater: 0.0, crater_scale: 1.0, gleam: 0.0 };
+pub const DEFAULT_PORES: Pores = Pores { density: 100.0, t_zone: 1.0, size_mm: 0.24, depth: 9.0, grain: 4.0, grain_mm: 0.4, mottling: 2.5, seed: 5, gradient: 1.0, grain_direction: 0.8, stretch: 0.5, glint: 2.5, glint_mm: 0.45, glint_points: 1.2, glint_variation: 0.5, glint_follow: 1.0, crater: 0.0, crater_scale: 1.0, gleam: 0.0, dots_mm: 0.75, dots_size_mm: 0.2, dots_dark: 0.0, dots_red: 0.0, dots_fill: 0.9, flecks: 0.0 };
 
 /// The recipe whose values are the controls' defaults. Its base tone and shading strength are close to the median of the 57 fitted KOTOR
 /// heads of 2026-11-19, its pores are `DEFAULT_PORES`, and its wrinkles are every set at its own default for a 50-year-old, and it has no forehead lines.
 pub fn default_recipe() -> Recipe {
     Recipe {
         base_tone: BaseTone { melanin: 0.06, haemoglobin: 0.05, chroma_scale: 0.9, undertone_degrees: -5.0, unnatural_degrees: 0.0 },
-        shading: Shading { strength: 0.85, highlight_whiteness: TYPICAL_HIGHLIGHT_WHITENESS },
+        shading: Shading { strength: 0.85, highlight_whiteness: TYPICAL_HIGHLIGHT_WHITENESS, ..Shading::NONE },
         sheen: Sheen::NONE,
         wrinkles: Wrinkles::at_age(50.0),
         forehead: ForeheadLines::NONE, lips: crate::lips::Lips::DEFAULT, brows: crate::brows::Brows::DEFAULT,
@@ -228,6 +246,13 @@ pub fn controls() -> Vec<Control> {
         plain(Unnatural, "unnatural_degrees", "Unnatural colour", "base_tone", (-180.0, 180.0, 1.0), "degrees", "Turns the skin's hue around the whole colour wheel, for colours real skin never has. At +80 degrees the skin is grey-green, and at -60 degrees it is purple."),
         plain(ShadingStrength, "shading_strength", "Strength", "shading", (0.0, 3.0, 0.01), "", "How strongly the painted light and shade show. At 1 a head gets the shared pattern of the KOTOR heads, and at 0 it gets none."),
         plain(HighlightWhiteness, "highlight_whiteness", "Highlight whiteness", "shading", (0.0, 1.0, 0.01), "", "How much of the lightening goes toward white instead of a brighter skin colour. At 0 the light keeps the skin's colour."),
+        gpu(FormLight, "form_light", "Small ridges lighter", "shading", (0.0, 40.0, 0.1), "L*", "How much lighter the skin is on small ridges of the head's shape, such as the bridge of the nose, the ridges of the philtrum and the border of the upper lip. The number is the lightening for each millimetre that the ridge stands out of the skin around it."),
+        gpu(FormDark, "form_dark", "Small creases darker", "shading", (0.0, 40.0, 0.1), "L*", "How much darker the skin is in small creases of the head's shape, such as the crease round each nose wing, the fold of the upper eyelid, the corners of the mouth and the groove under the lower lip. The number is the darkening for each millimetre that the crease sinks into the skin around it."),
+        gpu(FormSize, "form_size", "Wider folds", "shading", (0.0, 2.0, 0.01), "", "How much the two sliders above also paint the wider folds and planes of the face, about 7 mm across, such as the fold from the nose to the mouth and the hollow under the cheekbone. At 0 they paint only the creases and ridges about 3 mm across. At 1 they paint the wider folds as strongly as the narrow ones."),
+        gpu(HighlightLimit, "highlight_limit", "Highlight limit", "shading", (0.0, 30.0, 0.1), "L*", "The most that all the painted light together can lighten the skin above its own colour. The paint rolls off softly toward this limit and keeps the skin's colour. KOTOR keeps most of its painted light within about 5 L* of the skin's middle tone and leaves the rest to the game's light, so a higher limit makes the skin turn white under the light. At 0 there is no limit."),
+        gpu(InnerSocket, "inner_socket_shade", "Shade at the inner eye corners", "shading", (0.0, 1.0, 0.01), "", "How much of the painted shade the skin keeps between each eye's inner corner and the nose, within about 9 mm. It scales the shade from the head's shape, the small creases and KOTOR's shared structure there. Our eye sockets are deeper there than KOTOR's, so those layers paint that skin dark and red-brown, where KOTOR keeps it fairly light. At 1 the shade is left as it is, and at 0 there is none there."),
+        gpu(StructureLight, "structure_light", "KOTOR structure, light and shade", "shading", (0.0, 2.0, 0.01), "", "A test. How strongly the light and shade that KOTOR's player heads share is painted: a lighter middle of the face and nose bridge, lighter cheek planes, and darker mouth corners, jaw and sides. At 1 it is the median of the 14 player heads and Bastila."),
+        gpu(StructureColour, "structure_colour", "KOTOR structure, colour", "shading", (0.0, 3.0, 0.01), "", "A test. How strongly the colour pattern that KOTOR's player heads share is painted: warmer cheeks, nose wings and mouth corners, and a cooler forehead, nose bridge and upper lip. At 1 it is the median of the 14 player heads and Bastila."),
         plain(SheenCheeks, "sheen_cheeks", "Cheekbones", "sheen", (0.0, 40.0, 0.1), "L*", "How much lighter the skin is along each cheekbone, at the middle of the highlight."),
         plain(SheenNose, "sheen_nose", "Nose", "sheen", (0.0, 40.0, 0.1), "L*", "How much lighter the skin is along the ridge of the nose, at the middle of the highlight."),
         plain(SheenChin, "sheen_chin", "Chin", "sheen", (0.0, 40.0, 0.1), "L*", "How much lighter the skin is on the front of the chin, at the middle of the highlight."),
@@ -284,6 +309,12 @@ pub fn controls() -> Vec<Control> {
         gpu(PoreCrater, "pore_crater", "Pore craters", "pores", (0.0, 1.0, 0.01), "", "How much each pore looks like a small dent lit from above. The edge of the pore nearest the light falls into shadow, and the far edge catches a thin rim of light. At 0 a pore is a dark dot with a soft edge, the same on every side."),
         gpu(PoreScale, "pore_scale", "Stylised pore size", "pores", (1.0, 3.0, 0.05), "×", "How many times larger than their real size the pores are drawn, so that each pore covers enough pixels to show its shaded and lit sides. The number of pores per cm² is divided by the square of this number, so the pores cover the same share of the skin and it does not look pitted. At 1 the pores have their real size."),
         gpu(PoreGleam, "pore_gleam", "Pore gleam", "pores", (0.0, 1.0, 0.01), "", "How much each pore crater gleams, as oily skin does. A small, sharp, nearly white glint sits on the lit lower rim of each crater. It is strongest on the oily skin of the forehead's middle, the nose, the inner cheeks and the chin, and it follows the painted light as the light grains do. The skin around gives up as much light as the glints add, so the skin's tone stays the same at a distance. It shows only while \"Pore craters\" is above 0."),
+        gpu(DotsDark, "even_pores_dark", "Even pores", "pores", (0.0, 25.0, 0.1), "L*", "Soft dark dots spread evenly over the skin, one in each cell of a grid, as KOTOR's player heads show their pores. The number is how much darker the middle of a dot is. They follow the same map as the other pores: densest beside the nose and on the inner cheeks, and sparse round the eyes. At 0 there are none."),
+        gpu(DotsRed, "even_pores_red", "Even pores, redness", "pores", (0.0, 15.0, 0.1), "a*", "How much redder the middle of an even pore is than the skin around it. KOTOR's pores are red-brown, not grey."),
+        gpu(DotsMm, "even_pores_spacing", "Even pores, spacing", "pores", (0.3, 2.0, 0.01), "mm", "How far apart the even pores are, as the size of the grid's cells. KOTOR's player heads have their pores about 0.75 mm apart on the cheek."),
+        gpu(DotsSize, "even_pores_size", "Even pores, size", "pores", (0.05, 0.6, 0.01), "mm", "The radius of an even pore on the nose. Pores elsewhere are smaller, as the pore map sets. Each pore's size also varies by up to a quarter."),
+        gpu(DotsFill, "even_pores_fill", "Even pores, share of cells", "pores", (0.0, 1.0, 0.01), "", "The share of the grid's cells that carry a pore where the pore map is densest. Away from the nose the share falls as the pore map falls. At 1 every cell there has a pore."),
+        gpu(Flecks, "light_flecks", "Light flecks", "pores", (0.0, 15.0, 0.1), "L*", "Soft light flecks between the even pores, one in each cell of their grid, as light caught on the small bumps of the skin. The number is how much lighter the middle of a fleck is. A fleck also takes the skin a little toward white, and it gives way where a pore is. On KOTOR's player heads the flecks are about 3 to 4 L* lighter than the skin round them on average."),
         plain(Mottling, "mottling", "Mottling", "pores", (0.0, 20.0, 0.05), "L*", "How strong the broad blotches of lighter and darker skin are. They are about 10 mm across on the GPU and 8 mm on the processor."),
         plain(PoreSeed, "pore_seed", "Random pattern", "pores", (0.0, 20.0, 1.0), "", "Picks another random scatter of pores, furrows and mottling."),
     ]);
@@ -317,6 +348,11 @@ pub fn controls() -> Vec<Control> {
         eye(EyeLidLight, "lid_light", "Lid lightness", "Crease and socket", (-15.0, 20.0, 0.1), "L*", "How much lighter the skin of the lids is than the face, in L*: the upper lid up to the crease and the lower lid down to about 4 mm. Old eyes often have pale, thin lid skin. A negative value makes the lids darker."),
         eye(EyeBags, "bags", "Bags", "Bags", (0.0, 25.0, 0.1), "L*", "How deep the soft crease under the bags below the eye is, in L*. The puffy skin above the crease is painted a little lighter. At 0 there are no bags."),
         eye(EyeBagsMm, "bags_mm", "Bag height", "Bags", (3.0, 14.0, 0.1), "mm", "How far below the lower lid's edge the crease under the bags runs, at the middle of the eye. It is a quarter closer at both ends."),
+        eye(EyeLidCreases, "lid_creases", "Fine creases", "Lid skin", (0.0, 25.0, 0.1), "L*", "The fine creases of the thin lid skin, which run parallel to the edges of both lids, as on KOTOR's player heads: from the lash line up to the crease on the upper lid, and about 6 mm down on the lower lid. The number is how much darker a crease is. The skin between two creases is a little lighter, as a ridge that catches the light. The creases break into pieces and wobble a little."),
+        eye(EyeLidCreasesMm, "lid_creases_mm", "Crease spacing", "Lid skin", (0.4, 2.0, 0.01), "mm", "How far apart the fine creases are on the lower lid. The upper lid's are a quarter further apart."),
+        eye(EyeLidThin, "lid_thin", "Thin skin colour", "Lid skin", (0.0, 12.0, 0.1), "a*", "How much pinker the thin skin of both lids is than the face, as blood shows through it. It covers the upper lid up to the crease and the lower lid down to about 5 mm, and is strongest near the lid edges."),
+        eye(EyeLidSheen, "lid_sheen", "Upper lid light", "Lid skin", (0.0, 20.0, 0.1), "L*", "How much lighter the rounded middle of the upper lid is, between the lash line and the crease, as it catches the light. It is strongest over the middle of the eye."),
+        eye(EyeLidLashes, "lid_lashes", "Lower lash strokes", "Lid skin", (0.0, 1.0, 0.01), "", "The lower lashes drawn as separate short strokes that run down and out from the lower lid's rim, about 0.7 mm apart and 1 to 2 mm long, as KOTOR paints them. The number is how dark a stroke is. At 0 there are none."),
     ]);
     for (k, s) in crate::eyeball::SLIDERS.iter().enumerate() {
         list.push(Control { gpu_only: true, ..row(Ball(k), format!("eye_{}", s.id), s.label.to_string(), "eyes", crate::eyeball::part(k).to_string(), s.min, s.max, s.step, s.unit, s.help) });
@@ -354,6 +390,13 @@ pub fn get(r: &Recipe, field: Field) -> f64 {
         Unnatural => r.base_tone.unnatural_degrees,
         ShadingStrength => r.shading.strength,
         HighlightWhiteness => r.shading.highlight_whiteness,
+        FormLight => r.shading.form_light,
+        FormDark => r.shading.form_dark,
+        FormSize => r.shading.form_size,
+        StructureLight => r.shading.structure_light,
+        StructureColour => r.shading.structure_colour,
+        HighlightLimit => r.shading.highlight_limit,
+        InnerSocket => r.shading.inner_socket,
         SheenCheeks => r.sheen.cheeks,
         SheenNose => r.sheen.nose,
         SheenChin => r.sheen.chin,
@@ -391,6 +434,12 @@ pub fn get(r: &Recipe, field: Field) -> f64 {
         PoreCrater => r.pores.crater,
         PoreScale => r.pores.crater_scale,
         PoreGleam => r.pores.gleam,
+        DotsMm => r.pores.dots_mm,
+        DotsSize => r.pores.dots_size_mm,
+        DotsDark => r.pores.dots_dark,
+        DotsRed => r.pores.dots_red,
+        DotsFill => r.pores.dots_fill,
+        Flecks => r.pores.flecks,
         PoreSize => r.pores.size_mm,
         PoreDepth => r.pores.depth,
         Grain => r.pores.grain,
@@ -419,6 +468,11 @@ pub fn get(r: &Recipe, field: Field) -> f64 {
         EyeLidLight => r.eyes.lid_light,
         EyeBags => r.eyes.bags,
         EyeBagsMm => r.eyes.bags_mm,
+        EyeLidCreases => r.eyes.lid_creases,
+        EyeLidCreasesMm => r.eyes.lid_creases_mm,
+        EyeLidThin => r.eyes.lid_thin,
+        EyeLidSheen => r.eyes.lid_sheen,
+        EyeLidLashes => r.eyes.lid_lashes,
         Lip(k) => r.lips.values()[k],
         Ball(k) => r.eyes.ball.get(k),
         Brow(k) => r.brows.values()[k],
@@ -438,6 +492,13 @@ pub fn set(r: &mut Recipe, field: Field, v: f64) {
         Unnatural => r.base_tone.unnatural_degrees = v,
         ShadingStrength => r.shading.strength = v,
         HighlightWhiteness => r.shading.highlight_whiteness = v,
+        FormLight => r.shading.form_light = v,
+        FormDark => r.shading.form_dark = v,
+        FormSize => r.shading.form_size = v,
+        StructureLight => r.shading.structure_light = v,
+        StructureColour => r.shading.structure_colour = v,
+        HighlightLimit => r.shading.highlight_limit = v,
+        InnerSocket => r.shading.inner_socket = v,
         SheenCheeks => r.sheen.cheeks = v,
         SheenNose => r.sheen.nose = v,
         SheenChin => r.sheen.chin = v,
@@ -474,6 +535,12 @@ pub fn set(r: &mut Recipe, field: Field, v: f64) {
         PoreCrater => r.pores.crater = v,
         PoreScale => r.pores.crater_scale = v,
         PoreGleam => r.pores.gleam = v,
+        DotsMm => r.pores.dots_mm = v,
+        DotsSize => r.pores.dots_size_mm = v,
+        DotsDark => r.pores.dots_dark = v,
+        DotsRed => r.pores.dots_red = v,
+        DotsFill => r.pores.dots_fill = v,
+        Flecks => r.pores.flecks = v,
         PoreSize => r.pores.size_mm = v,
         PoreDepth => r.pores.depth = v,
         Grain => r.pores.grain = v,
@@ -502,6 +569,11 @@ pub fn set(r: &mut Recipe, field: Field, v: f64) {
         EyeLidLight => r.eyes.lid_light = v,
         EyeBags => r.eyes.bags = v,
         EyeBagsMm => r.eyes.bags_mm = v,
+        EyeLidCreases => r.eyes.lid_creases = v,
+        EyeLidCreasesMm => r.eyes.lid_creases_mm = v,
+        EyeLidThin => r.eyes.lid_thin = v,
+        EyeLidSheen => r.eyes.lid_sheen = v,
+        EyeLidLashes => r.eyes.lid_lashes = v,
         Lip(k) => *r.lips.field(k) = v,
         Ball(k) => *r.eyes.ball.field(k) = v,
         Brow(k) => *r.brows.field(k) = v,
@@ -543,7 +615,7 @@ mod tests {
     #[test]
     fn every_number_of_the_recipe_has_one_control_with_a_unique_id() {
         let list = controls();
-        assert_eq!(list.len(), 5 + 2 + 3 + 6 + 5 * SET_COUNT + 10 + 18 + 26 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
+        assert_eq!(list.len(), 5 + 9 + 3 + 6 + 5 * SET_COUNT + 10 + 23 + 32 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
         let mut ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();

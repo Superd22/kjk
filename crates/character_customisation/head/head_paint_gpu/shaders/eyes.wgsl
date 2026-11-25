@@ -34,6 +34,9 @@ struct EyesParams {
     // with the amount of red lids in w.
     lids: vec4<f32>,
     red_log: vec4<f32>,
+    // The lid skin: the fine creases' darkness in L*, their spacing on the lower lid in mm, the thin skin's pink in a*, and the upper lid's
+    // light in L*.
+    skin: vec4<f32>,
     eyes: array<EyeLines, 2>,
 }
 
@@ -333,6 +336,95 @@ fn eyes_masks(k: u32, p: vec3<f32>) -> EyeMasks {
     return m;
 }
 
+// The lid skin's change of L*, a* and b* at a point (`skin` of `EyesParams`). It reads the same heights above the upper lid's line and below
+// the lower lid's line as the masks, so its creases run parallel to both lid edges, as on KOTOR's player heads. Each crease is a thin dark
+// line with a light ridge beside it, from `eyes_lid_creases`. They fade out
+// toward the corners, at the upper lid's crease, and about 6 mm below the lower lid.
+const LID_FRONT_MM: f32 = 1.2;
+const LID_SEED: vec2<u32> = vec2<u32>(0x1B873593u, 0xCC9E2D51u);
+
+// Irregular fine creases: ridged gradient noise in a space stretched along the lid, so the creases run roughly parallel to the lid
+// edge, wander, branch and break as photographed lid skin does. `u` is the place along the lid and `h` the height off it, both in mm.
+// It returns the crease (0 to 1) and the ridge between creases (0 to 1).
+fn eyes_lid_creases(u: f32, h: f32, spacing: f32, seed: vec2<u32>) -> vec2<f32> {
+    let w = 0.5 * gradient_noise(vec3<f32>(u / 3.0, h / 3.0, 0.4), seed);
+    let pq = vec3<f32>(u / (4.0 * spacing), (h + w) / spacing, 0.0);
+    let n1 = gradient_noise(pq, seed);
+    let n2 = gradient_noise(pq * vec3<f32>(2.0, 2.0, 1.0) + vec3<f32>(5.2, 1.3, 0.0), seed);
+    let r = 1.0 - abs(n1 + 0.5 * n2) / 0.35;
+    let crease = smooth_step(0.72, 0.95, r);
+    let ridge = smooth_step(0.2, 0.0, r);
+    return vec2<f32>(crease, ridge);
+}
+
+fn eyes_lid_skin(k: u32, p: vec3<f32>) -> vec3<f32> {
+    let pa = eyes_params;
+    let sk = pa.skin;
+    if ((sk.x == 0.0 && sk.z == 0.0 && sk.w == 0.0) || eyes_params.eyes[k].centre.w == 0.0 || length(p - eyes_params.eyes[k].centre.xyz) > 30.0) {
+        return vec3<f32>(0.0);
+    }
+    if (eyes_inside(k, p)) {
+        return vec3<f32>(0.0);
+    }
+    let q = eyes_plane(k, p);
+    let pu = eyes_profile(k, q.x, true);
+    let pl = eyes_profile(k, q.x, false);
+    let hu = q.y - pu.x + 1.5 * pu.z;
+    let hl_edge = pl.x - q.y + 1.5 * pl.z;
+    let t = pu.y;
+    let crease_mm = max(pa.c.y, 3.0);
+    let along = 1.0 - smooth_step(0.0, 4.0, pu.z);
+    let seed = vec2<u32>(LID_SEED.x + k * 0x9E37u, LID_SEED.y);
+    var dl = 0.0;
+    var da = 0.0;
+    // The upper lid, from the lash line to the crease. Its creases are fainter than the lower lid's.
+    if (hu > 0.0 && hu < crease_mm) {
+        let zone = 0.5 * smooth_step(0.6, 1.4, hu) * (1.0 - smooth_step(0.55 * crease_mm, 0.9 * crease_mm, hu)) * along;
+        let cr = eyes_lid_creases(q.x, hu, 1.25 * sk.y, seed);
+        dl = dl + zone * sk.x * (0.3 * cr.y - cr.x);
+        da = da + zone * sk.x * 0.25 * cr.x;
+        // The rounded middle of the lid catches the light.
+        let mid = gauss(hu - 0.45 * crease_mm, 0.28 * crease_mm) * gauss(t - 0.5, 0.35) * along;
+        dl = dl + sk.w * mid;
+        da = da + sk.z * (1.0 - smooth_step(0.3 * crease_mm, 0.9 * crease_mm, hu)) * along;
+    }
+    // The lower lid, down to about 5 mm below its front face. The first `LID_FRONT_MM` below our lid's edge face up into the socket and
+    // are foreshortened to a few pixels from the front, so the creases and the lashes start below them.
+    let hl = hl_edge - LID_FRONT_MM;
+    if (hl > -LID_FRONT_MM && hl < 8.0) {
+        let zone = smooth_step(-0.4, 0.4, hl) * (1.0 - smooth_step(3.5, 6.0, hl)) * along;
+        let cr = eyes_lid_creases(q.x, hl, sk.y, vec2<u32>(seed.x ^ 0x51ED27u, seed.y));
+        // The creases are strongest a little below the lid and fade toward the cheek.
+        let depth = 0.5 + 0.8 * (1.0 - smooth_step(0.5, 4.0, hl));
+        dl = dl + zone * depth * sk.x * (0.3 * cr.y - cr.x);
+        da = da + zone * depth * sk.x * 0.25 * cr.x;
+        da = da + sk.z * (1.0 - smooth_step(1.0, 4.5, hl_edge)) * along;
+        // The lower lashes: one stroke in 60% of the cells of 1 mm along the lid, leaning out toward the temple, 1 to 2 mm long, thinning to its tip.
+        let lash = pa.lids.w;
+        if (lash > 0.0 && hl < 3.6) {
+            let lean = 0.15 + 0.5 * clamp(t, 0.0, 1.0);
+            let x = q.x - lean * hl;
+            let cell = floor(x / 1.0);
+            var best = 0.0;
+            for (var i = -1; i <= 1; i = i + 1) {
+                let ci = cell + f32(i);
+                let h = net_hash(i32(ci), i32(k), 7, seed);
+                let cx = (ci + 0.2 + 0.6 * hash_unit(h, 0u)) * 1.0;
+                if (hash_unit(h, 48u) > 0.6) {
+                    continue;
+                }
+                let len = 1.6 + 1.8 * hash_unit(h, 16u);
+                let dx = abs(x - cx);
+                let tip = 1.0 - smooth_step(0.3 * len, len, hl);
+                let w = 0.1 * (1.0 - 0.6 * hl / len);
+                best = max(best, exp(-(dx * dx) / (2.0 * w * w)) * tip * smooth_step(-1.0, -0.2, hl) * (0.5 + 0.5 * hash_unit(h, 32u)));
+            }
+            dl = dl - lash * 35.0 * best * along;
+        }
+    }
+    return vec3<f32>(dl, da, 0.35 * da);
+}
+
 fn eyes_apply(c_in: vec3<f32>, pt: Point) -> vec3<f32> {
     if (eyes_params.a.x == 0.0) {
         return c_in;
@@ -364,6 +456,10 @@ fn eyes_apply(c_in: vec3<f32>, pt: Point) -> vec3<f32> {
             let grey = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
             c = mix(c, vec3<f32>(grey), 0.35 * clamp(dark / 25.0, 0.0, 1.0));
         }
+    }
+    let lid = eyes_lid_skin(0u, p) + eyes_lid_skin(1u, p);
+    if (any(lid != vec3<f32>(0.0))) {
+        c = decode3(lab_to_srgb(srgb_to_lab(encode3(c)) + lid));
     }
     let rims = max(max(m0.rims, m1.rims), 0.3 * max(m0.lids, m1.lids));
     if (rims > 0.0) {

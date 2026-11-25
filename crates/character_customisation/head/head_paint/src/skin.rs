@@ -32,6 +32,10 @@ pub struct SkinColour {
     pub middle_light: f64,
     pub zone_size: f64,
     pub front_light: f64,
+    pub grain_light: f64,
+    pub grain_red: f64,
+    pub grain_yellow: f64,
+    pub grain_size: f64,
 }
 
 /// The blood volume fraction a zone slider adds at 1 in the middle of its zone.
@@ -45,7 +49,7 @@ pub const TABLE_B: usize = 13;
 pub const TABLE_BLOOD: [f64; 2] = [-0.04, 0.08];
 
 /// The sliders, with the id of the group each one sits in and its part inside the group.
-pub const SLIDERS: [(Slider, &str, &str); 15] = [
+pub const SLIDERS: [(Slider, &str, &str); 19] = [
     (Slider { id: "skin_linear_shade", label: "Shade in linear light", min: 0.0, max: 1.0, default: 0.0, step: 0.01, unit: "", help: "How the painted shade darkens the skin. At 0 the shade keeps the skin's colour strength, as before. At 1 it dims the light that reaches the skin, as a real shadow does, so the skin in shade is darker and less colourful and the lit skin stands out warmer." }, "shading", "Light in the skin"),
     (Slider { id: "skin_red_shade", label: "Red in the shade", min: 0.0, max: 1.0, default: 0.0, step: 0.01, unit: "", help: "How much the shade takes the colour of light that travelled under the skin. The shade turns toward the skin's own reddest hue, red-brown on dark skin and pink-red on pale skin, without changing how dark it is." }, "shading", "Light in the skin"),
     (Slider { id: "skin_warm_light", label: "Warm light", min: 0.0, max: 1.0, default: 0.0, step: 0.01, unit: "", help: "How much more colourful the lit skin gets, in its own hue, without changing how light it is. At 1 a lightening that doubles the light gives the skin 1.5 times its colour strength." }, "shading", "Light in the skin"),
@@ -61,6 +65,10 @@ pub const SLIDERS: [(Slider, &str, &str); 15] = [
     (Slider { id: "skin_middle_light", label: "Lighter middle of the face", min: -1.0, max: 2.0, default: 0.0, step: 0.01, unit: "", help: "Takes melanin away from the middle of the face, from the forehead down the nose to the chin, and adds a little blood, so the middle is lighter and warmer than the sides. At 1 the middle has 0.81 times the melanin and 0.01 more blood." }, "base_tone", "Colour zones"),
     (Slider { id: "skin_zone_size", label: "Zone size", min: 0.5, max: 2.0, default: 1.0, step: 0.01, unit: "", help: "Multiplies the size of every colour zone. A larger size spreads each zone's colour over more of the face with a softer border." }, "base_tone", "Colour zones"),
     (Slider { id: "skin_front_light", label: "Light from the front", min: 0.0, max: 1.5, default: 0.0, step: 0.01, unit: "", help: "A painted light from in front of the face, as KOTOR paints into its heads: the middle of the face lighter and its sides darker, as the skin turns away. At 1 the middle is 12 L* lighter, the skin turned halfway away is unchanged, and the far sides and the back of the head are up to 24 L* darker. It moves the colour along the skin's own colours as the shading does." }, "shading", "Light in the skin"),
+    (Slider { id: "skin_grain_light", label: "Lightness grain", min: 0.0, max: 3.0, default: 0.0, step: 0.01, unit: "L*", help: "Small specks of lighter and darker skin over the whole skin, as photographed skin has. The number is the standard deviation of the change of lightness, in L*. The specks are about one grain size across, with smaller ones of half and a quarter of that size." }, "base_tone", "Skin grain"),
+    (Slider { id: "skin_grain_red", label: "Red grain", min: 0.0, max: 3.0, default: 0.0, step: 0.01, unit: "a*", help: "Small specks of redder and less red skin, the same size as the lightness grain but placed independently of it. The number is the standard deviation of the change of a*, the red to green axis of the colour." }, "base_tone", "Skin grain"),
+    (Slider { id: "skin_grain_yellow", label: "Yellow grain", min: 0.0, max: 3.0, default: 0.0, step: 0.01, unit: "b*", help: "Small specks of yellower and less yellow skin, the same size as the lightness grain but placed independently of it. The number is the standard deviation of the change of b*, the yellow to blue axis of the colour. KOTOR's player heads have about as much of this grain as of the lightness grain." }, "base_tone", "Skin grain"),
+    (Slider { id: "skin_grain_size", label: "Grain size", min: 0.3, max: 3.0, default: 1.2, step: 0.01, unit: "mm", help: "How large the largest specks of the three grains are. Each grain also has specks of half and a quarter of this size, each weaker than the one before." }, "base_tone", "Skin grain"),
 ];
 
 impl SkinColour {
@@ -81,9 +89,13 @@ impl SkinColour {
         middle_light: 0.0,
         zone_size: 1.0,
         front_light: 0.0,
+        grain_light: 0.0,
+        grain_red: 0.0,
+        grain_yellow: 0.0,
+        grain_size: 1.2,
     };
 
-    pub fn values(&self) -> [f64; 15] {
+    pub fn values(&self) -> [f64; 19] {
         [
             self.linear_shade,
             self.red_shade,
@@ -100,6 +112,10 @@ impl SkinColour {
             self.middle_light,
             self.zone_size,
             self.front_light,
+            self.grain_light,
+            self.grain_red,
+            self.grain_yellow,
+            self.grain_size,
         ]
     }
 
@@ -119,7 +135,11 @@ impl SkinColour {
             11 => &mut self.mouth_dark,
             12 => &mut self.middle_light,
             13 => &mut self.zone_size,
-            _ => &mut self.front_light,
+            14 => &mut self.front_light,
+            15 => &mut self.grain_light,
+            16 => &mut self.grain_red,
+            17 => &mut self.grain_yellow,
+            _ => &mut self.grain_size,
         }
     }
 
@@ -128,9 +148,9 @@ impl SkinColour {
         self.linear_shade == 0.0 && self.red_shade == 0.0 && self.warm_light == 0.0 && self.strong_white == 0.0
     }
 
-    /// Whether the zone sliders change nothing.
+    /// Whether the zone sliders and the grain sliders change nothing.
     pub fn zones_are_none(&self) -> bool {
-        self.values()[4..13].iter().all(|&v| v == 0.0)
+        self.values()[4..13].iter().all(|&v| v == 0.0) && self.grain_light == 0.0 && self.grain_red == 0.0 && self.grain_yellow == 0.0
     }
 
     /// The linear sRGB colours of the zones' table for a base tone, entry (i, j) at melanin factor 2^(-1 + 2 i / (TABLE_U - 1)) and
