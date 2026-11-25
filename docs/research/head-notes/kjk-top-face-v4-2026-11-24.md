@@ -1536,3 +1536,23 @@ depth against KOTOR's barely differs from round one (pmhc01 +2.07 and +1.77, n_d
 the three builds look almost the same. In profile the clearer difference from KOTOR is that KOTOR's eyeball stands out ahead of the skin round it,
 while ours sits back in the skin on every side. That matches link 4's reading that our eyeballs sit 1.7 mm further back behind the top of the opening
 than KOTOR's on 84% of the heads. Two rounds are done, so this goes back to David.
+
+### Item 6, looking for a measure, 2026-11-25 at night
+
+David: tuck 0 looks better than either round, so the tuck stays at 0 and gets no slider for now. To his eye the fix is to pull the skin back at the
+outer corner. He agreed to measure first. Bastila is read on her right eye, which KOTOR's modelled hair does not hide.
+
+The pictures (`link9/splitf/bastila_right_side.jpg`, viewer 2 with `?top=top14`, in profile and at 60 degrees) show the fault plainly on Bastila's right
+eye and on pmhc01: KOTOR's eyeball shows a wedge to the side past the outer corner, and ours shows less, with skin over its end. Four readings were
+tried. None is proven yet:
+- `protrude.py`, the eyeball area that shows from the side by casting rays from points on the eyeball. As area or as projected area it reads Bastila's
+  right eye about the same as KOTOR's (69 against 75 mm²), because it also counts the eyeball seen through the front of the opening. Counting only the
+  part outward of KOTOR's corner tip gives 0 on KOTOR's heads, since KOTOR's skin hides everything past its tip.
+- `corner_skin.py`, the skin's depth 2 to 8 mm outward of KOTOR's outer corner, ours minus KOTOR's. On the builds with the new openings and no brow
+  sliders, the median is -0.76 mm, with 10 heads more than 1 mm forward (pmhc01 +3.3, Bastila +1.0). On the slider builds the median is +0.17 mm and
+  3 heads are more than 1 mm forward. Bastila reads +0.61 mm on her right eye and +1.16 on her left, pmhc01 +1.8 and -0.1. The targets read the same
+  (median +0.13). The fit does not pull the skin within 4 mm of the opening (`CEILING_PULL_FROM=4`), so the targets keep that skin where the start had it.
+- `side_pixels.py`, the eyeball's pixels in viewer 2's side shots, ours over KOTOR's. On close shots it flags Bastila (0.77 in profile, 0.70 at 60
+  degrees) and pmhc01 (0.76). On shots of all 56 heads at the usual distance (`link9s/side`) each eyeball is only a few dozen pixels, and KOTOR's
+  modelled hair and the light on one side swing the counts from 0.3 to 5 (`link9/splitf/side_extremes.jpg`). It needs close shots centred on each eye,
+  and heads with hair over the eye left out, before it can be trusted.
