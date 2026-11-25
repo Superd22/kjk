@@ -1686,3 +1686,34 @@ about looks, writes plain sentences as the project's CLAUDE.md asks, and never p
 4. Older open items: the puffy lower lid on the heads with large eyeballs (comm_a_f and the others of item 4), old_w_f's opening 1.3 mm too
    wide, Jolee's crumpled skin next to the opening, the lid's stand-off, and Eye depth against Eyeball size on pfha05 and comm_a_f. Upper lid
    fullness and Eye prominence still hold link 8's values under the 14 sliders; removing them needs fits from a start with both at rest.
+
+### Item 6, KOTOR's outline toward the eyeball's centre, 2026-11-25 in the evening
+
+Step 1 of the last handoff was tried on nine heads (Bastila, old_a_m, pmhc04, old_b_f, pfhc02, pmhc01, pmha02, pmba01 and Bao-Dur). KOTOR's
+outline was laid toward each eyeball's centre (`eye_target.py` with `EYE_PROJECT=radial` and `EYE_CLEAN=9`, on the eyeballs of
+`link8/start9_e`), the handles were fitted to it (`EYE_SPLIT=0.15`, `link8/fitted_rad`), and each head was built with the tuck at 0, 1 and
+2 mm (`link8/start12_rad`, `start12_rad_t1`, `start12_rad_t2`).
+
+- From the front, the openings lie 0.26 to 0.63 mm from KOTOR's raw outline, against 0.10 to 0.20 mm with today's curves. They are about
+  0.6 mm narrower. pmhc01 goes wrong: 1.2 mm off and 3 to 4 mm too wide.
+- From the side, `corner_white.py` barely moves. The worst eyes gain a few pixels (pfhc02's left eye from +19 to +9, pmha02's left eye from
+  +44 to +35, Bastila's right eye from +32 to +29). The tuck changes nothing, and at 2 mm it raises a bump under pmha02's eye.
+- The pictures are `link9/splitf/radial/sheet_side.jpg` (KOTOR, today, radial, radial with 2 mm of tuck) and `bas_zoom.png`.
+
+**Why the opening is not the cause.** On Bastila's right eye the radial build puts the opening's outer tip where KOTOR's is, within 0.1 mm
+across and in depth, and the eyeball's white still ends 3 mm further forward. Rays cast from the eyeball toward a camera at the side
+(`radial/occl.py`) show that every eyeball point within 3 mm of the tip is hidden. Most of them are hidden by skin about 6 mm further out,
+at the same height and depth as the tip. Horizontal cuts at the height of KOTOR's corner (`radial/xsec.png`, drawn by `radial/xsec.py`)
+show that skin. Right beside our outer tip the skin rises into a ridge 3 to 4 mm in front of the tip, within 2 to 4 mm of it. KOTOR's skin
+there runs flat or falls back, and its ridge, where it has one, sits 1.5 to 3 mm further back and further out:
+
+| Head, eye | Ridge beside the tip, ours (mm forward of the tip) | KOTOR's skin at the same place |
+|---|---|---|
+| Bastila, right | +3.8 at 3 mm out | -1.0 at 3 mm out, its ridge +1.8 at 4 mm out |
+| pfhc02, right | +3.2 at 3 mm out | +0.3, flat to 6 mm out |
+| pmha02, left | +2.2 at 2.5 mm out | +0.7 |
+
+That ridge lies inside the 4 mm round the opening that the brow fit does not pull (`CEILING_PULL_FROM=4`), so it comes from the eye's
+construction. It is the "skin that covers the eyeball" David marked. The next fix is to lay the skin within about 5 mm outward of the outer
+tip onto KOTOR's depth, and to check it with `corner_white.py` and the cuts. The radial outline is not needed for it, so today's curves
+stay.
