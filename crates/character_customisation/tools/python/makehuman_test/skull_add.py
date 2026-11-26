@@ -8,11 +8,11 @@ leftover is smoothed over SMOOTH_MM mm first, because KOTOR's facets put a corne
   slider). It is not made symmetric, because part of it corrects the shared base's own lopsidedness;
 - inside each of the five parts (PARTS below), the first pattern of what is left over the heads becomes a slider.
 A part's support is its own skin, faded to zero over PART_FADE mm along the skin. The movement is carried onto the skin around by smooth
-filling, made mirror-symmetric through MakeHuman's vertex pairs, faded off the held skin
+filling, made mirror-symmetric through MakeHuman's vertex pairs, kept to skin facing outward, faded off the held skin
 (skull_solve.py's: the face's features, the jaw's parts and the neck) over at least 2.5 times its largest movement on any head, and
 never less than HOLD_FADE mm, and then faired over FAIR_MM mm (14 by default; see fair()) with the held skin at zero. Each ear's flap (ears/ears_v4.json) follows the affine map that best carries its root ring. A slider's unit moves its largest point by 1 mm. Each head's value is its leftover's weighted least-squares
 score. The range is the heads' values plus a quarter on each side, or with RANGES=<skull_solve.py json> (a FREE=1 solve) its values plus
-15% on each side. Then the ends are repaired as fix_ends.py does.
+15% on each side. Then the ends are repaired as fix_ends.py does, on the shared base and, with REPAIR_ON, on chosen solved heads.
 
 Writes <out dir>/sliders_<name>.json (feature skull_add: the base and the local sliders), page_<name>.json (no presets) and
 <name>_values.json.
@@ -114,6 +114,17 @@ for k, tri in enumerate(T):
 PAIRS = np.array([v for v in PAIRS_E.values() if len(v) == 2])
 
 
+# skin that faces away from the head's long axis on the shared base: the movements never reach the throat's lining and the other insides
+# that join the outer skin, which the fairing would otherwise carry them into
+_vn = np.zeros_like(ref)
+_fn = np.cross(ref[T[:, 1]] - ref[T[:, 0]], ref[T[:, 2]] - ref[T[:, 0]])
+for _k in range(3):
+    np.add.at(_vn, T[:, _k], _fn)
+_ax = ref - np.c_[np.zeros(N0), ref[:, 1], np.full(N0, -60.0)]
+OUTWARD = np.einsum("ij,ij->i", _vn, _ax) > 0
+OUTWARD[np.unique(np.concatenate([f[1] for f in FLAPS]))] = True
+
+
 def smoothstep(x):
     x = np.clip(x, 0, 1)
     return x * x * (3 - 2 * x)
@@ -144,7 +155,7 @@ def field(f, sup, biggest=0.0, symmetric=True):
     """A movement known on the solved skin (times its support) to every vertex: filled smoothly onto the skin around (the ear's flap
     among it), mirror-symmetric, faired, and faded off the held skin over max(HOLD_FADE, 2.5 * biggest)."""
     fade = max(HOLD_FADE, 2.5 * biggest)
-    reach = (d_solved <= EXT) & ~HELD
+    reach = (d_solved <= EXT) & ~HELD & OUTWARD
     m = np.zeros((N0, 3)); m[SOLVED] = (f * sup[:, None])[SOLVED]
     fill = reach & ~SOLVED
     for _ in range(300):
@@ -192,11 +203,33 @@ n_ref = tri_normals(ref)
 a_ref = np.degrees(np.arccos(np.clip((n_ref[PAIRS[:, 0]] * n_ref[PAIRS[:, 1]]).sum(1), -1, 1)))
 
 
+# REPAIR_ON=<build dir> and REPAIR_HEADS=<head,head>: the ends are also checked on those solved heads, each built with the slider moved from
+# its own value to the end and every other value kept. A slider can pass its ends on the shared base and still crease on a solved head.
+ON = []
+if os.environ.get("REPAIR_ON"):
+    _bm = json.load(open(need(os.path.join(os.environ["REPAIR_ON"], "meta.json"))))
+    _km = [f"{x['feature']}:{x['name']}" for x in _bm["meta"]]
+    for _h in os.environ["REPAIR_HEADS"].split(","):
+        _B = build(os.environ["REPAIR_ON"], _h)
+        _n = tri_normals(_B)
+        ON.append((_B, _n, np.degrees(np.arccos(np.clip((_n[PAIRS[:, 0]] * _n[PAIRS[:, 1]]).sum(1), -1, 1))), dict(zip(_km, _bm["values"][_h]))))
+CUR = {"name": None}
+
+
 def faults(m, v):
     n = tri_normals(ref + v * m)
     rise = np.degrees(np.arccos(np.clip((n[PAIRS[:, 0]] * n[PAIRS[:, 1]]).sum(1), -1, 1))) - a_ref
     turned = (n * n_ref).sum(1) < 0
-    return set(T[PAIRS[rise > LIMIT]].ravel().tolist()) | set(T[turned].ravel().tolist()), float(rise.max()), int(turned.sum())
+    bad = set(T[PAIRS[rise > LIMIT]].ravel().tolist()) | set(T[turned].ravel().tolist())
+    worst, nturn = float(rise.max()), int(turned.sum())
+    for B, nB, aB, vals in ON:
+        x = vals.get(f"skull_add:{CUR['name']}", 0.0)
+        n = tri_normals(B + (v - x) * m)
+        r = np.degrees(np.arccos(np.clip((n[PAIRS[:, 0]] * n[PAIRS[:, 1]]).sum(1), -1, 1))) - aB
+        t = (n * nB).sum(1) < 0
+        bad |= set(T[PAIRS[r > LIMIT]].ravel().tolist()) | set(T[t].ravel().tolist())
+        worst, nturn = max(worst, float(r.max())), nturn + int(t.sum())
+    return bad, worst, nturn
 
 
 def repair(m, lo, hi, rounds=80):
@@ -236,9 +269,6 @@ wsum = W.sum(0)
 mean = np.where(wsum[:, None] > 0, (W[:, :, None] * L).sum(0) / np.maximum(wsum, 1e-9)[:, None], 0)
 mb = field(mean, np.ones(N0), symmetric=False)
 mb = field(mean, np.ones(N0), float(np.linalg.norm(mb, axis=1).max()), symmetric=False)
-# the fairing shrinks the base; it is scaled back to the size that best fits the heads' mean leftover, which keeps its smooth shape
-_k = float(np.einsum("n,nc,nc->", wsum, mean, mb) / max(np.einsum("n,nc,nc->", wsum, mb, mb), 1e-9))
-mb = mb * max(1.0, _k)
 new.append(entry(mb, name="Skull shared base", unit="", low=0.0, high=1.0, fixed=True, group="base",
                  hint="The part of KOTOR's skulls, cheeks and sides that MakeHuman's head shape and cheek sliders miss on every head, once every head starts from the shared base. It is always applied."))
 var = L - mean[None]
@@ -281,6 +311,7 @@ for part, sel in PARTS.items():
         lo, hi = float(sc.min()), float(sc.max())
         pad = (0.15 if RANGES else 0.25) * (hi - lo)
         lo, hi = lo - pad, hi + pad
+        CUR["name"] = nm
         m, before, after = repair(m, lo, hi)
         m = m / np.linalg.norm(m, axis=1).max()
         new.append(entry(m, name=nm, unit="mm", low=round(lo, 3), high=round(hi, 3), group="local",

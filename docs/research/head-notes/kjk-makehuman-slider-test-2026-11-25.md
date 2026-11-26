@@ -1258,6 +1258,148 @@ The new set is `jc9`: `jn3` without "Jaw corner back", solved with "Jaw drop" le
 
 The loss is 0.01 mm on the median and at most 0.044 mm on one head. On the six heads that lost most (mod_jaesa, mod_exile_canon, old_b_f, mod_layne, comm_b_f and pmha01), the pictures of KOTOR next to `jq1` and next to `jc9`, from the front, at 45 degrees and from the side, cannot be told apart. Since 2026-11-26 `jc9` is viewer 2's default, with the files `jaw/<kind>_jc9.json` and `neck_pin_jc9.json` (the same pin as `jn3`). The `jn3` files stay in the data folder for the scripts that read them.
 
+## The skull, the cheeks and the back of the head (2026-11-26)
+
+The brief is `../head-briefs/brief-mh-skull-2026-11-26.md`. David asked for the rough shape of the skull, the cheeks and the back of the head. What matters most to him is that the outline of the face seen from above follows KOTOR's, and that the skull stops bulging in unnatural places. The back of the skull only needs a rough shape. The set made here is ``sk14``. It is MakeHuman's head shape (17 sliders) and cheek (8 sliders) tabs, a fixed base and 5 local sliders.
+
+### Where things are
+
+- The worktree is `.claude/worktrees/mh-skull`, on the branch `mh-skull`, cut from `character-customisation`. The scripts are `skull_*.py` and `skull_*.sh` in `crates/character_customisation/tools/python/makehuman_test/`. Run the Python ones from `~/.claude/tools/likeness-fit/` with `.venv/bin/python -I`.
+  - `skull_lib.py` holds the loaders: KOTOR's raw meshes, the bald references, builds in the head frame, slicing, and a dense surface for closest points.
+  - `skull_measure.py` takes the readings (the outline from above, the stand-off and bulges, the rough skull) on KOTOR's heads, on KOTOR's heads read against each other (`pairs`), or on a build folder.
+  - `skull_report.py` turns readings into the tables below and prints the proofs with `PROOF=1`.
+  - `skull_solve_masks.py` names the skin the skull solves and the skin it holds still, and the ears' flaps.
+  - `skull_solve.py` solves the sets from the shared base. `skull_run.sh` builds the slider ends, solves and reads.
+  - `skull_add.py` makes the fixed base and the local sliders. `skull_chain.sh` runs it, the free solve, the ranges and the final solve.
+  - `skull_faults.py` reads turned triangles and creases. `skull_guard.py` is the solve guard. `skull_ends.py` is the ends test on the solved heads. `skull_rough.py` is the roughness reading. `skull_triage.py` asks triage.py's three questions on the skull.
+  - `skull_pics.py` and `skull_endpics.py` draw the pictures.
+- The test stack is `~/.claude/tools/likeness-fit/hq/parallel/skulltest/served`, on port 8788. Its page scripts are a copy of today's viewer 2 (with `jn3`, the neck pin and `tl5`) in `hq/skulltest-src/viewer2/`, with the changes in `skull_viewer2_sliders.patch`. Its own files are in `hq/parallel/skulltest/data/web/skulltest/`. David's viewer on port 8765 is unchanged.
+- The page takes four options. `?mh=head,cheeks` shows MakeHuman's head shape and cheek tabs. `?skullset=<name>` loads the skull's fixed base and local sliders as the tab "Skull and cheeks". `?values=<file>,<file>` replaces each head's preset values of the sliders each file names. `?tab=<feature>` opens that tab.
+- The lasting copies are in `~/.claude/tools/likeness-fit-data/makehuman_test/skull/`: the pictures, `digest.md`, and in `values/` the set's files, its values and the readings. The working files are in this conversation's scratchpad, `/private/tmp/claude-501/-Users-david-perso-kjk/e62c84ea-1454-49db-9709-5efa9beaf570/scratchpad/sk/`.
+
+### The targets and the hair
+
+The target of a head is KOTOR's own surface, read point to plane. Each of our vertices is pulled along KOTOR's normal at its closest point on KOTOR's skin, and the closest points are found again after each of three rounds. A match counts only within 12 mm and where KOTOR's normal is within 60 degrees of ours. Without that rule, the skin under the jaw's corner matched the side of KOTOR's jaw, and the fixed base peaked at 13.8 mm there.
+
+- On the 36 heads whose skull shows, KOTOR's surface is its raw mesh (`jaw_v4_scratch/k0`). Our builds share its frame, so nothing is lined up.
+- On the 21 haired heads, KOTOR's surface is the bald reference of decision 71. It lies on KOTOR's raw skin within 0.15 mm at the median on its real part. Its filled skull counts 0.2 in the solve, because the fill is 3 to 6 mm off a real skull. KOTOR's hair is never a target.
+
+**Where today's bulges come from.** David thought part of them came from fitting the skull to KOTOR's hair. The measurements say:
+1. **The shared base is the main source.** Today's skull above the ears is 8.4 mm wider than KOTOR's at the median, where KOTOR's own spread is 8.5 mm. With the old "Throat and skull" and "Cheekbones and cheeks" values set to 0, it is 12.7 mm wider. So the base itself is too wide, and the old skull sliders take back only about 4 mm. The base stands 7 to 10 mm outside KOTOR's skin at the temples, over the ears and on the back of the head.
+2. **The hair made the old fits bulge, but today's heads no longer use them.** On the haired heads, the old start shapes stand about 9 mm outside the bald skull at the side, the top and the back. Today's heads are built on the shared base without the start shapes, so the hair no longer reaches them.
+3. **The skin below the ears** stands 3.3 mm outside KOTOR's skin on today's heads. My first message to the HQ said 10 mm. That figure read our ear lobe as skin, and the bulge reading now leaves the ears' flaps out.
+
+So the answer was to give the filled skull a low weight, the hair none, and let MakeHuman's smooth shapes plus a few local sliders follow the skin KOTOR really models. Fitting to the fill at full weight was not tried.
+
+### The measures and their proof
+
+Each measure was proved on KOTOR's 57 heads before it was used on ours.
+
+1. **The outline from above** (`skull_measure.py`). Planes at six heights cut both meshes: the brow (12 mm over the eyes' line), the eyes, the cheekbone (35% of the way down to the nose's base), the nose's base, the mouth and the jaw (halfway from the mouth to the chin's underside). The heights come from each KOTOR head's middle profile. On each plane, rays every 2 degrees from a point 40 mm behind the eyes find the outermost skin, from the front round each side until KOTOR's skin passes 80 mm behind the eyes, which is in front of the ear's root. The gap is the difference of the radii, in three parts: the front (within 25 degrees of straight ahead), the corner (25 to 60 degrees, which holds the cheekbones on the lower planes) and the side. On the eyes' plane only the side is read, because the front and the corner cross the eye's opening. The proof:
+   - The same skin read twice, as the raw mesh and as the bald reference, differs by 0.23 mm at the median on the 21 haired heads.
+   - A KOTOR head lies 1.60 mm from its nearest other KOTOR head at the median, from 0.80 to 3.60 mm. So the measure separates heads that differ by 7 times its own noise.
+   - The old start shapes, which were fitted to each KOTOR head, find their own KOTOR outline nearest on 53 of the 57 heads. Today's heads find it on 7.
+   - A plane fails when the build's gap there is larger than the gap from its KOTOR head to the nearest other KOTOR head. The build then looks more like another head than its own.
+2. **Bulges.** At points every 3 mm over five regions (the temples, the side over the ear, the top, the back, and the skin below the ear behind the jaw), the stand-off is how far our skin stands outside KOTOR's along KOTOR's normal. "Out" is its 95th percentile. "Bulge" is the 95th percentile of the stand-off minus its own mean within 40 mm, which leaves out a skull that is only too large. The marks are the 95th percentile of each KOTOR head read against its nearest other KOTOR head. A build fails a region where it stands out more than all but the three most different pairs of real heads. Filled skin gets 4 mm more. A first version read the skin's local height over its mean within 25 mm. It failed its proof: KOTOR's own facet edges read as bumps, and our smooth skulls read smooth while they visibly ballooned. The proof of the version kept: it flags 39 of today's heads and 17 of the old start shapes, and the pictures show the same bulges.
+3. **The rough skull**: the width above the ears (45 to 90 mm over the eyes), the length, the height of the top and the slope of the back, against KOTOR's spread over the 57 heads (8.5, 8.8, 8.1 mm and 6.7 degrees). The marks are loose, one spread.
+4. **Faults** (`skull_faults.py`): turned triangles and crease rises over 45 degrees against the same head with the skull's sets at rest, on the viewer's own mesh, below the ears, on the ear's flap and elsewhere.
+5. **Roughness** (`skull_rough.py`), added after the first pictures. Each vertex's height over the skin smoothed over about 4 mm, minus that height smoothed over about 10 mm, as an RMS per region. A head is rougher than another by 1.5 times and at least 0.3 mm. The floor comes from the pictures: MakeHuman's smooth cheek reads 0.27 mm and the lumpy cheeks of `sk6` read 0.39 mm. The proof: today and MakeHuman alone read the same, and `sk6`, which showed lumps, reads rougher on the cheek on 24 heads.
+
+### Results
+
+The figures are medians over the 57 heads. "Corner and side" is the mean gap of the outline's corners and sides over the six planes, which is the part the skull's sliders own. The front of the lower planes is the nose's, the mouth's and the chin's.
+
+| Build | Corner and side (mm) | Whole outline (mm) | Own KOTOR outline nearest (of 57) | Heads failing a bulge region | Skull width against KOTOR (mm) | Skull length against KOTOR (mm) | Turned triangles | Rougher than MakeHuman alone |
+|---|---|---|---|---|---|---|---|---|
+| Today's viewer 2 | 3.12 | 3.06 | 7 | 39 | +8.4 | -2.5 | none | none |
+| The old start shapes, which a player never gets | 1.32 | 1.49 | 53 | 17 | +0.6 | +0.3 | not comparable | 1 cheek |
+| MakeHuman's head shape and cheeks alone, solved | 1.98 | 2.48 | 22 | 13 | +6.3 | -8.4 | 7 on 3 heads | |
+| **`sk14`, guarded** | **1.88** | **2.29** | **29** | **11** | **+2.5** | **-8.1** | **none** | **1 cheek, 3 sides over the ear** |
+
+The outline per plane, for the corners and sides, in mm (front / corner / side; signed, positive is ours outside KOTOR's):
+
+| Plane | Today | MakeHuman alone | `sk14` | `sk14`, signed corner / side | Heads failing on the corner and side, today / `sk14` |
+|---|---|---|---|---|---|
+| Brow | 1.61 / 1.19 / 3.04 | 1.68 / 1.30 / 1.74 | 1.68 / 1.21 / 1.08 | -0.76 / -0.10 | 42 / 16 |
+| Eyes (side only) | 3.57 | 1.68 | 1.25 | +0.51 | 47 / 19 |
+| Cheekbone | 2.94 / 1.81 / 4.04 | 2.98 / 1.61 / 1.48 | 2.94 / 1.40 / 1.50 | -1.08 / +0.32 | 51 / 31 |
+| Nose base | 2.24 / 3.61 / 4.07 | 2.05 / 2.18 / 2.17 | 2.03 / 1.91 / 1.24 | +1.36 / +0.77 | 54 / 38 |
+| Mouth | 3.78 / 3.34 / 2.83 | 3.79 / 2.30 / 1.69 | 3.77 / 2.81 / 2.12 | +1.39 / +1.82 | 52 / 45 |
+| Jaw | 2.52 / 1.57 / 2.77 | 2.50 / 1.45 / 3.20 | 2.50 / 1.50 / 2.87 | +0.67 / +2.37 | 32 / 32 |
+
+The stand-off per region on real skin, median over the heads of "out" and "bulge" (mm):
+
+| Region | Today | MakeHuman alone | `sk14` | Mark (out / bulge) |
+|---|---|---|---|---|
+| Temple | 6.9 / 2.9 | 4.3 / 2.3 | 2.2 / 2.2 | 7.2 / 5.2 |
+| Side over the ear | 8.8 / 4.0 | 5.9 / 3.5 | 4.2 / 3.4 | 10.2 / 5.3 |
+| Top | 4.3 / 3.1 | 2.1 / 2.7 | 2.1 / 2.9 | 19.6 / 9.1 |
+| Back | 10.8 / 3.3 | 4.5 / 3.4 | 4.6 / 3.2 | 16.6 / 6.0 |
+| Below the ear | 3.3 / 1.5 | 0.5 / 1.5 | 2.5 / 2.0 | 8.6 / 6.5 |
+
+What the table says:
+- MakeHuman's head shape and cheek sliders alone, solved from the shared base with the face held, take away most of today's balloon. The heads failing a bulge region fall from 39 to 13, and the sides of the brow, eyes and cheekbone planes come from 3.0 to 4.0 mm to 1.5 to 1.7 mm.
+- The fixed base and four local sliders take the corners and sides from 1.98 to 1.88 mm, the skull's width from +6.3 to +2.5 mm, and the temples' stand-off from 4.3 to 2.2 mm. The side of the brow plane comes to 1.08 mm, the eyes' to 1.25 mm and the nose base's to 1.24 mm.
+- The sides of the mouth and jaw planes stay about 2 mm too wide with every set. 92 to 100% of that outline lies on the jaw's held skin (the jaw's parts of `jn3`), so it belongs to the jaw, not to the skull.
+- The old start shapes still read best on the outline (1.32 mm), because each was each head's own fit. A player never gets them.
+- The skull is 8 mm shorter than KOTOR's at the median with MakeHuman and with `sk14`, within KOTOR's spread of 8.8 mm. The back of the head was left to MakeHuman's sliders, as David asked.
+
+### The sliders
+
+The set is `sk14`: MakeHuman's head shape tab (17), its cheek tab (8, each left and right pair solved as one value), a fixed base "Skull shared base", and four local sliders. Each local slider's high end moves its part outward, at 1 mm per unit at its largest point. Ranges come from a free solve plus 15% on each side.
+
+| Slider | Range (mm) | Median value over the heads (mm) | Fade from the held skin (mm) |
+|---|---|---|---|
+| Cheekbone | -11.5 to 10.9 | 2.5 | 30 |
+| Lower cheek | -15.2 to 2.5 | 5.8 | 43 |
+| Temple | -9.5 to 14.5 | 3.4 | 38 |
+| Side of the face | -22.1 to 2.8 | 9.2 | 62 |
+
+How they are made (`skull_add.py`), each step found on the way:
+- **The leftover** is each head's gap to KOTOR's surface after MakeHuman's solve, along KOTOR's normal, smoothed over 8 mm. Its weighted mean over the heads is the fixed base. It is not made symmetric, because part of it corrects the shared base's own lopsidedness. Inside each part, the first pattern of what is left over the heads becomes a slider.
+- **The ears' flaps** follow the affine map that best carries their root ring. Filled vertex by vertex, as a smooth movement, the flap sheared between the skin in front of the ear and behind it, and 106 triangles turned below the ears on 54 heads (`sk1`). Moved as one piece, the root sheared where the ring stretched. The skin within 8 mm of the ring is not solved either, because its target there was KOTOR's ear: "Side of the face" chased it to 14.6 mm and sank the ear into the skin (`sk4`).
+- **The fade and the fairing.** Each movement fades off the held skin over at least 2.5 times its largest movement, now taken from its final range. Then it is faired by the bend penalty of version 4, solving (I + 196 L) m' = m with the held skin at zero (`FAIR_MM=14`). Fairing before the fade left the held zones' jagged edges in the cheek as streaks, and 24 cheeks read lumpy (`sk6`). The skin round each ear is faired again with the flap in place.
+- **Only outward skin.** The fairing carried movement into the throat's lining, which joins the neck's skin, and turned 38 triangles on 31 heads (`sk10`). Movements now stay on skin facing away from the head's long axis.
+- **The ends repair** runs on the shared base and on the solved heads that creased at an end (`REPAIR_ON`).
+- **"Below the ear" was dropped.** Its range reached -34 to +25 mm, 98% of its movement lay off its part, and at both ends it turned 6 to 7 triangles on the shared base. Without it the outline and the bulges are the same (1.88 mm, 11 heads against 9). MakeHuman's sliders alone bring the skin below the ear within 0.5 mm of KOTOR's.
+
+**The solve** (`skull_solve.py`) holds the nose, the brows, the skin round the eyes, the forehead within 45 mm of the middle, the mouth, the chin, the jaw's parts and the neck. Their movement counts 10 times the gap (`HOLD_W`). The held skin moves 0.19 mm at the median. **The guard** (`skull_guard.py`) gives each head the weakest hold (10, 100 or 1,000) at which it turns no triangle and raises no crease over 45 degrees. 50 heads keep the free solve and 7 take 100. The folds it removes sit in the finer skin under the lower lids, and come from MakeHuman's head shape sliders stacked: no single slider makes them.
+
+### Faults and pictures
+
+- **Turned triangles and creases** (`skull_faults.py`, against the same head with the skull's sets at rest): `sk14` with the guard turns none and raises no crease over 45 degrees, below the ears, on the ears or elsewhere, on all 57 heads.
+- **The ends test** (`skull_ends.py`): each local slider at both ends on every solved head turns no triangle and raises no crease over 45 degrees. The median rise is 8 to 17 degrees. On the plain shared base, where a player starts, the worst crease at any end is 22 degrees and no triangle turns.
+- **Roughness** (`skull_rough.py`): rougher than MakeHuman alone on 1 cheek and on 3 sides over the ear, by the rule above. Today: none.
+
+The pictures are in `~/.claude/tools/likeness-fit-data/makehuman_test/skull/`:
+- `sheet_1.jpg` to `sheet_4.jpg`: pmha01, pmha02, pmha04, pmha05, pmha06, Bastila, Jolee and pfhc02 with the hair off, in clay, from the front, at three quarters, in profile, from the back and from above. The rows are KOTOR (the bald reference on haired heads), today, MakeHuman alone and `sk14`. The panel on the left draws the six outlines from above, KOTOR in black, today in red and `sk14` in blue.
+- `standoff_1.jpg` and `standoff_2.jpg`: the same heads, today and `sk14`, coloured by how far the skin stands outside KOTOR's (red) or inside it (blue), 0 to 8 mm.
+- `diag_today_1.jpg`, `diag_today_2.jpg` and `diag_oldfit.jpg`: the diagnosis, today's heads and the old fits on haired heads.
+- `ends_pmha02_pfha05.jpg`: each local slider at its low end, at the head's value and at its high end on pmha02 and pfha05.
+
+What they show:
+- Today's heads have narrow temples and a back that balloons wider than the face, like a light bulb. `sk14` takes the bulb away: the temples fill and the sides run flatter toward the back, as KOTOR's do.
+- On Bastila, today's skull narrows at the temples and widens above them. `sk14` is rounder and more even, like the bald reference.
+- The cheeks of `sk14` are smooth, with a soft hollow under the cheekbone where KOTOR's low-poly heads have one.
+
+In the viewer: `http://127.0.0.1:8788/viewer2/index.html?head=pmha02&hair=none&mh=head,cheeks&skullset=sk14&values=values_sk14.json&tab=skull_add`. The tab "Skull and cheeks" holds the four local sliders. MakeHuman's head shape and cheek tabs have their own tabs. The jaw is `jn3` with the neck pin, and the top of the face is `tl5`, as in today's viewer 2. MakeHuman alone is `&mh=head,cheeks&values=values_mh.json`. The page's builds match the measured heads exactly.
+
+### What was tried and dropped
+
+- A bulge reading from the skin's own bending (its height over its mean within 25 mm). KOTOR's facet edges read as bumps, and our ballooning skulls read smooth.
+- Scaling the faired fixed base back to the heads' mean leftover (`sk11`). "Lower cheek" then asked for -32 mm and 66 triangles turned on 42 heads.
+- Smoothing the leftover only (`sk1` to `sk6`): the movements kept the held zones' edges and read lumpy.
+- The guard at strengths 100 and 1,000 for every head: it costs 0.3 to 0.7 mm of gap.
+
+### What is open
+
+1. **MakeHuman's ranges.** The triage finds Diamond, Inverted triangular, Oval and Rectangular at a limit on 31 to 37 heads. Solving them up to 1.5, as the nose did with Width1, is the next step.
+2. **The shared part.** The fixed base is only 1.4 mm at its largest after the fairing, and 1.5 mm of leftover is still shared by every head, 2.1 mm on the back and 1.8 mm below the ear. "Side of the face" carries part of it: its median value is 9.2 mm.
+3. **The lower planes.** The mouth and jaw planes stay about 2 mm too wide, on the jaw's held skin. Either the jaw's sliders take the sides of the jaw in, or the skull's solve may move them. That is a call between the two features.
+4. **Broad sliders.** "Side of the face" fades over 62 mm and moves 89% of its movement off its part. It is a broad shape. David should judge whether it reads as one control.
+5. **The common line-up.** The jaw section says the jaw and the top of the face need one common line-up. The skull does not line up at all, because the builds share KOTOR's frame. It reads the jaw's and the top's skin as they are.
+6. **Names and play.** The four local sliders have part names. Nobody has played with them or judged likeness.
+
 ## Handoff
 
 The jaw is `jc9` in one tab (see "One jaw tab without doubles"). Its next step is the common line-up with the top of the face, then a new solve of its values. Every later change to the jaw's sliders should be checked with `jaw_pairs.py` and a solve without each suspected double, as that section did.
