@@ -71,7 +71,7 @@ for ax, (pl, y) in zip(axs.ravel(), heights(h).items()):
     ax.text(0.02, 0.02, "character's right", transform=ax.transAxes, fontsize=9, color="0.4")
     ax.text(0.98, 0.02, "character's left", transform=ax.transAxes, fontsize=9, color="0.4", ha="right")
 fig.suptitle(f"{h} from above, front at the top: KOTOR black, " + ", ".join(f"{nm} {['blue', 'red', 'green'][i]}" for i, (nm, _) in enumerate(builds))
-             + ". Thin ticks join the two outlines where they differ by over 1.5 mm. Dashed: the outline's end, 80 mm behind the eyes.", fontsize=11)
+             + ".\nThin ticks join each outline to KOTOR's where they differ by over 1.5 mm. Dashed: the outline's end, 80 mm behind the eyes.", fontsize=12)
 fig.tight_layout()
 fig.savefig(out_f, dpi=80)
 print(out_f)

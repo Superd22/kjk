@@ -2,13 +2,14 @@
 # The skull's solve on the test stack: builds one slider end at a time and every head with the solved sets at rest, solves every head
 # (skull_solve.py), builds the solved heads and reads them (skull_measure.py).
 # Usage: skull_run.sh <scratch dir> <run name> <solve sets, e.g. mh_head,mh_cheeks>
-# env MH (MakeHuman tabs to load, default head,cheeks), SKULLSET (a set made by skull_add.py), and the env of skull_solve.py.
+# env MH (MakeHuman tabs to load, default head,cheeks), SKULLSET (a set made by skull_add.py), and the env of skull_solve.py. SKULL_QUERY=""
+# builds on viewer 2's default, where the skull's tab and MakeHuman's head shape and cheeks are loaded already (sets mh_head,mh_cheeks,skull).
 # The old tabs "Throat and skull" (its skull sliders) and "Cheekbones and cheeks" rest unless they are solved.
 set -e
 S=$1; NAME=$2; SETS=$3
 P=${0:A:h}; PY=~/.claude/tools/likeness-fit/.venv/bin/python
 export PORT=${PORT:-8788}
-Q="&mh=${MH:-head,cheeks}${SKULLSET:+&skullset=$SKULLSET}"
+Q=${SKULL_QUERY-"&mh=${MH:-head,cheeks}${SKULLSET:+&skullset=$SKULLSET}"}
 R=$S/r_$NAME; mkdir -p $R
 cd $P && QUERY=$Q node mhbuild.mjs $R/t0 pmhc04 >/dev/null
 (cd ~/.claude/tools/likeness-fit && $PY -I - $R $SETS <<'PYEOF'
