@@ -1,0 +1,176 @@
+"""The top of the face's targets, parts, frame and finer triangles, shared by top_solve.py and top_add.py (the port of the top of the face
+to the MakeHuman method, head-notes/kjk-makehuman-slider-test-2026-11-25.md, "The top of the face"). Made from jaw_lib.py.
+
+Everything is on the top of the face's solved vertices: our 4,553 merged vertices and the 3,722 new vertices of the brow's finer triangles
+after them (brow/split_<set>.json, the same split as the old chain's fits in top_face_v4_inputs/link9/brow57l), in the head frame of
+`Frame::head` (mm). TOPSET names the brow set (top23h by default), and TOPDIR its folder. A set made by top_add.py lives in the test stack's
+toptest folder.
+
+The targets are the old chain's link 7 targets (top_face_v4_inputs/link9/targets_l): each head's build with link 8's opening plus its free
+fit, made symmetric, with KOTOR's brow ridge counted as skin and the forehead fitted up to each head's hairline. The feature's vertices are
+those the fit moved freely (flags.json, zone weight 0.9 or more), without the nose's own zone, which belongs to the validated nose, and
+without the skin hidden in the eye socket. Each head is read only below its own hairline (link9/hairline); a head with no hairline file
+takes the median hairline of the others."""
+import json, os
+import numpy as np
+from lib import *
+
+T9 = os.path.join(DATA, "top_face_v4_inputs", "link9")
+TOPSET = os.environ.get("TOPSET", "top23h")
+TOPDIR = os.environ.get("TOPDIR", os.path.join(WEB, "brow"))
+LASTING = os.path.join(DATA, "makehuman_test", "top")
+# the parts of the top of the face, numbered from 1 (0 is the rest of the feature); see parts()
+PARTS = ["upper lid", "lower lid", "inner corner and the cheek beside the bridge", "outer corner", "brow ridge", "glabella", "temple",
+         "forehead"]
+
+
+def frame():
+    """`Frame::head` of measure.rs (as jaw_v4/jaw_design_frame.py): from world metres to head-frame mm, its turn and its scale."""
+    e = base_eyes()
+    o = e.mean(0); x = e[0] - e[1]; apart = np.linalg.norm(x); x /= apart
+    y = np.array([0, 1.0, 0]) - x[1] * x; y /= np.linalg.norm(y)
+    z = np.cross(x, y); z = -z if z[2] < 0 else z
+    R = np.stack([x, y, z]); sc = 63.0 / apart
+    return (lambda p: (p - o) @ R.T * sc), R, sc, o
+
+
+LOCAL, FR, FSC, FO = frame()
+first = np.fromfile(need(os.path.join(INPUT, "first.bin")), np.uint32).astype(np.int64)
+group = np.fromfile(need(os.path.join(INPUT, "group.bin")), np.uint32).astype(np.int64)
+N0 = len(first)
+split = json.load(open(need(os.path.join(TOPDIR, f"split_{TOPSET}.json"))))
+if split["n0"] != N0:
+    raise SystemExit("the brow's split is not on our merged vertices")
+PARM = np.array(split["parents"])
+_par0 = np.array(json.load(open(need(os.path.join(T9, "brow57l", "split1_parents.json")))))
+if not np.array_equal(PARM, _par0):
+    raise SystemExit("the brow's split is not the split of the old chain's fits (brow57l)")
+PAR = first[PARM]
+NS = len(PAR)
+N = N0 + NS
+top_sliders = json.load(open(need(os.path.join(TOPDIR, f"sliders_{TOPSET}.json"))))["sliders"]
+if len(top_sliders) != len(split["extra"]):
+    raise SystemExit(f"sliders_{TOPSET}.json and split_{TOPSET}.json do not have the same sliders")
+
+_fl = json.load(open(need(os.path.join(T9, "brow57l", "flags.json"))))
+
+
+def ext1(a):
+    a = np.asarray(a)
+    return np.concatenate([a, a[PARM[:, 0]]])
+
+
+LABEL = ext1(_fl["label"])  # the fit's zone labels: 1 forehead, 2 brows, 3 around the eyes, 4 nose, 5 cheeks, 0 off the face's zones
+WEIGHT = ext1(_fl["zone"])
+HIDDEN = np.r_[np.array(_fl["hidden"]), np.array(_fl["hidden"])[PARM].any(1)]
+vid = np.nonzero((WEIGHT >= 0.9) & ~HIDDEN & (LABEL != 4))[0]
+
+
+def extra_of(e):
+    """One slider's "extra" of the split file: its movement of the new vertices beyond their parents' midpoint, in world metres (NS, 3)."""
+    out = np.zeros((NS, 3))
+    if e and len(e["j"]):
+        out[np.array(e["j"], int)] = np.array(e["d"]).reshape(-1, 3)
+    return out
+
+
+EXTRA = {f"brow:{s['name']}": extra_of(x) for s, x in zip(top_sliders, split["extra"])}
+FIXED_EXTRA = sum((EXTRA[f"brow:{s['name']}"] for s in top_sliders if s.get("fixed")), np.zeros((NS, 3)))
+
+
+def extra_for(vals):
+    """The split's extra for a head's values {"brow:<name>": value} (fixed sliders at 1)."""
+    out = FIXED_EXTRA.copy()
+    for s in top_sliders:
+        k = f"brow:{s['name']}"
+        if not s.get("fixed") and vals.get(k):
+            out = out + vals[k] * EXTRA[k]
+    return out
+
+
+def ext_all(P, extra):
+    """The 4,750 world positions P to all N solved vertices in head-frame mm, the new vertices at their parents' midpoint plus extra."""
+    return LOCAL(np.concatenate([P[first], 0.5 * (P[PAR[:, 0]] + P[PAR[:, 1]]) + extra]))
+
+
+def ext_move_all(m, extra):
+    """A movement of the 4,750 to all N solved vertices in head-frame mm: no shift, only the turn and the scale."""
+    X = np.concatenate([m[first], 0.5 * (m[PAR[:, 0]] + m[PAR[:, 1]]) + extra])
+    return X @ FR.T * FSC
+
+
+def objv(p):
+    return np.array([[float(x) for x in l.split()[1:4]] for l in open(need(p)) if l.startswith("v ")])
+
+
+def _targets():
+    c = os.path.join(LASTING, "targets_l.npz")
+    if os.path.exists(c):
+        d = np.load(c)
+        return [str(h) for h in d["heads"]], d["T"]
+    # n_admoffh has no target: link 8 left it out (its opening is not to be made)
+    hs = [h for h in heads() if os.path.exists(os.path.join(T9, "targets_l", f"{h}_target.obj"))]
+    Tg = np.array([LOCAL(objv(os.path.join(T9, "targets_l", f"{h}_target.obj"))) for h in hs])
+    if Tg.shape[1] != N:
+        raise SystemExit(f"the targets have {Tg.shape[1]} vertices, the split mesh {N}")
+    os.makedirs(LASTING, exist_ok=True)
+    np.savez_compressed(c, heads=np.array(hs), T=Tg)
+    return hs, Tg
+
+
+_th, _T = _targets()
+THEADS = _th  # the 56 heads with a target
+
+
+def target(h):
+    return _T[_th.index(h)]
+
+
+def hairline_y(h, x):
+    """The height in mm over the eyes' line of head h's hairline at x mm across (link9/hairline, read by top_v4/hairline.py)."""
+    f = os.path.join(T9, "hairline", f"{h}.json")
+    if not os.path.exists(f):
+        return _median_hairline(x)
+    j = json.load(open(f))
+    if not len(j["x"]):
+        # a bald head where hairline.py found no hair: nothing is cut
+        return np.full(np.shape(x), np.inf)
+    return np.interp(x, j["x"], j["y"])
+
+
+def _median_hairline(x):
+    ys = []
+    for f in sorted(os.listdir(os.path.join(T9, "hairline"))):
+        if f.endswith(".json"):
+            j = json.load(open(os.path.join(T9, "hairline", f)))
+            if len(j["x"]):
+                ys.append(np.interp(x, j["x"], j["y"]))
+    return np.median(ys, 0)
+
+
+def below_hairline(h):
+    """Which of the feature's vertices (vid) lie below head h's hairline, on its target, with 3 mm to spare."""
+    tg = target(h)[vid]
+    return tg[:, 1] < hairline_y(h, tg[:, 0]) - 3
+
+
+def triangles():
+    """The brow's split mesh on the N vertices: our merged triangles, with the split ones replaced by the split file's faces."""
+    t = group[tris()]
+    t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])]
+    old = {tuple(sorted(o)) for o in split["old"]}
+    keep = np.array([tuple(sorted(x)) not in old for x in t.tolist()])
+    return np.r_[t[keep], np.array(split["faces"])]
+
+
+def line_up(src, dst):
+    """The turn R and shift t that line src up on dst: a tilt forward or back and a shift up, down, forward or back, so a symmetric head
+    stays symmetric (as jaw_lib.line_up). ALIGN=none gives no line-up."""
+    if os.environ.get("ALIGN", "none") == "none":
+        return np.eye(3), np.zeros(3)
+    r2, t2 = rigid(np.c_[np.zeros(len(src)), src[:, 1:]], np.c_[np.zeros(len(dst)), dst[:, 1:]])
+    a = np.arctan2(r2[2, 1] - r2[1, 2], r2[1, 1] + r2[2, 2])
+    R = np.array([[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]])
+    t = dst.mean(0) - src.mean(0) @ R.T
+    t[0] = 0
+    return R, t

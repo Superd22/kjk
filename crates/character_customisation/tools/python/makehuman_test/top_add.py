@@ -1,0 +1,261 @@
+"""Local sliders for the top of the face made from what a solved set leaves over, one per part of the feature, as jaw_add.py made the
+jaw's (head-notes/kjk-makehuman-slider-test-2026-11-25.md, "The top of the face").
+
+The leftover of each head is its target minus its finished build with the set's solved values (<build dir>, made by mhbuild.mjs), on the
+feature's vertices below the head's hairline (top_lib.py). Then:
+- its mean over the heads becomes a fixed base movement, applied to every head at full strength ("Top shared base", not a slider). It is
+  not made symmetric, because part of it corrects the shared base's own lopsidedness;
+- inside each part, the first pattern of what is left over the heads becomes a slider (NPER="part=2,..." asks for more patterns).
+The parts are named on the mean target (parts() below, drawn by top_parts.py). A part's support is its own skin, faded to zero over
+PART_FADE mm measured along the skin. Distances along the skin never cross the eye's opening: the hidden triangles that close it are left
+out of the skin. Where a head's leftover is not known (above its hairline), it counts as the mean, so it adds nothing to a pattern.
+The movement is carried onto the skin around the feature (the skull above the hairline, the side of the head) by smooth filling, up to
+EXT mm along the skin, made mirror-symmetric through MakeHuman's vertex pairs, smoothed off the feature's skin by SMOOTH rounds of
+Taubin's method, and kept at zero on the still skin: the validated nose, the cheeks below the feature, the mouth and the ears, and the
+edge of the eye's opening, which the eye's curve builds.
+Version 4's rule sets how far it fades: over at least 2.5 times its largest movement on any head, and never less than HOLD_FADE mm from the
+still skin, or LID_FADE mm from the opening's edge (the opening's skin is narrow, so its fade is shorter). A slider's unit moves its
+largest point by 1 mm, and each head's value is its leftover's least-squares score on the slider. The range is the heads' values plus a
+quarter on each side, or with RANGES=<top_solve.py json> the values that solve gives (run with FREE=1) plus 15% on each side. Then the
+ends are repaired as fix_ends.py does: where the slider at either end of its range, on the shared base, folds two neighbouring triangles by
+more than LIMIT degrees more than at rest or turns a triangle, its movement is averaged with its neighbours over two rings, only where it
+already moves.
+
+The set is written as the brow set <name> in <out dir> (the test stack's toptest folder): sliders_<name>.json holds the base and the new
+sliders in group "local", split_<name>.json their movements of the brow's finer triangles, and page_<name>.json no presets.
+<name>_values.json holds each head's new values.
+
+Usage: python -I top_add.py <build dir> <out dir> <name>"""
+import json, os, sys
+import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import dijkstra
+from scipy.spatial import cKDTree
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from top_lib import *
+
+PART_FADE = float(os.environ.get("PART_FADE", "10"))
+EXT = float(os.environ.get("EXT", "25"))
+HOLD_FADE = float(os.environ.get("HOLD_FADE", "10"))
+LID_FADE = float(os.environ.get("LID_FADE", "4"))
+LIMIT = float(os.environ.get("LIMIT", "40"))
+SMOOTH = int(os.environ.get("SMOOTH", "8"))
+NPER = {k: int(v) for k, v in (x.rsplit("=", 1) for x in os.environ.get("NPER", "").split(",") if x)}
+TAG = f", round {os.environ['ROUND']}" if os.environ.get("ROUND") else ""
+
+# ---------- the mesh, its skin, its mirror and its parts ----------
+MEAN = np.mean([target(h) for h in THEADS], 0)
+T = triangles()
+SKINT = T[~HIDDEN[T].any(1)]  # the visible skin: the eye's opening is a hole
+e = np.unique(np.sort(np.r_[SKINT[:, [0, 1]], SKINT[:, [1, 2]], SKINT[:, [2, 0]]], 1), axis=0)
+ref = ext_all(base(), np.zeros((NS, 3)))
+G = coo_matrix((np.linalg.norm(ref[e[:, 0]] - ref[e[:, 1]], axis=1), (e[:, 0], e[:, 1])), shape=(N, N)).tocsr()
+G = G + G.T
+nb = [[] for _ in range(N)]
+for a, b in e:
+    nb[a].append(b); nb[b].append(a)
+nb = [np.array(x, int) for x in nb]
+along = lambda sel: dijkstra(G, indices=np.nonzero(sel)[0], min_only=True)
+_raw = np.array(json.load(open(need(os.path.join(DATA, "likeness/head.json"))))["pos"]).reshape(-1, 3)
+_mirm = group[cKDTree(_raw).query(_raw * [-1, 1, 1])[1][first]]
+_key = {tuple(sorted(p)): N0 + j for j, p in enumerate(PARM.tolist())}
+mir = np.r_[_mirm, [_key.get(tuple(sorted((_mirm[a], _mirm[b]))), N0 + j) for j, (a, b) in enumerate(PARM)]]
+# the edge of the eye's opening: visible vertices of a triangle that also has hidden ones, within 22 mm of an eye's centre on the mean
+eyes_c = np.array([[31.5, 0, 0], [-31.5, 0, 0]])
+_near_eye = np.min([np.linalg.norm(MEAN - c, axis=1) for c in eyes_c], 0) < 22
+margin = np.zeros(N, bool)
+_mixed = T[HIDDEN[T].any(1) & ~HIDDEN[T].all(1)]
+margin[np.unique(_mixed[~HIDDEN[_mixed]])] = True
+margin &= _near_eye
+
+
+def parts():
+    """Each vertex's part (1 to 8, as PARTS; 0 for none), named on the mean target in the head frame (mm, the eyes' line at y = 0, each
+    eye's centre about 31.5 mm from the middle). Only the feature's vertices get a part. In order of precedence:
+    glabella: within 13 mm of the middle, from 4 to 32 mm over the eyes' line;
+    temple: more than 49 mm from the middle, above 10 mm under the eyes' line;
+    brow ridge: the fit's zone "brows";
+    forehead: the fit's zone "forehead", and the feature's skin above the zones;
+    inner corner and the cheek beside the bridge: less than 21 mm from the middle, from 18 mm under the eyes' line to 5 mm over it;
+    outer corner: more than 42 mm from the middle, from 12 mm under the eyes' line to 9 mm over it;
+    upper lid: the rest above the eyes' line; lower lid: the rest below it."""
+    x, y = np.abs(MEAN[:, 0]), MEAN[:, 1]
+    p = np.zeros(N, int)
+    f = np.zeros(N, bool); f[vid] = True
+    rules = [
+        (6, (x < 13) & (y > 4) & (y < 32)),
+        (7, (x > 49) & (y > -10)),
+        (5, LABEL == 2),
+        (8, (LABEL == 1) | (LABEL == 0)),
+        (3, (x < 21) & (y > -18) & (y < 5)),
+        (4, (x > 42) & (y > -12) & (y < 9)),
+        (1, y >= 0),
+        (2, y < 0),
+    ]
+    for k, r in rules:
+        p[f & (p == 0) & r] = k
+    return p
+
+
+lab = parts()
+plab = lab[vid]
+
+if __name__ == "__main__":
+    bdir, out_dir, name = sys.argv[1:4]
+    RANGES = json.load(open(need(os.environ["RANGES"])))["values"] if os.environ.get("RANGES") else None
+    names = THEADS
+
+    # the leftover, with what lies above a head's hairline unknown
+    bm = json.load(open(need(os.path.join(bdir, "meta.json"))))
+    km = [f"{m['feature']}:{m['name']}" for m in bm["meta"]]
+    L, K = [], []
+    for h in names:
+        vals = dict(zip(km, bm["values"][h]))
+        L.append(target(h)[vid] - ext_all(f32(os.path.join(bdir, f"{h}.bin")), extra_for(vals))[vid])
+        K.append(below_hairline(h))
+    L, K = np.array(L), np.array(K)
+    cnt = np.maximum(K.sum(0), 1)
+    mean = (L * K[..., None]).sum(0) / cnt[:, None]
+    var = np.where(K[..., None], L - mean, 0.0)
+
+    zone_n = zones()[np.r_[first, first[PARM[:, 0]]]]
+    on = np.zeros(N, bool); on[vid] = True
+    still = (np.isin(zone_n, ["nose", "mouth", "ears and sides", "chin", "jaw"]) | (LABEL == 4)) & ~on
+    still |= np.isin(zone_n, ["cheeks"]) & ~on & (MEAN[:, 1] < -20)
+    d_still = along(still)
+    d_margin = along(margin)
+    d_feat = along(on)
+    skin = ~HIDDEN
+    FT = SKINT
+    _edges = {}
+    for t, tri in enumerate(FT):
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            _edges.setdefault(tuple(sorted((tri[a], tri[b]))), []).append(t)
+    PAIRS = np.array([v for v in _edges.values() if len(v) == 2])
+
+    def smoothstep(x):
+        x = np.clip(x, 0, 1)
+        return x * x * (3 - 2 * x)
+
+    def field(f_vid, sup, biggest=0.0, symmetric=True):
+        """A movement given on the feature's skin (times its support) to every vertex: filled smoothly onto the skin around,
+        mirror-symmetric, smoothed, and faded off the still skin and the opening's edge. biggest is its largest movement on any head
+        (mm), which sets how far it fades."""
+        fade = max(HOLD_FADE, 2.5 * biggest)
+        lfade = max(LID_FADE, 2.5 * biggest)
+        reach = (d_feat <= max(EXT, 2.5 * biggest)) & ~still & skin
+        hold = smoothstep(d_still / fade) * smoothstep(d_margin / lfade)
+        m = np.zeros((N, 3)); m[vid] = f_vid * sup[vid, None]
+        fill = reach & ~on
+        for _ in range(400):
+            avg = np.array([m[k].mean(0) if len(k) else np.zeros(3) for k in nb])
+            m[fill] = avg[fill]
+        if symmetric:
+            m = 0.5 * (m + m[mir] * [-1, 1, 1])
+        soft = reach & (~on if os.environ.get("SMOOTH_PARTS") != "1" else True)
+        for _ in range(SMOOTH):
+            for f in (0.5, -0.53):
+                avg = np.array([m[k].mean(0) if len(k) else np.zeros(3) for k in nb])
+                m = m + f * (avg - m) * soft[:, None]
+        m[~reach] = 0
+        return m * hold[:, None]
+
+    def normals(V):
+        n = np.cross(V[FT[:, 1]] - V[FT[:, 0]], V[FT[:, 2]] - V[FT[:, 0]])
+        return n / (np.linalg.norm(n, axis=1, keepdims=True) + 1e-15)
+
+    n_ref = normals(ref)
+    a_ref = np.degrees(np.arccos(np.clip((n_ref[PAIRS[:, 0]] * n_ref[PAIRS[:, 1]]).sum(1), -1, 1)))
+    # slivers under 0.05 mm^2 on the shared base are left out of the faults: their turning cannot be seen
+    _ar = 0.5 * np.linalg.norm(np.cross(ref[FT[:, 1]] - ref[FT[:, 0]], ref[FT[:, 2]] - ref[FT[:, 0]]), axis=1)
+    big_t = _ar >= 0.05
+    big_p = big_t[PAIRS].all(1)
+
+    def faults(m, v):
+        n = normals(ref + v * m)
+        rise = np.degrees(np.arccos(np.clip((n[PAIRS[:, 0]] * n[PAIRS[:, 1]]).sum(1), -1, 1))) - a_ref
+        rise[~big_p] = 0
+        turned = ((n * n_ref).sum(1) < 0) & big_t
+        return set(FT[PAIRS[rise > LIMIT]].ravel().tolist()) | set(FT[turned].ravel().tolist()), float(rise.max()), int(turned.sum())
+
+    def repair(m, lo, hi, rounds=60):
+        moving = np.abs(m).max(1) > 0
+        before = [faults(m, v)[1:] for v in (lo, hi)]
+        for _ in range(rounds):
+            bad = faults(m, lo)[0] | faults(m, hi)[0]
+            if not bad:
+                break
+            ring = set(bad)
+            for _ in range(2):
+                ring |= set(np.concatenate([nb[u] for u in ring]).tolist())
+            ring = np.array(sorted(u for u in ring if moving[u]))
+            if not len(ring):
+                break
+            avg = np.array([m[nb[u]].mean(0) for u in ring])
+            m = m.copy(); m[ring] = 0.5 * m[ring] + 0.5 * avg
+        return m, before, [faults(m, v)[1:] for v in (lo, hi)]
+
+    def world(m):
+        """Head-frame mm per vertex to world metres: (the 4,750's moves, the new vertices' extra)."""
+        w = m @ FR / FSC
+        return w[group], w[N0:] - 0.5 * (w[PARM[:, 0]] + w[PARM[:, 1]])
+
+    def entry(m, **kw):
+        mv, ex = world(m)
+        v = np.nonzero(np.abs(mv).max(1) > 1e-9)[0]
+        j = np.nonzero(np.abs(ex).max(1) > 1e-9)[0]
+        s = {"kind": "after", "zone": "brow", "vertices": v.tolist(), "moves": [round(float(x), 9) for x in mv[v].ravel()], **kw}
+        return s, {"j": j.tolist(), "d": [round(float(x), 9) for x in ex[j].ravel()]}
+
+    new, extras, values = [], [], {h: {} for h in names}
+    mb = field(mean, np.ones(N), symmetric=False)
+    mb = field(mean, np.ones(N), float(np.linalg.norm(mb, axis=1).max()), symmetric=False)
+    s, x = entry(mb, name="Top shared base" + TAG, unit="", low=0.0, high=1.0, fixed=True, group="base",
+                 hint="The part of KOTOR's tops of the face that the sliders miss on every head, once every head starts from the shared base. It is always applied.")
+    new.append(s); extras.append(x)
+    DIRS = ["across", "up", "forward"]
+    for k, part in enumerate(PARTS):
+        sup = np.clip(1 - along(lab == k + 1) / PART_FADE, 0, 1)
+        sup = sup * sup * (3 - 2 * sup)
+        U, sv, Vt = np.linalg.svd((var * sup[vid][None, :, None]).reshape(len(L), -1), full_matrices=False)
+        for q in range(NPER.get(part, 1)):
+            nm = f"{part[0].upper()}{part[1:]}{'' if q == 0 else f', shape {q + 1}'}{TAG}"
+            m = field(Vt[q].reshape(-1, 3), sup)
+            biggest = 0.0
+            for _ in range(3):
+                m = m / np.linalg.norm(m, axis=1).max()
+                mv = m[vid].ravel()
+                sc = var.reshape(len(L), -1) @ mv / (mv @ mv)
+                if RANGES:
+                    sc = np.array([RANGES[h][f"brow:{nm}"] for h in names])
+                if np.abs(sc).max() <= biggest * 1.05:
+                    break
+                biggest = float(np.abs(sc).max())
+                m = field(Vt[q].reshape(-1, 3), sup, biggest)
+            m = m / np.linalg.norm(m, axis=1).max()
+            lo, hi = float(sc.min()), float(sc.max())
+            pad = (0.15 if RANGES else 0.25) * (hi - lo)
+            lo, hi = lo - pad, hi + pad
+            m, before, after = repair(m, lo, hi)
+            mag = np.linalg.norm(m, axis=1)
+            big = mag > 0.5 * mag.max()
+            dom = np.abs(m[big]).mean(0)
+            outside = float(mag[lab != k + 1].sum() / mag.sum())
+            s, x = entry(m, name=nm, unit="mm", low=round(lo, 3), high=round(hi, 3), group="local",
+                         hint=f"What the sliders leave over on the {part}, as one shape, at 1 mm per unit at its largest point.")
+            new.append(s); extras.append(x)
+            for i, h in enumerate(names):
+                values[h][f"brow:{nm}"] = float(sc[i])
+            print(f"{nm:46s} holds {sv[q] ** 2 / (sv ** 2).sum():.0%} of what varies there; {outside:.0%} of its movement off its own part; "
+                  f"moves mostly {DIRS[int(np.argmax(dom))]}; range {lo:.1f} to {hi:.1f}; fades over {max(HOLD_FADE, 2.5 * biggest):.0f} mm; "
+                  f"ends (crease, turned) {before} -> {after}")
+    print(f"shared base: peak {np.linalg.norm(mb, axis=1).max():.2f} mm, mean on the feature {np.linalg.norm(mb[vid], axis=1).mean():.2f} mm")
+
+    os.makedirs(out_dir, exist_ok=True)
+    json.dump({"vertex_count": VC, "sliders": new, "fields": []}, open(os.path.join(out_dir, f"sliders_{name}.json"), "w"))
+    sp = {k: split[k] for k in ("n0", "parents", "faces", "old")}
+    sp["extra"] = extras
+    json.dump(sp, open(os.path.join(out_dir, f"split_{name}.json"), "w"))
+    json.dump({"heads": []}, open(os.path.join(out_dir, f"page_{name}.json"), "w"))
+    json.dump(values, open(os.path.join(out_dir, f"{name}_values.json"), "w"))
+    print(f"wrote the brow set {name}: 1 fixed base and {len(new) - 1} local sliders")
