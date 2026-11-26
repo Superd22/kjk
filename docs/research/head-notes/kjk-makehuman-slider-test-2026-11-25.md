@@ -1032,6 +1032,195 @@ The top of the face ran five rounds overnight on 2026-11-26. This is where a new
   - The crease reading's KOTOR value comes from KOTOR's smoothed facets, and it ranges from 14 to 138 degrees. It is a loose yardstick.
 - **Next.** David chooses between `tl4` and `tl5`. Then the lid lift should be decided, because it is what the hollow under the inner brow and pmha01's pad both wait for.
 
+## The jaw (2026-11-26)
+
+David asked to port the jaw, the chin, the underside and the neck to the same method. The jaw's set is `v4zi`, viewer 2's default since 2026-11-24, with 37 named sliders and a fixed base (`kjk-jaw-v4-2026-11-24.md`). Its presets were solved on the old start shapes.
+
+### Where things are
+
+- The scripts are `jaw_lib.py`, `jaw_solve.py`, `jaw_add.py`, `jaw_run.sh` and `jaw_faults.py` in `makehuman_test/`.
+- The test stack is `~/.claude/tools/likeness-fit/hq/parallel/jawtest/served`, on port 8782. Its page scripts are a copy of today's viewer 2 in `hq/jawtest-src/viewer2/`, with the changes in `jaw_viewer2_sliders.patch`. Its own files are in `hq/parallel/jawtest/data/web/jawtest/`. David's viewer on port 8765 is unchanged.
+- The test page takes four options. `?mh=chin,neck` shows MakeHuman's chin and neck tabs. `?jawset=<name>` loads a jaw set from the `jawtest` folder. `?values=<file>` replaces each head's preset values of the sliders the file names. `?tab=jaw` opens the jaw's tab.
+- The lasting copies are in `~/.claude/tools/likeness-fit-data/makehuman_test/jaw/`. The working files are in this conversation's scratchpad, `/private/tmp/claude-501/-Users-david-perso-kjk/1f189989-684c-4ab5-bdcf-f8f164a27930/scratchpad/jaw/`.
+
+### The targets and the line-up
+
+The targets are those the jaw's version 4 sets were fitted to: each head's free fit, from `design_h5_3.npz` in `jaw_v4_scratch`. They lie on our merged vertices and on the 241 new vertices of the jaw's finer triangles, in the head frame. Only the vertices of the jaw's six parts are read: the chin, the jaw to the cheek, the back of the jaw, under the chin, under the jaw and the neck (`coverage_targets.json`).
+
+Each head built on the shared base is lined up on today's build of the same head with the old start shapes, on the forehead, the brows, around the eyes and the cheeks. The jaw's own design build cannot serve, because the top of the face changed after the jaw was made. On the jaw, today's build lies within 0.1 mm of the design's own prediction.
+
+The line-up only tilts the head forward or back and shifts it up, down, forward or back. A free turn first gave worse numbers. It rolled the shared base's symmetric jaw sideways to follow each KOTOR head's lopsided upper face, and that left about 1 mm of sideways leftover on every part that no symmetric slider can carry. With the tilt only, the same solved values read 1.44 mm instead of 1.51 mm.
+
+A slider that moves the whole head would seem to move the jaw for nothing, because the head is lined up on the face again. So each slider's movement loses the turn and shift that best explain its movement of the face skin used for lining up. The solve also prints how much the solved values change the shape of that face skin.
+
+### Results
+
+The yardstick is the median over the 57 heads of each head's mean distance from its target, in mm.
+
+| Set | Whole jaw | Chin | Jaw to cheek | Back of the jaw | Under the chin | Under the jaw | Neck | Values at a limit (median) |
+|---|---|---|---|---|---|---|---|---|
+| Today, with the old start shapes | 0.59 | 0.31 | 0.50 | 0.64 | 0.59 | 0.76 | 0.88 | — |
+| Today's values on the shared base | 6.02 | 4.25 | 5.35 | 8.35 | 5.11 | 6.39 | 10.35 | — |
+| Our 37 jaw sliders, solved | 2.30 | 2.23 | 1.85 | 5.13 | 1.24 | 1.64 | 4.55 | 9 of 37 |
+| MakeHuman's chin (8) and neck (10), solved | 2.63 | 1.92 | 3.10 | 5.41 | 1.90 | 2.53 | 4.28 | 3 of 18 |
+| Both, 55 sliders | 1.40 | 0.95 | 1.26 | 3.49 | 0.93 | 1.12 | 2.39 | 4 of 55 |
+| Both, with our ranges lifted | 1.33 | 0.95 | 1.25 | 3.19 | 0.88 | 1.10 | 2.28 | 1 of 55 |
+| Both, a shared base and 6 local sliders (`jl3`) | 1.15 | 0.77 | 1.09 | 2.43 | 0.85 | 1.03 | 2.11 | 4 of 61 |
+| Both, a shared base and 9 local sliders (`jl4`) | 1.13 | 0.74 | 1.08 | 2.35 | 0.82 | 1.00 | 1.99 | 3 of 64 |
+
+What the table says:
+- The old start shapes carried most of the jaw. Today's values on the shared base sit 6 mm from the targets, and 10 mm on the neck.
+- Neither set reaches the jaw alone. Ours and MakeHuman's together come to 1.40 mm.
+- Widening our ranges buys only 0.07 mm. So what is missing is shapes, not range.
+- The local sliders bring the jaw to 1.15 mm. A second slider in the back of the jaw, the neck and the jaw to the cheek buys only 0.02 mm more, so `jl3` is the set kept. Local sliders stall here, as the jaw's own note found for its handles.
+
+**MakeHuman's head shape sliders were tried and left out.** With them the jaw comes to 0.98 mm. But the solved values then change the shape of the forehead, the brows, the skin around the eyes and the cheeks by 2.8 mm on a typical head, and by 5.1 mm at worst. Those belong to other features. The head shape sliders belong to the work on the head outside the features (step 8).
+
+### The local sliders
+
+`jaw_add.py` makes them as `nose_add.py`'s parts mode made the nose's, with the rules of version 4:
+- The leftover's mean over the heads becomes a fixed base, "Jaw shared base". It is 2.8 mm at its largest point.
+- Inside each of the six parts, the first pattern of what is left becomes a slider. A part's support is its own skin, faded over 10 mm measured along the skin.
+- The leftover is known only on the parts' skin. The movement is carried onto the skin around (behind the jaw and round the neck) by smooth filling, made symmetric and smoothed. It is held at zero on the rest of the face, the mouth and the ears.
+- Each slider fades over at least 2.5 times its largest movement on any head. The first set faded over 10 mm only, and the back of the jaw, which moves up to 7 mm, turned 49 triangles on 8 heads under the ear.
+- The ranges come from a solve without limits, plus 15% on each side. Then the ends are repaired as `fix_ends.py` does.
+
+The six sliders still carry pattern names, such as "Neck pattern 1", because nobody has named what they do yet.
+
+The neck's slider is large. The heads ask for -31 to +22 mm, and the median head for 6.7 mm. It moves the front of the neck up or down, which looks like the angle at which each KOTOR neck leaves the face. The old start shapes carried that angle. Its extremes include two short neck stubs (comm_b_m and n_admoffh) but also full necks (Terena Adare, Jolee, Kreia and pmha02).
+
+### Faults and pictures
+
+`jaw_faults.py` reads the jaw's skin and the skin within 15 mm of it on all 57 heads.
+- Ours and MakeHuman's, solved, turn no triangle. One head creases by more than 45 degrees.
+- `jl3` turns 9 triangles on 3 heads. Terena Adare turns 7 under the side of the chin, pmba01 1 there, and comm_b_m 1 behind the jaw. Seven heads crease by more than 45 degrees.
+
+The sheets `jl3_sheet_1.png` and `jl3_sheet_2.png` in the lasting folder put KOTOR next to `jl3` for eight heads, at three quarters, in profile and from below. `below_cmp.png` shows the same heads from below in four versions: KOTOR, today with the old start shapes, the shared base before the local sliders, and `jl3`.
+- At three quarters and in profile, the chin, the jaw line and the underside follow KOTOR's on all eight heads.
+- From below, the bumps along the seam between the underside and the neck on pmha02 and pmha04 were already there today. The local sliders do not add bumps on six of the eight heads.
+- Terena Adare gets a new crumple under the jaw, where the faults reading found the turned triangles.
+- Bastila's neck has a small lump at its lower edge.
+
+In the viewer: `http://127.0.0.1:8782/viewer2/index.html?head=pmha02&hair=none&mh=chin,neck&jawset=jl3&values=values_jl3.json&tab=jaw`. The jaw's tab holds our 37 sliders and the six local ones in group "Local". MakeHuman's chin and neck have their own tabs. Heads built on the shared base no longer sit where KOTOR's heads sit, so the comparison with KOTOR in the viewer is not lined up.
+
+### What is open on the jaw
+
+1. **The shared part on the back of the jaw and the neck.** After `jl3`, what every head shares is still 1.6 mm on the back of the jaw and 1.0 mm on the neck. It was 3.0 and 1.6 mm before. The back of the jaw is a band of only 14 of our vertices, and the smoothing takes most of its shared base away. This is the largest open part of the jaw.
+2. **Terena Adare's crumple** under the side of the chin. It is likely a stack of sliders, as her nose was. If so, the fix is the same guard in the solve.
+3. **Names.** The six local sliders need names from what they move, after David has played with them.
+4. **David's play.** Nobody has played with `jl3` yet, and nobody has judged its likeness on the pictures.
+5. **The bar's readings** of the jaw's note (the chin's corner angle, the jaw edge's sharp turn, pfhc02's throat front) have not been read on the shared base.
+6. **The neck's angle.** If the neck's slider is the neck's angle, it may belong to the construction that plugs the face into the neck, and not to the jaw.
+
+## The jaw, second session (2026-11-26 night)
+
+David found `jl3` still too far from the targets and asked to keep iterating. The jaw now reaches 0.60 mm from the shared base with the set `jn3`, level with today's build on the old start shapes (0.59 mm).
+
+### What held the jaw back, and the fixes
+
+Each fix below was found by a measurement, in this order.
+
+1. **The processing threw the leftover away.** With the exact patterns of the leftover, one per part would reach 0.90 mm, two 0.70 mm and four 0.56 mm. `jl3` reached 1.15 mm. Two steps lost most of it:
+   - The mirror paired the nearest vertex. Our shared base is itself lopsided by about 4 mm on the back of the jaw and the neck, so it paired the wrong vertices there. The sliders are now mirrored through MakeHuman's own vertex pairs, which are exact.
+   - The smoothing ran over the parts' own skin. It now runs only off the parts.
+2. **The fixed base must be lopsided.** Part of what every head shares corrects the shared base's own lopsidedness. "Jaw shared base" is no longer made symmetric. It is not a slider.
+3. **The base broke the fade rule.** The base moves up to 5.3 mm next to the ears but faded over 6 mm, and it folded the skin below the ear on 32 heads. Its fade now follows its own largest movement, as the sliders' do.
+4. **Every KOTOR head is a little lopsided.** On its own, the lopsided part of each head's leftover is 0.57 mm. No symmetric slider can carry it, and symmetric sliders stop at 0.77 mm at best. The old start shapes carried it. MakeHuman's asymmetry tab carries it.
+   - With all 31 asymmetry sliders the jaw reaches 0.70 mm, but they also move the ear (Ear 3, up to 10 mm), the side of the skull (Temple 1 and 2) and the mouth (0.3 mm on a typical head).
+   - The three jaw ones alone, "Jaw 1 to 3 (left / right)", give 0.77 mm against 0.75 mm with all of them. Only those three are kept (`MH_KEEP=mh_asym:Jaw`).
+5. **The solve's line-up and the readings' line-up disagreed** for lopsided sliders. The solve took a full turn out of each slider's movement, while the line-up allows only a tilt. The solve now takes out only the tilt and the shift. It also holds the face skin used for lining up still (`FACE_W`). The solved values change that skin by 0.02 mm.
+6. **The hold was too wide.** The whole "ears and sides" zone, and the skin behind the neck that the parts call "rest of the face", were held still. The old start shapes moved them by 9.5 mm on a typical head. `STILL=narrow` now holds only the face's own skin, the mouth and the ear above the jaw line.
+7. **More local sliders, in rounds.** Round 1 makes four sliders per part from the base solve's leftover. Round 2 adds four on the back of the jaw and four on the neck, made from round 1's leftover. Round 3 adds two each on the chin, the jaw to the cheek, under the chin and under the jaw, and four more on the neck. Each round mines the leftover of the full solve before it (`ROUND`, `BASE` and `JAWSET` in `jaw_chain.sh`).
+8. **A roughness guard in the solve** (`BEND=3`) keeps each head's summed movement smooth. It halves the heads with creases over 45 degrees for 0.03 mm.
+
+Tried and dropped:
+- A stronger guard at the fold places (`BEND_AT`). It costs 0.15 to 1.0 mm and the folds stay.
+- Smoothing every slider at the fold places (`FAULTS`). It removes the folds but costs 0.4 to 1.3 mm on the back of the jaw.
+- Leaving out MakeHuman's neck "Position (back / forward)" and chin "Bones", the two sliders that shear the folding triangle most. The other sliders take over and fold the same place.
+- A ring of skin around the jaw with the old start shapes' build as its target (`RING`). That skin sits 6.5 mm away from the shared base, and pulling it there folded 147 triangles on 35 heads.
+
+### Results
+
+| Set | Whole jaw | Chin | Jaw to cheek | Back of the jaw | Under the chin | Under the jaw | Neck |
+|---|---|---|---|---|---|---|---|
+| Today, with the old start shapes | 0.59 | 0.31 | 0.50 | 0.64 | 0.59 | 0.76 | 0.88 |
+| `jl3`, the first port | 1.15 | 0.77 | 1.09 | 2.43 | 0.85 | 1.03 | 2.11 |
+| `jn1`, round 1 with every fix | 0.72 | 0.42 | 0.72 | 1.43 | 0.48 | 0.66 | 1.42 |
+| `jn2`, round 2 | 0.64 | 0.39 | 0.65 | 1.22 | 0.46 | 0.64 | 1.19 |
+| `jn3`, round 3 | **0.60** | 0.36 | 0.64 | 1.17 | 0.44 | 0.61 | 1.10 |
+
+`jn3` has 85 jaw sliders: our 37, 44 local ones and 4 fixed bases. With MakeHuman's chin (8), neck (10) and three jaw asymmetry sliders, a head has 106 values in the jaw. Under the chin and under the jaw now come closer to the targets than today's build. The back of the jaw and the neck do not.
+
+Turned triangles (`jaw_faultsplit.py`):
+
+| Set | Below the ears | Elsewhere |
+|---|---|---|
+| Today, with the old start shapes | 56 on 17 heads | none |
+| `jn1` | 48 on 25 heads | 5 on 1 head |
+| `jn3` | 84 on 29 heads | 17 on 4 heads |
+
+The folds below the ears sit in the same small area as today's, below the left ear, where the skin behind the jaw meets the side of the head. They are an old fault there, made worse. Elsewhere, Terena Adare folds 11 triangles under the middle of the chin, and pmba01, Kreia and Admoff fold 1 to 3 each.
+
+The sheets `jn3_sheet_1.png` and `jn3_sheet_2.png` in `likeness-fit-data/makehuman_test/jaw/` show KOTOR, `jl3` and `jn3` on eight heads. `jn3` is smooth on seven of them, and its necks end nearer to where KOTOR's do. Bastila's lump at the lower edge of the neck is gone. Terena Adare still crumples under the left side of the jaw.
+
+In the viewer: `http://127.0.0.1:8782/viewer2/index.html?head=pmha02&hair=none&mh=chin,neck,asym&jawset=jn3&values=values_jn3.json&tab=jaw`. Its builds match the measured heads exactly.
+
+### The command
+
+From `makehuman_test/`, with the scratch folder as S and the env `STILL=narrow MH=chin,neck,asym MH_KEEP=mh_asym:Jaw BEND=3 HOLD_FADE=6 SETS=jaw,mh_chin,mh_neck,mh_asym`:
+1. `jaw_run.sh $S v4zi jaw,mh_chin,mh_neck,mh_asym`, then rename `r_v4zi` to `r_v4zi_asym`.
+2. `BASE=r_v4zi_asym NPER="chin=4,jaw to cheek=4,back of the jaw=4,under the chin=4,under the jaw=4,neck=4" jaw_chain.sh $S jn1`.
+3. `JAWSET=jn1 JAWDIR=<jawtest folder> ROUND=2 BASE=r_jn1 NPER="chin=0,jaw to cheek=0,back of the jaw=4,under the chin=0,under the jaw=0,neck=4" jaw_chain.sh $S jn2`.
+4. `JAWSET=jn2 ROUND=3 BASE=r_jn2 NPER="chin=2,jaw to cheek=2,back of the jaw=0,under the chin=2,under the jaw=2,neck=4" jaw_chain.sh $S jn3`.
+
+### MakeHuman's head shape with the face held still
+
+Earlier, the head shape sliders were left out because they reshaped the face by 2.8 mm. With the face held still in the solve (`FACE_W`), they were tried again on `jn3`:
+
+| Face hold | Whole jaw | Back of the jaw | Neck | Face skin's change | Turned below the ears | Turned elsewhere |
+|---|---|---|---|---|---|---|
+| Without the head shape sliders | 0.60 | 1.17 | 1.10 | 0.02 | 84 on 29 heads | 17 on 4 heads |
+| 1 | 0.60 | 0.97 | 1.02 | 0.18 (worst 0.45) | 37 on 25 heads | none |
+| 10 | 0.61 | 1.16 | 1.07 | 0.04 | 63 on 27 heads | 10 on 2 heads |
+| 50 | 0.62 | 1.26 | 1.10 | 0.01 | 80 on 30 heads | 15 on 3 heads |
+
+At weight 1, the head shape sliders halve the folds below the ears, to fewer than today's build has, and remove the others, Terena Adare's among them. But once the head's tilt and shift are taken out, they also reshape the side of the head by 2.9 mm and the skull by 3.0 mm on a typical head. They move the mouth by 0.48 mm on a typical head (2.7 mm at worst) and the nose by 0.27 mm. With the face held harder, the gain goes away. So the folds are fixed by moving the side of the head, which confirms that they belong to the head outside the features. This variant is in the viewer as `&mh=chin,neck,asym,head&jawset=jn3&values=values_jn3_head.json`, for David to judge. It is not the set kept.
+
+### What is open on the jaw
+
+1. **The skin below the ears.** It meets the back of the jaw, and nothing carries it since the start shapes went. The folds there and most of what is left on the back of the jaw come from it. This belongs to the head outside the features (step 8), not to more jaw sliders.
+2. **Terena Adare's crumple** under the chin, likely a stack of sliders. The fix is a guard in the solve for that head, as for her nose.
+3. **The slider count and names.** The 44 local sliders carry pattern names, and many of them hold little. David should play first. Then the set can be pruned to the sliders that matter, and the rest named.
+4. **David's play and judgement of likeness**, the bar's readings, and the neck's angle, as listed for `jl3`.
+
+## The neck's end held to KOTOR's body (2026-11-26)
+
+David was happy with `jn3` and asked for one change. The end of the neck must stay in place, so that it meets KOTOR's body the same way on every head.
+
+The end of the neck is the lower edge of our drawn mesh. Viewer 2 draws our neck down to a ring that runs about 158 mm below the eyes at the front and 112 mm below them at the back. Below it, the head mesh goes on into the body but is not drawn. On `jn3`, the sliders moved this edge by up to 29 mm between heads. The sliders of the other features moved it too: the skull and the face sliders moved it by up to 10.5 mm. In pictures with KOTOR's body on, the moved edge showed a dark patch of the body's inside in the V of Carth's collar.
+
+The fix is a pin in viewer 2's build, so that it holds for every feature's sliders and not only the jaw's:
+- Every slider's movement of a vertex is scaled by a weight. The weight is 0 on the edge and on the skin below it. It rises smoothly to 1 at 40 mm above the edge, measured along the skin. A fade of 25 mm made the lower neck crease more, so 40 mm is used.
+- A fixed movement, the same for every head, puts the edge on the median of the 57 KOTOR necks, measured along our normal. It moves the skin by at most 8.3 mm and fades out above with the same weight.
+
+The pin is `jaw/neck_pin_jn3.json`, made by `makehuman_test/neck_pin.py` from the edge's vertices (`likeness-fit-data/makehuman_test/jaw/neck_ring.npy`, read from viewer 2's mesh). The jaw's values were solved again with the pin in place (the test's set `jq1`, the same sliders as `jn3`).
+
+| | `jn3` | `jn3` with the pin |
+|---|---|---|
+| Whole jaw (mm) | 0.60 | 0.65 |
+| Neck part (mm) | 1.10 | 1.27 |
+| The neck's edge, spread between heads | up to 29.4 mm | 0.000 mm |
+| Turned triangles below the ears | 84 on 29 heads | 82 on 28 heads |
+| Turned triangles elsewhere | 17 on 4 heads | 17 on 4 heads |
+| Lower neck, crease rise over 30 degrees | 15 heads | 9 heads |
+
+The neck part loses 0.17 mm, because the lowest 40 mm of the neck now move less. In pictures on the bodies of Carth and pmhc01, the dark V at the collar shrinks to a thin sliver. That sliver is left because our edge is rounded where KOTOR's runs down into the V.
+
+### Folded into viewer 2
+
+Since 2026-11-26, `jn3` with the pin is viewer 2's default jaw on `character-customisation`. Its files are `jaw/sliders_jn3.json`, `page_jn3`, `split_jn3`, `round_jn3`, `values_jn3` (each head's values of the jaw and the three MakeHuman tabs) and `neck_pin_jn3.json`. MakeHuman's chin (8 sliders), neck (10) and jaw asymmetry (3) are new tabs, from `mh/sliders_mh_chin.json`, `mh_neck` and `mh_asym`. Built on a copy of the viewer, the jaw's parts match the test's builds to within 0.013 mm on all 57 heads.
+
+One mismatch is open. The jaw was solved and is read with each head lined up on its forehead, brows, eyes and cheeks as today's build with the old start shapes has them. The top of the face of round 5 (`tl5`), folded in the same day, moves that upper face by 3.25 mm on a typical head. Lined up on the new upper face, the same jaw reads 2.61 mm from its targets instead of 0.65 mm. The jaw's shape is the same. What changed is where it sits against the new forehead and eyes. The jaw and the top of the face need one common line-up, and the jaw's values should then be solved again against it.
 
 ## Handoff
 
@@ -1045,7 +1234,7 @@ The nose is done, apart from the guard for n_terenaadareh. David's next conversa
 
 ## Now
 
-The new nose sliders must be made local (see David's play of them). The mouth's report follows. See "Handoff". Three heads that the lip measure cannot read with both mouth sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at before the mouth's report.
+The top of the face `tl5` and the jaw `jn3`, with the neck's end held to KOTOR's body, are viewer 2's defaults since 2026-11-26 (see "The neck's end held to KOTOR's body"). The jaw reaches 0.65 mm from the shared base. The open item first in line is one line-up for the jaw and the top of the face: lined up on the round 5 top of the face, the jaw reads 2.61 mm. The skin below the ears belongs to the head outside the features. The mouth follows the jaw. Three heads that the lip measure cannot read with both mouth sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at before the mouth's report.
 
 ## Before step 5
 

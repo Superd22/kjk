@@ -1,0 +1,77 @@
+--- /Users/david/.claude/tools/likeness-fit/hq/viewer2/sliders.js.bak-before-tl5	2026-11-26 10:25:32
++++ /Users/david/.claude/tools/likeness-fit/hq/jawtest-src/viewer2/sliders.js	2026-11-26 10:38:00
+@@ -35,8 +35,10 @@
+   ];
+   // the jaw rebuilt with version 4 (head-notes/kjk-jaw-v4-2026-11-24.md), the default since 2026-11-24: its sliders, page, finer triangles under
+   // the chin (split) and the steps after the build (round: the chin's rounding and the neck transition's smoothing) are jaw/<kind>_v4zi.json
+-  const JAW_SET = "v4zi";
+-  Object.assign(FEATURES.find((f) => f.key === "jaw"), { sliders: `jaw/sliders_${JAW_SET}.json`, page: `jaw/page_${JAW_SET}.json` });
++  // the jaw's port to the MakeHuman method: ?jawset=<name> loads the jaw's files from jawtest/ (sliders_, page_, split_ and round_<name>.json)
++  const JAW_SET = new URLSearchParams(location.search).get("jawset") || "v4zi";
++  const JAW_DIR = new URLSearchParams(location.search).get("jawset") ? "jawtest" : "jaw";
++  Object.assign(FEATURES.find((f) => f.key === "jaw"), { sliders: `${JAW_DIR}/sliders_${JAW_SET}.json`, page: `${JAW_DIR}/page_${JAW_SET}.json` });
+   // The top of the face rebuilt with version 4 (head-notes/kjk-top-face-v4-2026-11-24.md): the eyes take link 8's openings
+   // (eyes/<kind>_<set>.json) and the brow takes link 9's sliders, base and split (brow/<kind>_<set>.json)
+   // ?top=<set>, temporary until David judges it: another set of the top of the face, such as link 9's local sliders (top26l)
+@@ -44,6 +46,16 @@
+   Object.assign(FEATURES.find((f) => f.key === "brow"), { sliders: `brow/sliders_${TOP_SET}.json`, page: `brow/page_${TOP_SET}.json` });
+   Object.assign(FEATURES.find((f) => f.key === "eyes"), { sliders: `eyes/sliders_${TOP_SET}.json`, page: `eyes/page_${TOP_SET}.json` });
+   const SPLITS = [["jaw", JAW_SET], ["brow", TOP_SET]];
++  // the jaw's port to the MakeHuman method (head-notes/kjk-makehuman-slider-test-2026-11-25.md, "The jaw"): ?mh=chin,neck shows those
++  // MakeHuman tabs, ?jadd=<name> loads local jaw sliders (jawtest/sliders_jaw_add_<name>.json), ?values=<file under jawtest/> replaces each
++  // head's preset values of the sliders it names (the other sliders of those features rest), and ?tab=<feature key> opens that tab
++  const Q = new URLSearchParams(location.search);
++  const MH_TABS = { chin: "MakeHuman chin and jaw", neck: "MakeHuman neck", head: "MakeHuman head shape", cheeks: "MakeHuman cheeks", asym: "MakeHuman asymmetry" };
++  // ?mhset=<name> loads the MakeHuman tabs' sliders from jawtest/sliders_mh_<tab>_<name>.json, such as "pin", with the neck's end held still
++  const MH_SET = Q.get("mhset") ? "_" + Q.get("mhset") : "";
++  for (const k of (Q.get("mh") || "").split(",").filter(Boolean)) FEATURES.push({ key: "mh_" + k, title: MH_TABS[k], sliders: `jawtest/sliders_mh_${k}${MH_SET}.json`, page: `jawtest/page_mh_${k}.json` });
++  if (Q.get("jadd")) FEATURES.push({ key: "jaw_add", title: "Local jaw sliders", sliders: `jawtest/sliders_jaw_add_${Q.get("jadd")}.json`, page: "jawtest/page_jaw_add.json" });
++  if (Q.get("values")) FEATURES.find((f) => f.key === "jaw").values = "jawtest/" + Q.get("values");
+   // ?ears=<name>, temporary until David judges it: a step after the build replaces the crumpled ears with a simple ear, an oval plate
+   // attached at its front edge with a rim, a bowl and a lobe, raised from the skull under the old ear (ears/ears_<name>.json, written
+   // by the ear session's package.py). Its four sliders (ears/sliders_<name>.json) have no moves of their own: the step reads them.
+@@ -288,7 +300,7 @@
+       // The brow's split of ?top= joins the same way, after the jaw's. A head triangle that an earlier split already replaced is not split again.
+       const featureSplits = [];
+       for (const [fkey, fset] of refine ? SPLITS : []) {
+-        const r = await fetch(D + `${fkey}/split_${fset}.json` + VER, { cache: "no-cache" });
++        const r = await fetch(D + `${fkey === "jaw" ? JAW_DIR : fkey}/split_${fset}.json` + VER, { cache: "no-cache" });
+         if (r.ok) {
+           const sp = await r.json(), E = refine.parents.length / 3, done = new Set(refine.split);
+           let clash = 0;
+@@ -322,7 +334,7 @@
+       // round after round, on the finished build. No KOTOR chin's free fit is over the cap, so the heads' own chins mostly stay as they are.
+       let jawRound = null;
+       {
+-        const r = await fetch(D + `jaw/round_${JAW_SET}.json` + VER, { cache: "no-cache" });
++        const r = await fetch(D + `${JAW_DIR}/round_${JAW_SET}.json` + VER, { cache: "no-cache" });
+         if (r.ok) {
+           const jr = await r.json(), inRegion = new Set(jr.region), ring = new Map(), members = new Map();
+           for (const g of jr.region) ring.set(g, new Set());
+@@ -437,10 +449,17 @@
+       const fixedAt = meta.map((s, k) => (s.fixed ? k : -1)).filter((k) => k >= 0);
+       const earKit = EARS_SET ? await getJSON(D + `ears/ears_${EARS_SET}.json` + VER) : null;
+       const earsPart = parts.find((p) => p.key === "ears");
++      // ?neckpin=<name> holds the neck's lower edge where KOTOR's body meets it (jawtest/neck_pin_<name>.json): every slider's movement of a
++      // vertex there is scaled by its weight (0 on and below the edge, 1 from 40 mm above it), and a fixed movement, the same for every head,
++      // puts the edge on the median of KOTOR's necks
++      const neckPinName = new URLSearchParams(location.search).get("neckpin");
++      const neckPin = neckPinName ? await getJSON(D + `jawtest/neck_pin_${neckPinName}.json` + VER) : null;
+       const build = (name, values) => {
+         if (fixedAt.length) { values = Float64Array.from(values); for (const k of fixedAt) values[k] = 1; }
+         const i = index[name]; lastValues = values; lastName = name;
+-        const out = builder.build(starts.subarray(i * VC * 3, (i + 1) * VC * 3), values);
++        const start = starts.subarray(i * VC * 3, (i + 1) * VC * 3);
++        const out = builder.build(start, values);
++        if (neckPin) neckPin.vertices.forEach((v, j) => { for (let c = 0; c < 3; c++) out[3 * v + c] = start[3 * v + c] + neckPin.weights[j] * (out[3 * v + c] - start[3 * v + c]) + neckPin.moves[3 * j + c]; });
+         if (jawRound) roundPeaks(out);
+         if (earKit) earStep(earKit, out, name, Array.from(values).slice(earsPart.first, earsPart.first + earsPart.count));
+         lastExtra = refine ? builder.refine_extra() : null;
+@@ -1297,6 +1316,7 @@
+     for (const b of o.tabs.querySelectorAll("[data-panel-tab]")) b.addEventListener("click", () => show(b.dataset.panelTab));
+     let start = "look";
+     try { start = localStorage.getItem("viewer2.panelTab") || "look"; } catch (e) { /* storage may be blocked */ }
++    if (new URLSearchParams(location.search).get("tab")) start = new URLSearchParams(location.search).get("tab");
+     show(start);
+     relabel();
+     return {
