@@ -106,3 +106,25 @@ The work of round 3, in this order:
 7. **Pictures.** The same sheets with columns KOTOR, round 2 and round 3, plus a close-up sheet of the brow bar in profile and at three quarters.
 
 Name the set `tl3`. Update the digest in place with round 3 first. Report to the HQ when you finish, at a dead end, or past 600,000 tokens after writing a handoff.
+
+## Round 4, written by the HQ after round 3
+
+Round 3 built `tl3` (with the measured "Brow bar sharpness" slider) and `tl3s` (without it). Its section of the note, "Round 3 (2026-11-26)", and the digest are the state. Likeness went up: two Fable judges picked the right KOTOR head 24 times out of 32 for round 3, against 20 for round 2 and 19 for viewer 2. The open faults are the bar's roughness, the crease where the nose meets the brow, and the inner corner's low end.
+
+This is the last working round of the night. Leave the set in a state David can judge in the morning, and leave time for the pictures and the digest.
+
+The HQ's decisions:
+- The roughness reading compares with viewer 2 today. KOTOR's own brow has a real bar, so a bar can read "rough" against viewer 2 and still be right. Read KOTOR's own heads with the same reading, and from now on report each zone against both KOTOR and viewer 2. A head fails on roughness only where it is rougher than both KOTOR and viewer 2 by the margin. Write this change down plainly, and show the numbers both ways, so nobody can say the yardstick moved to hide a fault.
+- The nose's top is still David's call. Do not build it.
+
+The work of round 4, in this order:
+1. **The roughness yardstick against KOTOR**, as decided above, on viewer 2, `tl2`, `tl3s` and `tl3`.
+2. **A bar that reads as smooth as its target.** Round 3 found that the slider's construction adds the roughness, not the target. Find which step does it (the band, the fade, the fairing, the glabella in the band) and fix the shape. The thin dark crease on pmha04 and pmha05, and the second line above the bar on comm_a_f, must go on the pictures and in the reading.
+3. **The crease where the nose meets the brow.** It went from 12 heads sharper than viewer 2 in round 2 to 24 in round 3. Find which change of round 3 did it and fix it without touching the nose's sliders.
+4. **"Fullness beside the bridge" at its low end.** Fix its shape so that the three heads (comm_a_f2, comm_w_f, n_traskh) turn no triangle.
+5. **pmha01's pad**, from the eye's placement. Find out whether a different solve of the eye's placement, still within 2 mm of KOTOR's centre, removes it. If not, write down why.
+6. **The likeness test again** on the same 32 cases, for the new set, with the same two judges' setup.
+7. **Pictures.** The sheets with columns KOTOR, viewer 2 today, round 2 and round 4, the brow bar sheet, and each named slider at its ends.
+8. **The digest's top for David.** Above the round sections, add "For David, in the morning": the best set and its viewer URL, a table of viewer 2, round 2, round 3 and round 4 over the gap, the heads nearest, the likeness hits, the roughness (both ways), the bags, the bar, the crease at the top of the nose and the turned triangles, then the three pictures to open first, and the decisions waiting for him (the nose's top, the lid lift, `tl3` against `tl3s` if it still matters, whether the set goes into viewer 2). Write it in plain sentences.
+
+Name the set `tl4`. Report to the HQ when you finish, at a dead end, or past 600,000 tokens after writing a handoff.
