@@ -468,6 +468,183 @@ In the viewer: `http://127.0.0.1:8786/viewer2/index.html?head=pmha02&hair=none&m
 6. **Names** for the 13 local sliders, and David's play of them.
 7. Nobody has judged likeness on the pictures yet.
 
+### Round 2 (2026-11-26)
+
+Round 2 ran at night from the brief's section "Round 2, written by the HQ after round 1". Its set is `tl2`. It is the step `tl2j` under a final name, and the steps `tl2a` to `tl2k` are in the scratchpad. The HQ had seen bags under every eye, and wrinkles and lumps on the brows, the glabella and the forehead, in round 1's pictures. Round 2 set out to remove them.
+
+#### Where things are
+
+- The scripts are in `makehuman_test/`. These are new:
+  - `top_rough.py` is the roughness reading.
+  - `top_bags.py` is the bag reading.
+  - `top_standoff.py` reads the lids' stand-off.
+  - `top_opening.py` reads the opening seen from the front.
+  - `top_lift.py` fits each head's lift.
+  - `top_guard.sh` runs the solve guard.
+- `top_lib.py` and `top_add.py` gained these options: `CHEEK`, `NOSE_TARGET`, `SMOOTH_MM`, `FAIR_MM`, `LIFT` and `CHEEK_STILL`. `top_run.sh` gained `LIFTS`. Every option is off by default, so round 1's runs still give round 1's set.
+- The test stack on port 8786 has three changes, and David's viewer on port 8765 is unchanged:
+  - It now serves its own `head_sliders` module, built from this worktree, in `served/wasm/curve/head_sliders`. Every other module is still a link to the shared folder.
+  - Its eyes folder holds its own copy of `sliders_curve.json`, with wider ranges for the eye position sliders.
+  - The module reads two new curve sliders, "Upper lid lift" and "Lower lid lift" (`SliderSet::curve_lift` in `head_sliders/src/set.rs`). Built at rest, the module gives heads identical to round 1's.
+- The lasting copies are in `~/.claude/tools/likeness-fit-data/makehuman_test/top/r2/`: the pictures, and the set's files and readings in `values/`. The working files are in `/private/tmp/claude-501/-Users-david-perso-kjk/1cc814cd-d27c-4345-9b09-4e99460c55d5/scratchpad/top2/`.
+- In the viewer: `http://127.0.0.1:8786/viewer2/index.html?head=pmha02&hair=none&eyes=shape&mh=forehead,eyes&topset=tl2&values=values_tl2_guard.json&tab=brow`.
+
+#### 1. The roughness reading
+
+`top_rough.py` reads the skin as the viewer shades it. The viewer gives each vertex the mean normal of its triangles. KOTOR's large triangles are therefore shaded as broad, smooth planes, and our dense mesh shows every small fold. At each probe, the reading fits the drawn normals within 3 mm with a field that changes evenly across the patch. The probe's roughness is the angle between the drawn normals and that field, in degrees. The probes are KOTOR's own skin every 1.5 mm, more than 4 mm from the opening and below the hairline. It is read in five zones: the upper lid skin, the lower lid skin, the brow, the glabella and the forehead.
+
+A first version read the shape alone, as how far the skin lies from a fitted bowl within 3 mm. It read KOTOR's facet edges as rougher than our creases, so it failed its proof and was replaced.
+
+The proof is on round 1's own builds. Round 1 reads rougher than viewer 2 by 1.5 times or more on the glabella on 48 heads. It does the same on the brow on 19 heads, on the forehead on 19 heads and on the upper lid skin on 15 heads. Viewer 2 and the old start shapes read rougher than viewer 2 on none. This matches what the pictures show.
+
+The lid zones read high on every build, viewer 2's included, at 7 to 10 degrees against KOTOR's 2.3. The roughness sits within 9 mm of the opening, where the eye's construction lays the lid. Beyond 9 mm, round 1 is rougher than viewer 2 and viewer 2 is not. The reading therefore compares the lids with viewer 2, not with KOTOR.
+
+`top_bags.py` reads the bags themselves. It cuts vertical slices under each eye and finds the deepest trough in the profile, a place lower than the skin both above and below it. KOTOR's median is 0.69 mm and viewer 2's is 0.14 mm. Round 1 reads 0.89 mm, and 15 heads are deeper than their KOTOR head by more than 0.5 mm.
+
+#### 2. Where the bags came from, and the cheek under the eye
+
+Slices under pmha02's eyes showed the cause. Round 1 brought the lower lid's skin within 0.4 mm of KOTOR. The cheek below it was held at the shared base, 1.5 mm behind KOTOR at the median and up to 6 mm behind on pmha02. The skin between them made a ledge and then a dip, and the dip reads as a bag.
+
+`CHEEK=1` adds the cheek under the eye to the feature. That is the fit's cheek zone from 14 to 30 mm under the eyes' line and from 14 to 52 mm out from the middle of the face. It has its own local slider, "Cheek under the eye". The cheek is held still only from 38 mm under the eyes' line down. The merged mesh is coarse there, so this adds only 43 vertices.
+
+With this change alone, the bags go. The trough is 0.35 to 0.46 mm in the steps that solve freely, and 5 to 6 heads are deeper than KOTOR, as many as with viewer 2. The guarded set `tl2` reads 0.64 mm, with 10 heads deeper than KOTOR.
+
+#### 3. The nose's border
+
+Decision of the night: the targets near the nose are made again around the validated nose of decision 85 (`NOSE_TARGET`). Inside the fit's nose zone, the target is what the build of that head at rest has there. Outside the zone, the target fades back to the old target over 12 mm along the skin. Nothing on the nose moved.
+
+The crease where the nose meets the brow is read by `nasion.py`, now with KOTOR added:
+
+| Build | Heads sharper than viewer 2 by 10 degrees or more | Median bend, degrees (KOTOR 46) | Heads sharper than KOTOR by 10 degrees or more | The inverted V higher than KOTOR's by 2 mm or more |
+|---|---|---|---|---|
+| Viewer 2 | 0 | 23 | 3 | 17 |
+| Old start shapes | 12 | 27 | 7 | 8 |
+| Round 1 | 28 | 35 | 9 | 15 |
+| `tl2` | 12 | 29 | 8 | 12 |
+| `tl2k` (the lower lid lifted) | 9 | 28 | 8 | 12 |
+
+pmha02's V is still 4.5 mm, against KOTOR's 1.8.
+
+**What letting the nose's top follow the brow would buy.** It was measured but not built. The old targets put the top of the nose a median of 2.82 mm from where the validated nose builds it, and 4.36 mm on one head in ten. In the 12 mm band beside the nose, the solved `tl2k` heads lie 2.30 mm from the old targets and 0.89 mm from the new ones. So letting the nose's top follow would buy up to about 2.8 mm on the nose's top and about 1.4 mm in the band beside it.
+
+#### 4. The lids' thickness and the lift
+
+The lift was ported to the test stack's module as the two curve sliders, each from 0 to 5. At 0 a slider gives today's lift, and each unit adds today's lift once more.
+
+`top_standoff.py` reads the stand-off as link 8's `lip.py` reads it. It uses KOTOR's opening outline, because our mesh's visible edge lies deeper, at the socket.
+
+At today's lift, our upper lid stands 1.48 mm off the eyeball, against KOTOR's 3.76 mm. Our lower lid stands 0.71 mm off, against KOTOR's 1.54 mm. `top_lift.py` fitted each head's lift from builds at lifts 0, 2 and 5:
+- The lower lid reaches KOTOR's stand-off at a median lift of 2.7.
+- The upper lid sits at the top of the range, 5, on 45 heads, and is still 1.41 mm short. Most of KOTOR's thick upper lid would have to come from the skin 2 to 6 mm above the edge, which the lift does not reach. Nothing was invented to carry it.
+
+The lift does not take the bags away. The cheek did that (section 2). The lift also makes things worse in three ways:
+- With both lids lifted, the gap rises from 1.22 to 1.29 mm and the turned triangles double. Round 1's targets were made at today's lift.
+- With only the lower lid lifted (`tl2k`), the gap is unchanged. But the lifted edge stands as a ridge with a trough under it. The bag reading then flags 28 heads, against 10 without the lift.
+- At 5, both lift sliders fold the outer corner of the head's right eye, by 136 to 146 degrees, on their own.
+
+So `tl2` keeps the lift sliders at 0. The upper lid needs a construction that thickens the lid over 2 to 6 mm, and that is open.
+
+#### 5. Smooth local sliders
+
+Reading each slider alone at its ends found where the creases come from (`slr_tl2d` in the scratchpad):
+- MakeHuman's sliders alone, solved, are as smooth as viewer 2.
+- The shared base alone made the glabella rough. It was rougher than viewer 2 on 35 heads, and it drew a fold along the underside of the brow (`base_alone_sheet.jpg`).
+- The local sliders Upper lid, Outer corner, Temple and Brow ridge added roughness on the lids and the brow. The two Glabella shapes and Forehead, shape 2 added roughness on the glabella.
+
+Two changes fixed the shapes, and no range was cut:
+- `SMOOTH_MM=8` smooths the leftover over the feature before any shape is taken from it. The targets carry the noise of a free fit to KOTOR's low-poly facets.
+- `FAIR_MM` fairs each finished movement, the base's and every slider's. It solves (I + tL)m' = m over the moving skin, with the held skin kept at zero. This is the bend penalty of version 4.
+
+Wider fades from the opening (12 mm for the base, 8 mm for the sliders) and a single shape per part changed little.
+
+| Step | Leftover smoothed | Fairing | Gap, free solve (mm) | Brow | Glabella | Forehead | Upper lid skin |
+|---|---|---|---|---|---|---|---|
+| `tl2a` | none | none | 1.10 | 38 | 54 | 49 | 22 |
+| `tl2b` | 4 mm | none | 1.12 | 41 | 48 | 34 | 14 |
+| `tl2d` | 8 mm | none | 1.16 | 37 | 37 | 31 | 11 |
+| `tl2h` | 8 mm | 7 mm | 1.18 | 13 | 5 | 6 | 7 |
+| `tl2i` | 8 mm | 10 mm | 1.20 | 13 | 4 | 3 | 9 |
+| `tl2j` = `tl2` | 8 mm | 14 mm | 1.22 | 10 | 3 | 1 | 9 |
+
+The four zone columns count the heads rougher than viewer 2 by 1.5 times or more, out of 56.
+
+With fairing, the slider ends crease much less. Before fairing, the Glabella, Brow ridge and Forehead sliders creased by 60 to 80 degrees at their ends. They now crease by 6 to 19 degrees.
+
+#### 6. The opening
+
+The test stack's eye position sliders got ranges wide enough for every head's value, with `extend` set. It changed nothing. A build at Eye spacing -6.4, -9 and -12 is the same head, so the value stops at the slider's old key at -6.4 somewhere else in the eye's build. That limit was not found tonight. The eyeballs sit 0.94 mm from KOTOR's centres at the median, as in round 1.
+
+`top_opening.py` reads the opening seen from the front, as the place where the eyeball stands in front of the skin. It compares that outline with KOTOR's. Viewer 2 is 1.12 mm from KOTOR's outline at the median, round 1 is 0.41 mm and the lower-lid-lifted `tl2k` is 0.43 mm. Width is 0.5 mm narrower than KOTOR's on all three.
+
+#### 7. The guard's cost
+
+The guard needed two changes:
+- MakeHuman's "Eye fold (concave / convex)" is held at -0.3 or above, as in round 1.
+- MakeHuman's Bags slider stays in its own range of -1 to 1. Round 1 had widened it to 1.5, which invites bags.
+
+With these, the unguarded solve of `tl2` turns only 77 triangles, on 9 heads. 37 heads keep their free values. 11 heads take bend 100, 2 take 300 and 6 take 1,000. 2 heads still fail at the strongest bend.
+
+The guarded set turns no triangle on any head. Crease rises over 45 degrees remain on 18 heads.
+
+The guard costs 0.02 mm and 2 heads nearest, against 0.36 mm and 13 heads in round 1.
+
+#### Results
+
+All rows are read on round 2's targets: the nose's border made again, and the cheek under the eye added.
+
+| Build | Gap (mm) | Own KOTOR head nearest (of 56) | Turned triangles | Rougher than viewer 2: brow / glabella / forehead / upper lid | Bags: heads deeper than KOTOR |
+|---|---|---|---|---|---|
+| top23h with the old start shapes | 0.78 | 56 | | 1 / 0 / 0 / 0 | 4 |
+| Today's viewer 2 | 3.61 | 14 | | 0 / 0 / 0 / 0 | 6 |
+| MakeHuman's sliders alone, solved | 2.22 | 32 | | | |
+| Round 1, `tli`, free | 1.39 | 56 | 812 on 49 heads | 37 / 53 / 50 / 21 | 11 |
+| Round 1, `tli`, guarded | 1.50 | 46 | 1 | 19 / 48 / 19 / 15 | 15 |
+| `tl2`, free | 1.22 | 56 | 77 on 9 heads | 10 / 3 / 1 / 9 | |
+| **`tl2`, guarded** | **1.24** | **54** | **0** | **10 / 2 / 1 / 8** | **10** |
+
+How far our skin lies from KOTOR's raw skin, by height above the eyes' line, in mm:
+
+| Height (mm) | Viewer 2 | Round 1 | `tl2` |
+|---|---|---|---|
+| 0 to 20 | 2.41 | 1.34 | 1.50 |
+| 20 to 40 | 1.80 | 0.81 | 0.73 |
+| 40 to 50 | 1.56 | 1.05 | 0.82 |
+| 50 to 60 | 1.39 | 1.25 | 1.01 |
+| 60 to 70 | 1.60 | 2.03 | 1.17 |
+| 70 to 78 | 1.60 | 1.06 | 0.95 |
+
+The lids' stand-off with `tl2` is 1.90 mm on the upper lid and 0.84 mm on the lower lid, against KOTOR's 3.76 and 1.54.
+
+#### Pictures and judges
+
+The pictures are in `~/.claude/tools/likeness-fit-data/makehuman_test/top/r2/`:
+- `sheet_1.jpg` and `sheet_2.jpg` show the eight heads in clay with the lid pieces hidden. Each head is seen from the front, at three quarters and in profile, as KOTOR, round 1 and round 2 side by side.
+- `glabella_sheet.jpg` shows close-ups of the glabella and the V. Its columns are KOTOR, viewer 2, round 1 and round 2, in clay, and then KOTOR and round 2 in light.
+- `ends_pmha02.jpg` and `ends_pfha05.jpg` show each local slider at rest and at both ends.
+- `parts.png` shows the nine parts.
+- `base_alone_sheet.jpg` shows the shared base alone, before fairing.
+
+Two Fable judges with tiny context compared the sheets. Each gave round 1 a 5 for shape and a 3 for clean skin. Each gave round 2 a 6 for shape and a 7 for clean skin. Both said the forehead is now smooth on every head and the skin round the eyes is much calmer.
+
+Both judges also named the same faults in round 2:
+- The brow is too soft. KOTOR's hard brow bar with its dark underside is lost on pmha01, pmha04, p_joleeh and pfhc02, and p_joleeh loses his frown.
+- A faint pad remains under the lower lid on pmha01, pmha02 and pmha06.
+- There is a soft lump or dent at the glabella and beside the top of the nose, on pmha05, pmha06, p_bastilah and pfhc02.
+
+One judge also found the upper lid swollen on pmha01, pmha02, pmha06 and p_bastilah.
+
+The soft brow is the price of fairing at 14 mm. The judges proposed a brow-bar shape with a hard underside. Under the rule that no slider movement is invented by eye, such a shape must come from MakeHuman or from measurement, not from a judge.
+
+#### What is open after round 2
+
+1. **The brow's hard edge.** Fairing softened KOTOR's brow bar. The next step is to fair less inside the brow ridge part only, or to carry the edge with a part cut along the brow's underside, measured on KOTOR's heads. The roughness reading must still pass.
+2. **The upper lid's thickness.** KOTOR's upper lid stands 3.76 mm off the eyeball and ours stands 1.90 mm off. The lift cannot carry the difference.
+3. **The outer corner of the head's right eye.** It folds at the ends of Upper lid, Outer corner and both lifts (124 to 146 degrees). It is the eye's construction, which the brief parks, and it is one-sided.
+4. **The eye position sliders' hidden limit** at their old key.
+5. **The nose's top**, which is David's call. Following the brow would buy up to 2.8 mm (section 3).
+6. **pmha02's V**, which is 4.5 mm against KOTOR's 1.8.
+7. **Names** for the 15 local sliders, and David's play of them.
+
 
 ## Handoff
 
