@@ -63,3 +63,26 @@ When your context passes about 600,000 tokens, stop starting new work. Write a s
 4. Build the shared base movement and one local slider per part. Repair the ends, set the ranges from the heads, and run the ends test.
 5. Read faults on all 57 heads. Fix the ones that come from a slider's shape. Fold faults from a stack of sliders go to the solve guard of version 4, section 11.2.
 6. Pictures, the note section, the digest.
+
+## Round 2, written by the HQ after round 1
+
+Round 1 (commit a4a8e342) built the set `tli`: MakeHuman's forehead tab, 7 of its eye sliders, a shared base and 13 local sliders. Its section in the note, "The top of the face (2026-11-26)", and its digest (`~/.claude/tools/likeness-fit-data/makehuman_test/top/digest.md`) are the state. Read them first. Solved with the guard, it reads 1.76 mm and 42 heads nearest, against 3.67 mm and 16 heads for today's viewer 2.
+
+The HQ looked at `sheet_1.jpg`, `sheet_2.jpg` and `glabella_sheet.jpg`. The numbers are good but the heads do not pass yet:
+- Every new head has bags under the eyes: a trough and ridges under the lower lid that KOTOR does not have.
+- The brows, the glabella and the forehead are wrinkled and lumpy. KOTOR's skin there is smooth, with a few broad planes. Ours has many small dark creases above the upper lid and through the brow.
+- The upper lid's skin also creases in several thin lines.
+
+The HQ's answers to round 1's two questions:
+1. **The nose's top stays as the validated nose builds it.** David owns the nose, and nobody changes it tonight. Make the targets near the nose again around decision 85's nose: inside the nose's zone the target is what the nose already builds, and the top of the face fades into it at the border. Measure the crease where the nose meets the brow (`nasion.py`) against KOTOR and against today's viewer 2 after this change. Write down, for David, what letting the nose's top follow the brow would buy, as a number, but do not build it.
+2. **The lids' thickness goes into the eye's construction.** Link 8's lift (`Sizes::lift`, native only today) is part of the construction David approved. Port it to the viewer's build (the test stack only), solve each head's lift and stand-off from the shared base like any other slider, and check that the trough under the eye goes. If the lift alone cannot make KOTOR's lower lid ledge, say what is missing and how big it is, before inventing anything.
+
+The work of round 2, in this order:
+1. **A roughness reading.** Build a reading that flags the wrinkles and lumps seen in the sheets, zone by zone (upper lid skin, lower lid skin, brow, glabella, forehead), against KOTOR's own heads. Prove it first: it must rank round 1's heads as worse than KOTOR's and than today's viewer 2 where the pictures show it. No picture goes in the digest as "fixed" unless this reading says so on all 57 heads.
+2. **The nose border and the lid lift**, as answered above.
+3. **Smooth local sliders.** Find which sliders, or which part of the shared base, make the creases. The likely cause is local patterns fitted to noise in the targets, or stacks of sliders. Fix the shapes (a bend penalty, as the old V sliders used, wider fades, fewer modes), not the ranges. Then repair the ends round 1 listed: the glabella's two shapes, the brow ridge, the lower lid, the inner corner and the upper lid.
+4. **The opening.** Widen the eye position sliders' ranges for the shared base, and run link 8's opening reading on the new builds.
+5. **The guard's cost.** Once the shapes are fixed, solve again and see how much of the 0.36 mm and the 13 heads the guard still costs.
+6. **Pictures and judges.** The same sheets as round 1, side by side with round 1's set, plus the readings. Before writing the digest, show the sheets to two Fable judges with tiny context. Ask them to compare KOTOR with the new heads and to name the faults they see. Report what they said.
+
+Name the new set `tl2` (or `tl2a`, `tl2b` for steps). Update the digest in place: put round 2 first and keep round 1 under it. Report to the HQ when you finish, at a dead end, or past 600,000 tokens after writing a handoff.
