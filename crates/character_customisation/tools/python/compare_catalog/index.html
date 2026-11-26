@@ -79,6 +79,23 @@ async function init() {
   show();
 }
 
+// The scorecard: every live reading of the registry, run on all 57 heads. Per head, the readings that flag it, in this set and in viewer 2;
+// then, for the whole set, how many heads each reading flags.
+function scorecard(sc, ref, h, s) {
+  if (!sc) return `<h2>Scorecard</h2><p class="about">This set has no scorecard yet. Run scorecard.py on it.</p>`;
+  const refBy = {}; if (ref) for (const r of ref.readings) refBy[r.n] = r;
+  const mine = sc.readings.filter((r) => r.flags[h]);
+  const fixed = ref ? ref.readings.filter((r) => r.flags[h] && !(sc.readings.find((x) => x.n === r.n) || { flags: {} }).flags[h]) : [];
+  const esc = (t) => String(t).replace(/</g, "&lt;");
+  let o = `<h2>Scorecard</h2><p class="about">Every live reading of the registry runs on all 57 heads of the set. A reading flags a head when it passes its mark. The registry, docs/research/2026-11-27-head-measures-registry.md, says how each one was proven.</p>`;
+  o += mine.length ? `<table><tr><th>Reading that flags ${label(h)}</th><th>What it says</th>${ref ? "<th>In viewer 2</th>" : ""}</tr>${mine.map((r) => `<tr><td title="${esc(r.see)}">${r.name}</td><td style="text-align:left">${esc(r.flags[h])}</td>${ref ? `<td>${refBy[r.n] && refBy[r.n].flags[h] ? "flagged too" : "not flagged"}</td>` : ""}</tr>`).join("")}</table>` : `<p>No reading flags ${label(h)} in this set.</p>`;
+  if (fixed.length) o += `<p>Readings that flag ${label(h)} in viewer 2 but not in this set: ${fixed.map((r) => r.name).join(", ")}.</p>`;
+  const notRun = sc.readings.filter((r) => !r.ran);
+  if (notRun.length) o += `<p class="note">These readings did not run on this set: ${notRun.map((r) => r.name).join(", ")}.</p>`;
+  o += `<details><summary>The whole set: heads flagged per reading, out of 57</summary><table><tr><th>Reading</th><th>Zone</th>${ref ? "<th>Viewer 2</th>" : ""}<th>${s.reference ? s.title : "Viewer 2"}</th><th>Mark</th></tr>${sc.readings.map((r) => `<tr><td title="${esc(r.see)}">${r.name}</td><td>${r.zone}</td>${ref ? `<td>${refBy[r.n] ? Object.keys(refBy[r.n].flags).length : ""}</td>` : ""}<td title="${esc(Object.keys(r.flags).join(", "))}">${r.ran ? Object.keys(r.flags).length : "did not run"}</td><td style="text-align:left">${esc(r.mark)}</td></tr>`).join("")}</table></details>`;
+  return o;
+}
+
 async function show() {
   const s = sets.find((x) => x.name === st.set);
   if (!s) { $("main").textContent = "No set has been catalogued yet."; return; }
@@ -91,6 +108,8 @@ async function show() {
   for (const b of $("heads").children) b.onclick = () => { st.head = b.dataset.h; show(); };
   const h = st.head, k = st.kind;
   const num = await (await fetch(`${s.name}/${h}/numbers.json`, { cache: "no-store" })).json();
+  const card = async (name) => { try { const r = await fetch(`${name}/scorecard.json`, { cache: "no-store" }); return r.ok ? await r.json() : null; } catch { return null; } };
+  const sc = await card(s.name), scRef = s.reference ? await card(s.reference) : null;
   const ref = s.reference && sets.find((x) => x.name === s.reference);
   const hasRef = ref && ref.heads.includes(h);
   const cols = [["KOTOR", (v) => `${s.name}/${h}/${v}`.replace("WHO", "kotor")]];
@@ -119,6 +138,7 @@ async function show() {
     <h2>Numbers</h2>
     <p class="about">Heights are in millimetres in the head frame, where 0 is the height of our base head's eyes. A difference of 3 mm or more is shown in red.</p>
     ${table}${stand}
+    ${scorecard(sc, scRef, h, s)}
     <h2>Views</h2>${head}${rows(VIEWS, "views")}
     <h2>Close-ups</h2>
     <p class="about">Each close-up is framed on KOTOR's own landmark, so the frame is the same in every set.</p>${head}${rows(CLOSE, "close")}

@@ -12,12 +12,12 @@ BAND = 2.5  # mm each side of the middle
 NAMES = ["nose tip", "nose base", "upper lip", "lip line", "lower lip", "chin fold", "chin front", "chin bottom"]
 
 
-def profile(v, f, top=10):
+def profile(v, f, top=10, bottom=-140, zmin=0):
     """The middle profile as points (y, z): the front-most skin at each height, every 0.5 mm, over a band BAND mm each side of the middle,
     read on points sampled over the triangles about 0.3 mm apart. A single cut falls through holes in KOTOR's meshes, between the
     nostrils and in an open slit."""
     a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]
-    near = (np.minimum(np.minimum(np.abs(a[:, 0]), np.abs(b[:, 0])), np.abs(c[:, 0])) < BAND + 10) & (np.maximum(np.maximum(a[:, 2], b[:, 2]), c[:, 2]) > 0)
+    near = (np.minimum(np.minimum(np.abs(a[:, 0]), np.abs(b[:, 0])), np.abs(c[:, 0])) < BAND + 10) & (np.maximum(np.maximum(a[:, 2], b[:, 2]), c[:, 2]) > zmin)
     a, b, c = a[near], b[near], c[near]
     area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
     pts = []
@@ -27,8 +27,8 @@ def profile(v, f, top=10):
         u, w = u[m] / k, w[m] / k
         pts.append(a[t] + u[:, None] * (b[t] - a[t]) + w[:, None] * (c[t] - a[t]))
     P = np.concatenate(pts)
-    P = P[(np.abs(P[:, 0]) < BAND) & (P[:, 2] > 0)]
-    ys = np.arange(-140, top, 0.5)
+    P = P[(np.abs(P[:, 0]) < BAND) & (P[:, 2] > zmin)]
+    ys = np.arange(bottom, top, 0.5)
     z = np.full(len(ys), np.nan)
     k = np.round((P[:, 1] - ys[0]) / 0.5).astype(int)
     ok = (k >= 0) & (k < len(ys))
