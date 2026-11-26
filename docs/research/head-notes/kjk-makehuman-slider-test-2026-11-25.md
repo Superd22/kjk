@@ -915,7 +915,7 @@ All rows are guarded solves, read on round 2's targets (without the bar), as in 
 | `tl3` | 1.27 | 54 | 25 on 3 heads | 27.5 | 23 / 14 / 4 / 3 | 7 | 0 | 24 | 3 |
 | **`tl4`** | **1.28** | **54** | **0** | **21.5** | **7 / 1 / 1 / 3** | **8** | **0** | **20** | **6** |
 
-The broad turn of the brow (within 20 mm) is 38.3 degrees with `tl4`, against 46.0 for `tl3`, 36.6 for round 2 and 54.5 for KOTOR. The guard: 41 heads keep their free values, 9 take bend 100 and 6 take bend 1,000. pmha02's V is 4.7 mm (KOTOR 1.8), as in round 3. It is the nose's border.
+The broad turn of the brow (within 20 mm) is 38.3 degrees with `tl4`, against 46.0 for `tl3`, 36.6 for round 2 and 54.5 for KOTOR. The openings of `tl4` lie 0.37 mm from KOTOR's outline at the median and 0.58 mm at the 90th percentile, against 0.38 and 0.59 mm for `tl3s` and 1.12 and 2.28 mm for viewer 2. The guard: 41 heads keep their free values, 9 take bend 100 and 6 take bend 1,000. pmha02's V is 4.7 mm (KOTOR 1.8), as in round 3. It is the nose's border.
 
 #### Pictures
 
