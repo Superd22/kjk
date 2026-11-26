@@ -52,8 +52,11 @@ window.HeadSliders = (function () {
   const BROW_SET = "tl5";
   Object.assign(FEATURES.find((f) => f.key === "brow"), { sliders: `brow/sliders_${BROW_SET}.json`, page: `brow/page_${BROW_SET}.json`, values: `brow/values_${BROW_SET}.json` });
   Object.assign(FEATURES.find((f) => f.key === "eyes"), { sliders: `eyes/sliders_${TOP_SET}.json`, page: `eyes/page_${TOP_SET}.json` });
-  FEATURES.push({ key: "mh_brow", title: "MakeHuman forehead and brows", sliders: "mh/sliders_mh_brow.json", page: "mh/page_mh_brow.json" });
-  FEATURES.push({ key: "mh_eyes", title: "MakeHuman eyes", sliders: "mh/sliders_mh_eyes.json", page: "mh/page_mh_eyes.json" });
+  // The MakeHuman tabs show inside the tab of their feature ("tab"). The MakeHuman eye sliders that move the opening are hidden ("hide"):
+  // the eye curve owns the opening, and tl5 keeps them at 0 on every head
+  const MH_EYES_UNUSED = ["Corner1 (down / up)", "Corner2 (down / up)", "Height1", "Height2", "Height3", "Size", "Push1 (in / out)", "Push2 (in / out)", "Position (down / up)", "Position (in / out)"];
+  FEATURES.push({ key: "mh_brow", title: "MakeHuman forehead and brows", sliders: "mh/sliders_mh_brow.json", page: "mh/page_mh_brow.json", tab: "brow" });
+  FEATURES.push({ key: "mh_eyes", title: "MakeHuman eyes", sliders: "mh/sliders_mh_eyes.json", page: "mh/page_mh_eyes.json", tab: "eyes", hide: MH_EYES_UNUSED.flatMap((n) => [`${n} (left)`, `${n} (right)`]) });
   const SPLITS = [["jaw", JAW_SET], ["brow", BROW_SET]];
   // ?ears=<name>, temporary until David judges it: a step after the build replaces the crumpled ears with a simple ear, an oval plate
   // attached at its front edge with a rim, a bowl and a lobe, raised from the skull under the old ear (ears/ears_<name>.json, written
@@ -1164,6 +1167,14 @@ window.HeadSliders = (function () {
       const j = K.meta.findIndex((t) => t.kind === "curve" && t.feature === s.feature && t.name === s.name.replace(/ \(right eye\)$/, ""));
       if (j >= 0) { rightOf[j] = k; sharedOf[k] = j; }
     });
+    // MakeHuman's sliders come in a left and a right copy ("<name> (left)", "<name> (right)"). With "Both eyes the same" on, only the
+    // left one shows, without its side, and it moves both
+    const mirrorOf = {};
+    K.meta.forEach((s, k) => {
+      if (!/ \(left\)$/.test(s.name) || (K.parts.find((q) => q.key === s.feature) || {}).tab !== "eyes") return;
+      const j = K.meta.findIndex((t) => t.feature === s.feature && t.name === s.name.replace(/ \(left\)$/, " (right)"));
+      if (j >= 0) mirrorOf[k] = j;
+    });
     let linked = true, cur = null, lastPreset;
     const lower = (n) => n.charAt(0).toLowerCase() + n.slice(1);
     const relabel = () => {
@@ -1171,17 +1182,26 @@ window.HeadSliders = (function () {
         if (rows[j]) rows[j].name.textContent = linked ? K.meta[j].name : `Left ${lower(K.meta[j].name)}`;
         if (rows[k]) rows[k].row.hidden = linked;
       }
+      for (const [j, k] of Object.entries(mirrorOf)) {
+        if (rows[j]) rows[j].name.textContent = linked ? K.meta[j].name.replace(/ \(left\)$/, "") : K.meta[j].name;
+        if (rows[k]) rows[k].row.hidden = linked;
+      }
       for (const b of document.querySelectorAll("[data-eyes-linked]")) b.setAttribute("aria-pressed", linked ? "true" : "false");
     };
+    const syncRow = (k) => { const r = rows[k]; if (r && cur) { r.input.value = cur[k]; r.val.textContent = fmtVal(cur[k], r.s, true); } };
     const showRight = (k) => { const r = rows[k], j = sharedOf[k]; if (!r || !cur) return; const v = cur[j] + cur[k]; r.input.value = v; r.val.textContent = fmtVal(v, r.s, true); };
+    const shown = (q) => K.meta.map((s, k) => [s, k]).filter(([s]) => s.feature === q.key && !s.fixed && !(q.hide || []).includes(s.name));
     for (const p of K.parts) {
+      if (p.tab && K.parts.some((q) => q.key === p.tab)) continue;
+      const guests = K.parts.filter((q) => q.tab === p.key);
+      const keys = [p.key, ...guests.map((q) => q.key)];
       const sec = el("div", "sl-feature");
       sec.dataset.feature = p.key;
       sec.hidden = true;
       const head = el("section", "group sl-tools");
       const gh = el("div", "group-head");
       const h2 = el("h2", "section-title", p.title);
-      h2.append(el("span", null, `${p.count} sliders`));
+      h2.append(el("span", null, `${[p, ...guests].reduce((n, q) => n + shown(q).filter(([, k]) => !(k in sharedOf) && !Object.values(mirrorOf).includes(k)).length, 0)} sliders`));
       gh.append(h2);
       const note = el("p", "sl-note");
       notes.push(note);
@@ -1199,7 +1219,7 @@ window.HeadSliders = (function () {
         r.append(seg);
         return r;
       };
-      head.append(gh, note, toolRow(p.title, p.key), toolRow("Every feature", null));
+      head.append(gh, note, toolRow(p.title, keys), toolRow("Every feature", null));
       foldBoxes.push(foldBox());
       if (p.key === "eyes") {
         const lidRow = el("div", "sl-row");
@@ -1224,7 +1244,7 @@ window.HeadSliders = (function () {
         prop.dataset.note = `Sets the ${words}, the values proposed as the default for every head. The other eye sliders keep their values.`;
         prop.onclick = () => o.onProposed(PROPOSED_EYES);
         head.append(lidRow, prop);
-        if (Object.keys(rightOf).length) {
+        if (Object.keys(rightOf).length || Object.keys(mirrorOf).length) {
           const link = el("button", "toggle sl-proposed");
           link.type = "button";
           link.dataset.eyesLinked = "";
@@ -1233,6 +1253,7 @@ window.HeadSliders = (function () {
           link.onclick = () => {
             linked = !linked;
             if (linked && cur) for (const k of Object.values(rightOf)) if (cur[k]) { cur[k] = 0; o.onInput(+k, 0); showRight(+k); }
+            if (linked && cur) for (const [j, k] of Object.entries(mirrorOf)) if (cur[k] !== cur[j]) { cur[k] = cur[j]; o.onInput(k, cur[k]); syncRow(k); }
             relabel();
           };
           head.append(link);
@@ -1244,10 +1265,11 @@ window.HeadSliders = (function () {
       head.addEventListener("pointerleave", () => { hint.textContent = ""; });
       sec.append(head);
       sec.append(foldBoxes[foldBoxes.length - 1].root);
-      const items = K.meta.map((s, k) => [s, k]).filter(([s]) => s.feature === p.key && !s.fixed);
+      const items = shown(p);
       const known = new Set(GROUPS.map((g) => g[0]));
-      for (const [g, title] of [...GROUPS, [null, "Other"]]) {
-        const list = items.filter(([s]) => (g ? s.group === g : !known.has(s.group)));
+      const lists = [...GROUPS, [null, "Other"]].map(([g, title]) => [title, items.filter(([s]) => (g ? s.group === g : !known.has(s.group)))]);
+      for (const q of guests) lists.push([q.title, shown(q)]);
+      for (const [title, list] of lists) {
         if (!list.length) continue;
         const grp = el("section", "sl-group");
         grp.append(el("h3", "sl-group-title", title));
@@ -1282,6 +1304,7 @@ window.HeadSliders = (function () {
             }
             if (cur) cur[k] = +input.value;
             o.onInput(k, +input.value);
+            if (k in mirrorOf && linked) { const r = mirrorOf[k]; if (cur) cur[r] = +input.value; o.onInput(r, +input.value); syncRow(r); }
           });
           row.append(top);
           if (k in sharedOf) { name.textContent = `Right ${lower(K.meta[sharedOf[k]].name)}`; input.min = K.meta[sharedOf[k]].low; input.max = K.meta[sharedOf[k]].high; input.step = (input.max - input.min) / 400; }
@@ -1322,7 +1345,7 @@ window.HeadSliders = (function () {
       // puts the values on the sliders, and the head's preset under each one
       sync(values, preset) {
         cur = Float64Array.from(values);
-        const apart = Object.values(rightOf).some((k) => Math.abs(values[k]) > 1e-9);
+        const apart = Object.values(rightOf).some((k) => Math.abs(values[k]) > 1e-9) || Object.entries(mirrorOf).some(([j, k]) => Math.abs(values[j] - values[k]) > 1e-9);
         if (preset !== lastPreset) { linked = !apart; lastPreset = preset; } else if (apart) linked = false;
         rows.forEach((r, k) => {
           if (!r) return;

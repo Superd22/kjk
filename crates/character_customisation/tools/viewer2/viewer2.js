@@ -948,7 +948,7 @@
     if (!THUMBS) for (const b of document.querySelectorAll("[data-eye-part]")) b.setAttribute("aria-pressed", eyeParts[b.dataset.eyePart] ? "true" : "false");
     requestRender();
   }
-  function forFeature(f, fn) { slider.kit.meta.forEach((s, k) => { if (!f || s.feature === f) fn(k); }); }
+  function forFeature(f, fn) { slider.kit.meta.forEach((s, k) => { if (!f || [].concat(f).includes(s.feature)) fn(k); }); }
   function sliderChanged(sync) {
     if (sync) syncSliderPanel();
     if (shape !== "sliders") { setShape("sliders"); return; }
