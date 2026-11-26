@@ -353,6 +353,122 @@ The one fault left is on n_terenaadareh. Several narrowing sliders stack there (
 
 Viewer 2 on port 8765 shows this set by default (`web/nose/sliders_mhlocal.json` and `values_mhlocal.json`, copies in `likeness-fit-data/makehuman_test/`), and its builds match the test's to 0.0002 mm.
 
+## The top of the face (2026-11-26)
+
+The brief is `../head-briefs/brief-mh-top-face-2026-11-26.md`. This was round 1, run at night while David slept. The top of the face is the eyes (the opening and the skin round it), the brows, the glabella and the forehead up to each head's hairline. The nose was not touched.
+
+### Where things are
+
+- The worktree is `.claude/worktrees/mh-top`, on the branch `mh-top-face`. The scripts are `top_*.py`, `top_*.sh` and `top_shoot.mjs` in `makehuman_test/`. `mhbuild.mjs` gained `FULL=1`, which also writes the viewer's own mesh: the 4,750 positions, every new vertex of the eyes', the jaw's and the brow's finer triangles, and the triangles the viewer draws.
+- The test stack is `~/.claude/tools/likeness-fit/hq/parallel/toptest/served`, on port 8786. Its page scripts are a copy of today's viewer 2 in `hq/toptest-src/viewer2/`, with the changes in `top_viewer2_sliders.patch`. Its own files are in `hq/parallel/toptest/data/web/toptest/`. David's viewer on port 8765 is unchanged.
+- The page takes four options. `?mh=forehead,eyes` shows MakeHuman's forehead and eye tabs. `?topset=<name>` loads the brow's sliders, page and finer triangles from `toptest/`. `?values=<file>` replaces each head's preset values of the sliders the file names. `?tab=<feature>` opens that tab.
+- The lasting copies are in `~/.claude/tools/likeness-fit-data/makehuman_test/top/`: the pictures, the set's files and values in `values/`, the targets as `targets_l.npz`, and `digest.md`. The working files are in this conversation's scratchpad, `/private/tmp/claude-501/-Users-david-perso-kjk/efb694b5-68f2-45b5-b993-c242aaf64bc6/scratchpad/top/`.
+
+### The targets, the eyes and the frame
+
+- The targets are the old chain's link 7 targets, `top_face_v4_inputs/link9/targets_l`, on our 4,553 merged vertices and the 3,722 new vertices of the brow's finer triangles. They are the same split as viewer 2's `brow/split_top23h.json`. n_admoffh has no target, so 56 heads are read.
+- A head counts only below its own hairline, with 3 mm to spare. A head with no hairline file takes the median hairline.
+- The feature's vertices are the skin the old fit moved freely, without the nose's zone. Two more parts are left out, and each was found on the way:
+  - The socket's lining. Our mesh lines the socket behind each eyeball, and that skin was 1,381 of the first 3,735 vertices. Nobody sees it, and the old chain left it out of its scores too.
+  - The opening's ring, the skin within 5 mm of the opening's edge. The leftover there is mostly the ring itself, placed a little off, and sliders fitted to it folded the skin round the corners. That skin belongs to the eye's construction and to link 8's own readings.
+  That leaves 1,772 vertices.
+- **The eyes.** On the shared base the eyeballs sat 3.1 mm from KOTOR's centres at the median. `top_eyes.py` solves Eye depth, Eye height, Eye spacing and Eyeball size again for every head, by Gauss-Newton on slopes read from the kit. The eyeballs now sit 0.94 mm from KOTOR's centres at the median, and their radius is within 0.06 mm. The rest is KOTOR's own difference between the left and the right eye (0.65 mm at the median) and where each head sits sideways, which symmetric sliders cannot follow. The ten curve handles keep top23h's values. They are millimetres on the eyeball, so with the eyeball in place they give link 8's opening. Some heads need values outside today's ranges: Eye spacing on 15 heads, Eye depth and Eye height on 6, Eyeball size on 2.
+- **No line-up.** The targets and the builds share the world frame, and the eyeballs now sit at KOTOR's own centres. Lining the skin up would pull it off its eyes. A shift of each whole head explains only 0.06 mm of the leftover.
+
+### MakeHuman's sliders on the top of the face
+
+- The forehead and brows tab (7 sliders) is used as it is. "Forehead: temple" sat at a limit on 38 heads, and "Bags" on 21, so both are solved up to 1.5, as the nose did with Width1.
+- MakeHuman's eye tab has 34 sliders, 17 for each eye. Each left and right pair is solved as one value, because both eyes are the same by default.
+- **Ten of the 17 eye sliders were left out:** Size, Height 1 to 3, Corner 1 and 2, Push 1 and 2, Position up and down, and Position in and out. They reshape the opening itself. Our opening is link 8's curve on KOTOR's openings, and the eye position sliders place the eyeball. At their ends these ten crease the eye's corners on our construction by 90 to 144 degrees. Leaving them out costs nothing: the gap goes from 2.33 to 2.34 mm, and the turned triangles fall from 410 to 9. The seven kept are Bags, Bags height, Bags in and out, Eye fold up and down, Eye fold angle, Eye fold concave and convex, and Epicanthus. `toptest/sliders_mh_eyes_skin.json` holds a tab with only those 14 sliders, but the stack still loads the full tab of 34. The other 20 sit at 0.
+- **A solve guard on one slider.** "Eye fold (concave / convex)" at -1 draws a deliberate fold over the lid. That is MakeHuman's double eyelid. The solve put it on heads whose KOTOR lids have no such fold, such as n_terenaadareh. The solve now keeps that value at -0.3 or above (`GUARD`). Players keep the full range.
+
+### Results
+
+The figure is the median over the 56 heads of each head's mean distance from its target, in mm, below its hairline. "Nearest" counts the heads whose build lies nearest to their own KOTOR head's target among the 56, once a plain shift is taken out. "Turned" counts the triangles that face the other way from the same head with the set at rest. It is read on the viewer's own mesh, off the opening's edge and its four rings, without slivers.
+
+| Build | Whole | Forehead | Brows | Around the eyes | Nearest | Turned (heads) |
+|---|---|---|---|---|---|---|
+| top23h with the old start shapes | 0.48 | 0.27 | 0.38 | 0.53 | 56 | |
+| top23h's values on the shared base (today's viewer 2) | 3.67 | 3.43 | 3.75 | 3.73 | 16 | |
+| The same, with the eyeballs placed again | 2.62 | 3.44 | 3.26 | 2.06 | 26 | |
+| MakeHuman's forehead and 7 eye sliders, solved | 2.60 | 2.34 | 2.98 | 2.42 | 20 | 69 (10) |
+| top23h's 23 sliders, solved on the shared base | 2.01 | 2.31 | 2.41 | 1.73 | 45 | 446 (29) |
+| Both | 1.50 | 1.32 | 1.37 | 1.58 | 55 | 522 (39) |
+| MakeHuman, a shared base and 13 local sliders (`tli`), free | 1.40 | 1.04 | 1.23 | 1.49 | 55 | 356 (37) |
+| The same with the solve guard (round 1's set) | 1.76 | 1.65 | 1.67 | 1.75 | 42 | 1 (1) |
+
+How far our skin lies from KOTOR's raw skin by height above the eyes' line, below each hairline (`top_reach.py`, the old chain's `reach.py`), median over the heads, mm:
+
+| Height (mm) | Old start shapes | Today's viewer 2 | MakeHuman | Local, free | Guarded | Heads |
+|---|---|---|---|---|---|---|
+| 0 to 20 | 0.66 | 2.41 | 2.30 | 1.05 | 1.34 | 48 |
+| 20 to 40 | 0.46 | 1.80 | 1.36 | 0.63 | 0.81 | 48 |
+| 40 to 50 | 0.45 | 1.56 | 1.49 | 0.66 | 1.05 | 47 |
+| 50 to 60 | 0.55 | 1.39 | 1.28 | 0.89 | 1.25 | 45 |
+| 60 to 70 | 0.67 | 1.60 | 1.13 | 1.10 | 2.03 | 32 |
+| 70 to 78 | 0.56 | 1.60 | 1.17 | 0.94 | 1.06 | 17 |
+
+The old zone readings, run as `top_v4` has them (`top_zones.sh`):
+
+| Build | V over KOTOR's by 2 mm or more | pmha02's V (KOTOR 1.8) | Crease at the top of the nose, 10 degrees sharper than with the old start shapes | Folds under the brow |
+|---|---|---|---|---|
+| Old start shapes | 8 | 1.1 | | 0 |
+| Today's viewer 2 | 17 | 0.4 | 0 | 0 |
+| MakeHuman | 10 | 4.4 | 10 | 0 |
+| top23h's sliders, solved | 6 | 1.6 | 11 | 0 |
+| Both | 2 | 0.8 | 17 | 2 |
+| Local, free | 13 | 4.2 | 22 | 2 |
+| Guarded | 15 | 4.2 | 18 | 1 |
+
+What the tables say:
+- The old start shapes carried most of the top of the face. Without them, today's values sit 3.67 mm from the targets.
+- Putting each eyeball back at KOTOR's centre is worth a full millimetre on its own.
+- Neither MakeHuman nor top23h's sliders reach the targets alone. Together they come to 1.50 mm, with 38 sliders.
+- MakeHuman with a shared base and 13 local sliders comes to 1.40 mm with 35 sliders. Every head but one finds its own KOTOR head nearest.
+- Solved freely, every set turns triangles round the eye, top23h's own sliders included. The guard below removes them at a price: 1.76 mm, and 42 heads nearest.
+- The crease where the nose meets the brow is sharper than today's viewer 2 on 28 heads with the guarded set.
+
+### The local sliders
+
+`top_add.py` makes them as `jaw_add.py` made the jaw's, with these changes, each found on the way:
+- **Parts.** The eight parts are named on the mean target by height and distance from the middle: upper lid, lower lid, inner corner and the cheek beside the bridge, outer corner, brow ridge, glabella, temple and forehead. The picture is `parts.png`. The fit's own zones put the brow right over the opening, so the parts go by height instead.
+- **Distances along the skin** never cross the opening: the hidden triangles that close it are left out.
+- **Held skin.** Each slider holds the nose, the cheeks below the feature, the mouth and the ears still, and the opening's edge. The socket's lining stays at zero.
+- **The fade rule, measured where it applies.** Version 4 asks for a fade of at least 2.5 times the movement. Taken as the slider's largest movement anywhere, it made the lids' fade wider than the lids, so the slider vanished on its own part and the heads asked for ever larger values, up to 22 mm. The fade is now 2.5 times the movement the slider makes within 8 mm of the held skin. It is never less than 10 mm from the still skin, or 8 mm from the opening's edge.
+- **The end repair** runs until the ends pass, up to 300 rounds. Each slider is then scaled again so that one unit moves its largest point by 1 mm, as the nose's were. Without that, the repair had flattened the inner corner's slider to 18% of its unit.
+- **Shapes per part.** The set `tli` has one shape for each lid and for the outer corner, and two for each other part: 13 sliders. They still carry part names, such as "Glabella, shape 2", because nobody has named what they do yet.
+
+Ranges in mm: upper lid -5.6 to 5.8, lower lid -3.8 to 1.7, inner corner -2.9 to 2.2 and -1.9 to 3.0, outer corner -3.9 to 2.6, brow ridge -5.3 to 3.6 and -4.1 to 4.5, glabella -6.6 to 4.9 and -6.4 to 5.7, temple -7.1 to 6.0 and -6.9 to 5.6, forehead -6.3 to 6.0 and -4.5 to 4.8.
+
+**The solve guard (version 4, section 11.2), `top_guard.py`.** The set was solved at four strengths of the jaw's roughness penalty (`BEND` 0, 100, 300 and 1,000). Each head takes the weakest strength at which its build turns no triangle and no crease rises by more than 60 degrees. 14 heads keep their free values, 10 take 100, 15 take 300 and 17 take 1,000. Two heads still fail at the strongest. A single strength for every head did worse: at 100 the gap was 1.53 mm with 117 turned triangles on 28 heads, and at 1,000 it was 2.06 mm.
+
+### Faults and pictures
+
+The pictures are in the lasting folder:
+- `sheet_1.jpg` and `sheet_2.jpg`: KOTOR and round 1's set on pmha01, pmha02, pmha04, pmha05, pmha06, Bastila, Jolee and pfhc02, at three quarters, from the front and in profile, in clay, with the lid pieces hidden.
+- `glabella_sheet.jpg` and `glabella_sheet_2.jpg`: close-ups of the glabella and the V on the same heads, in clay and in light.
+- `ends_pmha02.jpg` and `ends_pfha05.jpg`: each local slider at rest and at both ends.
+- `parts.png`: the parts.
+
+What they show:
+- The brows stand forward and the dark band under them is deeper than today's. KOTOR's low-poly brows also cast that band, and a notch between the brows, on pmha01 and Jolee. On Bastila, whose KOTOR head is smooth there, it is too strong.
+- A trough under each eye, 5 to 15 mm below the lid, reads as bags. It is there with the shared base movement alone, and smoothing the base or fading it 16 mm from the opening does not remove it. KOTOR's cheek stands forward and its lower lid is a thick ledge, while our held ring keeps the lid on the eyeball, so the skin between sinks. The old chain found the same: our lids stand off the eyeball by 0.3 mm where KOTOR's stand off by 1.5 mm. Its conclusion was that the ledge must come from the eye's construction.
+- The crease where the nose meets the brow sits 3 to 7 mm above the eyes' line, where the validated nose's zone ends. The targets were fitted with the top 20 mm of the nose following the brow, which David chose on 2026-11-25. Round 1 did not touch the nose, so the targets ask the glabella for a movement the held nose cannot follow.
+- Some ends fault. Both glabella sliders dent or knot the skin between the brows at their ends. The brow ridge at -5.3, the lower lid at -3.8 and the inner corner at -2.9 crumple. The upper lid at 5.8 tears at the inner corner. The end repair could not take away the last creases of the upper lid, the outer corner and the temple (73 to 79 degrees), likely where their fades meet the held skin at the opening.
+
+In the viewer: `http://127.0.0.1:8786/viewer2/index.html?head=pmha02&hair=none&mh=forehead,eyes&topset=tli&values=values_tli_guard.json&tab=brow`. The brow's tab holds the shared base and the 13 local sliders. MakeHuman's forehead and eye tabs have their own tabs, and the eye tab still lists the 20 sliders that were left out, at 0. Add `&eyes=shape` to hide the lid pieces.
+
+### What is open on the top of the face
+
+1. **The lids' thickness.** The trough under the eyes needs a lower lid that stands off the eyeball, as KOTOR's does. That is the eye construction's lift (`Sizes::lift`, native only today) or a ledge in the construction. Local sliders cannot carry it while the opening's ring is held.
+2. **The nose's top.** David chose on 2026-11-25 that the top 20 mm of the nose follows the brow, and the targets carry that. Decision 85's nose does not follow. Either the nose's top follows the top of the face, which is David's call, or the targets near the nose are made again around the validated nose.
+3. **The ends** listed above: the glabella's two shapes, the brow ridge, the lower lid, the inner corner and the upper lid.
+4. **The guard's cost.** The guard gives up 0.36 mm and 13 heads nearest. Fixing the shapes, so that fewer heads need it, is the better route.
+5. **The eye position sliders' ranges** need widening for the shared base. The ten opening handles were not solved again, because they are relative to the eyeball. Link 8's opening reading was not run on the new builds.
+6. **Names** for the 13 local sliders, and David's play of them.
+7. Nobody has judged likeness on the pictures yet.
+
+
 ## Handoff
 
 The nose is done, apart from the guard for n_terenaadareh. David's next conversation ports the other features to the same method. That conversation should:

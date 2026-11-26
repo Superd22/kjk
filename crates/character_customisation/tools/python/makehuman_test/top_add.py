@@ -138,7 +138,7 @@ if __name__ == "__main__":
         x = np.clip(x, 0, 1)
         return x * x * (3 - 2 * x)
 
-    def field(f_vid, sup, biggest=0.0, symmetric=True, smooth_all=0):
+    def field(f_vid, sup, biggest=0.0, symmetric=True, smooth_all=0, lid_fade=None):
         """A movement given on the feature's skin (times its support) to every vertex: filled smoothly onto the skin around,
         mirror-symmetric, smoothed, and faded off the still skin and the opening's edge. biggest is its largest movement on any head
         (mm), which sets how far it fades."""
@@ -170,7 +170,7 @@ if __name__ == "__main__":
         near_s = mag[(d_still < NEAR) & reach].max(initial=0) / top
         near_m = mag[(d_margin < NEAR) & reach].max(initial=0) / top
         fade = max(HOLD_FADE, 2.5 * biggest * near_s)
-        lfade = max(LID_FADE, 2.5 * biggest * near_m)
+        lfade = max(LID_FADE if lid_fade is None else lid_fade, 2.5 * biggest * near_m)
         hold = smoothstep(d_still / fade) * smoothstep(d_margin / lfade)
         return m * hold[:, None]
 
@@ -223,8 +223,11 @@ if __name__ == "__main__":
 
     new, extras, values = [], [], {h: {} for h in names}
     BASE_SMOOTH, PART_SMOOTH = int(os.environ.get("BASE_SMOOTH", "0")), int(os.environ.get("PART_SMOOTH", "0"))
-    mb = field(mean, np.ones(N), symmetric=False, smooth_all=BASE_SMOOTH)
-    mb = field(mean, np.ones(N), float(np.linalg.norm(mb, axis=1).max()), symmetric=False, smooth_all=BASE_SMOOTH)
+    # BASE_LID_FADE: the shared base's own fade from the opening's edge (LID_FADE by default). Held close to the opening while KOTOR's
+    # lids are thick ledges, the base sinks the skin just outside the held ring into a trough under the eye
+    BLF = float(os.environ.get("BASE_LID_FADE", LID_FADE))
+    mb = field(mean, np.ones(N), symmetric=False, smooth_all=BASE_SMOOTH, lid_fade=BLF)
+    mb = field(mean, np.ones(N), float(np.linalg.norm(mb, axis=1).max()), symmetric=False, smooth_all=BASE_SMOOTH, lid_fade=BLF)
     s, x = entry(mb, name="Top shared base" + TAG, unit="", low=0.0, high=1.0, fixed=True, group="base",
                  hint="The part of KOTOR's tops of the face that the sliders miss on every head, once every head starts from the shared base. It is always applied.")
     new.append(s); extras.append(x)
