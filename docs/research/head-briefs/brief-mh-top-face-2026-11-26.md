@@ -128,3 +128,14 @@ The work of round 4, in this order:
 8. **The digest's top for David.** Above the round sections, add "For David, in the morning": the best set and its viewer URL, a table of viewer 2, round 2, round 3 and round 4 over the gap, the heads nearest, the likeness hits, the roughness (both ways), the bags, the bar, the crease at the top of the nose and the turned triangles, then the three pictures to open first, and the decisions waiting for him (the nose's top, the lid lift, `tl3` against `tl3s` if it still matters, whether the set goes into viewer 2). Write it in plain sentences.
 
 Name the set `tl4`. Report to the HQ when you finish, at a dead end, or past 600,000 tokens after writing a handoff.
+
+## Round 5, written by the HQ after round 4
+
+Round 4 built `tl4`, and the digest's top section "For David, in the morning" is written. This is the last round of the night. Its scope is narrow: two faults that the readings flag on `tl4` and that do not need a new construction.
+
+1. **The folds under the brow on 6 heads** (`fold.py`, against 2 for round 2). Find which sliders or which part of the solve make them on each head. Fix a slider's shape if the fault is in a shape. If it is a stack of sliders, add it to the solve guard. Never narrow a range.
+2. **The crease where the nose meets the brow on 20 heads** (round 2 had 12). Round 4 found that the solve leans on the sliders round the glabella in place of the bar. Find out whether a fairer shape of those sliders, or a guard term on the crease itself (the crease reading as a cost in the solve, held to KOTOR's own value per head), brings the count back to round 2's or lower. The nose's sliders stay untouched.
+
+Keep everything else of `tl4` as it is. Do not start a construction for the hard brow bar. That is a design question for David, and it waits for him.
+
+Name the result `tl5`. `tl5` replaces `tl4` as the best set only if it is no worse than `tl4` on every row of the morning table (gap, heads nearest, roughness both ways, bags, bar, crease, folds and turned triangles). Likeness is too noisy to decide, so leave it out of that rule. Add a column for `tl5` and a row for the folds under the brow to the morning table, update the URL and the pictures if `tl5` wins, and say in one plain sentence at the top which set is best and why. Report to the HQ when you finish or at a dead end.
