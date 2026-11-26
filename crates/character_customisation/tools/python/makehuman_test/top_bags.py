@@ -27,8 +27,8 @@ def troughs(P):
     for x in XS:
         m = (np.abs(P[:, 0] - x) < 0.5) & (P[:, 2] > 0)
         Q = P[m]
-        z = np.array([Q[np.abs(Q[:, 1] - y) < 0.5, 2].max(initial=np.nan) for y in YS])
-        if np.isnan(z).any():
+        z = np.array([Q[np.abs(Q[:, 1] - y) < 0.5, 2].max(initial=-np.inf) for y in YS])
+        if not np.isfinite(z).all():
             continue
         above = np.maximum.accumulate(z[::-1])[::-1]
         below = np.maximum.accumulate(z)

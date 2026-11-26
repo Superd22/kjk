@@ -3,8 +3,9 @@ top of the face. The stand-off is the skin's height 0.5 to 1.5 mm outside the op
 opening's edge, in four places: the upper lid, the lower lid, the inner corner and the outer corner. KOTOR's values are link 8's
 (top_face_v4_inputs/link8/lip_all.json, "kotor").
 
-Our opening's edge is every visible vertex of a triangle that also has a hidden one, within 24 mm of the eye's centre, ordered by its angle
-round the centre. The eye's centre is the mean of its eyeball-centre vertices (hq/lids/data/lid_edges.json).
+The opening's edge is KOTOR's (link 4's landmarks, lm.json), which our openings follow within a few tenths of a millimetre since the
+eyeballs sit at KOTOR's centres and the opening is link 8's curve on KOTOR's outline. The visible-skin edge of our own mesh lies deeper, at
+the socket, and gave stand-offs of 9 mm. Our eye's centre is the mean of its eyeball-centre vertices (hq/lids/data/lid_edges.json).
 
 Usage: python -I top_standoff.py <out.json> <label=full build dir> ...   Prints the median over the heads and eyes of each place, and
 the median of each build's gap to KOTOR there."""
@@ -29,16 +30,13 @@ def read(bdir, h, T, skin):
     full = f32(os.path.join(bdir, f"{h}.full.bin"))
     V = LOCAL(full)
     P = seen(sample(V, T[skin[T].all(1)], 0.3)[0])
-    mixed = T[(~skin[T]).any(1) & skin[T].any(1)]
-    edge = np.unique(mixed[skin[mixed]])
-    xm = LM[h]["mirror_x"] if h in LM else 0.0
+    xm = LM[h]["mirror_x"]
     out = {}
     for k in "LR":
         c = V[E[k]["eyeball_centre_vertices"]].mean(0)
-        e = edge[np.linalg.norm(V[edge] - c, axis=1) < 24]
-        rim = V[e][np.argsort(np.arctan2(V[e, 1] - c[1], V[e, 0] - c[0]))]
         s = "left" if c[0] > xm else "right"
-        out[s] = lip(P, rim, c, xm, 1 if s == "left" else -1)
+        if f"rim_{s}" in LM[h]:
+            out[s] = lip(P, np.array(LM[h][f"rim_{s}"]), c, xm, 1 if s == "left" else -1)
     return out
 
 
@@ -48,7 +46,7 @@ if __name__ == "__main__":
     res = {}
     for lab, bdir in srcs:
         T, skin = load(bdir)
-        res[lab] = {h: read(bdir, h, T, skin) for h in THEADS}
+        res[lab] = {h: read(bdir, h, T, skin) for h in THEADS if h in LM}
     json.dump(res, open(out_f, "w"))
     print("| Build | " + " | ".join(f"{p} (gap)" for p in PLACES) + " |")
     print("|---" * (len(PLACES) + 1) + "|")
@@ -66,7 +64,7 @@ if __name__ == "__main__":
             v, g = [], []
             for h in THEADS:
                 for s in ("left", "right"):
-                    x = res[lab][h].get(s, {}).get("off_" + p)
+                    x = res[lab].get(h, {}).get(s, {}).get("off_" + p)
                     k = KL.get(h, {}).get("kotor", {}).get(s, {}).get("off_" + p)
                     if x is not None:
                         v.append(x)

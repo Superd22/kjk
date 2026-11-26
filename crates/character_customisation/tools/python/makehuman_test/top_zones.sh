@@ -8,7 +8,7 @@ P=${0:A:h}; PY=~/.claude/tools/likeness-fit/.venv/bin/python; T4=$P/../top_v4
 mkdir -p $Wd/zs $Wd/fold
 for l in k0 k1all k2all; do ln -sfn ~/.claude/tools/likeness-fit-data/jaw_v4_scratch/$l $Wd/zs/$l; done
 ln -sfn ~/.claude/tools/likeness-fit-data/top_face_v4_inputs/link4/lm.json $Wd/zs/lm.json
-VR=(kotor:x:x); NR=(); LABS=()
+VR=(kotor:x:x); NR=(kotor:x:x); LABS=()
 for a in $@; do
   lab=${a%%=*}; d=${a#*=}; LABS+=$lab; VR+=$lab:$d:bin; NR+=$lab:$d:bin
   (cd ~/.claude/tools/likeness-fit && $PY -I $P/top_zones.py export $d $Wd/fold/mesh_$lab >/dev/null)

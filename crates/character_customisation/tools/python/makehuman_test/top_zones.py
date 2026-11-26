@@ -36,8 +36,8 @@ vf, nf, fdir = sys.argv[2:5]
 labels = sys.argv[5:]
 V = json.load(open(need(vf)))["mean"]
 Nn = json.load(open(need(nf)))
-print("| Build | V over KOTOR's by 2 mm or more | pmha02's V (KOTOR 1.8) | Crease over today's by 10 degrees or more | Heads that fold under the brow |")
-print("|---|---|---|---|---|")
+print("| Build | V over KOTOR's by 2 mm or more | pmha02's V (KOTOR 1.8) | Crease over today's by 10 degrees or more | Crease, median degrees (KOTOR's median) | Crease over KOTOR's by 10 degrees or more | Heads that fold under the brow |")
+print("|---|---|---|---|---|---|---|")
 for lab in labels:
     v = [h for h in V if lab in V[h] and "kotor" in V[h] and V[h][lab]["line"] - V[h]["kotor"]["line"] > 2]
     pv = V.get("pmha02", {}).get(lab, {}).get("line", float("nan"))
@@ -48,4 +48,7 @@ for lab in labels:
         F = json.load(open(fo))
         bad = sorted({h for h, r in F.items() for k, x in r.items() if x["height"] >= 4 and x["lowest"] < 13})
         fold = f"{len(bad)}" + (f" ({', '.join(bad[:6])})" if bad else "")
-    print(f"| {lab} | {len(v)} | {pv:.1f} | {len(n)} ({', '.join(sorted(n)[:5])}) | {fold} |")
+    bends = [Nn[h][lab]["bend"] for h in Nn if lab in Nn[h]]
+    kb = [Nn[h]["kotor"]["bend"] for h in Nn if "kotor" in Nn[h]]
+    nk = [h for h in Nn if lab in Nn[h] and "kotor" in Nn[h] and Nn[h][lab]["bend"] - Nn[h]["kotor"]["bend"] > 10]
+    print(f"| {lab} | {len(v)} | {pv:.1f} | {len(n)} ({', '.join(sorted(n)[:5])}) | {np.median(bends):.0f} ({np.median(kb) if kb else float('nan'):.0f}) | {len(nk)} | {fold} |")

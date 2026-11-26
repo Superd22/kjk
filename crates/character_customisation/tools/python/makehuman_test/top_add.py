@@ -191,7 +191,32 @@ if __name__ == "__main__":
         fade = max(HOLD_FADE, 2.5 * biggest * near_s)
         lfade = max(LID_FADE if lid_fade is None else lid_fade, 2.5 * biggest * near_m)
         hold = smoothstep(d_still / fade) * smoothstep(d_margin / lfade)
-        return m * hold[:, None]
+        m = m * hold[:, None]
+        # FAIR_MM (0: none) fairs the finished movement, the bend penalty of version 4: it solves (I + t L) m' = m over the moving skin
+        # (t = FAIR_MM^2 / 2, L weighted by 1 / length^2), with the still skin, the opening's edge and the lining held at zero. Each
+        # slider's shape then bends no more sharply than about FAIR_MM mm allows, also where the fades meet the held skin.
+        if FAIR_MM > 0:
+            m = fair(m, reach & (hold > 0))
+        return m
+
+    FAIR_MM = float(os.environ.get("FAIR_MM", "0"))
+    _fw = 1 / np.maximum(np.linalg.norm(ref[e[:, 0]] - ref[e[:, 1]], axis=1), 0.2) ** 2
+
+    def fair(m, free):
+        from scipy.sparse import diags
+        from scipy.sparse.linalg import spsolve
+        pos = -np.ones(N, int); pos[free] = np.arange(free.sum())
+        both = (pos[e[:, 0]] >= 0) & (pos[e[:, 1]] >= 0)
+        a, b, w = pos[e[both, 0]], pos[e[both, 1]], _fw[both]
+        n = int(free.sum())
+        W = coo_matrix((np.r_[w, w], (np.r_[a, b], np.r_[b, a])), shape=(n, n)).tocsr()
+        # the degree counts every edge, also those to held vertices, which hold their neighbours toward zero
+        deg = np.bincount(np.r_[pos[e[:, 0]][pos[e[:, 0]] >= 0], pos[e[:, 1]][pos[e[:, 1]] >= 0]],
+                          weights=np.r_[_fw[pos[e[:, 0]] >= 0], _fw[pos[e[:, 1]] >= 0]], minlength=n)
+        A = (diags(np.ones(n)) + 0.5 * FAIR_MM ** 2 * (diags(deg) - W)).tocsc()
+        out = np.zeros_like(m)
+        out[free] = spsolve(A, m[free])
+        return out
 
     def normals(V):
         n = np.cross(V[FT[:, 1]] - V[FT[:, 0]], V[FT[:, 2]] - V[FT[:, 0]])
