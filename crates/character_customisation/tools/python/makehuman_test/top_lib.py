@@ -239,3 +239,35 @@ if os.environ.get("NOSE_TARGET"):
         # the new vertices of the brow's finer triangles at their parents' midpoint: no brow slider moves the nose
         _B = ext_all(f32(need(os.path.join(_nb, f"{_h}.bin"))), np.zeros((NS, 3)))
         _T[_i] = _T[_i] + NOSE_W[:, None] * (_B - _T[_i])
+
+def bar_band():
+    """The brow band of round 3 (top_bar.py) on the mean target, from 0 to 1: in from 6 to 9 mm over the eyes' line and out from 30 to
+    34 mm, out from 46 to 54 mm from the middle and within 5 to 8 mm of the opening's edge, in front of the eyes' centres, off the holes."""
+    def ss(t):
+        t = np.clip(t, 0, 1)
+        return t * t * (3 - 2 * t)
+    x, y = np.abs(MEAN[:, 0]), MEAN[:, 1]
+    return ss((y - 6) / 3) * ss((34 - y) / 4) * ss((54 - x) / 8) * ss((D_MARGIN - 5) / 3) * (MEAN[:, 2] > 0) * ~HIDDEN
+
+
+def bar_reach(P, e, r):
+    """Each edge's squared reach (mm^2) for a smoothing of reach r on the positions P: r^2, but inside the brow band (bar_band) the share
+    of the edge that runs up or forward, across the brow, takes BAR_ACROSS mm instead (round 3: the smoothing spares the brow bar).
+    Without BAR_ACROSS, r^2 everywhere."""
+    if not os.environ.get("BAR_ACROSS"):
+        return np.full(len(e), r * r)
+    ra = float(os.environ["BAR_ACROSS"])
+    d = P[e[:, 1]] - P[e[:, 0]]
+    l2 = np.maximum((d ** 2).sum(1), 1e-6)
+    aniso = d[:, 0] ** 2 / l2 * r * r + (d[:, 1] ** 2 + d[:, 2] ** 2) / l2 * min(ra, r) ** 2
+    bb = bar_band()
+    beta = 0.5 * (bb[e[:, 0]] + bb[e[:, 1]])
+    return (1 - beta) * r * r + beta * aniso
+
+
+# BAR=1 adds the brow bar that the targets lack, measured on KOTOR's raw skin and smoothed along the brow (top_bar.py, round 3)
+if os.environ.get("BAR") == "1":
+    _bd = np.load(need(os.path.join(LASTING, "bar_targets.npz")))
+    if [str(h) for h in _bd["heads"]] != _th:
+        raise SystemExit("bar_targets.npz is not on the targets' heads")
+    _T = _T + _bd["D"]

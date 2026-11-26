@@ -130,10 +130,12 @@ if __name__ == "__main__":
         pos = -np.ones(N, int); pos[vid] = np.arange(len(vid))
         ev = e[(pos[e[:, 0]] >= 0) & (pos[e[:, 1]] >= 0)]
         wv = 1 / np.maximum(np.linalg.norm(ref[ev[:, 0]] - ref[ev[:, 1]], axis=1), 0.2) ** 2
+        # inside the brow band, the smoothing reaches BAR_ACROSS mm across the brow (top_lib.bar_reach)
+        wv = wv * bar_reach(ref, ev, SMOOTH_MM)
         a, b = pos[ev[:, 0]], pos[ev[:, 1]]
         W = coo_matrix((np.r_[wv, wv], (np.r_[a, b], np.r_[b, a])), shape=(len(vid), len(vid))).tocsr()
         Lap = diags(np.asarray(W.sum(1)).ravel()) - W
-        lu = splu((diags(np.ones(len(vid))) + 0.5 * SMOOTH_MM ** 2 * Lap).tocsc())
+        lu = splu((diags(np.ones(len(vid))) + 0.5 * Lap).tocsc())
         mean = lu.solve(mean)
         var = np.stack([lu.solve(v) for v in var])
 
@@ -201,6 +203,8 @@ if __name__ == "__main__":
 
     FAIR_MM = float(os.environ.get("FAIR_MM", "0"))
     _fw = 1 / np.maximum(np.linalg.norm(ref[e[:, 0]] - ref[e[:, 1]], axis=1), 0.2) ** 2
+    # inside the brow band, the fairing reaches BAR_ACROSS mm across the brow (top_lib.bar_reach), so it keeps the brow bar
+    _fw = _fw * bar_reach(ref, e, FAIR_MM) / max(FAIR_MM, 1e-9) ** 2
 
     def fair(m, free):
         from scipy.sparse import diags
