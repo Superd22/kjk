@@ -16,6 +16,7 @@ because the builds share KOTOR's frame. BEND keeps each head's summed movement s
 
 Sets: mh_head (MakeHuman's head shape, 17), mh_cheeks (8, each left and right pair solved as one value), skull and cheeks (the old tabs),
 skull_add (a set made by skull_add.py). MakeHuman's are in -RANGE..RANGE, ours in their own ranges, FREE=1 lifts the limits of skull_add.
+HEADS=a,b solves only those heads, and SAVE_P=<dir> keeps each solved head's skin (the linear sum, before the page's build) as <head>.npy.
 
 Usage: python -I skull_solve.py <sets> <rest dir> <resp dir> <out.json>"""
 import json, os, sys
@@ -36,7 +37,8 @@ BEND = float(os.environ.get("BEND", "0"))
 ITER = int(os.environ.get("ITER", "3"))
 FREE = os.environ.get("FREE") == "1"
 MATCH_MM = float(os.environ.get("MATCH_MM", "12"))
-names = heads()
+names = os.environ["HEADS"].split(",") if os.environ.get("HEADS") else heads()
+SAVE_P = os.environ.get("SAVE_P")
 
 
 from skull_solve_masks import SOLVED, HELD, EAR
@@ -149,6 +151,8 @@ for h in names:
         else:
             vals[c[0]] = vals.get(c[0], 0.0) + c[1] * float(x[k])
     out[h] = vals
+    if SAVE_P:
+        np.save(os.path.join(SAVE_P, f"{h}.npy"), P)
     stats.append({"head": h, "gap_before": float(np.mean(d0[real & (d0 < MATCH_MM)])), "gap": float(np.mean(d1[real & (d1 < MATCH_MM)])),
                   "held_move": float(np.linalg.norm((A @ x)[hv], axis=1).mean())})
     print(f"{h}: {stats[-1]['gap_before']:.2f} -> {stats[-1]['gap']:.2f} mm, held skin moves {stats[-1]['held_move']:.2f}", flush=True)
