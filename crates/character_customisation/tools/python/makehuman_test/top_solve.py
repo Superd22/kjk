@@ -120,7 +120,13 @@ _G = coo_matrix((np.linalg.norm(_ref[_e[:, 0]] - _ref[_e[:, 1]], axis=1), (_e[:,
 ROUGH_AT = np.nonzero((dijkstra(_G + _G.T, indices=vid, min_only=True) <= 10) & ~HIDDEN & ~LINING)[0]
 _deg = np.bincount(np.r_[_e[:, 0], _e[:, 1]], minlength=N).astype(float)
 _AVG = coo_matrix((1 / np.maximum(_deg[np.r_[_e[:, 0], _e[:, 1]]], 1), (np.r_[_e[:, 0], _e[:, 1]], np.r_[_e[:, 1], _e[:, 0]])), shape=(N, N)).tocsr()
-ROUGH = []
+# CREASE (0 by default, round 5) is the same penalty on the skin where the nose meets the brow only: within CREASE_X (12) mm of the middle
+# and from CREASE_Y (-12,16) mm round the eyes' line, on the mean target, visible. Round 4's crease there came from a stack of sliders (the
+# brow bar, the glabella's sliders, MakeHuman's eyebrows and Epicanthus), each adding a few degrees, so the guard holds their sum smooth there.
+CREASE = float(os.environ.get("CREASE", "0"))
+_cx = float(os.environ.get("CREASE_X", "12")); _cy = [float(x) for x in os.environ.get("CREASE_Y", "-12,16").split(",")]
+CREASE_AT = np.nonzero((np.abs(MEAN[:, 0]) < _cx) & (MEAN[:, 1] > _cy[0]) & (MEAN[:, 1] < _cy[1]) & (MEAN[:, 2] > 0) & ~HIDDEN & ~LINING)[0]
+ROUGH, CRS = [], []
 cols = []  # (key, sign, movement on vid (n, 3) mm, movement of the still skin, low, high)
 for j in jobs:
     if j["label"] == "zero":
@@ -138,6 +144,7 @@ for j in jobs:
     mv = mall[vid]
     ms = mall[still]
     ROUGH.append((mall - _AVG @ mall)[ROUGH_AT])
+    CRS.append((mall - _AVG @ mall)[CREASE_AT])
     if f.startswith("mh"):
         if TIE and f == "mh_eyes":
             key = re.sub(r" \((left|right)\)$", "", key)
@@ -153,15 +160,16 @@ for j in jobs:
 if not cols:
     raise SystemExit(f"no sliders for {sets}")
 # a tied MakeHuman pair: its left and right columns of the same sign add up into one
-merged, rough = {}, {}
-for c, r in zip(cols, ROUGH):
+merged, rough, crs = {}, {}, {}
+for c, r, q in zip(cols, ROUGH, CRS):
     k = (c[0], c[1])
     if k in merged:
-        o = merged[k]; merged[k] = (o[0], o[1], o[2] + c[2], o[3] + c[3], o[4], o[5]); rough[k] = rough[k] + r
+        o = merged[k]; merged[k] = (o[0], o[1], o[2] + c[2], o[3] + c[3], o[4], o[5]); rough[k] = rough[k] + r; crs[k] = crs[k] + q
     else:
-        merged[k] = c; rough[k] = r
+        merged[k] = c; rough[k] = r; crs[k] = q
 cols = list(merged.values())
 ROUGH = [rough[(c[0], c[1])] for c in cols]
+CRS = [crs[(c[0], c[1])] for c in cols]
 keys = sorted(set(c[0] for c in cols))
 print(f"top of the face: {len(keys)} sliders, {len(cols)} columns, {len(vid)} target vertices, {len(still)} still vertices")
 ridge = np.array([RIDGE_MH if c[0].startswith("mh") else RIDGE_OURS for c in cols])
@@ -171,6 +179,8 @@ S = np.stack([c[3] for c in cols], -1)
 still_rows = np.sqrt(STILL_W) * S.reshape(-1, len(cols)) / np.sqrt(len(still))
 if BEND > 0:
     still_rows = np.vstack([still_rows, np.sqrt(BEND) * np.stack(ROUGH, -1).reshape(-1, len(cols)) / np.sqrt(len(ROUGH_AT))])
+if CREASE > 0:
+    still_rows = np.vstack([still_rows, np.sqrt(CREASE) * np.stack(CRS, -1).reshape(-1, len(cols)) / np.sqrt(len(CREASE_AT))])
 
 out, stats = {}, []
 for h in names:

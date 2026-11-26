@@ -39,6 +39,7 @@ const known = new Set([...meta.map((m) => m.name), ...meta.map((m) => m.feature 
 for (const [h, o] of Object.entries(values)) for (const n of Object.keys(o)) if (!known.has(n)) { console.error(`STOP: VALUES names slider "${n}" for ${h}, which the kit does not have`); process.exit(1); }
 // JOBS: a JSON file [{ name, head, values }]. Each job builds its head from every slider at rest (the fixed base movements still apply)
 // with its own values, and writes <out>/<name>.bin. The heads' own values and VALUES are not used then.
+// JOBS_SOLVED=1 starts each job from its head's solved values instead, so the features a job does not name keep the head's own values.
 if (process.env.FULL === "1") {
   const t = await ev(`(()=>{const k=headViewer2.slider.kit,R=k.refine,done=new Set(R?Array.from(R.split):[]),out=[];for(let i=0;i<k.tris.length/3;i++){if(done.has(i))continue;out.push(k.tris[3*i],k.tris[3*i+1],k.tris[3*i+2])}if(R)out.push(...Array.from(R.tris));return out})()`);
   writeFileSync(`${out}/full_tris.bin`, Buffer.from(Uint32Array.from(t).buffer));
@@ -51,7 +52,7 @@ if (process.env.JOBS) {
   const B = 50;
   for (let a = 0; a < jobs.length; a += B) {
     const part = jobs.slice(a, a + B);
-    const r = await ev(`(()=>{const k=headViewer2.slider.kit;return ${JSON.stringify(part)}.map((j)=>{const x=Float64Array.from(k.meta,(m)=>m.zero||0);k.meta.forEach((m,i)=>{const f=m.feature+":"+m.name;if(f in j.values)x[i]=j.values[f];else if(m.name in j.values)x[i]=j.values[m.name]});const p=Array.from(k.build(j.head,x));return ${process.env.FULL === "1"}?[p,Array.from(k.extra()||[])]:p})})()`);
+    const r = await ev(`(()=>{const k=headViewer2.slider.kit;return ${JSON.stringify(part)}.map((j)=>{const s=${process.env.JOBS_SOLVED === "1"}?k.solved(j.head):null;const x=s?Float64Array.from(s):Float64Array.from(k.meta,(m)=>m.zero||0);k.meta.forEach((m,i)=>{const f=m.feature+":"+m.name;if(f in j.values)x[i]=j.values[f];else if(m.name in j.values)x[i]=j.values[m.name]});const p=Array.from(k.build(j.head,x));return ${process.env.FULL === "1"}?[p,Array.from(k.extra()||[])]:p})})()`);
     part.forEach((j, i) => {
       if (process.env.FULL === "1") {
         writeFileSync(`${out}/${j.name}.bin`, Buffer.from(Float32Array.from(r[i][0]).buffer));
