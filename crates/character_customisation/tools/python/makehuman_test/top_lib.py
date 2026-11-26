@@ -246,17 +246,19 @@ def bar_band():
     def ss(t):
         t = np.clip(t, 0, 1)
         return t * t * (3 - 2 * t)
+    # BAR_BAND="a,b,c,d" moves the heights (6, 9, 30, 34)
+    a, b, c, d = (float(q) for q in os.environ.get("BAR_BAND", "6,9,30,34").split(","))
     x, y = np.abs(MEAN[:, 0]), MEAN[:, 1]
-    return ss((y - 6) / 3) * ss((34 - y) / 4) * ss((54 - x) / 8) * ss((D_MARGIN - 5) / 3) * (MEAN[:, 2] > 0) * ~HIDDEN
+    return ss((y - a) / (b - a)) * ss((d - y) / (d - c)) * ss((54 - x) / 8) * ss((D_MARGIN - 5) / 3) * (MEAN[:, 2] > 0) * ~HIDDEN
 
 
-def bar_reach(P, e, r):
+def bar_reach(P, e, r, across=None):
     """Each edge's squared reach (mm^2) for a smoothing of reach r on the positions P: r^2, but inside the brow band (bar_band) the share
     of the edge that runs up or forward, across the brow, takes BAR_ACROSS mm instead (round 3: the smoothing spares the brow bar).
-    Without BAR_ACROSS, r^2 everywhere."""
-    if not os.environ.get("BAR_ACROSS"):
+    Without BAR_ACROSS, r^2 everywhere. across, when given, takes the place of BAR_ACROSS."""
+    if across is None and not os.environ.get("BAR_ACROSS"):
         return np.full(len(e), r * r)
-    ra = float(os.environ["BAR_ACROSS"])
+    ra = float(os.environ["BAR_ACROSS"]) if across is None else across
     d = P[e[:, 1]] - P[e[:, 0]]
     l2 = np.maximum((d ** 2).sum(1), 1e-6)
     aniso = d[:, 0] ** 2 / l2 * r * r + (d[:, 1] ** 2 + d[:, 2] ** 2) / l2 * min(ra, r) ** 2
@@ -270,4 +272,5 @@ if os.environ.get("BAR") == "1":
     _bd = np.load(need(os.path.join(LASTING, "bar_targets.npz")))
     if [str(h) for h in _bd["heads"]] != _th:
         raise SystemExit("bar_targets.npz is not on the targets' heads")
-    _T = _T + _bd["D"]
+    BAR_D = _bd["D"].astype(float)
+    _T = _T + BAR_D

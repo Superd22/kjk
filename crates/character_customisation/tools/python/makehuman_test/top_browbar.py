@@ -44,10 +44,11 @@ def profile(P, c):
     return z
 
 
-def turns(z, s, top):
-    """The largest convex turn (degrees) of the profile z over chords of s mm, at heights in the band below top."""
+def turns(z, s, top, where=False):
+    """The largest convex turn (degrees) of the profile z over chords of s mm, at heights in the band below top (and its height, with
+    where)."""
     n = int(round(s / DY))
-    best = np.nan
+    best, at = np.nan, np.nan
     for i in range(n, len(YS) - n):
         y = YS[i]
         if y < BAND[0] or y > min(BAND[1], top):
@@ -58,8 +59,21 @@ def turns(z, s, top):
         t1 = np.arctan2(b - a, s)
         t2 = np.arctan2(c - b, s)
         t = np.degrees(t1 - t2)
-        best = t if not np.isfinite(best) else max(best, t)
-    return best
+        if not np.isfinite(best) or t > best:
+            best, at = t, y
+    return (best, at) if where else best
+
+
+def crest_line(P, h):
+    """The brow bar's line on the skin points P of head h: for each cut (x, mm), the height where its profile turns most sharply."""
+    out = []
+    for side in (1, -1):
+        for c in SLICES:
+            top = hairline_y(h, np.array([side * c]))[0] - 3
+            t, y = turns(profile(P, side * c), SHARP, top - SHARP, where=True)
+            if np.isfinite(y):
+                out.append((side * c, y))
+    return np.array(out).reshape(-1, 2)
 
 
 def near(V, T):

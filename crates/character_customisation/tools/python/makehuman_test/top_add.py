@@ -117,6 +117,14 @@ if __name__ == "__main__":
         L.append(target(h)[vid] - ext_all(f32(os.path.join(bdir, f"{h}.bin")), extra_for(vals))[vid])
         K.append(below_hairline(h))
     L, K = np.array(L), np.array(K)
+    # BAR_CLEAN=1 (with BAR=1): the brow bar of the targets (top_bar.py, already smoothed along the brow) is taken out of the leftover
+    # before SMOOTH_MM smooths it, and put back after, so the smoothing removes the targets' noise but not the bar
+    # BAR_PART=1 (with BAR=1) takes it out too, but does not put it back: the brow bar gets its own part and sliders (below)
+    bar_part = os.environ.get("BAR_PART") == "1" and os.environ.get("BAR") == "1"
+    bar_clean = (os.environ.get("BAR_CLEAN") == "1" or bar_part) and os.environ.get("BAR") == "1"
+    if bar_clean:
+        Dv = np.array([BAR_D[THEADS.index(h)][vid] for h in names])
+        L = L - Dv
     cnt = np.maximum(K.sum(0), 1)
     mean = (L * K[..., None]).sum(0) / cnt[:, None]
     var = np.where(K[..., None], L - mean, 0.0)
@@ -138,6 +146,10 @@ if __name__ == "__main__":
         lu = splu((diags(np.ones(len(vid))) + 0.5 * Lap).tocsc())
         mean = lu.solve(mean)
         var = np.stack([lu.solve(v) for v in var])
+    if bar_clean and not bar_part:
+        dmean = (Dv * K[..., None]).sum(0) / cnt[:, None]
+        mean = mean + dmean
+        var = var + np.where(K[..., None], Dv - dmean, 0.0)
 
     zone_n = zones()[np.r_[first, first[PARM[:, 0]]]]
     on = np.zeros(N, bool); on[vid] = True
@@ -159,7 +171,7 @@ if __name__ == "__main__":
         x = np.clip(x, 0, 1)
         return x * x * (3 - 2 * x)
 
-    def field(f_vid, sup, biggest=0.0, symmetric=True, smooth_all=0, lid_fade=None):
+    def field(f_vid, sup, biggest=0.0, symmetric=True, smooth_all=0, lid_fade=None, bar=False):
         """A movement given on the feature's skin (times its support) to every vertex: filled smoothly onto the skin around,
         mirror-symmetric, smoothed, and faded off the still skin and the opening's edge. biggest is its largest movement on any head
         (mm), which sets how far it fades."""
@@ -173,7 +185,7 @@ if __name__ == "__main__":
         if symmetric:
             m = 0.5 * (m + m[mir] * [-1, 1, 1])
         soft = reach & (~on if os.environ.get("SMOOTH_PARTS") != "1" else True)
-        for _ in range(SMOOTH):
+        for _ in range(0 if bar else SMOOTH):
             for f in (0.5, -0.53):
                 avg = AVG @ m
                 m = m + f * (avg - m) * soft[:, None]
@@ -198,15 +210,19 @@ if __name__ == "__main__":
         # (t = FAIR_MM^2 / 2, L weighted by 1 / length^2), with the still skin, the opening's edge and the lining held at zero. Each
         # slider's shape then bends no more sharply than about FAIR_MM mm allows, also where the fades meet the held skin.
         if FAIR_MM > 0:
-            m = fair(m, reach & (hold > 0))
+            m = fair(m, reach & (hold > 0), bar)
         return m
 
     FAIR_MM = float(os.environ.get("FAIR_MM", "0"))
     _fw = 1 / np.maximum(np.linalg.norm(ref[e[:, 0]] - ref[e[:, 1]], axis=1), 0.2) ** 2
     # inside the brow band, the fairing reaches BAR_ACROSS mm across the brow (top_lib.bar_reach), so it keeps the brow bar
-    _fw = _fw * bar_reach(ref, e, FAIR_MM) / max(FAIR_MM, 1e-9) ** 2
+    _fw0 = _fw
+    _fw_all = _fw * bar_reach(ref, e, FAIR_MM) / max(FAIR_MM, 1e-9) ** 2
+    # the brow bar's own sliders (BAR_PART) are faired FAIR_MM along the brow and only BAR_PART_ACROSS (1.5) mm across it
+    _fw_bar = _fw0 * bar_reach(ref, e, FAIR_MM, float(os.environ.get("BAR_PART_ACROSS", "1.5"))) / max(FAIR_MM, 1e-9) ** 2
 
-    def fair(m, free):
+    def fair(m, free, bar=False):
+        _fw = _fw_bar if bar else _fw_all
         from scipy.sparse import diags
         from scipy.sparse.linalg import spsolve
         pos = -np.ones(N, int); pos[free] = np.arange(free.sum())
@@ -319,6 +335,40 @@ if __name__ == "__main__":
             print(f"{nm:46s} holds {sv[q] ** 2 / (sv ** 2).sum():.0%} of what varies there; {outside:.0%} of its movement off its own part; "
                   f"moves mostly {DIRS[int(np.argmax(dom))]}; range {lo:.1f} to {hi:.1f}; "
                   f"ends (crease, turned) {before} -> {after}")
+    # BAR_PART=1: the brow bar's own sliders, BAR_N (2) of them, from the bar that the targets carry (top_bar.py: KOTOR's raw skin less the
+    # target, smoothed along the brow), on the brow band (top_lib.bar_band). Their shapes are the bar's first patterns over the heads, not
+    # centred, so the first one carries the mean bar. They are faired along the brow as the others are and only BAR_PART_ACROSS mm across.
+    if bar_part:
+        bsup = bar_band()
+        Dk = np.where(K[..., None], Dv, 0.0) * bsup[vid][None, :, None]
+        U, sv, Vt = np.linalg.svd(Dk.reshape(len(L), -1), full_matrices=False)
+        for q in range(int(os.environ.get("BAR_N", "2"))):
+            nm = f"Brow bar{'' if q == 0 else f', shape {q + 1}'}{TAG}"
+            m = field(Vt[q].reshape(-1, 3), bsup, bar=True)
+            biggest = 0.0
+            for _ in range(3):
+                m = m / np.linalg.norm(m, axis=1).max()
+                mv = m[vid].ravel()
+                sc = Dk.reshape(len(L), -1) @ mv / (mv @ mv)
+                if RANGES:
+                    sc = np.array([RANGES[h][f"brow:{nm}"] for h in names])
+                if np.abs(sc).max() <= biggest * 1.05:
+                    break
+                biggest = float(np.abs(sc).max())
+                m = field(Vt[q].reshape(-1, 3), bsup, biggest, bar=True)
+            m = m / np.linalg.norm(m, axis=1).max()
+            lo, hi = float(min(sc.min(), 0)), float(max(sc.max(), 0))
+            pad = (0.15 if RANGES else 0.25) * (hi - lo)
+            lo, hi = lo - pad, hi + pad
+            m, before, after = repair(m, lo, hi)
+            pk = float(np.linalg.norm(m, axis=1).max())
+            m, lo, hi, sc = m / pk, lo * pk, hi * pk, sc * pk
+            s, x = entry(m, name=nm, unit="mm", low=round(lo, 3), high=round(hi, 3), group="local",
+                         hint="The brow bar that KOTOR's heads have and the targets lack, measured on KOTOR's skin, at 1 mm per unit at its largest point.")
+            new.append(s); extras.append(x)
+            for i, h in enumerate(names):
+                values[h][f"brow:{nm}"] = float(sc[i])
+            print(f"{nm:46s} holds {sv[q] ** 2 / (sv ** 2).sum():.0%} of the bar; range {lo:.1f} to {hi:.1f}; ends (crease, turned) {before} -> {after}")
     print(f"shared base: peak {np.linalg.norm(mb, axis=1).max():.2f} mm, mean on the feature {np.linalg.norm(mb[vid], axis=1).mean():.2f} mm")
 
     # LIFT=1 adds the eye construction's lift of the lids' edges (head_eye_curve::curve::Sizes::lift, read by head_sliders'

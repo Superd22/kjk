@@ -157,6 +157,12 @@ if __name__ == "__main__":
         pr = pr[pr[:, 1] < hairline_y(h, pr[:, 0]) - 3]
         z = zone_of(pr)
         pr, z = pr[z >= 0], z[z >= 0]
+        # BAR_STRIP (mm, 0: off): the brow zone's probes within that height of the brow bar's line (top_browbar.crest_line, KOTOR's and
+        # each build's own, joined between the cuts) are left out of the brow zone, so the brow reads wrinkles off the bar and not the
+        # one deliberate turn of the bar itself
+        strip = float(os.environ.get("BAR_STRIP", "0"))
+        from top_browbar import crest_line
+        lines = [crest_line(KS, h)] if strip else []
         row = {"kotor": rough(KS, KN, pr)}
         for lab, bdir in srcs:
             if bdir not in mesh:
@@ -167,6 +173,19 @@ if __name__ == "__main__":
             S, SN = front(*sample(V, F, STEP))
             # each probe moves to the nearest point of our skin
             row[lab] = rough(S, SN, S[cKDTree(S).query(pr)[1]])
+            if strip:
+                lines.append(crest_line(S, h))
+        if strip:
+            off = np.zeros(len(pr), bool)
+            for ln in lines:
+                for sd in (1, -1):
+                    q = ln[np.sign(ln[:, 0]) == sd]
+                    if len(q) < 2:
+                        continue
+                    q = q[np.argsort(q[:, 0])]
+                    ys = np.interp(pr[:, 0], q[:, 0], q[:, 1], left=np.nan, right=np.nan)
+                    off |= (np.sign(pr[:, 0]) == sd) & (np.abs(pr[:, 1] - ys) < strip)
+            z = np.where((z == 2) & off, -1, z)
         rows[h] = {lab: [float(np.nanmean(r[z == k])) if (z == k).sum() > 3 else None for k in range(len(ZONES))] for lab, r in row.items()}
         print(h, " ".join(f"{lab}:" + ",".join("-" if x is None else f"{x:.3f}" for x in v) for lab, v in rows[h].items()), flush=True)
     json.dump({"zones": ZONES, "R": R, "rows": rows}, open(out_f, "w"), indent=0)
