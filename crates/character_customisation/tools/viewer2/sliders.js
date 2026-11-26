@@ -28,10 +28,13 @@ window.HeadSliders = (function () {
     { key: "nose", title: "Nose", sliders: "nose/sliders_mhlocal.json", page: "nose/page_mhlocal.json", values: "nose/values_mhlocal.json" },
     { key: "jaw", title: "Jaw and chin", sliders: "jaw/sliders.json", page: "jaw/page_throat.json" },
     { key: "brow", title: "Brow and forehead", sliders: "brow/sliders.json", page: "brow/page_nbf.json" },
-    { key: "cheeks", title: "Cheekbones and cheeks", sliders: "cheeks/sliders.json", page: "cheeks/page_curve.json" },
     { key: "eyes", title: "Eyes", sliders: "eyes/sliders_curve.json", page: "eyes/page_curve.json" },
     { key: "lips", title: "Lip shape", sliders: "lips/sliders_r2.json", page: "lips/page_r2.json" },
-    { key: "skull", title: "Throat and skull", sliders: "skull/sliders.json", page: "skull/page.json" },
+    // Since 2026-11-26 the skull and the cheeks are sk15, on the shared base (head-notes/kjk-makehuman-slider-test-2026-11-25.md, "The
+    // skull, the cheeks and the back of the head"): a fixed base and four local sliders (skull/<kind>_sk15.json), with MakeHuman's head shape
+    // and cheek sliders (mh/) inside the same tab, and each head's preset values of all of them from skull/values_sk15.json. They replace the
+    // tabs "Cheekbones and cheeks" and "Throat and skull".
+    { key: "skull", title: "Skull and cheeks", sliders: "skull/sliders_sk15.json", page: "skull/page_sk15.json", values: "skull/values_sk15.json" },
   ];
   // Since 2026-11-26 the jaw is jc9, the jaw on the shared base (head-notes/kjk-makehuman-slider-test-2026-11-25.md, "The jaw, second
   // session"): version 4's sliders, local sliders and fixed bases, its finer triangles under the chin (split) and the steps after the build
@@ -58,6 +61,8 @@ window.HeadSliders = (function () {
   const MH_EYES_UNUSED = ["Corner1 (down / up)", "Corner2 (down / up)", "Height1", "Height2", "Height3", "Size", "Push1 (in / out)", "Push2 (in / out)", "Position (down / up)", "Position (in / out)"];
   FEATURES.push({ key: "mh_brow", title: "MakeHuman forehead and brows", sliders: "mh/sliders_mh_brow.json", page: "mh/page_mh_brow.json", tab: "brow" });
   FEATURES.push({ key: "mh_eyes", title: "MakeHuman eyes", sliders: "mh/sliders_mh_eyes.json", page: "mh/page_mh_eyes.json", tab: "eyes", hide: MH_EYES_UNUSED.flatMap((n) => [`${n} (left)`, `${n} (right)`]) });
+  FEATURES.push({ key: "mh_head", title: "MakeHuman head shape", sliders: "mh/sliders_mh_head.json", page: "mh/page_mh_head.json", tab: "skull" });
+  FEATURES.push({ key: "mh_cheeks", title: "MakeHuman cheeks", sliders: "mh/sliders_mh_cheeks.json", page: "mh/page_mh_cheeks.json", tab: "skull" });
   const SPLITS = [["jaw", JAW_SET], ["brow", BROW_SET]];
   // ?ears=<name>, temporary until David judges it: a step after the build replaces the crumpled ears with a simple ear, an oval plate
   // attached at its front edge with a rim, a bowl and a lobe, raised from the skull under the old ear (ears/ears_<name>.json, written
@@ -280,8 +285,6 @@ window.HeadSliders = (function () {
         for (let i = 0; i < starts.length / base.length; i++) starts.set(base, i * base.length);
         for (let i = 0; i < eyeStarts.length / base.length; i++) eyeStarts.set(base, i * base.length);
       }
-      // the rebuilt jaw carries the throat itself, so the throat construction is left out with it: its sliders leave the skull's set
-      for (const p of parts) if (p.key === "skull") { const s = JSON.parse(p.text); s.sliders = s.sliders.filter((x) => x.kind !== "throat"); p.text = JSON.stringify(s); }
       const VC = base.length / 3;
       const merged = wasm.merge_sets(JSON.stringify(parts.map((p) => JSON.parse(p.text))));
       const builder = new wasm.Builder(base, tris, keep, merged);

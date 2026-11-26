@@ -1,0 +1,515 @@
+{
+"comm_a_f": {
+"tip": -43.5,
+"subnasale": -56.5,
+"mouth": -72.0,
+"pogonion": -98.5,
+"menton": -117.0,
+"tip_z": 53.277711118137965,
+"pogonion_z": 35.273287524608456
+},
+"comm_a_f2": {
+"tip": -44.5,
+"subnasale": -57.5,
+"mouth": -72.5,
+"pogonion": -98.5,
+"menton": -117.0,
+"tip_z": 52.394452459030546,
+"pogonion_z": 34.336579970524326
+},
+"comm_a_m": {
+"tip": -41.0,
+"subnasale": -57.0,
+"mouth": -74.5,
+"pogonion": -100.5,
+"menton": -117.5,
+"tip_z": 46.052059308052165,
+"pogonion_z": 25.98448706936198
+},
+"comm_b_f": {
+"tip": -41.5,
+"subnasale": -56.5,
+"mouth": -76.5,
+"pogonion": -109.5,
+"menton": -120.0,
+"tip_z": 49.67423055992859,
+"pogonion_z": 27.516785056044064
+},
+"comm_b_m": {
+"tip": -40.0,
+"subnasale": -52.5,
+"mouth": -73.0,
+"pogonion": -104.0,
+"menton": -116.5,
+"tip_z": 50.44998150216157,
+"pogonion_z": 27.004476740683025
+},
+"comm_w_f": {
+"tip": -42.5,
+"subnasale": -56.5,
+"mouth": -74.0,
+"pogonion": -106.5,
+"menton": -119.5,
+"tip_z": 54.67146135649462,
+"pogonion_z": 24.75752023008935
+},
+"comm_w_m": {
+"tip": -37.5,
+"subnasale": -52.0,
+"mouth": -70.0,
+"pogonion": -99.5,
+"menton": -115.5,
+"tip_z": 48.82024040997063,
+"pogonion_z": 24.51383439295747
+},
+"mod_exile_canon": {
+"tip": -39.0,
+"subnasale": -58.5,
+"mouth": -75.0,
+"pogonion": -101.5,
+"menton": -118.0,
+"tip_z": 49.88309343945432,
+"pogonion_z": 28.735507166376735
+},
+"mod_hp_pfha01": {
+"tip": -45.0,
+"subnasale": -58.0,
+"mouth": -75.0,
+"pogonion": -103.0,
+"menton": -119.0,
+"tip_z": 46.45844556710402,
+"pogonion_z": 27.39074335831506
+},
+"mod_hp_pfhb02": {
+"tip": -37.5,
+"subnasale": -52.5,
+"mouth": -75.5,
+"pogonion": -104.5,
+"menton": -121.0,
+"tip_z": 52.97495010081443,
+"pogonion_z": 27.744140964313054
+},
+"mod_improved_bastila": {
+"tip": -37.0,
+"subnasale": -60.0,
+"mouth": -71.0,
+"pogonion": -96.5,
+"menton": -113.0,
+"tip_z": 51.913592375746276,
+"pogonion_z": 29.611249834975162
+},
+"mod_jaesa": {
+"tip": -41.0,
+"subnasale": -56.0,
+"mouth": -73.5,
+"pogonion": -102.0,
+"menton": -113.0,
+"tip_z": 45.868476687454454,
+"pogonion_z": 23.25732590113276
+},
+"mod_keanu": {
+"tip": -40.0,
+"subnasale": -57.5,
+"mouth": -71.0,
+"pogonion": -109.0,
+"menton": -123.0,
+"tip_z": 46.52373519531167,
+"pogonion_z": 25.1775480335616
+},
+"mod_kenobi": {
+"tip": -34.0,
+"subnasale": -47.5,
+"mouth": -79.0,
+"pogonion": -115.0,
+"menton": -120.0,
+"tip_z": 49.10416367978387,
+"pogonion_z": 29.840552137865057
+},
+"mod_kyle_katarn": {
+"tip": -33.0,
+"subnasale": -44.0,
+"mouth": -67.5,
+"pogonion": -87.5,
+"menton": -116.0,
+"tip_z": 45.83368013354895,
+"pogonion_z": 26.10157636432091
+},
+"mod_layne": {
+"tip": -38.0,
+"subnasale": -50.5,
+"mouth": -65.0,
+"pogonion": -106.5,
+"menton": -110.5,
+"tip_z": 49.15332216611494,
+"pogonion_z": 35.24684848969223
+},
+"mod_meetra": {
+"tip": -41.5,
+"subnasale": -56.0,
+"mouth": -73.0,
+"pogonion": -100.0,
+"menton": -114.0,
+"tip_z": 46.18908191002141,
+"pogonion_z": 24.278938202646113
+},
+"mod_narve_canderous": {
+"tip": -38.0,
+"subnasale": -50.5,
+"mouth": -66.0,
+"pogonion": -95.5,
+"menton": -112.5,
+"tip_z": 46.97558635529983,
+"pogonion_z": 25.36440713320602
+},
+"mod_tcs_bastila": {
+"tip": -35.0,
+"subnasale": -53.5,
+"mouth": -72.5,
+"pogonion": -101.5,
+"menton": -116.0,
+"tip_z": 47.626070504794775,
+"pogonion_z": 27.523489256866032
+},
+"n_admoffh": {
+"tip": -40.0,
+"subnasale": -53.5,
+"mouth": -76.5,
+"pogonion": -104.0,
+"menton": -121.0,
+"tip_z": 49.02889132740351,
+"pogonion_z": 29.536947463893153
+},
+"n_daraalah": {
+"tip": -30.5,
+"subnasale": -46.5,
+"mouth": -65.0,
+"pogonion": -94.0,
+"menton": -107.5,
+"tip_z": 52.800948505216304,
+"pogonion_z": 26.679575607314565
+},
+"n_dodonnah": {
+"tip": -33.5,
+"subnasale": -51.5,
+"mouth": -70.5,
+"pogonion": -99.0,
+"menton": -117.5,
+"tip_z": 55.30505469530957,
+"pogonion_z": 29.87387429654699
+},
+"n_dorakh": {
+"tip": -37.0,
+"subnasale": -57.5,
+"mouth": -73.0,
+"pogonion": -97.5,
+"menton": -118.0,
+"tip_z": 54.140357208815544,
+"pogonion_z": 24.986013903543558
+},
+"n_hussef": {
+"tip": -34.5,
+"subnasale": -56.0,
+"mouth": -71.0,
+"pogonion": -95.0,
+"menton": -115.5,
+"tip_z": 49.37444229151114,
+"pogonion_z": 26.61866651283319
+},
+"n_jedimalek": {
+"tip": -34.0,
+"subnasale": -55.0,
+"mouth": -65.5,
+"pogonion": -95.5,
+"menton": -108.5,
+"tip_z": 52.1785061142184,
+"pogonion_z": 30.27752472310961
+},
+"n_mastkavarh": {
+"tip": -36.5,
+"subnasale": -54.0,
+"mouth": -66.5,
+"pogonion": -100.0,
+"menton": -114.5,
+"tip_z": 44.922417055204,
+"pogonion_z": 26.725059989806336
+},
+"n_terenaadareh": {
+"tip": -40.5,
+"subnasale": -49.0,
+"mouth": -66.5,
+"pogonion": -90.5,
+"menton": -110.0,
+"tip_z": 38.38853306028017,
+"pogonion_z": 27.515021884885805
+},
+"n_traskh": {
+"tip": -32.0,
+"subnasale": -55.5,
+"mouth": -73.0,
+"pogonion": -101.5,
+"menton": -118.5,
+"tip_z": 50.88554829976824,
+"pogonion_z": 28.456107193797788
+},
+"n_zezkaiellh": {
+"tip": -37.5,
+"subnasale": -46.5,
+"mouth": -74.5,
+"pogonion": -104.0,
+"menton": -114.5,
+"tip_z": 43.4559535922928,
+"pogonion_z": 26.804347807879132
+},
+"n_zherronh": {
+"tip": -37.0,
+"subnasale": -56.0,
+"mouth": -68.5,
+"pogonion": -95.0,
+"menton": -113.5,
+"tip_z": 50.88156605774291,
+"pogonion_z": 30.226201098811703
+},
+"old_a_f": {
+"tip": -42.5,
+"subnasale": -57.0,
+"mouth": -74.0,
+"pogonion": -102.5,
+"menton": -119.5,
+"tip_z": 52.982168113024265,
+"pogonion_z": 35.847862785238355
+},
+"old_a_m": {
+"tip": -40.5,
+"subnasale": -52.5,
+"mouth": -74.0,
+"pogonion": -100.5,
+"menton": -113.5,
+"tip_z": 43.20551196173312,
+"pogonion_z": 23.26319695288882
+},
+"old_b_f": {
+"tip": -43.0,
+"subnasale": -56.5,
+"mouth": -76.5,
+"pogonion": -104.5,
+"menton": -123.0,
+"tip_z": 51.58795178930142,
+"pogonion_z": 29.79166811491835
+},
+"old_b_m": {
+"tip": -38.0,
+"subnasale": -50.5,
+"mouth": -72.0,
+"pogonion": -98.5,
+"menton": -116.0,
+"tip_z": 53.13400552536313,
+"pogonion_z": 24.497619693134006
+},
+"old_w_f": {
+"tip": -40.5,
+"subnasale": -55.5,
+"mouth": -74.0,
+"pogonion": -107.5,
+"menton": -123.5,
+"tip_z": 55.10742669477295,
+"pogonion_z": 30.710864605572073
+},
+"old_w_m": {
+"tip": -40.0,
+"subnasale": -61.0,
+"mouth": -72.5,
+"pogonion": -97.5,
+"menton": -111.5,
+"tip_z": 52.64923844383487,
+"pogonion_z": 31.49721612493694
+},
+"p_baodurh": {
+"tip": -40.5,
+"subnasale": -48.0,
+"mouth": -70.0,
+"pogonion": -103.5,
+"menton": -122.0,
+"tip_z": 45.48075955381702,
+"pogonion_z": 33.1485244069166
+},
+"p_bastilah": {
+"tip": -35.0,
+"subnasale": -55.5,
+"mouth": -73.0,
+"pogonion": -100.5,
+"menton": -118.0,
+"tip_z": 48.507279227785574,
+"pogonion_z": 29.44018380086692
+},
+"p_carthh": {
+"tip": -37.5,
+"subnasale": -54.5,
+"mouth": -66.0,
+"pogonion": -94.0,
+"menton": -108.5,
+"tip_z": 46.69967276454891,
+"pogonion_z": 25.851452028181914
+},
+"p_handmaidenbb": {
+"tip": -36.5,
+"subnasale": -51.0,
+"mouth": -70.0,
+"pogonion": -97.5,
+"menton": -114.5,
+"tip_z": 52.637777475604935,
+"pogonion_z": 28.7820196683278
+},
+"p_joleeh": {
+"tip": -38.0,
+"subnasale": -51.5,
+"mouth": -70.0,
+"pogonion": -103.0,
+"menton": -118.5,
+"tip_z": 50.707529543212864,
+"pogonion_z": 31.39092293483994
+},
+"p_kreiah": {
+"tip": -40.5,
+"subnasale": -54.5,
+"mouth": -82.0,
+"pogonion": -100.5,
+"menton": -120.5,
+"tip_z": 50.69419978599077,
+"pogonion_z": 35.58876921467349
+},
+"pfha02": {
+"tip": -44.5,
+"subnasale": -57.0,
+"mouth": -74.5,
+"pogonion": -100.5,
+"menton": -119.5,
+"tip_z": 46.764337319483886,
+"pogonion_z": 30.96688719227842
+},
+"pfha05": {
+"tip": -39.0,
+"subnasale": -55.0,
+"mouth": -74.5,
+"pogonion": -103.5,
+"menton": -118.5,
+"tip_z": 50.04154536273795,
+"pogonion_z": 35.62691595037768
+},
+"pfha06": {
+"tip": -40.5,
+"subnasale": -60.0,
+"mouth": -72.5,
+"pogonion": -103.0,
+"menton": -115.5,
+"tip_z": 44.89216518157158,
+"pogonion_z": 22.71397857274559
+},
+"pfhb04": {
+"tip": -42.0,
+"subnasale": -55.5,
+"mouth": -77.0,
+"pogonion": -103.0,
+"menton": -119.5,
+"tip_z": 49.83157986154356,
+"pogonion_z": 27.63990050656883
+},
+"pfhc02": {
+"tip": -40.0,
+"subnasale": -57.5,
+"mouth": -78.0,
+"pogonion": -104.0,
+"menton": -121.5,
+"tip_z": 55.90735413211122,
+"pogonion_z": 34.16964111069435
+},
+"pmba01": {
+"tip": -32.0,
+"subnasale": -45.5,
+"mouth": -65.5,
+"pogonion": -95.5,
+"menton": -108.5,
+"tip_z": 48.77531017946219,
+"pogonion_z": 28.954463259505292
+},
+"pmha01": {
+"tip": -39.5,
+"subnasale": -51.5,
+"mouth": -75.5,
+"pogonion": -101.0,
+"menton": -117.0,
+"tip_z": 45.344308849902106,
+"pogonion_z": 24.777235700337332
+},
+"pmha02": {
+"tip": -37.5,
+"subnasale": -48.5,
+"mouth": -69.5,
+"pogonion": -89.0,
+"menton": -108.5,
+"tip_z": 49.12085641708228,
+"pogonion_z": 29.50280118196679
+},
+"pmha04": {
+"tip": -35.0,
+"subnasale": -45.5,
+"mouth": -65.5,
+"pogonion": -89.0,
+"menton": -107.0,
+"tip_z": 43.72664254900284,
+"pogonion_z": 28.4103559206037
+},
+"pmha05": {
+"tip": -36.0,
+"subnasale": -50.5,
+"mouth": -67.5,
+"pogonion": -88.5,
+"menton": -110.0,
+"tip_z": 42.09724415915016,
+"pogonion_z": 29.682915268795877
+},
+"pmha06": {
+"tip": -32.5,
+"subnasale": -46.5,
+"mouth": -66.5,
+"pogonion": -92.0,
+"menton": -110.0,
+"tip_z": 38.13493295063329,
+"pogonion_z": 23.506981672061357
+},
+"pmhc01": {
+"tip": -35.5,
+"subnasale": -50.5,
+"mouth": -69.5,
+"pogonion": -98.5,
+"menton": -115.5,
+"tip_z": 54.46207307090589,
+"pogonion_z": 30.70811036843486
+},
+"pmhc03": {
+"tip": -37.5,
+"subnasale": -49.5,
+"mouth": -70.0,
+"pogonion": -94.0,
+"menton": -118.5,
+"tip_z": 50.09420478871426,
+"pogonion_z": 31.738019894008026
+},
+"pmhc04": {
+"tip": -35.5,
+"subnasale": -55.0,
+"mouth": -67.0,
+"pogonion": -102.5,
+"menton": -116.0,
+"tip_z": 48.58701503954487,
+"pogonion_z": 33.19982913407623
+},
+"sith_app": {
+"tip": -32.5,
+"subnasale": -53.0,
+"mouth": -69.5,
+"pogonion": -98.5,
+"menton": -116.0,
+"tip_z": 51.93841007879874,
+"pogonion_z": 29.60535195558984
+}
+}
