@@ -3,7 +3,7 @@ skin stands outside KOTOR's (red) or inside it (blue), from 0 to 8 mm. On haired
 filled skull is hatched in the outline panel (grey).
 
 Usage: python -I skull_pics.py <out.png> <head,head,...> name=<build dir> [name=<build dir> ...]
-env VIEWS=front,threequarter,profile,back,top (default), SIZE=260"""
+env VIEWS=front,threequarter,profile,back,top (default), SIZE=260, CLAY=1 draws our builds in plain clay"""
 import os, sys
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -17,6 +17,7 @@ srcs = [a.split("=", 1) for a in sys.argv[3:]]
 VIEWS = {"front": (0, 0), "threequarter": (35, 0), "profile": (90, 0), "back": (180, 0), "top": (0, 89), "backthree": (145, 0)}
 views = os.environ.get("VIEWS", "front,threequarter,profile,back,top").split(",")
 SIZE = int(os.environ.get("SIZE", "260"))
+CLAY = os.environ.get("CLAY") == "1"
 T = merged_tris()
 hid = u8("hidden").astype(bool)
 Tv = T[~hid[T].any(1)]
@@ -59,12 +60,17 @@ for h in hs:
     ktiles = [render(kv, kt, rot(*VIEWS[v]), c, size=SIZE, scale=1.1, two_sided=fl is None) for v in views]
     tiles_rows.append(label(np.concatenate(ktiles, 1), f"{h} KOTOR" + (" (bald reference)" if fl is not None else "")))
     for nm, B in builds:
+        if CLAY:
+            tiles = [render(B, Tv, rot(*VIEWS[v]), c, size=SIZE, scale=1.1) for v in views]
+            tiles_rows.append(label(np.concatenate(tiles, 1), f"{h} {nm}"))
+            continue
         so, kf = standoff(B, h)
         col = signed_heat(np.where(kf, so * 0.5, so))
         tiles = [render(B, Tv, rot(*VIEWS[v]), c, size=SIZE, scale=1.1, colour=col) for v in views]
         tiles_rows.append(label(np.concatenate(tiles, 1), f"{h} {nm}: red stands outside KOTOR, blue inside, 0 to 8 mm (half strength over filled skull)"))
     block = np.concatenate(tiles_rows, 0)
-    op = outline_panel(h, builds, int(block.shape[0] / 1.3))
+    # the outlines of more than two builds crowd the panel: it shows the first and the last
+    op = outline_panel(h, builds if len(builds) <= 2 else [builds[0], builds[-1]], int(block.shape[0] / 1.3))
     if op.shape[0] < block.shape[0]:
         op = np.concatenate([op, np.full((block.shape[0] - op.shape[0], op.shape[1], 3), 255, np.uint8)], 0)
     else:

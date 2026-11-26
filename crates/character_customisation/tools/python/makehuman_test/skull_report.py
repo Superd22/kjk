@@ -133,22 +133,26 @@ def report(name, B):
         gs = gaps(B[h]["outline"], h, signed=True)
         ng = NEAREST[h][1]
         fails = [pl for pl in PLANES if plane_gap(g[pl]) > max(1.0, plane_gap(ng[pl]))]
+        cs = lambda gp: {k: gp[k] for k in ("corner", "side")}
+        fails_cs = [pl for pl in PLANES if plane_gap(cs(g[pl])) > max(1.0, plane_gap(cs(ng[pl])))]
         d_own = whole(g)
         nearer = sum(whole(gaps(B[h]["outline"], o)) < d_own for o in names if o != h)
         bf = bulge_fail(B[h]["bulge"])
         bfails = [g_ for g_, x in bf.items() if x and x["fail"]]
         rough = {k: B[h]["rough"][k] - K[h]["rough"][k] for k in ROUGH}
-        per[h] = {"gap": g, "signed": gs, "whole": d_own, "fails": fails, "nearest": nearer == 0, "bulge": bf, "bulge_fails": bfails,
+        per[h] = {"gap": g, "signed": gs, "whole": d_own, "fails": fails, "fails_cs": fails_cs,
+                  "cs": float(np.nanmean([g[pl][k] for pl in PLANES for k in ("corner", "side")])), "nearest": nearer == 0, "bulge": bf, "bulge_fails": bfails,
                   "rough": rough, "props": B[h]["props"]}
     print(f"\n## {name}")
-    print("| Plane | Front | Corner | Side | Front, signed | Corner, signed | Side, signed | Heads failing |")
-    print("|---|---|---|---|---|---|---|---|")
+    print("| Plane | Front | Corner | Side | Front, signed | Corner, signed | Side, signed | Heads failing | Heads failing on the corner and side |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for pl in PLANES:
         row = [np.nanmedian([per[h]["gap"][pl][p] for h in names]) for p in PARTS]
         srow = [np.nanmedian([per[h]["signed"][pl][p] for h in names]) for p in PARTS]
         nf = sum(pl in per[h]["fails"] for h in names)
-        print(f"| {pl} | " + " | ".join(f"{x:.2f}" for x in row) + " | " + " | ".join(f"{x:+.2f}" for x in srow) + f" | {nf} |")
-    print(f"whole outline {np.median([per[h]['whole'] for h in names]):.2f} mm; own KOTOR outline nearest on {sum(per[h]['nearest'] for h in names)} of 57; "
+        nfc = sum(pl in per[h]["fails_cs"] for h in names)
+        print(f"| {pl} | " + " | ".join(f"{x:.2f}" for x in row) + " | " + " | ".join(f"{x:+.2f}" for x in srow) + f" | {nf} | {nfc} |")
+    print(f"corner and side {np.median([per[h]['cs'] for h in names]):.2f} mm; whole outline {np.median([per[h]['whole'] for h in names]):.2f} mm; own KOTOR outline nearest on {sum(per[h]['nearest'] for h in names)} of 57; "
           f"heads with any failing part {sum(bool(per[h]['fails']) for h in names)}")
     print("bulges, heads failing per region: " + ", ".join(f"{g} {sum(g in per[h]['bulge_fails'] for h in names)}" for g in REGIONS)
           + f"; any region {sum(bool(per[h]['bulge_fails']) for h in names)}")

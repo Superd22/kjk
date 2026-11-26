@@ -16,7 +16,8 @@ is marked. A build is lined up on nothing: it shares KOTOR's frame, as the top o
 2. Bulges. At points every 3 mm over the skin of five regions (the temples, the side over the ear, the top, the back, and the skin below
    the ear behind the jaw), the stand-off: how far the skin stands outside KOTOR's surface along KOTOR's normal (negative inside). A
    build's stand-off minus its own mean within 40 mm is its local bulge, which leaves out a skull that is only too large or too small.
-   The height over the mean of the skin within 25 mm is also kept, as a reading of the skin's own bending.
+   The height over the mean of the skin within 25 mm is also kept, as a reading of the skin's own bending. On builds, the ears' flaps
+   (ears/ears_v4.json) are not read: the ear's own shape is its own construction.
 3. The rough skull: the width (twice the largest |x| from 45 to 90 mm over the eyes), the length (from the forehead's front at 40 mm over
    the eyes to the back's furthest point), the height (the top over the eyes' line) and the back's slope (the angle of the middle profile
    at the back of the head between 0 and 60 mm over the eyes).
@@ -145,7 +146,7 @@ def local(q, s, r=40.0):
     return s - np.array([s[i].mean() for i in tree.query_ball_point(q, r)])
 
 
-def read(v, t, h, filled=None, against=False):
+def read(v, t, h, filled=None, against=False, skip=None):
     """Every reading of one head. filled marks v's vertices that a bald reference filled (their rays are not read)."""
     out = {"outline": {}, "props": {}}
     for nm, y in heights(h).items():
@@ -164,6 +165,9 @@ def read(v, t, h, filled=None, against=False):
             out.setdefault("filled", {})[nm] = fl.tolist()
         out.setdefault("z", {})[nm] = ray_points(r)[:, 1].tolist()
     q, hb, reg = bulge(v, t)
+    if skip is not None:
+        keep = ~skip[cKDTree(v).query(q)[1]]
+        q, hb, reg = q[keep], hb[keep], reg[keep]
     if filled is not None:
         fq = filled[cKDTree(v).query(q)[1]]
     else:
@@ -195,7 +199,11 @@ def _kotor_one(h):
 
 
 def _build_one(src, h, T):
-    return read(build(src, h), T, h, against=True)
+    from skull_solve_masks import FLAPS
+    skip = np.zeros(N0, bool)
+    for ring, inner in FLAPS:
+        skip[inner] = True
+    return read(build(src, h), T, h, against=True, skip=skip)
 
 
 def _pair_one(h, o):
