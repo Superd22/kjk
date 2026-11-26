@@ -1276,7 +1276,7 @@
     const paintNote = v && pv && pv.layers ? " Our paint's shading and sheen were computed on the default smoothed head, not on this shape." : "";
     if (shape === "sliders") {
       const made = ours && ours.slider;
-      setHint("shape-note", made ? "Our head built live from a start shape and the values of the sliders in the tabs Nose, Jaw and chin, Brow and forehead, Cheekbones and cheeks, Eyes, and Throat and skull. The start shape is this head's earlier fit with the first five features taken out. Choosing a head loads its preset, the slider values solved for it. The paint was baked for the smoothed head, and it follows this shape through the same texture coordinates."
+      setHint("shape-note", made ? "Our head built live from a start shape and the values of the sliders in the tabs Nose, Jaw and chin, Brow and forehead, Eyes, Lip shape, and Skull and cheeks. The start shape is this head's earlier fit with the first five features taken out. Choosing a head loads its preset, the slider values solved for it. The paint was baked for the smoothed head, and it follows this shape through the same texture coordinates."
         : "The sliders are not loaded, so the smoothed head is shown.", !made);
       return;
     }
