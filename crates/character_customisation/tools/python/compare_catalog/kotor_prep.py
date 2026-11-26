@@ -30,14 +30,25 @@ def bald_ref(h):
     return None, None, None
 
 
-def brow(v, f, ey):
-    """The brow on the middle profile: its front-most point between 5 and 35 mm over the eyes."""
-    ys, z = profile(v, f, top=80)
-    m = (ys > ey + 5) & (ys < ey + 35) & ~np.isnan(z)
-    if not m.any():
+def brow(v, f, ey, ex=31.0):
+    """The brow: the crest over each eye, the front-most point of the profile through the eye's column (ex mm out from the middle) between
+    the eye's height and 30 mm over it, averaged over both sides. The middle profile cannot be used, since the nose's bridge rises into it.
+    A side whose crest lands on either end of the window is not read."""
+    pts = []
+    for s in (1, -1):
+        ys, z = profile(v - np.array([s * ex, 0, 0]), f, top=80)
+        m = (ys > ey) & (ys < ey + 30) & ~np.isnan(z)
+        if m.sum() < 3:
+            continue
+        k = np.argmax(z[m])
+        if k in (0, m.sum() - 1):
+            continue
+        i = np.nonzero(m)[0][k]
+        pts.append([float(ys[i]), float(z[i])])
+    if not pts:
         return None
-    i = np.nonzero(m)[0][np.argmax(z[m])]
-    return [0.0, float(ys[i]), float(z[i])]
+    y, z = np.mean(pts, 0)
+    return [0.0, float(y), float(z)]
 
 
 def merged_tris():
@@ -70,7 +81,9 @@ def main():
                "balls_world": WORLD(balls).tolist(), "bald": None}
         if ref is not None:
             res["bald"] = {"source": src, "pos": np.round(WORLD(ref), 6).ravel().tolist(), "real": real.astype(int).tolist()}
-        json.dump(res, open(os.path.join(out, "_kotor", f"{h}.json"), "w"))
+        f = os.path.join(out, "_kotor", f"{h}.json")
+        json.dump(res, open(f + ".tmp", "w"))
+        os.replace(f + ".tmp", f)
         print(h, "bald from " + src if src else "own skull", " ".join(f"{n} {p[1]:.1f}" for n, p in L.items() if p is not None and n in ("eyes", "nose tip", "lip line", "chin bottom", "skull top")))
 
 
