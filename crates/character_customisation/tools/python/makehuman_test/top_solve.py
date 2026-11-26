@@ -91,6 +91,14 @@ LOCAL_SL = {f"brow:{s['name']}" for s in top_sliders if s.get("group") == "local
 OPENING = re.compile(r"^(Size|Height[123]|Corner[12] |Push[12] |Position )" if os.environ.get("MH_OPENING") != "1" else r"^$^")
 # GUARD="key=low:high,...": a solve guard (version 4, section 11.2), the values a head may take, inside the slider's own range
 GUARD = {k: tuple(float(x) for x in v.split(":")) for k, v in (x.split("=") for x in os.environ.get("GUARD", "").split(",") if x)}
+# PIN="key=<json {head: value}>[:a:b],...": each head's value of that slider stays between a and b times its own value in the file (1 and
+# 1 by default, a fixed value). Round 4 pins the brow bar to the bar measured on each head's KOTOR skin: solved freely, the heads asked
+# for 4.5 times the measured bar, because the bar was the one narrow shape that could chase the brow's other leftovers.
+PIN = {}
+for x in (x for x in os.environ.get("PIN", "").split(",") if x):
+    k, v = x.split("=")
+    p = v.split(":")
+    PIN[k] = (json.load(open(need(p[0]))), float(p[1]) if len(p) > 1 else 1.0, float(p[2]) if len(p) > 2 else 1.0)
 
 jobs = json.load(open(need(os.path.join(resp_dir, "..", "jobs_resp.json"))))
 meta = {f"{m['feature']}:{m['name']}": m for m in json.load(open(need(os.path.join(resp_dir, "meta.json"))))["meta"]}
@@ -177,6 +185,11 @@ for h in names:
     fixed = np.zeros(len(cols), bool)
     for _ in range(10):
         l2, h2 = lo.copy(), hi.copy(); l2[fixed] = 0; h2[fixed] = 1e-12
+        for i, c in enumerate(cols):
+            if c[0] in PIN:
+                pv, a, bb = PIN[c[0]]
+                q = sorted((a * pv.get(h, 0.0), bb * pv.get(h, 0.0)))
+                l2[i], h2[i] = q[0] - 1e-9, q[1] + 1e-9
         x = lsq_linear(Am, bm, bounds=(l2, h2)).x
         clash = False
         for key in keys:

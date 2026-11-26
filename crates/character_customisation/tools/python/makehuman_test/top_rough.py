@@ -24,7 +24,8 @@ brow: 13 to 55 mm from the middle, from 11 to 28 mm over the eyes' line;
 glabella: within 13 mm of the middle, from 4 to 30 mm over the eyes' line;
 forehead: within 55 mm of the middle, from 28 mm over the eyes' line up to the hairline.
 
-Usage: python -I top_rough.py <out.json> <label=full build dir[:brow set:brow dir]> ...   (made with FULL=1; KOTOR is added as "kotor")
+Usage: python -I top_rough.py <out.json> <label=full build dir> ...   (made with FULL=1; KOTOR is added as "kotor"), or
+       python -I top_rough.py --table <out.json> [ref label] [labels...] to print the tables again from a saved reading.
 Prints, per zone, the median over the heads of each build's roughness, and how many heads read rougher than KOTOR by RATIO (1.5) times
 and rougher than the first build given."""
 import json, os, sys
@@ -140,7 +141,40 @@ def opening(bdir, h, T, skin):
     return P[near]
 
 
-if __name__ == "__main__":
+def tables(rows, labs, ref):
+    """The medians, and per zone the heads rougher than KOTOR, than ref, and than both, by RATIO times. Since round 4 a head fails on
+    roughness only where it is rougher than both KOTOR and viewer 2 (ref): KOTOR's own brow has a real bar, so a bar can read rough
+    against viewer 2 and still be right."""
+    print(f"\nShading roughness (degrees, within {R} mm), median over the heads")
+    print("| Zone | " + " | ".join(labs) + " |")
+    print("|---" * (len(labs) + 1) + "|")
+    for k, zn in enumerate(ZONES):
+        cells = []
+        for lab in labs:
+            v = np.array([rows[h][lab][k] for h in rows if rows[h][lab][k] is not None and rows[h]["kotor"][k] is not None])
+            cells.append(f"{np.median(v):.3f}")
+        print(f"| {zn} | " + " | ".join(cells) + " |")
+    print(f"\nHeads rougher than KOTOR by {RATIO} times / rougher than {ref} by {RATIO} times / rougher than both (the fail count)")
+    print("| Zone | " + " | ".join(l for l in labs[1:]) + " |")
+    print("|---" * len(labs) + "|")
+    for k, zn in enumerate(ZONES):
+        cells = []
+        for lab in labs[1:]:
+            hs = [h for h in rows if rows[h][lab][k] is not None and rows[h]["kotor"][k] is not None]
+            a = [rows[h][lab][k] > RATIO * rows[h]["kotor"][k] for h in hs]
+            b = [rows[h][lab][k] > RATIO * rows[h][ref][k] for h in hs]
+            cells.append(f"{sum(a)} / {sum(b)} / {sum(x and y for x, y in zip(a, b))}")
+        print(f"| {zn} | " + " | ".join(cells) + f" |   ({len(hs)} heads)")
+
+
+if __name__ == "__main__" and sys.argv[1] == "--table":
+    # --table <rough.json> [ref label] [labels...]: the tables again from a saved reading
+    d = json.load(open(sys.argv[2]))
+    rows = d["rows"]
+    ref = sys.argv[3] if len(sys.argv) > 3 else "viewer2"
+    labs = ["kotor"] + (sys.argv[4:] or [l for l in next(iter(rows.values())) if l != "kotor"])
+    tables(rows, labs, ref)
+elif __name__ == "__main__":
     out_f = sys.argv[1]
     srcs = [a.split("=", 1) for a in sys.argv[2:]]
     mesh = {}
@@ -190,24 +224,4 @@ if __name__ == "__main__":
         print(h, " ".join(f"{lab}:" + ",".join("-" if x is None else f"{x:.3f}" for x in v) for lab, v in rows[h].items()), flush=True)
     json.dump({"zones": ZONES, "R": R, "rows": rows}, open(out_f, "w"), indent=0)
     labs = ["kotor"] + [s[0] for s in srcs]
-    ref = srcs[0][0]
-    print(f"\nShading roughness (degrees, within {R} mm), median over the heads")
-    print("| Zone | " + " | ".join(labs) + " |")
-    print("|---" * (len(labs) + 1) + "|")
-    for k, zn in enumerate(ZONES):
-        cells = []
-        for lab in labs:
-            v = np.array([rows[h][lab][k] for h in rows if rows[h][lab][k] is not None and rows[h]["kotor"][k] is not None])
-            cells.append(f"{np.median(v):.3f}")
-        print(f"| {zn} | " + " | ".join(cells) + " |")
-    print(f"\nHeads rougher than KOTOR by {RATIO} times / rougher than {ref} by {RATIO} times")
-    print("| Zone | " + " | ".join(labs[1:]) + " |")
-    print("|---" * len(labs) + "|")
-    for k, zn in enumerate(ZONES):
-        cells = []
-        for lab in labs[1:]:
-            hs = [h for h in rows if rows[h][lab][k] is not None and rows[h]["kotor"][k] is not None]
-            a = sum(rows[h][lab][k] > RATIO * rows[h]["kotor"][k] for h in hs)
-            b = sum(rows[h][lab][k] > RATIO * rows[h][ref][k] for h in hs)
-            cells.append(f"{a} / {b}")
-        print(f"| {zn} | " + " | ".join(cells) + f" |   ({len(hs)} heads)")
+    tables(rows, labs, srcs[0][0])

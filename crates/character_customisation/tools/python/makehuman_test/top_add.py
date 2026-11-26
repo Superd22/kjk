@@ -171,7 +171,7 @@ if __name__ == "__main__":
         x = np.clip(x, 0, 1)
         return x * x * (3 - 2 * x)
 
-    def field(f_vid, sup, biggest=0.0, symmetric=True, smooth_all=0, lid_fade=None, bar=False):
+    def field(f_vid, sup, biggest=0.0, symmetric=True, smooth_all=0, lid_fade=None, bar=False, hold_fade=None):
         """A movement given on the feature's skin (times its support) to every vertex: filled smoothly onto the skin around,
         mirror-symmetric, smoothed, and faded off the still skin and the opening's edge. biggest is its largest movement on any head
         (mm), which sets how far it fades."""
@@ -202,7 +202,7 @@ if __name__ == "__main__":
         top = max(mag.max(), 1e-12)
         near_s = mag[(d_still < NEAR) & reach].max(initial=0) / top
         near_m = mag[(d_margin < NEAR) & reach].max(initial=0) / top
-        fade = max(HOLD_FADE, 2.5 * biggest * near_s)
+        fade = max(HOLD_FADE if hold_fade is None else hold_fade, 2.5 * biggest * near_s)
         lfade = max(LID_FADE if lid_fade is None else lid_fade, 2.5 * biggest * near_m)
         hold = smoothstep(d_still / fade) * smoothstep(d_margin / lfade)
         m = m * hold[:, None]
@@ -271,6 +271,21 @@ if __name__ == "__main__":
                 break
             avg = (AVG @ m)[ring]
             m = m.copy(); m[ring] = 0.5 * m[ring] + 0.5 * avg
+        # REPAIR_DAMP=1 (round 4): where the averaging stalls with triangles still turned at an end (it reaches a fixed point when a
+        # coarse triangle spans held and moving skin, as beside the nose at the inner corner), the movement on the turned triangles and
+        # two rings round them is softened by 10% a round until no triangle turns at either end. The range stays as it is.
+        if os.environ.get("REPAIR_DAMP") == "1":
+            for _ in range(60):
+                bad = set()
+                for v in (lo, hi):
+                    n = normals(ref + v * m)
+                    bad |= set(FT[((n * n_ref).sum(1) < 0) & big_t].ravel().tolist())
+                if not bad:
+                    break
+                ring = set(bad)
+                for _ in range(2):
+                    ring |= set(np.concatenate([nb[u] for u in ring]).tolist())
+                m = m.copy(); m[np.array(sorted(ring))] *= 0.9
         return m, before, [faults(m, v)[1:] for v in (lo, hi)]
 
     def world(m):
@@ -300,9 +315,15 @@ if __name__ == "__main__":
         sup = np.clip(1 - along(lab == k + 1) / PART_FADE, 0, 1)
         sup = sup * sup * (3 - 2 * sup)
         U, sv, Vt = np.linalg.svd((var * sup[vid][None, :, None]).reshape(len(L), -1), full_matrices=False)
+        # PART_LID_FADE="part=mm,...": that part's own fade from the opening's edge (round 4: the inner corner's slider turned triangles at
+        # the lower inner corner of the opening at its end, where its 8 mm fade met the held edge)
+        plf = {k: float(v) for k, v in (x.rsplit("=", 1) for x in os.environ.get("PART_LID_FADE", "").split(",") if x)}.get(part)
+        # PART_HOLD_FADE="part=mm,...": that part's own fade from the still skin. The inner corner's slider turned 3 triangles on the border
+        # with the held nose, at the inner corner of the head's right eye, where its 10 mm fade left 1 mm of movement next to a held vertex
+        phf = {k: float(v) for k, v in (x.rsplit("=", 1) for x in os.environ.get("PART_HOLD_FADE", "").split(",") if x)}.get(part)
         for q in range(NPER.get(part, 1)):
             nm = f"{part[0].upper()}{part[1:]}{'' if q == 0 else f', shape {q + 1}'}{TAG}"
-            m = field(Vt[q].reshape(-1, 3), sup, smooth_all=PART_SMOOTH)
+            m = field(Vt[q].reshape(-1, 3), sup, smooth_all=PART_SMOOTH, lid_fade=plf, hold_fade=phf)
             biggest = 0.0
             for _ in range(3):
                 m = m / np.linalg.norm(m, axis=1).max()
@@ -313,12 +334,20 @@ if __name__ == "__main__":
                 if np.abs(sc).max() <= biggest * 1.05:
                     break
                 biggest = float(np.abs(sc).max())
-                m = field(Vt[q].reshape(-1, 3), sup, biggest, smooth_all=PART_SMOOTH)
+                m = field(Vt[q].reshape(-1, 3), sup, biggest, smooth_all=PART_SMOOTH, lid_fade=plf, hold_fade=phf)
             m = m / np.linalg.norm(m, axis=1).max()
             lo, hi = float(sc.min()), float(sc.max())
             pad = (0.15 if RANGES else 0.25) * (hi - lo)
             lo, hi = lo - pad, hi + pad
             m, before, after = repair(m, lo, hi)
+            if os.environ.get("WHERE_FAULTS") == "1":
+                for v in (lo, hi):
+                    n = normals(ref + v * m)
+                    tt = np.nonzero(((n * n_ref).sum(1) < 0) & big_t)[0]
+                    if len(tt):
+                        vv = np.unique(FT[tt])
+                        print(f"  turned at {v:.1f}: {len(tt)} at {MEAN[vv].mean(0).round(1)}; from the still skin {d_still[vv].min():.1f} mm, "
+                              f"from the opening's edge {d_margin[vv].min():.1f} mm; movement there {np.linalg.norm(m[vv], axis=1).max() * abs(v):.2f} mm")
             # the repair averages the movement where the ends crease, which lowers its largest point: one unit moves it by 1 mm again,
             # and the range and the heads' values are scaled to match
             pk = float(np.linalg.norm(m, axis=1).max())
