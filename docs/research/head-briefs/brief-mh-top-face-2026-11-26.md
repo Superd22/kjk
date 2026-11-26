@@ -86,3 +86,23 @@ The work of round 2, in this order:
 6. **Pictures and judges.** The same sheets as round 1, side by side with round 1's set, plus the readings. Before writing the digest, show the sheets to two Fable judges with tiny context. Ask them to compare KOTOR with the new heads and to name the faults they see. Report what they said.
 
 Name the new set `tl2` (or `tl2a`, `tl2b` for steps). Update the digest in place: put round 2 first and keep round 1 under it. Report to the HQ when you finish, at a dead end, or past 600,000 tokens after writing a handoff.
+
+## Round 3, written by the HQ after round 2
+
+Round 2 (commit bdca5d2a) built the set `tl2`. Its section of the note, "Round 2 (2026-11-26)", and the digest are the state. The HQ looked at `r2/sheet_1.jpg`. The skin is now smooth, the bags are mostly gone, and the gap is 1.24 mm with 54 heads nearest. The heads now look softer and rounder than KOTOR's. KOTOR's top of the face is made of a few hard planes with a sharp bar along the brow. That character is what makes the likeness, and the 14 mm fairing took it away.
+
+The HQ's decisions:
+- The nose's top stays as it is. The 2.8 mm it would buy goes to David in the morning, not into the set.
+- The lid lift stays at 0 in the set unless step 3 below finds a lift that does not make a ridge.
+- The outer corner of the right eye stays parked, as the brief says. Write down which slider ends fold it.
+
+The work of round 3, in this order:
+1. **The hidden limit on the eye position sliders.** Find where the eye's build clamps the value to the slider's old key and fix it in the test stack, so that the widened ranges work. Then solve again and read the openings with link 8's reading. This is a bug, so find its cause. Do not work around it.
+2. **The brow bar.** Build a reading of the brow bar's sharpness before changing anything. For example, the bend of the skin across the brow, read along the same slices front to back as link 4 used, on KOTOR and on ours. Prove it on pmha01, pmha04, p_joleeh and pfhc02, where the judges saw the bar go soft. Then give the sharpness back where KOTOR has it, without letting the wrinkles return. Possible routes are a smaller fairing inside the brow ridge's part only, a fairing that spares the direction across the brow, or a local slider whose shape is the bar's own profile measured on KOTOR's heads. Both readings, the roughness reading and the new sharpness reading, must pass together on all 57 heads.
+3. **The pad under the lower lid** on pmha01, pmha02 and pmha06. Find its cause with a reading first. Try the lift again only if the cause is the lid.
+4. **pmha02's inverted V**, 4.5 mm against KOTOR's 1.8. Read it on the viewer's builds with `vfront.py`, on all heads. Say whether it is a slider's shape, the solve, or the nose's border.
+5. **Likeness.** Run a forced-choice likeness test with two Fable judges with tiny context: show a new head between two KOTOR heads (its own and the nearest other one), and ask which one it is. Do this on at least 16 heads, including the eight of the sheets. Report the hits, for round 2 and for round 3, and for today's viewer 2.
+6. **Names.** Give each local slider a plain name from what it moves, as a player would read it in the menu. For example "Brow ridge height" or "Lower lid fullness". No "pattern" names.
+7. **Pictures.** The same sheets with columns KOTOR, round 2 and round 3, plus a close-up sheet of the brow bar in profile and at three quarters.
+
+Name the set `tl3`. Update the digest in place with round 3 first. Report to the HQ when you finish, at a dead end, or past 600,000 tokens after writing a handoff.
