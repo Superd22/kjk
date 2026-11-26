@@ -1,0 +1,65 @@
+# Brief: the top of the face on the shared base, with MakeHuman's sliders and local sliders
+
+Written on 2026-11-26 at night by the HQ conversation, for conversations that run while David sleeps. David is away until the morning. Do not wait for him and do not ask him anything. Decide by the rules below and write each decision down in the note.
+
+## The goal
+
+Port the top of the face to the method that finished the nose and that the chin and jaw are going through now. The top of the face is the eyes (the opening and the skin round it), the brows, the glabella (the skin between the brows, down to where the nose begins) and the forehead up to each head's hairline.
+
+The method, which is roadmap decision 85:
+- Every one of the 57 KOTOR heads is built from the one shared base plus slider values. No head has its own start shape. A player who builds a head never gets a start shape, so a head must be reachable from sliders alone.
+- The feature's first sliders are MakeHuman's artist-made sliders for it: the tab "forehead and brows" (7 sliders) and the tab "eyes" (34 sliders), from `package_mh.py`.
+- Every head is solved from the shared base with these sliders. `triage.py` then says whether to widen a range, correct a slider's shape, or add a slider, and where.
+- What MakeHuman misses on KOTOR's heads becomes a fixed base movement plus local sliders, one per named part of the feature, cut to that part before it is fitted (`nose_add.py`'s parts mode, as the jaw's `jaw_add.py` did). The old top-of-face work found the same need: its sliders fitted over the whole mesh moved the whole top of the face, and David rejected them.
+- Then the ends are repaired and the ranges come from the heads: `fix_ends.py`, `ranges.sh`, `fix_ends.py` again, and the ends test (`ends.py`, `nadd_ends.sh`).
+
+The feature was never finished under the old plan (version 4's links). Use its measures, its targets and its lessons, not its sliders. Its 23 sliders (the set top23h) were solved on the old start shapes, and they are only a baseline to beat.
+
+## Read first
+
+1. `docs/research/head-notes/kjk-makehuman-slider-test-2026-11-25.md`, in the worktree `.claude/worktrees/mh-test`. Read "What we learned, and how confident we are", "The nose finished", "The jaw" and "Handoff". The working copy there has the jaw's uncommitted section; the committed copy does not.
+2. `docs/research/head-notes/kjk-top-face-v4-2026-11-24.md` on the branch `character-customisation` (worktree `.claude/worktrees/head-paint`). It is 2285 lines. Read "The goal", "Link 1" (the landmarks: the opening, the crease, the brow, the glabella and the temple), "Link 4" (the readings and the slices front to back), "Link 6" (the free fits and the fold), "Link 7" (the targets), "Link 8" (the eye curve and the ten opening handles), "Link 9, the forehead up to the hairline", "Link 9, the checks on top23h", and everything from "Item 6 parked" to the end. The last section, "The V, third round", shows that the inverted V over the top of the nose lived in the start shapes. That is exactly what the shared base takes away.
+3. `docs/research/2026-11-21-head-measures-and-sliders-guide.md` and the version 4 proposal `docs/research/2026-11-24-head-measure-system-proposal-v4.md` (sections on fades, holes, ranges and the solve guard, 11.2).
+4. Roadmap decisions 82 and 85 in the roadmap note the guide points to.
+
+## Where to work
+
+- Your worktree is `.claude/worktrees/mh-top`, on the branch `mh-top-face`, cut from `mh-slider-test`. Commit there as you go. Never push. Never merge. Commit messages are short noun phrases, as the project's CLAUDE.md says.
+- Another conversation is porting the chin and the jaw right now in `.claude/worktrees/mh-test`, with its test stack on port 8782. Do not edit anything in that worktree, do not touch port 8782, and do not touch its folders (`hq/parallel/jawtest`, `hq/jawtest-src`, its scratchpad). You may read its scripts (`jaw_lib.py`, `jaw_solve.py`, `jaw_add.py`, `jaw_faults.py`, `jaw_chain.sh`) and copy them into your worktree under new names (`top_*.py`).
+- David's viewer 2 on port 8765 must not change overnight. Build your own test stack, as the jaw did: copy today's viewer 2 page scripts to `~/.claude/tools/likeness-fit/hq/toptest-src/viewer2/`, serve from `~/.claude/tools/likeness-fit/hq/parallel/toptest/served` on port 8786 (`python3 -m http.server 8786 --bind 127.0.0.1 -d ...`), with your own data folder `hq/parallel/toptest/data/web/toptest/`. Give it options like the jaw's: `?mh=forehead,eyes`, `?topset=<name>`, `?values=<file>`, `?tab=<tab>`.
+- Python runs from `~/.claude/tools/likeness-fit/` with `.venv/bin/python -I`. Rust is for anything heavy to compute.
+- Lasting copies of pictures, readings and solved values go in `~/.claude/tools/likeness-fit-data/makehuman_test/top/`. Working files go in your own scratchpad.
+- The old top-of-face chain's inputs are in `~/.claude/tools/likeness-fit-data/top_face_v4_inputs/` (openings `link8/`, hairlines `link9/hairline`, fits `link9/brow57l`, targets `link9/targets_l`, the readings in `top_v4/`).
+- Game windows must never show on David's screen. Shots are headless (`jaw_v4/shootn.mjs`, `SHOOT_GPU=1` when the paint is judged).
+
+## Rules that hold
+
+- **Do not touch the nose.** David owns the nose. The nose's sliders (decision 85, `web/nose/sliders_mhlocal.json`) stay as they are. Your supports stop at the border with the nose, which the old note's "The border with the validated nose" describes. The nose test found that the largest leftover beside the nose, on the cheek next to the bridge, belongs to the eyes; take it into the top of the face.
+- **Do not touch the jaw and the chin.** The mouth is also out of scope.
+- **Eye shape first.** Compare eyes with the lid pieces, the caruncle and the eye paint hidden. Look only at the opening and the skin round it.
+- **The eye openings.** Link 8 reached KOTOR's openings with ten handles on KOTOR's cleaned outline and each eyeball moved to KOTOR's centre. Keep that construction. What changes is that the handles' values are solved from the shared base like every other slider. Both eyes are the same by default.
+- **Local supports follow the skin.** Supports are measured along the skin and shaped to the anatomy. The fade is at least 2.5 times the largest movement, and wider at the eyes. Holes stay out of supports. A slider that creases at its ends gets its shape fixed. Never narrow its range to hide the fault.
+- **No invented movements.** A slider's movement comes from MakeHuman (an artist's shape) or from measurement of what KOTOR's heads need. A model never invents one by eye.
+- **Measure, then judge.** A fault is fixed only when the reading of that exact zone says so on all 57 heads. Readings must flag every broken head before David sees anything. Judges, if you use them, are two Fable sub-agents with tiny context that score pictures and propose fixes. Builds, solves and benches stay in your conversation.
+- **The skull above the hairline is out of scope.** So is the outer corner of the eye seen from the side (parked).
+- **The yardstick** is the old note's zone readings: `reach.py` (gap to KOTOR by height, with `HAIRLINE=link9/hairline`), `nasion.py` (the crease at the top of the nose), `fold.py` (the fold under the brow), `vfront.py` (the inverted V, read on viewer builds), the opening readings of link 8, and turned triangles and creases. Report the median over the 57 heads per zone, and how many heads find their own KOTOR top of the face nearest, as the nose did. Compare three rows: top23h with the old start shapes, top23h's values on the shared base, and the new set.
+
+## What to deliver
+
+1. A section "The top of the face (2026-11-26)" in a copy of the MakeHuman test note in your worktree (`docs/research/head-notes/kjk-makehuman-slider-test-2026-11-25.md`), written like "The jaw": where things are, targets and line-up, a results table, the local sliders, faults and pictures, and what is open. Plain sentences, as the project's CLAUDE.md asks.
+2. The set in the test stack on port 8786, with a URL David can open, for example `http://127.0.0.1:8786/viewer2/index.html?head=pmha02&hair=none&mh=forehead,eyes&topset=<name>&values=<file>&tab=eyes`.
+3. Pictures that show the result: KOTOR next to the new set on at least eight heads (the five player heads pmha01, pmha02, pmha04, pmha05 and pmha06, plus Bastila, Jolee and pfhc02), at three quarters, from the front and in profile, with lid pieces hidden. Add a close-up sheet of the glabella and the V. Also a picture of each local slider at both ends on two heads.
+4. A short file `~/.claude/tools/likeness-fit-data/makehuman_test/top/digest.md` for the HQ: what was reached (the numbers), what David should look at first (the URL and the picture files, with full paths), what failed, and what is open.
+
+## Context size and handoffs
+
+When your context passes about 600,000 tokens, stop starting new work. Write a section "Handoff" at the end of your section of the note: what is done, where every file is, what to do next, and any traps you met. Commit. Then send the HQ a message that says you have handed off. The HQ starts the next conversation from your handoff. Also send the HQ a message when you finish, or if you hit a dead end you cannot route around.
+
+## Order of work
+
+1. Set up the worktree, the stack and the targets. The targets are the old chain's targets (`link9/targets_l`), cut at each head's hairline. Check they still fit what the readings expect.
+2. Solve MakeHuman's forehead, brows and eyes from the shared base. Compare with top23h's sliders solved from the shared base and with both together, as the jaw's table does. Run `triage.py`.
+3. Name the parts of the feature on KOTOR's skin (for example: the upper lid skin, the lower lid skin, the outer corner, the inner corner and the cheek beside the bridge, the brow ridge, the glabella, the temple, the forehead). Show them as a picture in the lasting folder.
+4. Build the shared base movement and one local slider per part. Repair the ends, set the ranges from the heads, and run the ends test.
+5. Read faults on all 57 heads. Fix the ones that come from a slider's shape. Fold faults from a stack of sliders go to the solve guard of version 4, section 11.2.
+6. Pictures, the note section, the digest.
