@@ -45,6 +45,15 @@ def readings(b, ref, tmp):
         dict(n=105, name="Side outline and the face's place", zone="whole face", see="Seen from the side, our face sits lower, higher, further back or further forward than KOTOR's, or a part of the outline has another shape.",
              script="compare_catalog/gaps/side_outline.py", mark="3 mm for the place; per part, the gap to the nearest other KOTOR head",
              cwd=os.path.join(HERE, "gaps"), cmd=["side_outline.py", *lab], env={}, parse="line"),
+        dict(n=106, name="Three-quarter outline and the skull's turn to the back", zone="skull", see="Turned three quarters, our skull's outline bulges or falls in where KOTOR's turns from the side of the head into its back, or its top or nape sits elsewhere.",
+             script="compare_catalog/gaps/turn34.py", mark="per part, the gap to the nearest other KOTOR head, at least 1 mm",
+             cwd=os.path.join(HERE, "gaps"), cmd=["turn34.py", *lab], env={}, parse="line"),
+        dict(n=107, name="The back of the head in level slices", zone="skull", see="From above or from behind, the back of our head behind the ears, the back of the skull low down, or the nape is wider, narrower, flatter or rounder than KOTOR's.",
+             script="compare_catalog/gaps/back_slices.py", mark="per height and part, the gap to the nearest other KOTOR head, at least 1 mm",
+             cwd=os.path.join(HERE, "gaps"), cmd=["back_slices.py", *lab], env={}, parse="line"),
+        dict(n=109, name="The neck from the side", zone="neck", see="Seen from the side, our neck is thicker or thinner than KOTOR's.",
+             script="compare_catalog/gaps/jaw_neck.py", mark="the gap to the nearest other KOTOR head, at least 1 mm",
+             cwd=os.path.join(HERE, "gaps"), cmd=["jaw_neck.py", *lab], env={}, parse="line"),
         dict(n=8, name="Eye check", zone="eyes", see="A head goes cross-eyed, or its eye openings and its whole face move up or down against viewer 2.",
              script="makehuman_test/eyes_check.py (copy in compare_catalog/readings)", mark="1.0 mm, 2 degrees",
              cwd=os.path.join(HERE, "readings"), cmd=["eyes_check.py", f"reference={ref}/../eyes:{ref}", f"set={b}/../eyes:{b}"], env={}, parse="FLAG"),
@@ -149,6 +158,7 @@ def parse(r, text, tmp, ref_is_set):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("name"); ap.add_argument("url"); ap.add_argument("--reference", default="viewer2-2026-11-26")
+    ap.add_argument("--only", default="", help="registry numbers to run, comma separated; the others keep their saved results")
     a = ap.parse_args()
     base = os.path.join(CAT, "_scorecard", a.name)
     subprocess.run(["node", os.path.join(HERE, "read57.mjs"), base, a.url], check=True)
@@ -159,7 +169,16 @@ def main():
     tmp = os.path.join(base, "out"); logs = os.path.join(base, "logs")
     os.makedirs(tmp, exist_ok=True); os.makedirs(logs, exist_ok=True)
     card = {"set": a.name, "url": a.url, "reference": a.reference, "readings": []}
+    out_dir = os.path.join(CAT, a.name)
+    saved = {}
+    if a.only and os.path.exists(os.path.join(out_dir, "scorecard.json")):
+        saved = {r["n"]: r for r in json.load(open(os.path.join(out_dir, "scorecard.json")))["readings"]}
+    only = {int(x) for x in a.only.split(",") if x}
     for r in readings(b, ref, tmp):
+        if only and r["n"] not in only:
+            if r["n"] in saved:
+                card["readings"].append(saved[r["n"]])
+            continue
         env = {**os.environ, **r["env"]}
         text = ""
         for cmd in [r["cmd"]] + ([r["then"]] if r.get("then") else []):
@@ -174,7 +193,6 @@ def main():
         ok = flags is not None
         card["readings"].append({k: r[k] for k in ("n", "name", "zone", "see", "script", "mark")} | {"ran": ok, "flags": flags or {}})
         print(f"{r['n']:4d} {r['name']:48s} " + (f"{len(flags)} heads flagged" if ok else "did not run, see " + os.path.join(logs, f"{r['n']}.txt")), flush=True)
-    out_dir = os.path.join(CAT, a.name)
     os.makedirs(out_dir, exist_ok=True)
     json.dump(card, open(os.path.join(out_dir, "scorecard.json"), "w"), indent=1)
 
