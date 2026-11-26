@@ -934,6 +934,105 @@ What they show: the brows of round 4 are smooth and close to round 2's, without 
 4. **pmha01's pad** comes from the eye's construction on that head (section 5).
 5. **The nose's top**, the lid lift, `tl3` against `tl4`, and whether the set goes into viewer 2 are David's decisions.
 
+### Round 5 (2026-11-26)
+
+Round 5 ran in the early morning from the brief's section "Round 5, written by the HQ after round 4". Its scope was two faults of `tl4`: the folds under the brow on 6 heads and the crease where the nose meets the brow on 20 heads. Its set is `tl5`. Every other slider of `tl4` is kept exactly as it was.
+
+#### Where things are
+
+- These scripts are new or changed in `makehuman_test/`:
+  - `top_reshape.py` is new. It gives one local slider of a set a new shape and writes the set again under a new name, with every other slider unchanged.
+  - `top_solve.py` gained `CREASE`. It is the bend penalty of `BEND`, applied only to the skin where the nose meets the brow (within 12 mm of the middle, from 12 mm under the eyes' line to 16 mm over it).
+  - `top_guard.sh` takes strengths such as `100c3000`, which means `BEND=100` and `CREASE=3000`. With `ZONES=1` it also reads the fold under the brow and the crease on every strength.
+  - `top_guard.py` with `ZONES=1` passes a head only if its build turns no triangle, has no crease rise over 60 degrees, has no fold under the brow, and has a crease no sharper than KOTOR's own crease by more than 10 degrees. A head that passes at no strength takes the weakest strength with the fewest faults.
+  - `mhbuild.mjs` gained `JOBS_SOLVED=1`. Job builds then start from each head's own values, so the nose, the jaw and the rest keep the head's values.
+  Every new option is off by default, so round 4's runs still give round 4's results.
+- The lasting copies are in `~/.claude/tools/likeness-fit-data/makehuman_test/top/r5/`. That folder holds the set's files and values in `values/`, every reading in `readings/` (with the slider-by-slider blame of the folds and the crease), and the two picture sheets. The working files are in `/private/tmp/claude-501/-Users-david-perso-kjk/b9f26eb8-c455-419e-86a3-5d186aaca783/scratchpad/top5/`.
+- In the viewer: `http://127.0.0.1:8786/viewer2/index.html?head=mod_hp_pfha01&hair=none&eyes=shape&mh=forehead,eyes&topset=tl5&values=values_tl5_guard.json&tab=brow`.
+
+#### 1. The folds under the brow
+
+Each of the 6 heads was built again with one solved slider at a time put back to rest, and the fold was read on each build. On all 6 heads the fold sits on the same column, the inner column over the head's left eye, 4 to 5.5 mm above the opening. On all 6 heads one slider makes it: "Hollow under the inner brow", at values from -4 to -7. Putting that slider back to rest raises the lowest climb by 29 to 42 degrees. No other slider adds more than 6 degrees.
+
+This is a fault of the slider's shape, not a stack. Built on every head with `tl4`'s other values, the slider alone folds the skin on 25 heads at -5 and on 28 heads at its low end (-7.27). At its low end it moves the inner brow 4 mm forward and 2.7 mm down, while its movement grows from almost nothing to its full size within 4 mm of skin above the opening. So the brow comes out over the lid as a ledge. The ends test of round 1 did not see it, because it reads the angle between neighbouring triangles and not this broad fold.
+
+Two of the 6 heads match KOTOR. KOTOR's own n_mastkavarh and pmhc01 read 9.5 and 10.8 degrees on the same column, under the 13 degrees that count as a fold, and `tl4` read 9.4 and 10.9 there.
+
+The fix is in the shape. `top_reshape.py` fairs the slider's movement again, as `top_add.py`'s `FAIR_MM` does, but only on this slider. The opening's edge, the still skin and the socket's lining stay at zero. One unit then moves its largest point by 1 mm again. Its range was then taken from a free solve of the heads plus 15% on each side, as for every slider. The range was not narrowed: it is now -8.59 to 3.35 mm, against -7.27 to 3.02 before. Five shapes were tried:
+
+| Shape | Free solve, gap (mm) | Free solve, heads that fold |
+|---|---|---|
+| `tl4`'s shape | 1.25 | 11 |
+| Faired 6 mm | not solved freely (its old range held it) | |
+| Faired 10 mm | 1.27 | 3 |
+| Faired 14 mm (kept) | 1.28 | 1 |
+| A wider fade from the opening, 14 or 20 mm | not solved: at its low end it folded 37 and 39 heads | |
+
+The faired slider still folds at the far end of its new range (25 heads at -8.59, median climb 19 degrees, against -1 degree for `tl4`'s shape at its end). The heads ask for about 7 mm at the slider's peak, and a brow brought 7 to 8 mm forward over an opening whose edge the eye's construction holds will fold whatever the shape is. That is still open (see below). The solved heads do not fold.
+
+#### 2. The crease where the nose meets the brow
+
+The 20 heads were also built with one slider at a time at rest. The crease is a stack. No single slider carries it. Summed over the 20 heads, the slider that adds most is "Brow bar sharpness" (adding more than 3 degrees on 9 heads), then "Glabella prominence", MakeHuman's "Eyebrows: position (back / forward)", "Epicanthus", "Eyebrows: angle", "Glabella height" (each on 4 or 5 heads) and "Hollow under the inner brow" (11 to 16 degrees on mod_hp_pfha01, n_daraalah and n_dodonnah). On 13 of the 20 heads the crease is sharper than viewer 2 but still softer than KOTOR's own reading. KOTOR's crease, read on its smoothed low-poly skin, has a median of 46 degrees, against 23 for viewer 2 and 32 for `tl4`.
+
+A stack goes to the solve guard. Round 4's guard strengths already soften the crease somewhat: on round 4's solves, the count is 20 at strength 0, 17 at 100, 14 at 300 and 15 at 1,000. So round 5 added the crease term `CREASE` to the solve, and the guard was run at eight strengths: `0`, `0c3000`, `100`, `100c3000`, `0c30000`, `300c30000`, `1000` and `1000c30000`.
+
+| Strength | Gap (mm) | Folds | Crease sharper than viewer 2 by 10 degrees | Crease sharper than KOTOR by 10 degrees |
+|---|---|---|---|---|
+| 0 | 1.28 | 1 | 16 | 9 |
+| 0c3000 | 1.60 | 0 | 4 | 7 |
+| 100 | 1.36 | 0 | 11 | 9 |
+| 100c3000 | 1.66 | 0 | 5 | 7 |
+| 1000 | 1.73 | 0 | 6 | 8 |
+| 1000c30000 | 2.23 | 0 | 4 | 7 |
+
+The crease term works, but it is costly when every head takes it. So the guard gives it only to the heads that need it. Decisions of the morning:
+- **The rule for the crease is KOTOR's own crease, as the brief suggested.** A head fails only where its crease is sharper than its KOTOR head's crease by more than 10 degrees. Holding every head to viewer 2's crease instead brought the count to 3 heads, but it cost 0.11 mm of gap (1.44 mm), because it flattens heads whose KOTOR crease is sharp.
+- **The guard's strengths are `0`, `100`, `100c3000`, `1000` and `1000c30000`.** I chose this list by comparing combinations of the eight solves on the gap and the faults. It is the one that turns no triangle at the lowest gap. 34 heads keep their free values, 12 take 100, 2 take 100c3000, 2 take 1,000 and 6 take 1000c30000.
+- Round 4 set "Lower lid fullness" to 0 on comm_a_f2 and comm_w_f to stop their turned triangles. That no longer helps with the new shape. Those two heads, comm_a_f, n_traskh and old_a_f now take the strength `1000c30000`, at which no head turns a triangle.
+
+8 heads pass at no strength. n_terenaadareh keeps the parked outer corner (a crease rise of 82 degrees). comm_b_f, comm_w_f, mod_meetra, mod_tcs_bastila, n_zezkaiellh, old_b_f and pfhb04 keep a crease sharper than KOTOR's at every strength.
+
+#### Results
+
+All rows are read as in round 4: on round 2's targets, with round 4's readings, on all 56 heads with a target.
+
+| Build | Gap (mm) | Own KOTOR head nearest (of 56) | Turned triangles | Sharp turn of the brow bar (KOTOR 36.2) | Rougher than both KOTOR and viewer 2: brow / glabella / forehead / upper lid | Bags deeper than KOTOR | Pad over KOTOR's | Crease at the top of the nose sharper than viewer 2 | Crease sharper than KOTOR | Folds under the brow |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Viewer 2 | 3.61 | 14 | | 19.6 | 0 / 0 / 0 / 0 | 6 | 3 | 0 | 3 | 0 |
+| `tl4` | 1.28 | 54 | 0 | 21.5 | 7 / 1 / 1 / 3 | 8 | 0 | 20 | 9 | 6 |
+| **`tl5`** | **1.32** | **54** | **0** | **22.7** | **8 / 1 / 0 / 2** | **6** | **0** | **11** | **7** | **0** |
+
+`tl5` removes every fold under the brow and brings the crease back to 11 heads, below round 2's 12. It is also better on the bags (6 heads against 8), the brow bar (22.7 degrees against 21.5), and the roughness of the forehead and the upper lid. The inverted V over the nose is over KOTOR's by 2 mm on 11 heads, against 13. Its gap is worse by 0.04 mm, and one more head fails the brow's roughness (8 against 7). Crease rises over 45 degrees remain on 17 heads, against 13 for `tl4`.
+
+**`tl4` stays the best set by the brief's rule**, because `tl5` is worse on two rows: the gap and the brow's roughness. `tl5` is the alternative for David. It trades 0.04 mm of gap and one rough brow for no folds and 9 fewer creased heads.
+
+#### Pictures
+
+The pictures are in `~/.claude/tools/likeness-fit-data/makehuman_test/top/r5/`:
+- `folds_sheet.jpg` shows KOTOR, `tl4` and `tl5` on 4 of the 6 heads that folded (mod_hp_pfha01, mod_hp_pfhb02, n_daraalah and old_b_m). It has a close-up of the inner corner of the eye and a view at three quarters, in clay with the lid pieces hidden. On mod_hp_pfha01 and mod_hp_pfhb02, `tl4`'s inner brow casts a dark ledge over the inner corner, and `tl5`'s runs down to the lid as a smooth slope.
+- `crease_sheet.jpg` shows the top of the nose from the front on mod_hp_pfha01, n_daraalah, n_dodonnah and old_b_f. On mod_hp_pfha01, `tl4`'s dark vertical crease beside the bridge is softer with `tl5`. On the other three heads the difference is small at this size.
+
+#### What is open after round 5
+
+1. **The ends of "Hollow under the inner brow".** The faired slider no longer folds on the solved heads, but it still folds at the far end of its range. A brow brought 7 to 8 mm forward over the held opening needs the lid to come with it. That is the lid thickness question again (the lid lift, a decision for David).
+2. **The crease on 7 heads** stays sharper than KOTOR's at every guard strength.
+3. **`tl4` against `tl5`**, which is David's decision.
+4. Everything round 4 left open: the hard brow bar, pmha01's pad, the nose's top and the lid lift.
+
+### Handoff for the top of the face
+
+The top of the face ran five rounds overnight on 2026-11-26. This is where a new conversation picks it up.
+- **The sets.** `tl4` is the best set by the brief's rule. `tl5` is `tl4` with "Hollow under the inner brow" faired and a guard that also checks folds and the crease. Both are in the test stack on port 8786 (`python3 -m http.server 8786 --bind 127.0.0.1 -d ~/.claude/tools/likeness-fit/hq/parallel/toptest/served`). Open them with `topset=tl4&values=values_tl4_guard.json` or `topset=tl5&values=values_tl5_guard.json`. David's viewer on port 8765 is unchanged.
+- **The state for the HQ** is the top of `~/.claude/tools/likeness-fit-data/makehuman_test/top/digest.md`, "For David, in the morning".
+- **How to rebuild `tl5`.** Run `top_reshape.py tl4 tl5f14 "Hollow under the inner brow"` with `FAIR_MM=14`. Then take the slider's range from a free solve (`FREE=1 top_run.sh`) plus 15% on each side. Then run `top_guard.sh` with `ZONES=1`, `OWN=<viewer 2's build>`, `ZS=<zone landmarks>`, round 4's `PIN`, `GUARD` and `WIDE`, and the strengths `0,100,100c3000,1000,1000c30000`. The exact commands are in round 5's scratchpad (`final/`, `guard_tl5.json`).
+- **Traps.**
+  - Builds of `mhbuild.mjs` with `JOBS` start every slider at rest, the nose's and the jaw's too, unless `JOBS_SOLVED=1` is set.
+  - Eight solves in parallel take about 35 minutes, and one of them hung once. Run four at a time.
+  - The fold reading (`fold.py`) is not part of the ends test (`top_add.py`'s repair). A slider can pass its ends test and still fold the skin. Read `fold.py` at each new slider's ends.
+  - The crease reading's KOTOR value comes from KOTOR's smoothed facets, and it ranges from 14 to 138 degrees. It is a loose yardstick.
+- **Next.** David chooses between `tl4` and `tl5`. Then the lid lift should be decided, because it is what the hollow under the inner brow and pmha01's pad both wait for.
+
+
 ## Handoff
 
 The nose is done, apart from the guard for n_terenaadareh. David's next conversation ports the other features to the same method. That conversation should:

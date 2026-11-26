@@ -8,7 +8,7 @@ kept; a head that passes at none keeps the strongest. Writes the chosen values (
 With ZONES=1 (round 5), a head also needs no fold under the brow (fold.py's reading <scratch>/fold_<tag>_<B>.json: no walk 4 mm or more
 above the opening climbs at less than 13 degrees) and a crease where the nose meets the brow within CREASE_MAX (10) degrees of today's
 viewer 2 (nasion.py's reading <scratch>/n_<tag>_<B>.json, labels "own" and "lab"). A head that passes at no strength takes the one with
-the fewest faults, the strongest among equals (without ZONES, the strongest, as before).
+the fewest faults, the weakest among equals, since a stronger one only costs gap there (without ZONES, the strongest, as before).
 
 Usage: python -I top_guard.py <scratch dir> <tag> <B,B,...> <out values.json> <out choice.json>"""
 import json, os, sys
@@ -37,7 +37,7 @@ vals = {b: json.load(open(os.path.join(S, f"r_{tag}_{b}", "v_sol.json"))) for b 
 gaps = {b: {r["head"]: r["gap"] for r in json.load(open(os.path.join(S, f"r_{tag}_{b}", "read.json")))} for b in bs}
 out, choice = {}, {}
 for h in vals[bs[0]]:
-    pick = min(bs[::-1], key=lambda b: faults(h, b)) if ZONES else bs[-1]
+    pick = min(bs, key=lambda b: faults(h, b)) if ZONES else bs[-1]
     for b in bs:
         if faults(h, b) == 0:
             pick = b
