@@ -9,7 +9,7 @@ toptest folder.
 The targets are the old chain's link 7 targets (top_face_v4_inputs/link9/targets_l): each head's build with link 8's opening plus its free
 fit, made symmetric, with KOTOR's brow ridge counted as skin and the forehead fitted up to each head's hairline. The feature's vertices are
 those the fit moved freely (flags.json, zone weight 0.9 or more), without the nose's own zone, which belongs to the validated nose, and
-without the skin hidden in the eye socket. Each head is read only below its own hairline (link9/hairline); a head with no hairline file
+without the skin hidden in the eye socket or lining it behind the eyeball. Each head is read only below its own hairline (link9/hairline); a head with no hairline file
 takes the median hairline of the others."""
 import json, os
 import numpy as np
@@ -63,7 +63,6 @@ def ext1(a):
 LABEL = ext1(_fl["label"])  # the fit's zone labels: 1 forehead, 2 brows, 3 around the eyes, 4 nose, 5 cheeks, 0 off the face's zones
 WEIGHT = ext1(_fl["zone"])
 HIDDEN = np.r_[np.array(_fl["hidden"]), np.array(_fl["hidden"])[PARM].any(1)]
-vid = np.nonzero((WEIGHT >= 0.9) & ~HIDDEN & (LABEL != 4))[0]
 
 
 def extra_of(e):
@@ -120,6 +119,11 @@ def _targets():
 
 _th, _T = _targets()
 THEADS = _th  # the 56 heads with a target
+MEAN = _T.mean(0)
+# the socket's lining: our mesh lines the socket behind each eyeball, which nobody sees; the old chain left it out of its scores. It is
+# the skin behind the eyes' centres (z < 0 on the mean target) within 50 mm of the middle and 20 mm of the eyes' line.
+LINING = (MEAN[:, 2] < 0) & (np.abs(MEAN[:, 0]) < 50) & (np.abs(MEAN[:, 1]) < 20)
+vid = np.nonzero((WEIGHT >= 0.9) & ~HIDDEN & (LABEL != 4) & ~LINING)[0]
 
 
 def target(h):

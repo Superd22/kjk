@@ -39,14 +39,25 @@ const known = new Set([...meta.map((m) => m.name), ...meta.map((m) => m.feature 
 for (const [h, o] of Object.entries(values)) for (const n of Object.keys(o)) if (!known.has(n)) { console.error(`STOP: VALUES names slider "${n}" for ${h}, which the kit does not have`); process.exit(1); }
 // JOBS: a JSON file [{ name, head, values }]. Each job builds its head from every slider at rest (the fixed base movements still apply)
 // with its own values, and writes <out>/<name>.bin. The heads' own values and VALUES are not used then.
+if (process.env.FULL === "1") {
+  const t = await ev(`(()=>{const k=headViewer2.slider.kit,R=k.refine,done=new Set(R?Array.from(R.split):[]),out=[];for(let i=0;i<k.tris.length/3;i++){if(done.has(i))continue;out.push(k.tris[3*i],k.tris[3*i+1],k.tris[3*i+2])}if(R)out.push(...Array.from(R.tris));return out})()`);
+  writeFileSync(`${out}/full_tris.bin`, Buffer.from(Uint32Array.from(t).buffer));
+  const pa = await ev(`Array.from(headViewer2.slider.kit.refine?headViewer2.slider.kit.refine.parents:[])`);
+  writeFileSync(`${out}/full_parents.bin`, Buffer.from(Uint32Array.from(pa).buffer));
+}
 if (process.env.JOBS) {
   const jobs = JSON.parse(readFileSync(process.env.JOBS, "utf8"));
   for (const j of jobs) for (const n of Object.keys(j.values)) if (!known.has(n)) { console.error(`STOP: job ${j.name} names slider "${n}", which the kit does not have`); process.exit(1); }
   const B = 50;
   for (let a = 0; a < jobs.length; a += B) {
     const part = jobs.slice(a, a + B);
-    const r = await ev(`(()=>{const k=headViewer2.slider.kit;return ${JSON.stringify(part)}.map((j)=>{const x=Float64Array.from(k.meta,(m)=>m.zero||0);k.meta.forEach((m,i)=>{const f=m.feature+":"+m.name;if(f in j.values)x[i]=j.values[f];else if(m.name in j.values)x[i]=j.values[m.name]});return Array.from(k.build(j.head,x))})})()`);
-    part.forEach((j, i) => writeFileSync(`${out}/${j.name}.bin`, Buffer.from(Float32Array.from(r[i]).buffer)));
+    const r = await ev(`(()=>{const k=headViewer2.slider.kit;return ${JSON.stringify(part)}.map((j)=>{const x=Float64Array.from(k.meta,(m)=>m.zero||0);k.meta.forEach((m,i)=>{const f=m.feature+":"+m.name;if(f in j.values)x[i]=j.values[f];else if(m.name in j.values)x[i]=j.values[m.name]});const p=Array.from(k.build(j.head,x));return ${process.env.FULL === "1"}?[p,Array.from(k.extra()||[])]:p})})()`);
+    part.forEach((j, i) => {
+      if (process.env.FULL === "1") {
+        writeFileSync(`${out}/${j.name}.bin`, Buffer.from(Float32Array.from(r[i][0]).buffer));
+        writeFileSync(`${out}/${j.name}.full.bin`, Buffer.from(Float32Array.from([...r[i][0], ...r[i][1]]).buffer));
+      } else writeFileSync(`${out}/${j.name}.bin`, Buffer.from(Float32Array.from(r[i]).buffer));
+    });
   }
   writeFileSync(`${out}/meta.json`, JSON.stringify({ query: process.env.QUERY || "", jobs: jobs.length, meta }));
   console.log(`built ${jobs.length} jobs into ${out}`);
@@ -54,11 +65,19 @@ if (process.env.JOBS) {
 }
 const heads = want.length ? want : names;
 const used = {};
+// FULL=1 also writes the viewer's own mesh: <out>/<head>.full.bin holds the 4,750 positions and then every new vertex of the finer triangles
+// (the eyes' refinement below the lower lids, the jaw's split and the brow's split), and <out>/full_tris.bin (uint32) the triangles the
+// viewer draws over them: the head's triangles that no refinement replaced, then the refinements' own
+const FULL = process.env.FULL === "1";
 for (const head of heads) {
   if (!names.includes(head)) { console.error("STOP: no head", head); process.exit(1); }
   const over = { ...(values["*"] || {}), ...(values[head] || {}) };
   const r = await ev(`(()=>{const k=headViewer2.slider.kit;const s=${process.env.ZERO === "1" ? "null" : `k.solved(${JSON.stringify(head)})`};const x=s?Float64Array.from(s):Float64Array.from(k.meta,(m)=>m.zero||0);const o=${JSON.stringify(over)};k.meta.forEach((m,i)=>{const f=m.feature+":"+m.name;if(f in o)x[i]=o[f];else if(m.name in o)x[i]=o[m.name]});return {v:Array.from(x),p:Array.from(k.build(${JSON.stringify(head)},x))}})()`);
   writeFileSync(`${out}/${head}.bin`, Buffer.from(Float32Array.from(r.p).buffer));
+  if (FULL) {
+    const x = await ev(`Array.from(headViewer2.slider.kit.extra()||[])`);
+    writeFileSync(`${out}/${head}.full.bin`, Buffer.from(Float32Array.from([...r.p, ...x]).buffer));
+  }
   used[head] = r.v;
 }
 writeFileSync(`${out}/meta.json`, JSON.stringify({ query: process.env.QUERY || "", zero: process.env.ZERO === "1", meta, values: used }));

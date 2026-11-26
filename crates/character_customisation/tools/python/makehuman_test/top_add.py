@@ -44,7 +44,6 @@ NPER = {k: int(v) for k, v in (x.rsplit("=", 1) for x in os.environ.get("NPER", 
 TAG = f", round {os.environ['ROUND']}" if os.environ.get("ROUND") else ""
 
 # ---------- the mesh, its skin, its mirror and its parts ----------
-MEAN = np.mean([target(h) for h in THEADS], 0)
 T = triangles()
 SKINT = T[~HIDDEN[T].any(1)]  # the visible skin: the eye's opening is a hole
 e = np.unique(np.sort(np.r_[SKINT[:, [0, 1]], SKINT[:, [1, 2]], SKINT[:, [2, 0]]], 1), axis=0)
@@ -55,6 +54,10 @@ nb = [[] for _ in range(N)]
 for a, b in e:
     nb[a].append(b); nb[b].append(a)
 nb = [np.array(x, int) for x in nb]
+# the mean of each vertex's neighbours, as one sparse matrix (a vertex with none gets 0)
+_deg = np.array([len(k) for k in nb], float)
+AVG = coo_matrix((np.ones(2 * len(e)) / np.maximum(_deg[np.r_[e[:, 0], e[:, 1]]], 1), (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])),
+                 shape=(N, N)).tocsr()
 along = lambda sel: dijkstra(G, indices=np.nonzero(sel)[0], min_only=True)
 _raw = np.array(json.load(open(need(os.path.join(DATA, "likeness/head.json"))))["pos"]).reshape(-1, 3)
 _mirm = group[cKDTree(_raw).query(_raw * [-1, 1, 1])[1][first]]
@@ -71,25 +74,27 @@ margin &= _near_eye
 
 def parts():
     """Each vertex's part (1 to 8, as PARTS; 0 for none), named on the mean target in the head frame (mm, the eyes' line at y = 0, each
-    eye's centre about 31.5 mm from the middle). Only the feature's vertices get a part. In order of precedence:
+    eye's centre about 31.5 mm from the middle, the top of the opening about 4.5 mm over the line and the crease over the lid about 12).
+    Only the feature's vertices get a part. In order of precedence:
     glabella: within 13 mm of the middle, from 4 to 32 mm over the eyes' line;
     temple: more than 49 mm from the middle, above 10 mm under the eyes' line;
-    brow ridge: the fit's zone "brows";
-    forehead: the fit's zone "forehead", and the feature's skin above the zones;
-    inner corner and the cheek beside the bridge: less than 21 mm from the middle, from 18 mm under the eyes' line to 5 mm over it;
-    outer corner: more than 42 mm from the middle, from 12 mm under the eyes' line to 9 mm over it;
-    upper lid: the rest above the eyes' line; lower lid: the rest below it."""
+    inner corner and the cheek beside the bridge: less than 24 mm from the middle, from 18 mm under the eyes' line to 6 mm over it;
+    outer corner: more than 40 mm from the middle, from 12 mm under the eyes' line to 9 mm over it;
+    upper lid: from the eyes' line to 11 mm over it;
+    brow ridge: from 11 to 30 mm over the eyes' line;
+    forehead: higher;
+    lower lid: the rest, under the eyes' line."""
     x, y = np.abs(MEAN[:, 0]), MEAN[:, 1]
     p = np.zeros(N, int)
     f = np.zeros(N, bool); f[vid] = True
     rules = [
         (6, (x < 13) & (y > 4) & (y < 32)),
         (7, (x > 49) & (y > -10)),
-        (5, LABEL == 2),
-        (8, (LABEL == 1) | (LABEL == 0)),
-        (3, (x < 21) & (y > -18) & (y < 5)),
-        (4, (x > 42) & (y > -12) & (y < 9)),
-        (1, y >= 0),
+        (3, (x < 24) & (y > -18) & (y < 6)),
+        (4, (x > 40) & (y > -12) & (y < 9)),
+        (1, (y >= 0) & (y < 11)),
+        (5, (y >= 11) & (y < 30)),
+        (8, y >= 30),
         (2, y < 0),
     ]
     for k, r in rules:
@@ -148,14 +153,14 @@ if __name__ == "__main__":
         m = np.zeros((N, 3)); m[vid] = f_vid * sup[vid, None]
         fill = reach & ~on
         for _ in range(400):
-            avg = np.array([m[k].mean(0) if len(k) else np.zeros(3) for k in nb])
+            avg = AVG @ m
             m[fill] = avg[fill]
         if symmetric:
             m = 0.5 * (m + m[mir] * [-1, 1, 1])
         soft = reach & (~on if os.environ.get("SMOOTH_PARTS") != "1" else True)
         for _ in range(SMOOTH):
             for f in (0.5, -0.53):
-                avg = np.array([m[k].mean(0) if len(k) else np.zeros(3) for k in nb])
+                avg = AVG @ m
                 m = m + f * (avg - m) * soft[:, None]
         m[~reach] = 0
         return m * hold[:, None]
@@ -191,7 +196,7 @@ if __name__ == "__main__":
             ring = np.array(sorted(u for u in ring if moving[u]))
             if not len(ring):
                 break
-            avg = np.array([m[nb[u]].mean(0) for u in ring])
+            avg = (AVG @ m)[ring]
             m = m.copy(); m[ring] = 0.5 * m[ring] + 0.5 * avg
         return m, before, [faults(m, v)[1:] for v in (lo, hi)]
 

@@ -38,13 +38,13 @@ PYEOF
 )
 rm -rf $R/resp $R/b0 $R/b_s
 QUERY=$Q JOBS=$R/jobs_resp.json node mhbuild.mjs $R/resp >/dev/null
-QUERY=$Q VALUES=$R/v_rest.json node mhbuild.mjs $R/b0 >/dev/null
+FULL=1 QUERY=$Q VALUES=$R/v_rest.json node mhbuild.mjs $R/b0 >/dev/null
 cd ~/.claude/tools/likeness-fit
 TOPSET=$SET TOPDIR=$W $PY -I $P/top_solve.py $SETS $R/b0 $R/resp $R/sol.json | tail -4
 $PY -I -c "
 import json
 z = json.load(open('$R/v_rest.json')); v = json.load(open('$R/sol.json'))['values']
 json.dump({h: {**z[h], **x} for h, x in v.items()}, open('$R/v_sol.json', 'w'))"
-cd $P && QUERY=$Q VALUES=$R/v_sol.json node mhbuild.mjs $R/b_s >/dev/null
+cd $P && FULL=1 QUERY=$Q VALUES=$R/v_sol.json node mhbuild.mjs $R/b_s >/dev/null
 cd ~/.claude/tools/likeness-fit && TOPSET=$SET TOPDIR=$W $PY -I $P/top_solve.py read $R/b_s $R/read.json
 cp $R/v_sol.json $W/values_$TAG.json

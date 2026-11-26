@@ -86,6 +86,11 @@ FREE = os.environ.get("FREE") == "1"
 TIE = os.environ.get("TIE", "1") == "1"
 STILL_W = float(os.environ.get("STILL_W", "1"))
 LOCAL_SL = {f"brow:{s['name']}" for s in top_sliders if s.get("group") == "local"}
+# MakeHuman's eye sliders that reshape the opening itself are left out (MH_OPENING=1 keeps them): the opening is link 8's curve on
+# KOTOR's openings and the eye position sliders place the eyeball, and at their ends these crease the eye's corners on our construction
+OPENING = re.compile(r"^(Size|Height[123]|Corner[12] |Push[12] |Position )" if os.environ.get("MH_OPENING") != "1" else r"^$^")
+# GUARD="key=low:high,...": a solve guard (version 4, section 11.2), the values a head may take, inside the slider's own range
+GUARD = {k: tuple(float(x) for x in v.split(":")) for k, v in (x.split("=") for x in os.environ.get("GUARD", "").split(",") if x)}
 
 jobs = json.load(open(need(os.path.join(resp_dir, "..", "jobs_resp.json"))))
 meta = {f"{m['feature']}:{m['name']}": m for m in json.load(open(need(os.path.join(resp_dir, "meta.json"))))["meta"]}
@@ -103,6 +108,8 @@ for j in jobs:
     key = f"{f}:{name}"
     if os.environ.get("KEEP") and not f.startswith("mh") and key not in os.environ["KEEP"].split(","):
         continue
+    if f == "mh_eyes" and OPENING.match(name):
+        continue
     raw = f32(os.path.join(resp_dir, j["name"] + ".bin")) - zero
     mall = ext_move_all(raw, float(v) * EXTRA.get(key, np.zeros((NS, 3))))
     mv = mall[vid]
@@ -111,6 +118,8 @@ for j in jobs:
         if TIE and f == "mh_eyes":
             key = re.sub(r" \((left|right)\)$", "", key)
         r = WIDE.get(key, RANGE)
+        if key in GUARD:
+            r = GUARD[key][1] if int(v) > 0 else -GUARD[key][0]
         cols.append((key, int(v), mv, ms, 0.0, r))
     else:
         lo, hi = meta[key]["low"], meta[key]["high"]

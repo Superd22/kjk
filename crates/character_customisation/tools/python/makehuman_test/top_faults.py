@@ -1,5 +1,5 @@
-"""Faults of finished builds of the top of the face on the brow's split mesh (made from jaw_faults.py): turned triangles against the shared
-base, and the largest rise of the angle between two neighbouring triangles (the crease) against the same head's build with the set at rest,
+"""Faults of finished builds of the top of the face on the brow's split mesh (made from jaw_faults.py): turned triangles against the same
+head's build with the set at rest (against the shared base, the eye's construction turns thousands round the opening), and the largest rise of the angle between two neighbouring triangles (the crease) against the same head's build with the set at rest,
 on the visible skin of the feature and the skin within 15 mm of it. The new vertices of the finer triangles are placed as the viewer places
 them (top_lib.py). Slivers, triangles under 0.05 mm^2 on the shared base, are left out: the old chain found their turning cannot be seen.
 
@@ -50,9 +50,10 @@ def build(d, h):
 rows, bad = [], set()
 for h in THEADS:
     V, V0 = build(bdir, h), build(rdir, h)
-    n = normals(V)
-    tu = (n * n_base).sum(1) < 0
-    rise = angles(n) - angles(normals(V0))
+    n, n0 = normals(V), normals(V0)
+    # turned against the same head at rest: the eye's construction already turns the skin round the opening against the shared base
+    tu = (n * n0).sum(1) < 0
+    rise = angles(n) - angles(n0)
     bad |= set(FT[tu].ravel().tolist()) | set(FT[PAIRS[rise > 45]].ravel().tolist())
     k = int(np.argmax(rise))
     rows.append((h, int(tu.sum()), float(rise[k]), ref[FT[PAIRS[k, 0]]].mean(0)))
