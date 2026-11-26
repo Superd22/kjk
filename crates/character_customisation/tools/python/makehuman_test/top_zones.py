@@ -4,7 +4,8 @@ the old note reported them.
 - The inverted V (vfront.py): how much higher the border between the skin facing down and the skin facing up sits at the bridge than near
   the inner corners, in mm; the count is the heads more than 2 mm over their KOTOR head, and pmha02's value (KOTOR's is 1.8).
 - The crease at the top of the nose (nasion.py): the sharpest bend over 1.5 mm on five slices through the top of the nose; the count is the
-  heads more than 10 degrees sharper than their target (link9/targets_l).
+  heads more than 10 degrees sharper than today's viewer 2 build (label "own"). The targets' nose top was fitted with the old nose, and the
+  validated nose of decision 85 differs there, so they are no longer the reference.
 - The fold under the brow (fold.py, on each build's visible skin with all the viewer's finer triangles, written as .obj by `export`): the
   heads whose skin climbs at less than 13 degrees 4 mm or more above the opening. The walks start at KOTOR's openings (link4/lm.json),
   which the builds' openings follow within a millimetre since the eyeballs sit at KOTOR's centres.
@@ -35,12 +36,12 @@ vf, nf, fdir = sys.argv[2:5]
 labels = sys.argv[5:]
 V = json.load(open(need(vf)))["mean"]
 Nn = json.load(open(need(nf)))
-print("| Build | V over KOTOR's by 2 mm or more | pmha02's V (KOTOR 1.8) | Crease over the target by 10 degrees or more | Heads that fold under the brow |")
+print("| Build | V over KOTOR's by 2 mm or more | pmha02's V (KOTOR 1.8) | Crease over today's by 10 degrees or more | Heads that fold under the brow |")
 print("|---|---|---|---|---|")
 for lab in labels:
     v = [h for h in V if lab in V[h] and "kotor" in V[h] and V[h][lab]["line"] - V[h]["kotor"]["line"] > 2]
     pv = V.get("pmha02", {}).get(lab, {}).get("line", float("nan"))
-    n = [h for h in Nn if lab in Nn[h] and "target" in Nn[h] and Nn[h][lab]["bend"] - Nn[h]["target"]["bend"] > 10]
+    n = [h for h in Nn if lab in Nn[h] and "own" in Nn[h] and Nn[h][lab]["bend"] - Nn[h]["own"]["bend"] > 10]
     fo = os.path.join(fdir, f"{lab}.json")
     fold = "not read"
     if os.path.exists(fo):

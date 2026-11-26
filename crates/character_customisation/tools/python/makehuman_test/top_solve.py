@@ -98,6 +98,21 @@ zero = f32(os.path.join(resp_dir, "j0000.bin"))
 # the still skin: the nose, the cheeks and the mouth of the merged mesh, outside the feature
 Zm = zones()[first]
 still = np.nonzero(np.isin(Zm, ["nose", "cheeks", "mouth"]) & ~np.isin(np.arange(N0), vid))[0]
+# BEND (0 by default, as jaw_solve.py) keeps each head's summed movement smooth: it penalises the movement's difference from the mean of
+# its neighbours (its Laplacian) over the feature's visible skin and within 10 mm of it, the lining left out. Each slider passes at its
+# own ends, but several stacked on one head fold the skin.
+BEND = float(os.environ.get("BEND", "0"))
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import dijkstra
+_T = triangles()
+_T = _T[~HIDDEN[_T].any(1)]
+_e = np.unique(np.sort(np.r_[_T[:, [0, 1]], _T[:, [1, 2]], _T[:, [2, 0]]], 1), axis=0)
+_ref = ext_all(base(), np.zeros((NS, 3)))
+_G = coo_matrix((np.linalg.norm(_ref[_e[:, 0]] - _ref[_e[:, 1]], axis=1), (_e[:, 0], _e[:, 1])), shape=(N, N)).tocsr()
+ROUGH_AT = np.nonzero((dijkstra(_G + _G.T, indices=vid, min_only=True) <= 10) & ~HIDDEN & ~LINING)[0]
+_deg = np.bincount(np.r_[_e[:, 0], _e[:, 1]], minlength=N).astype(float)
+_AVG = coo_matrix((1 / np.maximum(_deg[np.r_[_e[:, 0], _e[:, 1]]], 1), (np.r_[_e[:, 0], _e[:, 1]], np.r_[_e[:, 1], _e[:, 0]])), shape=(N, N)).tocsr()
+ROUGH = []
 cols = []  # (key, sign, movement on vid (n, 3) mm, movement of the still skin, low, high)
 for j in jobs:
     if j["label"] == "zero":
@@ -114,6 +129,7 @@ for j in jobs:
     mall = ext_move_all(raw, float(v) * EXTRA.get(key, np.zeros((NS, 3))))
     mv = mall[vid]
     ms = mall[still]
+    ROUGH.append((mall - _AVG @ mall)[ROUGH_AT])
     if f.startswith("mh"):
         if TIE and f == "mh_eyes":
             key = re.sub(r" \((left|right)\)$", "", key)
@@ -129,14 +145,15 @@ for j in jobs:
 if not cols:
     raise SystemExit(f"no sliders for {sets}")
 # a tied MakeHuman pair: its left and right columns of the same sign add up into one
-merged = {}
-for c in cols:
+merged, rough = {}, {}
+for c, r in zip(cols, ROUGH):
     k = (c[0], c[1])
     if k in merged:
-        o = merged[k]; merged[k] = (o[0], o[1], o[2] + c[2], o[3] + c[3], o[4], o[5])
+        o = merged[k]; merged[k] = (o[0], o[1], o[2] + c[2], o[3] + c[3], o[4], o[5]); rough[k] = rough[k] + r
     else:
-        merged[k] = c
+        merged[k] = c; rough[k] = r
 cols = list(merged.values())
+ROUGH = [rough[(c[0], c[1])] for c in cols]
 keys = sorted(set(c[0] for c in cols))
 print(f"top of the face: {len(keys)} sliders, {len(cols)} columns, {len(vid)} target vertices, {len(still)} still vertices")
 ridge = np.array([RIDGE_MH if c[0].startswith("mh") else RIDGE_OURS for c in cols])
@@ -144,6 +161,8 @@ lo = np.array([c[4] for c in cols]); hi = np.array([c[5] for c in cols])
 A = np.stack([c[2] for c in cols], -1)  # (n, 3, k)
 S = np.stack([c[3] for c in cols], -1)
 still_rows = np.sqrt(STILL_W) * S.reshape(-1, len(cols)) / np.sqrt(len(still))
+if BEND > 0:
+    still_rows = np.vstack([still_rows, np.sqrt(BEND) * np.stack(ROUGH, -1).reshape(-1, len(cols)) / np.sqrt(len(ROUGH_AT))])
 
 out, stats = {}, []
 for h in names:

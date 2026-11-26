@@ -13,8 +13,9 @@ The movement is carried onto the skin around the feature (the skull above the ha
 EXT mm along the skin, made mirror-symmetric through MakeHuman's vertex pairs, smoothed off the feature's skin by SMOOTH rounds of
 Taubin's method, and kept at zero on the still skin: the validated nose, the cheeks below the feature, the mouth and the ears, and the
 edge of the eye's opening, which the eye's curve builds.
-Version 4's rule sets how far it fades: over at least 2.5 times its largest movement on any head, and never less than HOLD_FADE mm from the
-still skin, or LID_FADE mm from the opening's edge (the opening's skin is narrow, so its fade is shorter). A slider's unit moves its
+Version 4's rule sets how far it fades: over at least 2.5 times the movement it has to take down to zero, on the head that moves most,
+read within NEAR (8) mm of the still skin and of the opening's edge, and never less than HOLD_FADE mm from the still skin or LID_FADE mm from
+the opening's edge (the lids are narrow, so their fade is shorter). A slider's unit moves its
 largest point by 1 mm, and each head's value is its leftover's least-squares score on the slider. The range is the heads' values plus a
 quarter on each side, or with RANGES=<top_solve.py json> the values that solve gives (run with FREE=1) plus 15% on each side. Then the
 ends are repaired as fix_ends.py does: where the slider at either end of its range, on the shared base, folds two neighbouring triangles by
@@ -38,6 +39,7 @@ PART_FADE = float(os.environ.get("PART_FADE", "10"))
 EXT = float(os.environ.get("EXT", "25"))
 HOLD_FADE = float(os.environ.get("HOLD_FADE", "10"))
 LID_FADE = float(os.environ.get("LID_FADE", "4"))
+NEAR = float(os.environ.get("NEAR", "8"))
 LIMIT = float(os.environ.get("LIMIT", "40"))
 SMOOTH = int(os.environ.get("SMOOTH", "8"))
 NPER = {k: int(v) for k, v in (x.rsplit("=", 1) for x in os.environ.get("NPER", "").split(",") if x)}
@@ -63,13 +65,7 @@ _raw = np.array(json.load(open(need(os.path.join(DATA, "likeness/head.json"))))[
 _mirm = group[cKDTree(_raw).query(_raw * [-1, 1, 1])[1][first]]
 _key = {tuple(sorted(p)): N0 + j for j, p in enumerate(PARM.tolist())}
 mir = np.r_[_mirm, [_key.get(tuple(sorted((_mirm[a], _mirm[b]))), N0 + j) for j, (a, b) in enumerate(PARM)]]
-# the edge of the eye's opening: visible vertices of a triangle that also has hidden ones, within 22 mm of an eye's centre on the mean
-eyes_c = np.array([[31.5, 0, 0], [-31.5, 0, 0]])
-_near_eye = np.min([np.linalg.norm(MEAN - c, axis=1) for c in eyes_c], 0) < 22
-margin = np.zeros(N, bool)
-_mixed = T[HIDDEN[T].any(1) & ~HIDDEN[T].all(1)]
-margin[np.unique(_mixed[~HIDDEN[_mixed]])] = True
-margin &= _near_eye
+margin = MARGIN
 
 
 def parts():
@@ -142,14 +138,12 @@ if __name__ == "__main__":
         x = np.clip(x, 0, 1)
         return x * x * (3 - 2 * x)
 
-    def field(f_vid, sup, biggest=0.0, symmetric=True):
+    def field(f_vid, sup, biggest=0.0, symmetric=True, smooth_all=0):
         """A movement given on the feature's skin (times its support) to every vertex: filled smoothly onto the skin around,
         mirror-symmetric, smoothed, and faded off the still skin and the opening's edge. biggest is its largest movement on any head
         (mm), which sets how far it fades."""
-        fade = max(HOLD_FADE, 2.5 * biggest)
-        lfade = max(LID_FADE, 2.5 * biggest)
-        reach = (d_feat <= max(EXT, 2.5 * biggest)) & ~still & skin
-        hold = smoothstep(d_still / fade) * smoothstep(d_margin / lfade)
+        # the socket's lining behind the eyeball stays at zero: nobody sees it, and a movement there would set the slider's unit
+        reach = (d_feat <= max(EXT, 2.5 * biggest)) & ~still & skin & ~LINING
         m = np.zeros((N, 3)); m[vid] = f_vid * sup[vid, None]
         fill = reach & ~on
         for _ in range(400):
@@ -162,7 +156,22 @@ if __name__ == "__main__":
             for f in (0.5, -0.53):
                 avg = AVG @ m
                 m = m + f * (avg - m) * soft[:, None]
+        # smooth_all rounds of Taubin's method over all of the movement, the feature's skin too: the movement then carries KOTOR's mass
+        # and not the folds of its low-poly facets (David, 2026-11-25: our brows match KOTOR's mass and do not copy its facet folds)
+        for _ in range(smooth_all):
+            for f in (0.5, -0.53):
+                m = m + f * (AVG @ m - m) * reach[:, None]
         m[~reach] = 0
+        # version 4's fade, at least 2.5 times the movement it has to take down to zero: measured next to the held skin (within NEAR mm
+        # of it) rather than at the slider's largest point anywhere, which on the lids made the fade wider than the lid itself, so the
+        # slider vanished on its own part and the heads asked for ever larger values
+        mag = np.linalg.norm(m, axis=1)
+        top = max(mag.max(), 1e-12)
+        near_s = mag[(d_still < NEAR) & reach].max(initial=0) / top
+        near_m = mag[(d_margin < NEAR) & reach].max(initial=0) / top
+        fade = max(HOLD_FADE, 2.5 * biggest * near_s)
+        lfade = max(LID_FADE, 2.5 * biggest * near_m)
+        hold = smoothstep(d_still / fade) * smoothstep(d_margin / lfade)
         return m * hold[:, None]
 
     def normals(V):
@@ -183,7 +192,7 @@ if __name__ == "__main__":
         turned = ((n * n_ref).sum(1) < 0) & big_t
         return set(FT[PAIRS[rise > LIMIT]].ravel().tolist()) | set(FT[turned].ravel().tolist()), float(rise.max()), int(turned.sum())
 
-    def repair(m, lo, hi, rounds=60):
+    def repair(m, lo, hi, rounds=int(os.environ.get("REPAIR_ROUNDS", "300"))):
         moving = np.abs(m).max(1) > 0
         before = [faults(m, v)[1:] for v in (lo, hi)]
         for _ in range(rounds):
@@ -213,8 +222,9 @@ if __name__ == "__main__":
         return s, {"j": j.tolist(), "d": [round(float(x), 9) for x in ex[j].ravel()]}
 
     new, extras, values = [], [], {h: {} for h in names}
-    mb = field(mean, np.ones(N), symmetric=False)
-    mb = field(mean, np.ones(N), float(np.linalg.norm(mb, axis=1).max()), symmetric=False)
+    BASE_SMOOTH, PART_SMOOTH = int(os.environ.get("BASE_SMOOTH", "0")), int(os.environ.get("PART_SMOOTH", "0"))
+    mb = field(mean, np.ones(N), symmetric=False, smooth_all=BASE_SMOOTH)
+    mb = field(mean, np.ones(N), float(np.linalg.norm(mb, axis=1).max()), symmetric=False, smooth_all=BASE_SMOOTH)
     s, x = entry(mb, name="Top shared base" + TAG, unit="", low=0.0, high=1.0, fixed=True, group="base",
                  hint="The part of KOTOR's tops of the face that the sliders miss on every head, once every head starts from the shared base. It is always applied.")
     new.append(s); extras.append(x)
@@ -225,7 +235,7 @@ if __name__ == "__main__":
         U, sv, Vt = np.linalg.svd((var * sup[vid][None, :, None]).reshape(len(L), -1), full_matrices=False)
         for q in range(NPER.get(part, 1)):
             nm = f"{part[0].upper()}{part[1:]}{'' if q == 0 else f', shape {q + 1}'}{TAG}"
-            m = field(Vt[q].reshape(-1, 3), sup)
+            m = field(Vt[q].reshape(-1, 3), sup, smooth_all=PART_SMOOTH)
             biggest = 0.0
             for _ in range(3):
                 m = m / np.linalg.norm(m, axis=1).max()
@@ -236,12 +246,16 @@ if __name__ == "__main__":
                 if np.abs(sc).max() <= biggest * 1.05:
                     break
                 biggest = float(np.abs(sc).max())
-                m = field(Vt[q].reshape(-1, 3), sup, biggest)
+                m = field(Vt[q].reshape(-1, 3), sup, biggest, smooth_all=PART_SMOOTH)
             m = m / np.linalg.norm(m, axis=1).max()
             lo, hi = float(sc.min()), float(sc.max())
             pad = (0.15 if RANGES else 0.25) * (hi - lo)
             lo, hi = lo - pad, hi + pad
             m, before, after = repair(m, lo, hi)
+            # the repair averages the movement where the ends crease, which lowers its largest point: one unit moves it by 1 mm again,
+            # and the range and the heads' values are scaled to match
+            pk = float(np.linalg.norm(m, axis=1).max())
+            m, lo, hi, sc = m / pk, lo * pk, hi * pk, sc * pk
             mag = np.linalg.norm(m, axis=1)
             big = mag > 0.5 * mag.max()
             dom = np.abs(m[big]).mean(0)
@@ -252,7 +266,7 @@ if __name__ == "__main__":
             for i, h in enumerate(names):
                 values[h][f"brow:{nm}"] = float(sc[i])
             print(f"{nm:46s} holds {sv[q] ** 2 / (sv ** 2).sum():.0%} of what varies there; {outside:.0%} of its movement off its own part; "
-                  f"moves mostly {DIRS[int(np.argmax(dom))]}; range {lo:.1f} to {hi:.1f}; fades over {max(HOLD_FADE, 2.5 * biggest):.0f} mm; "
+                  f"moves mostly {DIRS[int(np.argmax(dom))]}; range {lo:.1f} to {hi:.1f}; "
                   f"ends (crease, turned) {before} -> {after}")
     print(f"shared base: peak {np.linalg.norm(mb, axis=1).max():.2f} mm, mean on the feature {np.linalg.norm(mb[vid], axis=1).mean():.2f} mm")
 

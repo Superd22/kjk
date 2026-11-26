@@ -9,7 +9,8 @@ toptest folder.
 The targets are the old chain's link 7 targets (top_face_v4_inputs/link9/targets_l): each head's build with link 8's opening plus its free
 fit, made symmetric, with KOTOR's brow ridge counted as skin and the forehead fitted up to each head's hairline. The feature's vertices are
 those the fit moved freely (flags.json, zone weight 0.9 or more), without the nose's own zone, which belongs to the validated nose, and
-without the skin hidden in the eye socket or lining it behind the eyeball. Each head is read only below its own hairline (link9/hairline); a head with no hairline file
+without the skin hidden in the eye socket or lining it behind the eyeball, and without the opening's ring (the skin within OPEN_RING, 5,
+mm of the opening's edge), which the eye's construction owns. Each head is read only below its own hairline (link9/hairline); a head with no hairline file
 takes the median hairline of the others."""
 import json, os
 import numpy as np
@@ -123,7 +124,25 @@ MEAN = _T.mean(0)
 # the socket's lining: our mesh lines the socket behind each eyeball, which nobody sees; the old chain left it out of its scores. It is
 # the skin behind the eyes' centres (z < 0 on the mean target) within 50 mm of the middle and 20 mm of the eyes' line.
 LINING = (MEAN[:, 2] < 0) & (np.abs(MEAN[:, 0]) < 50) & (np.abs(MEAN[:, 1]) < 20)
-vid = np.nonzero((WEIGHT >= 0.9) & ~HIDDEN & (LABEL != 4) & ~LINING)[0]
+
+
+def _margin_distance():
+    """Each vertex's distance along the visible skin (on the shared base) from the edge of the eye's opening: the visible vertices of a
+    triangle that also has hidden ones, within 22 mm of an eye's centre on the mean target."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+    T = triangles()
+    mixed = T[HIDDEN[T].any(1) & ~HIDDEN[T].all(1)]
+    edge = np.zeros(N, bool)
+    edge[np.unique(mixed[~HIDDEN[mixed]])] = True
+    edge &= np.min([np.linalg.norm(MEAN - c, axis=1) for c in ([31.5, 0, 0], [-31.5, 0, 0])], 0) < 22
+    S = T[~HIDDEN[T].any(1)]
+    e = np.unique(np.sort(np.r_[S[:, [0, 1]], S[:, [1, 2]], S[:, [2, 0]]], 1), axis=0)
+    ref = ext_all(base(), np.zeros((NS, 3)))
+    G = coo_matrix((np.linalg.norm(ref[e[:, 0]] - ref[e[:, 1]], axis=1), (e[:, 0], e[:, 1])), shape=(N, N)).tocsr()
+    return edge, dijkstra(G + G.T, indices=np.nonzero(edge)[0], min_only=True)
+
+
 
 
 def target(h):
@@ -178,3 +197,10 @@ def line_up(src, dst):
     t = dst.mean(0) - src.mean(0) @ R.T
     t[0] = 0
     return R, t
+
+
+MARGIN, D_MARGIN = _margin_distance()
+# the opening's ring: the opening is link 8's curve and the skin within OPEN_RING mm of its edge belongs to the eye's construction, read by
+# link 8's own readings. The leftover there is mostly the ring itself, placed with a small offset, and sliders fitted to it fold the skin.
+OPEN_RING = float(os.environ.get("OPEN_RING", "5"))
+vid = np.nonzero((WEIGHT >= 0.9) & ~HIDDEN & (LABEL != 4) & ~LINING & (D_MARGIN >= OPEN_RING))[0]
