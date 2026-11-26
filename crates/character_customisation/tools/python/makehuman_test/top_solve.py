@@ -92,7 +92,7 @@ OPENING = re.compile(r"^(Size|Height[123]|Corner[12] |Push[12] |Position )" if o
 # GUARD="key=low:high,...": a solve guard (version 4, section 11.2), the values a head may take, inside the slider's own range
 GUARD = {k: tuple(float(x) for x in v.split(":")) for k, v in (x.split("=") for x in os.environ.get("GUARD", "").split(",") if x)}
 # PIN="key=<json {head: value}>[:a:b],...": each head's value of that slider stays between a and b times its own value in the file (1 and
-# 1 by default, a fixed value). Round 4 pins the brow bar to the bar measured on each head's KOTOR skin: solved freely, the heads asked
+# 1 by default, a fixed value); heads the file does not name are solved freely. Round 4 pins the brow bar to the bar measured on each head's KOTOR skin: solved freely, the heads asked
 # for 4.5 times the measured bar, because the bar was the one narrow shape that could chase the brow's other leftovers.
 PIN = {}
 for x in (x for x in os.environ.get("PIN", "").split(",") if x):
@@ -186,7 +186,7 @@ for h in names:
     for _ in range(10):
         l2, h2 = lo.copy(), hi.copy(); l2[fixed] = 0; h2[fixed] = 1e-12
         for i, c in enumerate(cols):
-            if c[0] in PIN:
+            if c[0] in PIN and h in PIN[c[0]][0]:
                 pv, a, bb = PIN[c[0]]
                 q = sorted((a * pv.get(h, 0.0), bb * pv.get(h, 0.0)))
                 l2[i], h2[i] = q[0] - 1e-9, q[1] + 1e-9

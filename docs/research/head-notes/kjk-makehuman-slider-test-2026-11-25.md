@@ -808,6 +808,132 @@ What they show, and the faults:
 4. **The V and the nose's top** wait for David's call on the nose.
 5. **David's play** of the named sliders, and his choice between `tl3` (with the bar) and `tl3s` (without).
 
+### Round 4 (2026-11-26)
+
+Round 4 ran at night from the brief's section "Round 4, written by the HQ after round 3". Its set is `tl4`, which is the step `tl4d` under its final name and with the plain slider names. The steps `tl4a` to `tl4d` are in the scratchpad.
+
+#### Where things are
+
+- These scripts are new in `makehuman_test/`:
+  - `top_addmove.py` adds any movement given on the solved vertices to a finished build. It let round 4 read the measured bar and the slider's bar on the same heads.
+  - `top_barpin.py` gives each head the value of the bar slider that best matches the bar measured on its KOTOR skin.
+- These scripts gained options:
+  - `top_rough.py` gained `--table`, which prints the tables again from a saved reading. Its tables now also count the heads that are rougher than both KOTOR and viewer 2.
+  - `top_solve.py` gained `PIN`, which holds one slider's value on each head at a value from a file.
+  - `top_add.py` gained `PART_LID_FADE`, `PART_HOLD_FADE`, `REPAIR_DAMP` and `WHERE_FAULTS`.
+  - `top_chain.sh` gained `PIN_BAR`.
+  Every option is off by default, so round 3's runs still give round 3's set.
+- The lasting copies are in `~/.claude/tools/likeness-fit-data/makehuman_test/top/r4/`. That folder holds the pictures, the set's files and values in `values/`, every reading in `readings/`, and the likeness trials in `likeness/`. The working files are in `/private/tmp/claude-501/-Users-david-perso-kjk/516d09e4-3830-4441-b845-9e5eadd639ef/scratchpad/top4/`.
+- Round 1 had used the name `tl4` for one of its steps. Those files in the stack's `toptest/` folder are now named `tl4_round1step`.
+- In the viewer: `http://127.0.0.1:8786/viewer2/index.html?head=pmha04&hair=none&eyes=shape&mh=forehead,eyes&topset=tl4&values=values_tl4_guard.json&tab=brow`.
+- The recipe of `tl4` is round 3's recipe for `tl3`, with these changes:
+  - `BAR_PART_ACROSS=4` replaces 1.5.
+  - `REPAIR_DAMP=1` is added.
+  - `PIN_BAR=1` is added.
+  - The guard has the same bounds as round 3's, plus `PIN="brow:Brow bar=pin_tl4d.json"`.
+
+#### 1. The roughness yardstick against KOTOR
+
+The HQ decided on a new rule. A head now fails on roughness in a zone only where it is rougher than both its KOTOR head and viewer 2 by 1.5 times. Until round 3, a head failed where it was rougher than viewer 2 alone. KOTOR's own brow has a real bar, so a bar can read rough against viewer 2 and still be right. `top_rough.py` now prints three counts per zone: rougher than KOTOR, rougher than viewer 2, and rougher than both. The tables below give all three, so the change can be checked.
+
+Heads rougher by 1.5 times, out of 56 (than KOTOR / than viewer 2 / than both):
+
+| Zone | Viewer 2 | Round 2 | `tl3s` | `tl3` | `tl4` |
+|---|---|---|---|---|---|
+| Upper lid skin | 47 / 0 / 0 | 50 / 8 / 6 | 50 / 6 / 4 | 50 / 5 / 3 | 50 / 5 / 3 |
+| Lower lid skin | 53 / 0 / 0 | 53 / 1 / 1 | 53 / 1 / 1 | 53 / 1 / 1 | 53 / 1 / 1 |
+| Brow | 9 / 0 / 0 | 14 / 10 / 5 | 17 / 11 / 7 | 33 / 28 / 23 | 17 / 11 / 7 |
+| Glabella | 24 / 0 / 0 | 33 / 2 / 0 | 32 / 0 / 0 | 44 / 17 / 14 | 34 / 1 / 1 |
+| Forehead | 46 / 0 / 0 | 41 / 1 / 1 | 41 / 1 / 1 | 42 / 5 / 4 | 41 / 1 / 1 |
+
+The new rule did not rescue `tl3`. Even against both KOTOR and viewer 2, `tl3`'s brow fails on 23 heads and its glabella on 14.
+
+#### 2. Why `tl3`'s bar was rough
+
+The HQ expected that one step of the slider's construction (the band, the fade, the fairing, or the glabella in the band) added the roughness. Measuring showed that the cause was the solve, not the construction.
+- With the bar slider set to 0 and every other value of `tl3` kept, the heads read exactly like `tl3s`. On the brow, 7 heads fail, as with `tl3s`. On the glabella, 0 heads fail. So the bar slider alone carries all of `tl3`'s extra roughness.
+- Each head's measured bar, the one `top_bar.py` takes from KOTOR's raw skin, can be written as a value of the bar slider by least squares. The median of those values is 0.53. The solve gave a median of 2.40, about 4.5 times the measured bar. The two agree poorly from head to head (correlation 0.54). On pmha04, the measured bar moves the skin by at most 0.57 mm and the solved slider by 2.61 mm. The bar was the one narrow shape in the set, so the solve used it to chase other leftovers of the brow that the broad, faired sliders cannot reach.
+- The measured bar of each head, added as it is to the heads with the bar at 0 (`top_addmove.py`), reads 21.2 degrees of sharp turn, against 21.4 without it. So the bar that KOTOR's skin really carries, smoothed along the brow as the targets carry it, barely sharpens our brow. KOTOR's 36 degrees are mostly a facet corner. The viewer shades that corner softly over KOTOR's large triangles, while on our dense mesh the same corner shows as a crease. The sharp turn of `tl3` (27.5 degrees) came only from the overdriven slider, and so did its thin dark crease on pmha04 and pmha05 and the second line on comm_a_f.
+- Fairing the bar slider wider across the brow does not fix this while the solve is free. Faired 4 mm across, the free solve reads 28.9 degrees, and the brow fails on 25 heads and the glabella on 17. Faired 7 mm across, it reads 26.5 degrees, and both zones fail on 17 heads.
+
+**Decision of the night.** `tl4` holds each head's bar at the bar measured on its own KOTOR skin (`PIN`). The bar's shape is faired 4 mm across the brow. The heads' values set the bar's range as for every slider, so "Brow bar sharpness" now runs from -0.5 to 1.3 mm. Builds of `tl3`'s values with the bar at the measured value (`bar1`) and at twice it (`bar2`) read:
+
+| Build | Sharp turn (KOTOR 36.2) | Brow, rougher than both | Glabella, rougher than both | Crease at the top of the nose sharper than viewer 2 |
+|---|---|---|---|---|
+| `tl3`, the bar at 0 | 21.4 | 7 | 0 | 11 |
+| The bar at the measured value | 22.0 | 7 | 0 | 15 |
+| The bar at twice the measured value | 22.5 | 9 | 1 | 19 |
+| The measured bar itself, per head | 21.2 | 9 | 2 | |
+| `tl3` | 27.5 | 23 | 14 | 24 |
+
+So the bar now reads as smooth as its target, and the thin creases are gone from the reading and from the pictures. The price is that the brow is as soft as round 2's. KOTOR's sharp bar cannot come from a smooth shape on our mesh. It needs a construction that gives the dense skin a hard edge that the shading still reads as one plane. That is open.
+
+#### 3. The crease where the nose meets the brow
+
+The crease is counted on the heads sharper than viewer 2 by 10 degrees or more. Two changes of round 3 raised that count:
+- Placing the eyes again (with the eye position limit fixed) and holding Bags at 0.4 or below took it from 12 (round 2) to 15 (`tl3s`).
+- The overdriven bar took it from 15 to 24 (`tl3`). With `tl3`'s values and the bar at 0 it is 11, and with the bar at the measured value it is 15.
+
+`tl4` reads 20. The solve again leans on other sliders round the glabella to stand in for the bar it can no longer overdrive. The nose's sliders were not touched. This is not fixed, and it is the first thing to look at next.
+
+#### 4. "Fullness beside the bridge" at its low end
+
+`WHERE_FAULTS` showed where the slider's end turned 3 triangles. They sit at the inner corner of the head's right eye, on one coarse triangle that joins held nose skin to skin that moves by 1 mm. The end repair's averaging stalls there at a fixed point. Neither more rounds (2,000), a wider fade from the opening (14 mm), nor a wider fade from the held skin (16 or 22 mm) changed it. `REPAIR_DAMP=1` softens the movement on the turned triangles and two rings round them by 10% a round until neither end turns a triangle. The range is not cut. The slider's ends now turn no triangle, and its worst crease rise is 85 degrees (round 2's worst there was 74).
+
+On the solved heads, n_traskh now turns no triangle. comm_a_f2 (7 triangles) and comm_w_f (3) still turned a row of thin triangles of the eye's finer mesh under the inner corner of the head's right eye. That was true at every strength of the guard. Builds that leave out one slider at a time showed that "Lower lid fullness" alone sets them off on both heads, although its values there are small (-0.24 and -0.41 mm). Solving the two heads again with the lower lid held at 0 did not help, because the solve then turned the triangles with the other sliders. So, as a guard choice for these two heads only, the lower lid is set to 0 and every other guarded value is kept. **`tl4` turns no triangle on any head.** Crease rises over 45 degrees remain on 13 heads, against 18 in round 2. n_terenaadareh keeps a crease of 69 degrees at the outer corner of its right eye, which is the parked outer corner.
+
+#### 5. pmha01's pad
+
+pmha01 was built with its eyeball moved by up to 1.5 mm in depth, height and spacing, and by more in height, and its pad was read with `top_pad.py` each time:
+- Moving the eyeball up 1.5 mm lowers the pad from 0.55 to 0.34 mm. The eyeball then sits 1.89 and 1.42 mm from KOTOR's centres.
+- Moving it up 2 mm, or up 2 mm and back 1 mm, lowers the pad to 0.29 and 0.22 mm, but the eyeball then sits 2.4 to 2.5 mm from KOTOR's centre, past the 2 mm limit.
+- Depth and spacing change the pad by 0.05 mm or less.
+
+So no placement within 2 mm of KOTOR's centre removes the pad. The rest of it comes with how the eye's construction lays the lower lid on that head's eyeball, and the eye's construction is outside the top of the face's sliders. pmha01's placement in `tl4` is unchanged. With `tl4`, no head has a pad more than 0.3 mm deeper than its KOTOR head's.
+
+#### 6. Likeness
+
+The test is round 3's: our head between its own KOTOR head and the nearest other KOTOR head, front and three quarters, in clay, with left and right drawn at random. The 32 trials hold round 4's 16 heads and round 3's 16 heads again, mixed. Two Fable judges with tiny context answered every trial.
+
+| Set | Hits out of 32 | Judge 1 | Judge 2 | Heads both judges missed |
+|---|---|---|---|---|
+| Round 4 | 24 | 12 | 12 | mod_jaesa, n_jedimalek |
+| Round 3, shown again | 18 | 9 | 9 | mod_jaesa, n_jedimalek, pfhc02, pmha01, pmha04, pmha05 |
+| Round 3, in round 3's own test | 24 | 14 | 10 | none |
+
+The same round 3 heads scored 24 in round 3's test and 18 in this one. So the judges' answers move by about 6 hits from one run to the next, and this test cannot tell round 3 from round 4. What it shows is that round 4 is well above chance (16) and did not lose likeness by giving up the overdriven bar.
+
+#### Results
+
+All rows are guarded solves, read on round 2's targets (without the bar), as in round 3.
+
+| Build | Gap (mm) | Own KOTOR head nearest (of 56) | Turned triangles | Sharp turn of the brow bar (KOTOR 36.2) | Rougher than both KOTOR and viewer 2: brow / glabella / forehead / upper lid | Bags deeper than KOTOR | Pad over KOTOR's | Crease at the top of the nose sharper than viewer 2 | Folds under the brow |
+|---|---|---|---|---|---|---|---|---|---|
+| Viewer 2 | 3.61 | 14 | | 19.6 | 0 / 0 / 0 / 0 | 6 | 3 | 0 | 0 |
+| Round 2 | 1.24 | 54 | 0 | 21.2 | 5 / 0 / 1 / 6 | 10 | 0 | 12 | 2 |
+| `tl3s` | 1.27 | 54 | | 22.2 | 7 / 0 / 1 / 4 | 7 | 0 | 15 | 4 |
+| `tl3` | 1.27 | 54 | 25 on 3 heads | 27.5 | 23 / 14 / 4 / 3 | 7 | 0 | 24 | 3 |
+| **`tl4`** | **1.28** | **54** | **0** | **21.5** | **7 / 1 / 1 / 3** | **8** | **0** | **20** | **6** |
+
+The broad turn of the brow (within 20 mm) is 38.3 degrees with `tl4`, against 46.0 for `tl3`, 36.6 for round 2 and 54.5 for KOTOR. The guard: 41 heads keep their free values, 9 take bend 100 and 6 take bend 1,000. pmha02's V is 4.7 mm (KOTOR 1.8), as in round 3. It is the nose's border.
+
+#### Pictures
+
+The pictures are in `~/.claude/tools/likeness-fit-data/makehuman_test/top/r4/`:
+- `sheet_1.jpg` (pmha01, pmha02, pmha04, pmha05) and `sheet_2.jpg` (pmha06, Bastila, Jolee, pfhc02) show KOTOR, viewer 2 today, round 2 and round 4, in clay with the lid pieces hidden, from the front, at three quarters and in profile.
+- `browbar_sheet.jpg` shows close-ups of the brow at three quarters and in profile, with the same four columns.
+- `ends_pmha02.jpg` and `ends_pfha05.jpg` show each named slider at rest and at both ends.
+
+What they show: the brows of round 4 are smooth and close to round 2's, without the dark line of round 3 on pmha04 and pmha05. The brow bar is as soft as round 2's. KOTOR's hard bar is not there.
+
+#### What is open after round 4
+
+1. **The hard brow bar.** A smooth slider cannot carry it. The measured bar barely sharpens our brow, and a slider driven harder creases. It needs a construction that gives our dense skin a hard edge that still shades as one plane, as KOTOR's large triangles do.
+2. **The crease at the top of the nose**, on 20 heads against viewer 2's 0 and round 2's 12. The pinned bar leaves the solve leaning on the sliders round the glabella.
+3. **Folds under the brow** on 6 heads, against 3 for `tl3` and 2 for round 2.
+4. **pmha01's pad** comes from the eye's construction on that head (section 5).
+5. **The nose's top**, the lid lift, `tl3` against `tl4`, and whether the set goes into viewer 2 are David's decisions.
+
 ## Handoff
 
 The nose is done, apart from the guard for n_terenaadareh. David's next conversation ports the other features to the same method. That conversation should:
