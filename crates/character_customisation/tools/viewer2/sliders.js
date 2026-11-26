@@ -33,10 +33,15 @@ window.HeadSliders = (function () {
     { key: "lips", title: "Lip shape", sliders: "lips/sliders_r2.json", page: "lips/page_r2.json" },
     { key: "skull", title: "Throat and skull", sliders: "skull/sliders.json", page: "skull/page.json" },
   ];
-  // the jaw rebuilt with version 4 (head-notes/kjk-jaw-v4-2026-11-24.md), the default since 2026-11-24: its sliders, page, finer triangles under
-  // the chin (split) and the steps after the build (round: the chin's rounding and the neck transition's smoothing) are jaw/<kind>_v4zi.json
-  const JAW_SET = "v4zi";
-  Object.assign(FEATURES.find((f) => f.key === "jaw"), { sliders: `jaw/sliders_${JAW_SET}.json`, page: `jaw/page_${JAW_SET}.json` });
+  // Since 2026-11-26 the jaw is jn3, the jaw on the shared base (head-notes/kjk-makehuman-slider-test-2026-11-25.md, "The jaw, second
+  // session"): version 4's sliders, local sliders and fixed bases, its finer triangles under the chin (split) and the steps after the build
+  // (round) are jaw/<kind>_jn3.json. MakeHuman's chin, neck and three jaw asymmetry sliders are their own tabs (mh/), and each head's preset
+  // values of the jaw and the three tabs come from jaw/values_jn3.json. jaw/neck_pin_jn3.json holds the neck's lower edge where KOTOR's body meets it.
+  const JAW_SET = "jn3";
+  Object.assign(FEATURES.find((f) => f.key === "jaw"), { sliders: `jaw/sliders_${JAW_SET}.json`, page: `jaw/page_${JAW_SET}.json`, values: `jaw/values_${JAW_SET}.json` });
+  FEATURES.push({ key: "mh_chin", title: "MakeHuman chin and jaw", sliders: "mh/sliders_mh_chin.json", page: "mh/page_mh_chin.json" });
+  FEATURES.push({ key: "mh_neck", title: "MakeHuman neck", sliders: "mh/sliders_mh_neck.json", page: "mh/page_mh_neck.json" });
+  FEATURES.push({ key: "mh_asym", title: "MakeHuman jaw asymmetry", sliders: "mh/sliders_mh_asym.json", page: "mh/page_mh_asym.json" });
   // The top of the face rebuilt with version 4 (head-notes/kjk-top-face-v4-2026-11-24.md): the eyes take link 8's openings
   // (eyes/<kind>_<set>.json) and the brow takes link 9's sliders, base and split (brow/<kind>_<set>.json)
   // ?top=<set>, temporary until David judges it: another set of the top of the face, such as link 9's local sliders (top26l)
@@ -443,10 +448,16 @@ window.HeadSliders = (function () {
       const fixedAt = meta.map((s, k) => (s.fixed ? k : -1)).filter((k) => k >= 0);
       const earKit = EARS_SET ? await getJSON(D + `ears/ears_${EARS_SET}.json` + VER) : null;
       const earsPart = parts.find((p) => p.key === "ears");
+      // The neck's lower edge stays where KOTOR's body meets it, on every head (jaw/neck_pin_<set>.json): every slider's movement of a vertex
+      // there is scaled by its weight (0 on and below the edge, 1 from 40 mm above it), and a fixed movement, the same for every head, puts
+      // the edge on the median of KOTOR's necks
+      const neckPin = await getJSON(D + `jaw/neck_pin_${JAW_SET}.json` + VER);
       const build = (name, values) => {
         if (fixedAt.length) { values = Float64Array.from(values); for (const k of fixedAt) values[k] = 1; }
         const i = index[name]; lastValues = values; lastName = name;
-        const out = builder.build(starts.subarray(i * VC * 3, (i + 1) * VC * 3), values);
+        const start = starts.subarray(i * VC * 3, (i + 1) * VC * 3);
+        const out = builder.build(start, values);
+        neckPin.vertices.forEach((v, j) => { for (let c = 0; c < 3; c++) out[3 * v + c] = start[3 * v + c] + neckPin.weights[j] * (out[3 * v + c] - start[3 * v + c]) + neckPin.moves[3 * j + c]; });
         if (jawRound) roundPeaks(out);
         if (earKit) earStep(earKit, out, name, Array.from(values).slice(earsPart.first, earsPart.first + earsPart.count));
         lastExtra = refine ? builder.refine_extra() : null;
