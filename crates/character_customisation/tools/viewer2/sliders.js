@@ -41,9 +41,15 @@ window.HeadSliders = (function () {
   // (eyes/<kind>_<set>.json) and the brow takes link 9's sliders, base and split (brow/<kind>_<set>.json)
   // ?top=<set>, temporary until David judges it: another set of the top of the face, such as link 9's local sliders (top26l)
   const TOP_SET = new URLSearchParams(location.search).get("top") || "top23h";
-  Object.assign(FEATURES.find((f) => f.key === "brow"), { sliders: `brow/sliders_${TOP_SET}.json`, page: `brow/page_${TOP_SET}.json` });
+  // Since 2026-11-26 the brow is tl5, the top of the face on the shared base (head-notes/kjk-makehuman-slider-test-2026-11-25.md, "Round 5"):
+  // MakeHuman's forehead and eye tabs (mh/), named local sliders and a fixed base (brow/<kind>_tl5.json), and each head's preset values of
+  // the brow, the eyes and both MakeHuman tabs from brow/values_tl5.json
+  const BROW_SET = "tl5";
+  Object.assign(FEATURES.find((f) => f.key === "brow"), { sliders: `brow/sliders_${BROW_SET}.json`, page: `brow/page_${BROW_SET}.json`, values: `brow/values_${BROW_SET}.json` });
   Object.assign(FEATURES.find((f) => f.key === "eyes"), { sliders: `eyes/sliders_${TOP_SET}.json`, page: `eyes/page_${TOP_SET}.json` });
-  const SPLITS = [["jaw", JAW_SET], ["brow", TOP_SET]];
+  FEATURES.push({ key: "mh_brow", title: "MakeHuman forehead and brows", sliders: "mh/sliders_mh_brow.json", page: "mh/page_mh_brow.json" });
+  FEATURES.push({ key: "mh_eyes", title: "MakeHuman eyes", sliders: "mh/sliders_mh_eyes.json", page: "mh/page_mh_eyes.json" });
+  const SPLITS = [["jaw", JAW_SET], ["brow", BROW_SET]];
   // ?ears=<name>, temporary until David judges it: a step after the build replaces the crumpled ears with a simple ear, an oval plate
   // attached at its front edge with a rim, a bowl and a lobe, raised from the skull under the old ear (ears/ears_<name>.json, written
   // by the ear session's package.py). Its four sliders (ears/sliders_<name>.json) have no moves of their own: the step reads them.
