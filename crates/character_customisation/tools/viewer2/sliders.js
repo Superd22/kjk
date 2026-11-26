@@ -33,15 +33,16 @@ window.HeadSliders = (function () {
     { key: "lips", title: "Lip shape", sliders: "lips/sliders_r2.json", page: "lips/page_r2.json" },
     { key: "skull", title: "Throat and skull", sliders: "skull/sliders.json", page: "skull/page.json" },
   ];
-  // Since 2026-11-26 the jaw is jn3, the jaw on the shared base (head-notes/kjk-makehuman-slider-test-2026-11-25.md, "The jaw, second
+  // Since 2026-11-26 the jaw is jc9, the jaw on the shared base (head-notes/kjk-makehuman-slider-test-2026-11-25.md, "The jaw, second
   // session"): version 4's sliders, local sliders and fixed bases, its finer triangles under the chin (split) and the steps after the build
-  // (round) are jaw/<kind>_jn3.json. MakeHuman's chin, neck and three jaw asymmetry sliders are their own tabs (mh/), and each head's preset
-  // values of the jaw and the three tabs come from jaw/values_jn3.json. jaw/neck_pin_jn3.json holds the neck's lower edge where KOTOR's body meets it.
-  const JAW_SET = "jn3";
+  // (round) are jaw/<kind>_jc9.json. MakeHuman's chin, neck and three jaw asymmetry sliders (mh/) show inside the jaw's tab, and each head's
+  // preset values of all of them come from jaw/values_jc9.json. jaw/neck_pin_jc9.json holds the neck's lower edge where KOTOR's body meets it.
+  // MakeHuman's "Jaw drop" is hidden: our "Jaw line height" does its job, and jc9 keeps it at 0 on every head
+  const JAW_SET = "jc9";
   Object.assign(FEATURES.find((f) => f.key === "jaw"), { sliders: `jaw/sliders_${JAW_SET}.json`, page: `jaw/page_${JAW_SET}.json`, values: `jaw/values_${JAW_SET}.json` });
-  FEATURES.push({ key: "mh_chin", title: "MakeHuman chin and jaw", sliders: "mh/sliders_mh_chin.json", page: "mh/page_mh_chin.json" });
-  FEATURES.push({ key: "mh_neck", title: "MakeHuman neck", sliders: "mh/sliders_mh_neck.json", page: "mh/page_mh_neck.json" });
-  FEATURES.push({ key: "mh_asym", title: "MakeHuman jaw asymmetry", sliders: "mh/sliders_mh_asym.json", page: "mh/page_mh_asym.json" });
+  FEATURES.push({ key: "mh_chin", title: "MakeHuman chin and jaw", sliders: "mh/sliders_mh_chin.json", page: "mh/page_mh_chin.json", tab: "jaw", hide: ["Jaw drop"] });
+  FEATURES.push({ key: "mh_neck", title: "MakeHuman neck", sliders: "mh/sliders_mh_neck.json", page: "mh/page_mh_neck.json", tab: "jaw" });
+  FEATURES.push({ key: "mh_asym", title: "MakeHuman jaw asymmetry", sliders: "mh/sliders_mh_asym.json", page: "mh/page_mh_asym.json", tab: "jaw" });
   // The top of the face rebuilt with version 4 (head-notes/kjk-top-face-v4-2026-11-24.md): the eyes take link 8's openings
   // (eyes/<kind>_<set>.json) and the brow takes link 9's sliders, base and split (brow/<kind>_<set>.json)
   // ?top=<set>, temporary until David judges it: another set of the top of the face, such as link 9's local sliders (top26l)

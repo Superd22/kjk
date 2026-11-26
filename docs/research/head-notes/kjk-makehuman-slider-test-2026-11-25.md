@@ -1222,7 +1222,45 @@ Since 2026-11-26, `jn3` with the pin is viewer 2's default jaw on `character-cus
 
 One mismatch is open. The jaw was solved and is read with each head lined up on its forehead, brows, eyes and cheeks as today's build with the old start shapes has them. The top of the face of round 5 (`tl5`), folded in the same day, moves that upper face by 3.25 mm on a typical head. Lined up on the new upper face, the same jaw reads 2.61 mm from its targets instead of 0.65 mm. The jaw's shape is the same. What changed is where it sits against the new forehead and eyes. The jaw and the top of the face need one common line-up, and the jaw's values should then be solved again against it.
 
+## One jaw tab without doubles (2026-11-26)
+
+David asked for one clean jaw tab, as the eyes and the brow have. Before, the jaw took four tabs with 102 sliders on the page: "Jaw and chin" (81 shown), "MakeHuman chin and jaw" (8), "MakeHuman neck" (10) and "MakeHuman jaw asymmetry" (3). Now it takes one tab, "Jaw and chin", with 100 sliders. Our 44 local pattern sliders, 17 jaw sliders, 13 chin sliders and 6 throat sliders come first. MakeHuman's chin and jaw (7), neck (10) and jaw asymmetry (3) follow inside the same tab, each under its own title. The pattern sliders are untouched.
+
+### How the doubles were found
+
+`makehuman_test/jaw_pairs.py` compares each named slider's movement with MakeHuman's movements on the skin. A pair that moves alike there counts as a double only if the solve without one of them reads as well. Each solve is `jaw_run.sh` with the pin (`STILL=narrow MH="chin,neck,asym&neckpin=r40" MH_KEEP=mh_asym:Jaw BEND=3`), and `MH_DROP` leaves a MakeHuman slider out. All readings are the jaw's parts on the 57 heads, lined up as `jn3` was. The baseline is `jq1`, which is `jn3` with the pin, at 0.65 mm with the worst head at 1.12 mm and the neck at 1.27 mm.
+
+| Pair | Alike on our slider's skin (cosine) | Without ours | Without MakeHuman's | Kept |
+|---|---|---|---|---|
+| Chin width and MakeHuman chin "Width" | 0.86 | jaw to cheek 0.63 to 0.67 mm | whole 0.68 mm | both |
+| Chin height and MakeHuman chin "Height" | 0.81 | whole 0.67 mm | worst head 2.53 mm | both |
+| Chin projection and "Prominent" | 0.88 | worst head 1.47 mm | whole 0.67 mm | both |
+| Neck side width and MakeHuman neck "Width" | 0.82 | neck 1.32 mm | neck 1.39 mm | both |
+| Neck fullness and "Double" | 0.82 | neck up to 0.12 mm worse on 4 heads | neck up to 0.25 mm worse on 6 heads | both |
+| Jaw corner back and "Bones" | R2 0.89 over all the skin | 0.65 mm, one head's neck 0.07 mm worse | back of the jaw 1.37 mm | "Bones" |
+| Jaw line height and "Jaw drop" | R2 0.68 over all the skin | jaw to cheek 0.66 mm | 0.65 mm, no head worse by more than 0.04 mm | "Jaw line height" |
+
+The first five pairs move the skin alike where both act, but MakeHuman's slider reaches further, or ours shapes a part that MakeHuman's does not. Without either one, some heads get worse. They are not doubles. Only two pairs are. Our "Jaw corner back" is removed, and MakeHuman's "Jaw drop" is hidden, because jc9 keeps it at 0 on every head.
+
+### Results
+
+The new set is `jc9`: `jn3` without "Jaw corner back", solved with "Jaw drop" left out.
+
+| Reading | jn3 (jq1) | jc9 |
+|---|---|---|
+| Whole jaw, median of heads | 0.65 mm | 0.66 mm |
+| Worst head | 1.12 mm | 1.12 mm |
+| Chin, jaw to cheek, back of the jaw | 0.38, 0.63, 1.19 mm | 0.38, 0.64, 1.19 mm |
+| Under the chin, under the jaw, neck | 0.46, 0.63, 1.27 mm | 0.47, 0.63, 1.28 mm |
+| Heads worse by more than 0.02 mm | | 5, at most 0.044 mm (mod_jaesa) |
+| Turned triangles | 99 on 29 heads | 98 on 29 heads |
+| Lower neck, crease rise over 30 degrees | 9 heads | 8 heads |
+
+The loss is 0.01 mm on the median and at most 0.044 mm on one head. On the six heads that lost most (mod_jaesa, mod_exile_canon, old_b_f, mod_layne, comm_b_f and pmha01), the pictures of KOTOR next to `jq1` and next to `jc9`, from the front, at 45 degrees and from the side, cannot be told apart. Since 2026-11-26 `jc9` is viewer 2's default, with the files `jaw/<kind>_jc9.json` and `neck_pin_jc9.json` (the same pin as `jn3`). The `jn3` files stay in the data folder for the scripts that read them.
+
 ## Handoff
+
+The jaw is `jc9` in one tab (see "One jaw tab without doubles"). Its next step is the common line-up with the top of the face, then a new solve of its values. Every later change to the jaw's sliders should be checked with `jaw_pairs.py` and a solve without each suspected double, as that section did.
 
 The nose is done, apart from the guard for n_terenaadareh. David's next conversation ports the other features to the same method. That conversation should:
 - Read this note's "What we learned, and how confident we are" and "The nose finished", and roadmap decisions 82 and 85.
@@ -1234,7 +1272,7 @@ The nose is done, apart from the guard for n_terenaadareh. David's next conversa
 
 ## Now
 
-The top of the face `tl5` and the jaw `jn3`, with the neck's end held to KOTOR's body, are viewer 2's defaults since 2026-11-26 (see "The neck's end held to KOTOR's body"). The jaw reaches 0.65 mm from the shared base. The open item first in line is one line-up for the jaw and the top of the face: lined up on the round 5 top of the face, the jaw reads 2.61 mm. The skin below the ears belongs to the head outside the features. The mouth follows the jaw. Three heads that the lip measure cannot read with both mouth sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at before the mouth's report.
+The top of the face `tl5` and the jaw `jc9`, with the neck's end held to KOTOR's body, are viewer 2's defaults since 2026-11-26 (see "The neck's end held to KOTOR's body" and "One jaw tab without doubles"). The jaw reaches 0.66 mm from the shared base, and all its sliders are in one tab. The open item first in line is one line-up for the jaw and the top of the face: lined up on the round 5 top of the face, the jaw reads 2.61 mm. The skin below the ears belongs to the head outside the features. The mouth follows the jaw. Three heads that the lip measure cannot read with both mouth sets (mod_kenobi, mod_kyle_katarn and n_zezkaiellh) must be looked at before the mouth's report.
 
 ## Before step 5
 
