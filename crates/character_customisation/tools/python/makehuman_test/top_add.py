@@ -79,6 +79,7 @@ def parts():
     upper lid: from the eyes' line to 11 mm over it;
     brow ridge: from 11 to 30 mm over the eyes' line;
     forehead: higher;
+    cheek under the eye (with CHEEK=1, top_lib.py): more than 12 mm under the eyes' line;
     lower lid: the rest, under the eyes' line."""
     x, y = np.abs(MEAN[:, 0]), MEAN[:, 1]
     p = np.zeros(N, int)
@@ -89,6 +90,7 @@ def parts():
         (3, (x < 24) & (y > -18) & (y < 6)),
         (4, (x > 40) & (y > -12) & (y < 9)),
         (1, (y >= 0) & (y < 11)),
+        (9, y < -12),
         (5, (y >= 11) & (y < 30)),
         (8, y >= 30),
         (2, y < 0),
@@ -118,11 +120,28 @@ if __name__ == "__main__":
     cnt = np.maximum(K.sum(0), 1)
     mean = (L * K[..., None]).sum(0) / cnt[:, None]
     var = np.where(K[..., None], L - mean, 0.0)
+    # SMOOTH_MM (0: none) smooths the shared base and every head's leftover over the feature's skin before any shape is taken from them,
+    # by heat diffusion with a reach of about SMOOTH_MM mm (solving (I + t L) x = y, t = SMOOTH_MM^2 / 2, L weighted by 1 / length^2).
+    # The targets carry the noise of a free fit to KOTOR's low-poly facets, and shapes fitted to it crease the skin (round 1's wrinkles).
+    SMOOTH_MM = float(os.environ.get("SMOOTH_MM", "0"))
+    if SMOOTH_MM > 0:
+        from scipy.sparse import diags
+        from scipy.sparse.linalg import splu
+        pos = -np.ones(N, int); pos[vid] = np.arange(len(vid))
+        ev = e[(pos[e[:, 0]] >= 0) & (pos[e[:, 1]] >= 0)]
+        wv = 1 / np.maximum(np.linalg.norm(ref[ev[:, 0]] - ref[ev[:, 1]], axis=1), 0.2) ** 2
+        a, b = pos[ev[:, 0]], pos[ev[:, 1]]
+        W = coo_matrix((np.r_[wv, wv], (np.r_[a, b], np.r_[b, a])), shape=(len(vid), len(vid))).tocsr()
+        Lap = diags(np.asarray(W.sum(1)).ravel()) - W
+        lu = splu((diags(np.ones(len(vid))) + 0.5 * SMOOTH_MM ** 2 * Lap).tocsc())
+        mean = lu.solve(mean)
+        var = np.stack([lu.solve(v) for v in var])
 
     zone_n = zones()[np.r_[first, first[PARM[:, 0]]]]
     on = np.zeros(N, bool); on[vid] = True
     still = (np.isin(zone_n, ["nose", "mouth", "ears and sides", "chin", "jaw"]) | (LABEL == 4)) & ~on
-    still |= np.isin(zone_n, ["cheeks"]) & ~on & (MEAN[:, 1] < -20)
+    # the cheek below the feature is held, from CHEEK_STILL (-20 mm, or -38 mm with the cheek under the eye in the feature) down
+    still |= np.isin(zone_n, ["cheeks"]) & ~on & (MEAN[:, 1] < float(os.environ.get("CHEEK_STILL", "-38" if CHEEK else "-20")))
     d_still = along(still)
     d_margin = along(margin)
     d_feat = along(on)
@@ -273,6 +292,14 @@ if __name__ == "__main__":
                   f"ends (crease, turned) {before} -> {after}")
     print(f"shared base: peak {np.linalg.norm(mb, axis=1).max():.2f} mm, mean on the feature {np.linalg.norm(mb[vid], axis=1).mean():.2f} mm")
 
+    # LIFT=1 adds the eye construction's lift of the lids' edges (head_eye_curve::curve::Sizes::lift, read by head_sliders'
+    # SliderSet::curve_lift in the test stack's module): 1 plus the value, upper and lower lid, from 0 to 5
+    if os.environ.get("LIFT") == "1":
+        for nm, lid in (("Upper lid lift", "upper"), ("Lower lid lift", "lower")):
+            new.append({"kind": "curve", "zone": "brow", "name": nm, "measure": nm, "unit": "", "low": 0.0, "high": 5.0, "mid": 0.0,
+                        "vertices": [], "moves": [], "group": "lids",
+                        "hint": f"How far the skin at the {lid} lid's edge stands off the eyeball. At 0 it is today's lift, and each unit adds today's lift once more."})
+            extras.append({"j": [], "d": []})
     os.makedirs(out_dir, exist_ok=True)
     json.dump({"vertex_count": VC, "sliders": new, "fields": []}, open(os.path.join(out_dir, f"sliders_{name}.json"), "w"))
     sp = {k: split[k] for k in ("n0", "parents", "faces", "old")}

@@ -204,3 +204,38 @@ MARGIN, D_MARGIN = _margin_distance()
 # link 8's own readings. The leftover there is mostly the ring itself, placed with a small offset, and sliders fitted to it fold the skin.
 OPEN_RING = float(os.environ.get("OPEN_RING", "5"))
 vid = np.nonzero((WEIGHT >= 0.9) & ~HIDDEN & (LABEL != 4) & ~LINING & (D_MARGIN >= OPEN_RING))[0]
+
+# Round 2 (the brief's "Round 2, written by the HQ after round 1"):
+# CHEEK=1 adds the cheek under the eye to the feature: the skin of the fit's cheek zone from CHEEK_LOW (-30) mm to 14 mm under the eyes'
+# line, 14 to 52 mm from the middle, on the mean target. Round 1 held it at the shared base, so the lower lid reached its target while the
+# cheek below stayed 1.5 mm behind KOTOR's (median over the heads, up to 6 mm on pmha02), and the skin between read as bags.
+CHEEK = os.environ.get("CHEEK") == "1"
+CHEEK_LOW = float(os.environ.get("CHEEK_LOW", "-30"))
+if CHEEK:
+    PARTS = PARTS + ["cheek under the eye"]
+    _ax = np.abs(MEAN[:, 0])
+    _ck = (LABEL == 5) & (MEAN[:, 1] >= CHEEK_LOW) & (MEAN[:, 1] < -14) & (_ax >= 14) & (_ax < 52) & ~HIDDEN & ~LINING
+    vid = np.union1d(vid, np.nonzero(_ck)[0])
+
+# NOSE_TARGET=<build dir> makes the targets near the nose again round the validated nose of decision 85 (the HQ's answer 1 of round 2):
+# inside the fit's nose zone the target is what that build (any build of the set at rest, whose nose is the validated nose) has there,
+# and outside it the target fades back to the old chain's target over NOSE_FADE (12) mm along the skin. The old targets were fitted with
+# the top 20 mm of the nose following the brow (David, 2026-11-25), which the validated nose does not do.
+if os.environ.get("NOSE_TARGET"):
+    from scipy.sparse import coo_matrix as _coo
+    from scipy.sparse.csgraph import dijkstra as _dij
+    _NF = float(os.environ.get("NOSE_FADE", "12"))
+    _Tt = triangles()
+    _Tt = _Tt[~HIDDEN[_Tt].any(1)]
+    _e = np.unique(np.sort(np.r_[_Tt[:, [0, 1]], _Tt[:, [1, 2]], _Tt[:, [2, 0]]], 1), axis=0)
+    _ref = ext_all(base(), np.zeros((NS, 3)))
+    _G = _coo((np.linalg.norm(_ref[_e[:, 0]] - _ref[_e[:, 1]], axis=1), (_e[:, 0], _e[:, 1])), shape=(N, N)).tocsr()
+    _nose = (LABEL == 4) & ~HIDDEN
+    _d = _dij(_G + _G.T, indices=np.nonzero(_nose)[0], min_only=True)
+    _x = np.clip(1 - _d / _NF, 0, 1)
+    NOSE_W = _x * _x * (3 - 2 * _x)
+    _nb = os.environ["NOSE_TARGET"]
+    for _i, _h in enumerate(_th):
+        # the new vertices of the brow's finer triangles at their parents' midpoint: no brow slider moves the nose
+        _B = ext_all(f32(need(os.path.join(_nb, f"{_h}.bin"))), np.zeros((NS, 3)))
+        _T[_i] = _T[_i] + NOSE_W[:, None] * (_B - _T[_i])

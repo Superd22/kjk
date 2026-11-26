@@ -241,6 +241,7 @@ impl SliderSet {
         }
         if let Some(h) = self.curve_handles(values) {
             if let Some(maker) = CURVE.lock().unwrap().as_mut().filter(|m| m.vertex_count() == p.len()) {
+                maker.lift = self.curve_lift(values);
                 p = maker.build_pair(&p, &h);
             }
         }
@@ -293,6 +294,18 @@ impl SliderSet {
         }
         let left = out.map(|x| if x.is_nan() { 0.0 } else { x });
         Some([left, std::array::from_fn(|k| left[k] + right[k])])
+    }
+
+    /// The lift of the skin at the upper and the lower lid's edge (`head_eye_curve::curve::Sizes::lift`): 1 plus the value of the curve
+    /// slider whose `measure` is `LIFT[0]` or `LIFT[1]`, held within its range, or 1 when the set lacks it.
+    pub fn curve_lift(&self, values: &[f64]) -> [f64; 2] {
+        let mut lift = head_eye_curve::curve::SIZES.lift;
+        for (s, &v) in self.sliders.iter().zip(values.iter().chain(std::iter::repeat(&0.0))) {
+            if let Some(k) = LIFT.iter().position(|m| s.kind == "curve" && *m == s.measure) {
+                lift[k] = 1.0 + v.clamp(s.low.min(s.high), s.high.max(s.low));
+            }
+        }
+        lift
     }
 
     /// The steps of the set's drawn sliders, with their amounts at `values`, for those whose amount is not 0.
@@ -381,6 +394,9 @@ pub fn init_throat(shape: crate::chin_neck::ThroatShape) {
 
 /// The number of the eye curve's handles (`head_eye_curve::curve::HANDLES`).
 pub const N_HANDLES: usize = head_eye_curve::curve::HANDLES.len();
+
+/// The `measure` of the curve sliders that lift the skin at the upper and the lower lid's edge (`SliderSet::curve_lift`).
+pub const LIFT: [&str; 2] = ["Upper lid lift", "Lower lid lift"];
 
 /// The end of a curve slider's `measure` that makes it the right eye's own change to a handle (`SliderSet::curve_handles`).
 pub const RIGHT: &str = " right";
