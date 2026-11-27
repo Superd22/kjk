@@ -501,8 +501,10 @@ fn curve_at(c: &[[f64; 2]], u: f64) -> f64 {
 /// How far the neck's hair reaches below the jaw's edge, along the skin, in millimetres, before the neck line slider moves it.
 const NECK_DEPTH_MM: f64 = 45.0;
 
-/// The jaw's edge in each column of the grid, as a row with a fraction. Going down a column from above the jaw row, the edge is where
-/// the skin first faces more than 30 degrees below the face's forward direction. The rows do not follow the jaw's edge out to the
+/// The jaw's edge in each column of the grid, as a row with a fraction. Going up a column from below the jaw row, the edge is where the
+/// skin stops facing more than 30 degrees below the face's forward direction. The search goes up so that it finds the jaw before the
+/// underside of a full lower lip, which also faces down: on pmha05 with the mouth set ma31i, a search going down stopped under the lip,
+/// 11 rows above the jaw, and the chin's and the jaw's hair moved onto the neck. The rows do not follow the jaw's edge out to the
 /// ears, so each column finds its own. The edges are then moved together so that the middle column's is the grid's jaw row. A column
 /// where the skin never turns down near the jaw row, as behind the ear, takes the edge of the nearest column that has one.
 fn jaw_edges(grid: &FaceGrid) -> Vec<f64> {
@@ -512,7 +514,7 @@ fn jaw_edges(grid: &FaceGrid) -> Vec<f64> {
         .map(|i| {
             let top = (jr + JAW_SEARCH_ROWS[1]).min(grid.rows - 1);
             let bottom = jr.saturating_sub(JAW_SEARCH_ROWS[0]);
-            (bottom..top).rev().find_map(|j| match (facing(i, j), facing(i, j + 1)) {
+            (bottom..top).find_map(|j| match (facing(i, j), facing(i, j + 1)) {
                 (Some(a), Some(b)) if a < -0.5 && b >= -0.5 => Some(j as f64 + (-0.5 - a) / (b - a)),
                 _ => None,
             })
