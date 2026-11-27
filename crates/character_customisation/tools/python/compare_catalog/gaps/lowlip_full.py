@@ -41,13 +41,23 @@ def full(c):
     return np.array([np.nan if c[str(x)] is None else c[str(x)]["round"] for x in XS])
 
 
+NOFOLD = 2.0
+
+
+def kfull(c):
+    """KOTOR's fullness, leaving out a column whose fold lies less than NOFOLD mm behind the lower lip's crest. On comm_b_f, old_b_f,
+    pfha06 and pfhb04 (one or two columns each) the fold landmark lands on a dent 0 to 0.5 mm behind the crest, where KOTOR's lip and chin
+    form one flat front, while the same head's other columns read 5 to 14 mm deep: pfhb04 read 1.8, 1.1, 9.3, 9.5 and 0.6 mm."""
+    return np.array([np.nan if c[str(x)] is None or c[str(x)]["depth"] < NOFOLD else c[str(x)]["round"] for x in XS])
+
+
 def gap(a, b, flat_missing=False):
     """Mean |a - b| and the signed mean over the columns both read. With flat_missing, a column a misses while b reads counts as 0."""
     a = a.copy()
     if flat_missing:
         a[np.isnan(a) & ~np.isnan(b)] = 0.0
     m = ~np.isnan(a) & ~np.isnan(b)
-    if m.sum() < 3:
+    if m.sum() < 2:  # pfhb04 keeps only its two middle columns of KOTOR (kfull)
         return None, None
     return float(np.abs(a[m] - b[m]).mean()), float((a[m] - b[m]).mean())
 
@@ -63,7 +73,7 @@ def kotor_side(names):
             continue
         kv, kf = kotor_mesh(h)
         K[h] = columns(kv, kf, lambda x: ML.kline(kl[h], x))
-    F = {h: full(K[h]) for h in K}
+    F = {h: kfull(K[h]) for h in K}
     marks, noise, pairs = {}, {}, []
     for h in K:
         v = [gap(F[h], F[o])[0] for o in K if o != h]
@@ -83,7 +93,7 @@ def main():
     if os.environ.get("PROOF"):
         nz = [x for x in K["noise"].values() if x is not None]
         mk = [x for x in K["marks"].values() if x is not None]
-        print(f"KOTOR: fullness median {np.nanmedian([full(c)[2] for c in K['columns'].values()]):.2f} mm in the middle; left against right "
+        print(f"KOTOR: fullness median {np.nanmedian([kfull(c)[2] for c in K['columns'].values()]):.2f} mm in the middle; left against right "
               f"{np.median(nz):.2f} mm (90th percentile {np.percentile(nz, 90):.2f}); off mark median {np.median(mk):.2f} mm; broken mark {K['broken']:.2f} mm")
     out = {"kotor_mark": K["marks"], "broken_mark": K["broken"]}
     for arg in sys.argv[1:]:
@@ -94,7 +104,7 @@ def main():
                 continue
             P = read_dir(d, h)
             c = columns(P, ML.FT, lambda x: ML.oline(P, x))
-            g, s = gap(full(c), full(K["columns"][h]), flat_missing=True)
+            g, s = gap(full(c), kfull(K["columns"][h]), flat_missing=True)
             r = {"columns": c, "gap": g, "signed": s, "flags": [], "broken": []}
             if g is not None:
                 way = "flatter" if s < 0 else "fuller"
