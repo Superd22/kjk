@@ -43,17 +43,17 @@ def readings(b, ref, tmp):
     lab = [f"set={b}"]
     return [
         dict(n=105, name="Side outline and the face's place", zone="whole face", see="Seen from the side, our face sits lower, higher, further back or further forward than KOTOR's, or a part of the outline has another shape.",
-             script="compare_catalog/gaps/side_outline.py", mark="3 mm for the place; per part, the gap to the nearest other KOTOR head",
-             cwd=os.path.join(HERE, "gaps"), cmd=["side_outline.py", *lab], env={}, parse="line"),
+             script="compare_catalog/gaps/side_outline.py", mark="off: 3 mm for the place, and per part the gap to the nearest other KOTOR head; broken: 5 mm for the place, and per part KOTOR's 90th percentile of that gap",
+             cwd=os.path.join(HERE, "gaps"), cmd=["side_outline.py", *lab], env={"OUT": j("side_outline.json")}, parse="gap", out="side_outline.json"),
         dict(n=106, name="Three-quarter outline and the skull's turn to the back", zone="skull", see="Turned three quarters, our skull's outline bulges or falls in where KOTOR's turns from the side of the head into its back, or its top or nape sits elsewhere.",
-             script="compare_catalog/gaps/turn34.py", mark="per part, the gap to the nearest other KOTOR head, at least 1 mm",
-             cwd=os.path.join(HERE, "gaps"), cmd=["turn34.py", *lab], env={}, parse="line"),
+             script="compare_catalog/gaps/turn34.py", mark="off: per part, the gap to the nearest other KOTOR head, at least 1 mm; broken: KOTOR's 90th percentile of that gap",
+             cwd=os.path.join(HERE, "gaps"), cmd=["turn34.py", *lab], env={"OUT": j("turn34.json")}, parse="gap", out="turn34.json"),
         dict(n=107, name="The back of the head in level slices", zone="skull", see="From above or from behind, the back of our head behind the ears, the back of the skull low down, or the nape is wider, narrower, flatter or rounder than KOTOR's.",
-             script="compare_catalog/gaps/back_slices.py", mark="per height and part, the gap to the nearest other KOTOR head, at least 1 mm",
-             cwd=os.path.join(HERE, "gaps"), cmd=["back_slices.py", *lab], env={}, parse="line"),
+             script="compare_catalog/gaps/back_slices.py", mark="off: per height and part, the gap to the nearest other KOTOR head, at least 1 mm; broken: KOTOR's 90th percentile of that gap",
+             cwd=os.path.join(HERE, "gaps"), cmd=["back_slices.py", *lab], env={"OUT": j("back_slices.json")}, parse="gap", out="back_slices.json"),
         dict(n=109, name="The neck from the side", zone="neck", see="Seen from the side, our neck is thicker or thinner than KOTOR's.",
-             script="compare_catalog/gaps/jaw_neck.py", mark="the gap to the nearest other KOTOR head, at least 1 mm",
-             cwd=os.path.join(HERE, "gaps"), cmd=["jaw_neck.py", *lab], env={}, parse="line"),
+             script="compare_catalog/gaps/jaw_neck.py", mark="off: the gap to the nearest other KOTOR head, at least 1 mm; broken: KOTOR's 90th percentile of that gap",
+             cwd=os.path.join(HERE, "gaps"), cmd=["jaw_neck.py", *lab], env={"OUT": j("jaw_neck.json")}, parse="gap", out="jaw_neck.json"),
         dict(n=111, name="Ear turn", zone="ears", see="Seen from the front, our ear shows its bowl where KOTOR's shows its edge: the ear turns toward the front.",
              script="makehuman_test/skull3_earyaw.py (mh-skull-2)", mark="10 degrees further toward the front than the head's KOTOR ears (KOTOR's median, 9.8, where hair hides them)",
              cwd=SKULL, cmd=["skull3_earyaw.py", b, j("yaw.json")], env={}, parse="yaw"),
@@ -87,7 +87,7 @@ def readings(b, ref, tmp):
         dict(n=28, name="Brow bar sharpness", zone="brows", see="The hard bar of KOTOR's brow goes soft.",
              script="makehuman_test/top_browbar.py", mark="10 degrees softer than KOTOR", cwd=MOUTH, cmd=["top_browbar.py", j("browbar.json"), *lab], env={}, parse="browbar"),
         dict(n=78, name="Outline from above at six heights, and bulges", zone="skull", see="Seen from above, the cheek or the side of the face bulges or narrows, or the skull balloons at the temples, over the ear, on the top, at the back or below the ear.",
-             script="makehuman_test/skull_measure.py and skull_report.py", mark="the gap to the nearest other KOTOR head, at least 1 mm", cwd=SKULL,
+             script="makehuman_test/skull_measure.py and skull_report.py", mark="off: the gap to the nearest other KOTOR head, at least 1 mm; broken: KOTOR's 90th percentile of that gap", cwd=SKULL,
              cmd=["skull_measure.py", b, j("m_set.json")], then=["skull_report.py", os.path.join(R1, "m_kotor.json"), os.path.join(R1, "m_pairs.json"), f"set={j('m_set.json')}"],
              env={"JSON": j("m_rep.json")}, parse="skull"),
         dict(n=83, name="Skull silhouettes", zone="skull", see="The skull's outline differs from KOTOR's from the front, the side, behind or above.",
@@ -100,6 +100,8 @@ def readings(b, ref, tmp):
 def parse(r, text, tmp, ref_is_set):
     p = r["parse"]
     j = lambda n: json.load(open(os.path.join(tmp, n)))
+    if p == "gap":
+        return {h: ", ".join(v["flags"]) for h, v in j(r["out"])["set"].items() if v["flags"]}
     if p == "line":
         said = flagged_line(text)
         if r.get("out"):
@@ -204,8 +206,14 @@ def main():
             flags = None
             text += f"\nscorecard: could not read the flags ({e})"
         ok = flags is not None
-        card["readings"].append({k: r[k] for k in ("n", "name", "zone", "see", "script", "mark")} | {"ran": ok, "flags": flags or {}})
-        print(f"{r['n']:4d} {r['name']:48s} " + (f"{len(flags)} heads flagged" if ok else "did not run, see " + os.path.join(logs, f"{r['n']}.txt")), flush=True)
+        row = {k: r[k] for k in ("n", "name", "zone", "see", "script", "mark")} | {"ran": ok, "flags": flags or {}}
+        if ok and r["parse"] == "gap":
+            # the outline readings also give the broken mark (gaps/marks.py) and, per part, the median gap and how many heads are off and broken
+            d = json.load(open(os.path.join(tmp, r["out"])))
+            row["broken"] = {h: ", ".join(v["broken"]) for h, v in d["set"].items() if v["broken"]}
+            row["parts"] = d["set/summary"]
+        card["readings"].append(row)
+        print(f"{r['n']:4d} {r['name']:48s} " + (f"{len(flags)} heads flagged" + (f", {len(row['broken'])} broken" if "broken" in row else "") if ok else "did not run, see " + os.path.join(logs, f"{r['n']}.txt")), flush=True)
     os.makedirs(out_dir, exist_ok=True)
     json.dump(card, open(os.path.join(out_dir, "scorecard.json"), "w"), indent=1)
 

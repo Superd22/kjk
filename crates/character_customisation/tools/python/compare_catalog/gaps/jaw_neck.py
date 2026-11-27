@@ -35,6 +35,8 @@ import json, os, sys
 WT = os.path.join(os.path.dirname(os.path.abspath(__file__)).split("/.claude/worktrees/")[0], ".claude", "worktrees")
 sys.path.insert(0, os.environ.get("SKULL_DIR") or os.path.join(WT, "mh-skull-2", "crates/character_customisation/tools/python/makehuman_test"))
 from skull_lib import *
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from marks import broken_marks, summary, report
 
 CAT = os.path.join(DATA, "catalog")
 YS = np.arange(-125.0, 1.0, 1.0)
@@ -121,17 +123,21 @@ def kotor_side(names):
         K = dict(zip(names, pool.map(kotor_one, names)))
     W = {h: half(K[h]) for h in names}
     C = {h: corner(W[h]) for h in names}
-    marks, noise = {}, {}
+    marks, noise, raw = {}, {}, {}
     for h in names:
         (jlo, jhi), (nlo, nhi) = windows(h, C[h])
         others = [o for o in names if o != h]
-        g = lambda fn: max([1.0] + [min(x for x in (fn(o) for o in others) if x is not None)] if any(fn(o) is not None for o in others) else [None]) if any(fn(o) is not None for o in others) else None
+        def near(fn):
+            v = [x for x in (fn(o) for o in others) if x is not None]
+            return min(v) if v else None
+        g = lambda fn: (lambda m: None if m is None else max(1.0, m))(near(fn))
+        raw[h] = {"neck from the side": near(lambda o: dgap(K[h]["depth"], K[o]["depth"]))}
         marks[h] = {"jaw from the front": g(lambda o: mgap(W[h], W[o], jlo, jhi)), "neck from the front": g(lambda o: mgap(W[h], W[o], nlo, nhi)),
                     "neck from the side": g(lambda o: dgap(K[h]["depth"], K[o]["depth"]))}
         L, R = np.array(K[h]["left"], float), np.array(K[h]["right"], float)
         noise[h] = {"jaw from the front": mgap(L, R, jlo, jhi), "neck from the front": mgap(L, R, nlo, nhi)}
     ang = np.median([abs(C[a]["angle"] - C[b]["angle"]) for a in names for b in names if a < b])
-    out = {"outlines": K, "corners": C, "marks": marks, "noise": noise, "angle_mark": float(max(10.0, ang))}
+    out = {"outlines": K, "corners": C, "marks": marks, "noise": noise, "raw": raw, "angle_mark": float(max(10.0, ang))}
     json.dump(out, open(f, "w"))
     return out
 
@@ -140,6 +146,7 @@ def main():
     names = heads()
     K = kotor_side(names)
     C, MK = K["corners"], K["marks"]
+    BR = broken_marks(K["raw"])
     if os.environ.get("PROOF"):
         print("KOTOR's noise (reach to the left against reach to the right) and its mark (nearest other KOTOR head), median mm:")
         for p in ("jaw from the front", "neck from the front"):
@@ -153,12 +160,12 @@ def main():
         lab, d = arg.split("=", 1)
         with Pool(8) as pool:
             B = dict(zip(names, pool.starmap(build_one, [(d, h) for h in names])))
-        R, flags = {}, {}
+        R, flags, broken = {}, {}, {}
         for h in names:
             wk, wo = half(K["outlines"][h]), half(B[h])
             co = corner(wo)
             (jlo, jhi), (nlo, nhi) = windows(h, C[h])
-            r = {"jaw from the front": mgap(wo, wk, jlo, jhi), "neck from the front": mgap(wo, wk, nlo, nhi),
+            r = {"gap_parts": {}, "jaw from the front": mgap(wo, wk, jlo, jhi), "neck from the front": mgap(wo, wk, nlo, nhi),
                  "neck from the side": dgap(B[h]["depth"], K["outlines"][h]["depth"]), "corner": co,
                  "neck depth": [None if a is None or b is None else a - b for a, b in zip(B[h]["depth"], K["outlines"][h]["depth"])]}
             why = [f"{p} {r[p]:.1f} mm (mark {MK[h][p]:.1f})" for p in ("neck from the side",) if r[p] is not None and MK[h][p] is not None and r[p] > MK[h][p]]
@@ -171,18 +178,24 @@ def main():
             nd = [x for x in r["neck depth"] if x is not None]
             if nd and any(w.startswith("neck from the side") for w in why):
                 why[[i for i, w in enumerate(why) if w.startswith("neck from the side")][0]] += f", ours {'thicker' if np.mean(nd) > 0 else 'thinner'}"
-            r["flags"] = why
+            p = "neck from the side"
+            r["gap_parts"] = {p: r[p]}
+            bad = [f"{p} {r[p]:.1f} mm (broken mark {BR[p]:.1f})" + (f", ours {'thicker' if np.mean(nd) > 0 else 'thinner'}" if nd else "")] if r[p] is not None and BR.get(p) and r[p] > BR[p] else []
+            r["flags"], r["broken"] = why, bad
             R[h] = r
             if why:
                 flags[h] = why
+            if bad:
+                broken[h] = bad
         out[lab] = R
+        out[lab + "/summary"] = summary(R, ["neck from the side"], "gap_parts")
         print(f"{lab}:")
         for p in ("jaw from the front", "neck from the front", "neck from the side"):
             v = [R[h][p] for h in names if R[h][p] is not None]
             print(f"  {p:22s} gap median {np.median(v):.2f} mm, {sum(1 for h in names if any(w.startswith(p) for w in R[h]['flags']))} heads over their mark")
         cg = [R[h]["corner gap"] for h in names if R[h].get("corner gap")]
         print(f"  jaw corner, ours minus KOTOR's, medians: height {np.median([c['height'] for c in cg]):+.1f} mm, half-width {np.median([c['width'] for c in cg]):+.1f} mm, angle {np.median([c['angle'] for c in cg]):+.0f} degrees")
-        print(f"  {len(flags)} heads flagged: " + "; ".join(f"{h} ({', '.join(w)})" for h, w in flags.items()))
+        report(lab, R, flags, broken)
     if os.environ.get("OUT"):
         json.dump(out, open(os.environ["OUT"], "w"))
 

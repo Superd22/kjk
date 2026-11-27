@@ -18,7 +18,8 @@ The ears are out of both heads. KOTOR's surface is its reference with the ear ar
 skull shows, and its bald reference on the heads with hair or a cap (skull_lib.bald). Ours has the ear flaps hidden (skull_solve_masks.FLAPS).
 An angle whose KOTOR point lies on the reference's filled skin is read with 4 mm of allowance (skull_report.py's rule).
 The gap of a part is the mean |our radius - KOTOR's|. Its mark for a head is the gap from that KOTOR head to its nearest other KOTOR head there
-(at least 1 mm). KOTOR's noise is its left side against its right side.
+(at least 1 mm). KOTOR's noise is its left side against its right side. A part is also read against a "broken" mark (marks.py): the 90th
+percentile over KOTOR's heads of the gap from each to its nearest other KOTOR head.
 
 Usage: python -I back_slices.py <label=build dir> ...   env OUT (json), PROOF=1
 KOTOR's slices and marks are cached in <catalog>/_kotor/back_slices_kotor.json."""
@@ -26,6 +27,8 @@ import json, os, sys
 WT = os.path.join(os.path.dirname(os.path.abspath(__file__)).split("/.claude/worktrees/")[0], ".claude", "worktrees")
 sys.path.insert(0, os.environ.get("SKULL_DIR") or os.path.join(WT, "mh-skull-2", "crates/character_customisation/tools/python/makehuman_test"))
 from skull_lib import *
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from marks import broken_marks, summary, report
 
 CAT = os.path.join(DATA, "catalog")
 HEIGHTS = [20, 0, -20, -40, -60, -85, -105]
@@ -97,18 +100,19 @@ def kotor_side(names):
     from multiprocessing import Pool
     with Pool(8) as pool:
         K = dict(zip(names, pool.map(kotor_one, names)))
-    marks, noise = {}, {}
+    marks, noise, raw = {}, {}, {}
     for h in names:
-        marks[h], noise[h] = {}, {}
+        marks[h], noise[h], raw[h] = {}, {}, {}
         for y in HEIGHTS:
             for pt in PARTS:
                 g = [x for x in (gap(K[h], K[o], y, pt) for o in names if o != h) if x is not None]
+                raw[h][f"{y}/{pt}"] = min(g) if g else None
                 marks[h][f"{y}/{pt}"] = max(1.0, min(g)) if g else None
                 lo, hi = PARTS[pt]; m = (ANG >= lo) & (ANG < hi)
                 dd = np.abs(np.array(K[h][f"{y}/left"]["r"], float)[m] - np.array(K[h][f"{y}/right"]["r"], float)[m])
                 dd = dd[~np.isnan(dd)]
                 noise[h][f"{y}/{pt}"] = float(dd.mean()) if len(dd) >= 5 else None
-    out = {"slices": K, "marks": marks, "noise": noise}
+    out = {"slices": K, "marks": marks, "noise": noise, "raw": raw}
     json.dump(out, open(f, "w"))
     return out
 
@@ -117,6 +121,8 @@ def main():
     names = heads()
     K = kotor_side(names)
     KS, MK = K["slices"], K["marks"]
+    BR = broken_marks(K["raw"])
+    name = lambda k: f"{k.split('/')[1]} at {k.split('/')[0]} mm"
     keys = [f"{y}/{pt}" for y in HEIGHTS for pt in PARTS if pt == "back" or y in (-60, -85)]
     if os.environ.get("PROOF"):
         print("KOTOR's noise (left side against right side) and its mark (nearest other KOTOR head), median mm:")
@@ -130,19 +136,23 @@ def main():
         lab, d = arg.split("=", 1)
         with Pool(8) as pool:
             B = dict(zip(names, pool.starmap(build_one, [(d, h) for h in names])))
-        R, flags = {}, {}
+        R, flags, broken = {}, {}, {}
         for h in names:
             r = {k: gap(B[h], KS[h], int(k.split("/")[0]), k.split("/")[1], KS[h]) for k in keys}
-            why = [f"{k.split('/')[1]} at {k.split('/')[0]} mm {g:.1f} mm (mark {MK[h][k]:.1f})" for k, g in r.items() if g is not None and MK[h].get(k) and g > MK[h][k]]
-            R[h] = {"gap": r, "flags": why}
+            why = [f"{name(k)} {g:.1f} mm (mark {MK[h][k]:.1f})" for k, g in r.items() if g is not None and MK[h].get(k) and g > MK[h][k]]
+            bad = [f"{name(k)} {g:.1f} mm (broken mark {BR[k]:.1f})" for k, g in r.items() if g is not None and BR.get(k) and g > BR[k]]
+            R[h] = {"gap": r, "flags": why, "broken": bad}
             if why:
                 flags[h] = why
+            if bad:
+                broken[h] = bad
         out[lab] = R
+        out[lab + "/summary"] = summary(R, keys, "gap", name)
         print(f"{lab}:")
         for k in keys:
             v = [R[h]["gap"][k] for h in names if R[h]["gap"].get(k) is not None]
             print(f"  {k:24s} gap median {np.median(v):.2f} mm, {sum(1 for h in names if R[h]['gap'].get(k) and MK[h].get(k) and R[h]['gap'][k] > MK[h][k])} heads over their mark")
-        print(f"  {len(flags)} heads flagged: " + "; ".join(f"{h} ({', '.join(w)})" for h, w in flags.items()))
+        report(lab, R, flags, broken)
     if os.environ.get("OUT"):
         json.dump(out, open(os.environ["OUT"], "w"))
 

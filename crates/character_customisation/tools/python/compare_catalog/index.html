@@ -79,21 +79,33 @@ async function init() {
   show();
 }
 
-// The scorecard: every live reading of the registry, run on all 57 heads. Per head, the readings that flag it, in this set and in viewer 2;
-// then, for the whole set, how many heads each reading flags.
+// The scorecard: every live reading of the registry, run on all 57 heads. Per head, the readings that call it broken, then the ones that
+// flag it off, in this set and in viewer 2; then, for the whole set, how many heads each reading flags, and per part of the outline readings
+// the median gap.
+const brokenOf = (sc, h) => (sc ? sc.readings.filter((r) => r.broken && r.broken[h]).length : 0);
 function scorecard(sc, ref, h, s) {
   if (!sc) return `<h2>Scorecard</h2><p class="about">This set has no scorecard yet. Run scorecard.py on it.</p>`;
   const refBy = {}; if (ref) for (const r of ref.readings) refBy[r.n] = r;
-  const mine = sc.readings.filter((r) => r.flags[h]);
-  const fixed = ref ? ref.readings.filter((r) => r.flags[h] && !(sc.readings.find((x) => x.n === r.n) || { flags: {} }).flags[h]) : [];
   const esc = (t) => String(t).replace(/</g, "&lt;");
-  let o = `<h2>Scorecard</h2><p class="about">Every live reading of the registry runs on all 57 heads of the set. A reading flags a head when it passes its mark. The registry, docs/research/2026-11-27-head-measures-registry.md, says how each one was proven.</p>`;
-  o += mine.length ? `<table><tr><th>Reading that flags ${label(h)}</th><th>What it says</th>${ref ? "<th>In viewer 2</th>" : ""}</tr>${mine.map((r) => `<tr><td title="${esc(r.see)}">${r.name}</td><td style="text-align:left">${esc(r.flags[h])}</td>${ref ? `<td>${refBy[r.n] && refBy[r.n].flags[h] ? "flagged too" : "not flagged"}</td>` : ""}</tr>`).join("")}</table>` : `<p>No reading flags ${label(h)} in this set.</p>`;
+  const mine = sc.readings.filter((r) => r.flags[h] || (r.broken && r.broken[h]));
+  mine.sort((x, y) => !!(y.broken && y.broken[h]) - !!(x.broken && x.broken[h]));
+  const fixed = ref ? ref.readings.filter((r) => r.flags[h] && !(sc.readings.find((x) => x.n === r.n) || { flags: {} }).flags[h]) : [];
+  let o = `<h2>Scorecard</h2><p class="about">Every live reading of the registry runs on all 57 heads of the set. The registry, docs/research/2026-11-27-head-measures-registry.md, says how each one was proven. A reading marks a head "off" when the head is further from its own KOTOR head than that KOTOR head is from its nearest other KOTOR head, so it looks more like another head. The four outline readings also mark a head "broken" when it is further from its own KOTOR head than nine KOTOR heads in ten are from their nearest other head. A person sees a broken part as a different head. The head buttons above are sorted by how many readings call the head broken.</p>`;
+  const state = (r, x) => (r.broken && r.broken[x] ? "broken" : r.flags[x] ? "off" : "passes");
+  o += mine.length ? `<table><tr><th>Reading that marks ${label(h)}</th><th>Mark</th><th>What it says</th>${ref ? "<th>In viewer 2</th>" : ""}</tr>${mine.map((r) => `<tr><td title="${esc(r.see)}">${r.name}</td><td class="${state(r, h) === "broken" ? "bad" : ""}">${state(r, h)}</td><td style="text-align:left">${esc(r.broken && r.broken[h] ? r.broken[h] : r.flags[h])}${r.broken && r.broken[h] && r.flags[h] ? `<br><span class="about">Off: ${esc(r.flags[h])}</span>` : ""}</td>${ref ? `<td>${refBy[r.n] ? state(refBy[r.n], h) : ""}</td>` : ""}</tr>`).join("")}</table>` : `<p>No reading flags ${label(h)} in this set.</p>`;
   if (fixed.length) o += `<p>Readings that flag ${label(h)} in viewer 2 but not in this set: ${fixed.map((r) => r.name).join(", ")}.</p>`;
   const notRun = sc.readings.filter((r) => !r.ran);
   if (notRun.length) o += `<p class="note">These readings did not run on this set: ${notRun.map((r) => r.name).join(", ")}.</p>`;
-  o += `<details><summary>The whole set: heads flagged per reading, out of 57</summary><table><tr><th>Reading</th><th>Zone</th>${ref ? "<th>Viewer 2</th>" : ""}<th>${s.reference ? s.title : "Viewer 2"}</th><th>Mark</th></tr>${sc.readings.map((r) => `<tr><td title="${esc(r.see)}">${r.name}</td><td>${r.zone}</td>${ref ? `<td>${refBy[r.n] ? Object.keys(refBy[r.n].flags).length : ""}</td>` : ""}<td title="${esc(Object.keys(r.flags).join(", "))}">${r.ran ? Object.keys(r.flags).length : "did not run"}</td><td style="text-align:left">${esc(r.mark)}</td></tr>`).join("")}</table></details>`;
-  return o;
+  const n = (d) => Object.keys(d || {}).length;
+  const me = s.reference ? s.title : "Viewer 2";
+  const two = (r) => (r.broken ? `${n(r.broken)} broken, ${n(r.flags)} off` : `${n(r.flags)} flagged`);
+  o += `<details><summary>The whole set: heads marked per reading, out of 57</summary><table><tr><th>Reading</th><th>Zone</th>${ref ? "<th>Viewer 2</th>" : ""}<th>${me}</th><th>Mark</th></tr>${sc.readings.map((r) => `<tr><td title="${esc(r.see)}">${r.name}</td><td>${r.zone}</td>${ref ? `<td>${refBy[r.n] ? two(refBy[r.n]) : ""}</td>` : ""}<td title="${esc(Object.keys(r.broken || r.flags).join(", "))}">${r.ran ? two(r) : "did not run"}</td><td style="text-align:left">${esc(r.mark)}</td></tr>`).join("")}</table>`;
+  const parted = sc.readings.filter((r) => r.parts);
+  if (parted.length) {
+    const cell = (p) => (p ? `${p.median == null ? "unread" : p.median.toFixed(2) + " mm"}, ${p.broken} broken, ${p.off} off` : "");
+    o += `<p class="about">Per part of the outline readings: the median gap over the 57 heads, and how many heads are broken and off there.</p><table><tr><th>Reading</th><th>Part</th>${ref ? "<th>Viewer 2</th>" : ""}<th>${me}</th></tr>${parted.map((r) => Object.keys(r.parts).map((k) => `<tr><td>${r.name}</td><td>${k}</td>${ref ? `<td>${refBy[r.n] && refBy[r.n].parts ? cell(refBy[r.n].parts[k]) : ""}</td>` : ""}<td>${cell(r.parts[k])}</td></tr>`).join("")).join("")}</table>`;
+  }
+  return o + `</details>`;
 }
 
 async function show() {
@@ -101,15 +113,16 @@ async function show() {
   if (!s) { $("main").textContent = "No set has been catalogued yet."; return; }
   if (!s.heads.includes(st.head)) st.head = s.heads[0];
   writeHash();
+  const card = async (name) => { try { const r = await fetch(`${name}/scorecard.json`, { cache: "no-store" }); return r.ok ? await r.json() : null; } catch { return null; } };
   $("set").value = s.name;
   for (const b of document.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed", b.dataset.kind === st.kind ? "true" : "false");
   $("setinfo").textContent = s.reference ? `Shown next to viewer 2 from the set "${s.reference}".` : "This set is viewer 2 itself.";
-  $("heads").innerHTML = s.heads.map((h) => `<button data-h="${h}" aria-pressed="${h === st.head}">${label(h)}</button>`).join("");
+  const sc = await card(s.name), scRef = s.reference ? await card(s.reference) : null;
+  const order = [...s.heads].sort((x, y) => brokenOf(sc, y) - brokenOf(sc, x));
+  $("heads").innerHTML = order.map((h) => `<button data-h="${h}" aria-pressed="${h === st.head}">${label(h)}${brokenOf(sc, h) ? ` (${brokenOf(sc, h)} broken)` : ""}</button>`).join("");
   for (const b of $("heads").children) b.onclick = () => { st.head = b.dataset.h; show(); };
   const h = st.head, k = st.kind;
   const num = await (await fetch(`${s.name}/${h}/numbers.json`, { cache: "no-store" })).json();
-  const card = async (name) => { try { const r = await fetch(`${name}/scorecard.json`, { cache: "no-store" }); return r.ok ? await r.json() : null; } catch { return null; } };
-  const sc = await card(s.name), scRef = s.reference ? await card(s.reference) : null;
   const ref = s.reference && sets.find((x) => x.name === s.reference);
   const hasRef = ref && ref.heads.includes(h);
   const cols = [["KOTOR", (v) => `${s.name}/${h}/${v}`.replace("WHO", "kotor")]];

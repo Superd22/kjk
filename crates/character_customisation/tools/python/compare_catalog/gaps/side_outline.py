@@ -15,7 +15,9 @@ Readings, per head:
   tried height shift, heights tried every 0.5 mm within 20 mm). Our face sits that much lower (negative up) or further back (negative
   forward). The mark is 3 mm either way.
 - in place: the mean depth gap per part with no shift, which is what the side view shows.
-- shape: the mean depth gap per part after the place shift. Its mark per part is the gap from the head's KOTOR to its nearest other KOTOR
+- shape: the mean depth gap per part after the place shift. Every reading has two marks (marks.py): "off" (likeness) and "broken" (KOTOR's
+  own spread). The place's broken mark is 5 mm (the skull work's rule), since
+  KOTOR's own spread (6.5 mm) would pass male A6's face sitting 6 mm low, the case David saw. Its mark per part is the gap from the head's KOTOR to its nearest other KOTOR
   head there (by the same shape gap over the whole outline), with at least 1 mm, so a part fails when it looks more like another head than its
   own. KOTOR's own noise is read too: the profile through a band 1.5 mm to one side of the middle against the band 1.5 mm to the other side.
 
@@ -25,6 +27,8 @@ import json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "..", "readings")]
 from face_place import *
+sys.path.insert(0, HERE)
+from marks import broken_marks, summary, report
 
 CAT = os.path.join(DATA, "catalog")
 PARTS = ["forehead", "brow and top of the nose", "nose", "mouth", "chin", "front of the neck"]
@@ -112,7 +116,9 @@ def kotor_side():
             if best is None or gap < best[0]:
                 best = (gap, o, dy, dz)
         K[h]["nearest"] = best[1]
-        K[h]["mark"] = {n: (None if g is None else max(1.0, g)) for n, g in gaps(ys, Z[h], Z[best[1]], K[h]["parts"], best[2], best[3]).items()}
+        K[h]["nearest shift"] = [best[2], best[3]]
+        K[h]["raw"] = gaps(ys, Z[h], Z[best[1]], K[h]["parts"], best[2], best[3])
+        K[h]["mark"] = {n: (None if g is None else max(1.0, g)) for n, g in K[h]["raw"].items()}
     json.dump(K, open(f, "w"))
     return K
 
@@ -127,10 +133,17 @@ def main():
         print("KOTOR's own noise (one side of the middle against the other) and the mark (nearest other KOTOR head), median mm per part:")
         for n in PARTS:
             print(f"  {n:26s} noise {np.median(nz[n]):.2f}   mark {np.median(mk[n]):.2f}")
-    out = {"kotor_mark": {h: K[h]["mark"] for h in heads()}}
+    names = [h for h in K]
+    BR = broken_marks({h: K[h]["raw"] for h in names})
+    # the place's broken mark is 5 mm (the skull work's rule, skull2_heights.py). KOTOR's spread does not fit here: the shift between two
+    # different KOTOR heads is 6.5 mm up or down at its 90th percentile, which would pass male A6's face sitting 6 mm low in viewer 2
+    BR_UP = BR_FW = 5.0
+    if os.environ.get("PROOF"):
+        print(f"broken marks: face up or down {BR_UP:.1f} mm, back or forward {BR_FW:.1f} mm; " + ", ".join(f"{n} {BR[n]:.2f} mm" for n in PARTS if BR.get(n)))
+    out = {"kotor_mark": {h: K[h]["mark"] for h in heads()}, "broken_mark": BR | {"face up or down": BR_UP, "face back or forward": BR_FW}}
     for arg in sys.argv[1:]:
         lab, d = arg.split("=", 1)
-        R, flags = {}, {}
+        R, flags, broken = {}, {}, {}
         for h in heads():
             zk = np.array([np.nan if x is None else x for x in K[h]["z"]])
             P = K[h]["parts"]
@@ -149,17 +162,29 @@ def main():
                 g, m = r["shape"].get(n), K[h]["mark"].get(n)
                 if g is not None and m is not None and g > m:
                     why.append(f"{n} {g:.1f} mm (mark {m:.1f})")
-            r["flags"] = why
+            bad = []
+            if abs(dy) > BR_UP:
+                bad.append(f"face {abs(dy):.1f} mm {'lower' if dy > 0 else 'higher'} (broken mark {BR_UP:.1f})")
+            if abs(dz) > BR_FW:
+                bad.append(f"face {abs(dz):.1f} mm {'further back' if dz > 0 else 'further forward'} (broken mark {BR_FW:.1f})")
+            for n in PARTS:
+                g = r["shape"].get(n)
+                if g is not None and BR.get(n) and g > BR[n]:
+                    bad.append(f"{n} {g:.1f} mm (broken mark {BR[n]:.1f})")
+            r["flags"], r["broken"] = why, bad
             R[h] = r
             if why:
                 flags[h] = why
+            if bad:
+                broken[h] = bad
         out[lab] = R
+        out[lab + "/summary"] = summary(R, PARTS, "shape") | {"face": {"median": float(np.median([abs(R[h]["up"]) for h in R])), "off": sum(1 for h in R if any(w.startswith("face ") for w in R[h]["flags"])), "broken": sum(1 for h in R if any(w.startswith("face ") for w in R[h]["broken"]))}}
         up = np.array([R[h]["up"] for h in R]); fw = np.array([R[h]["forward"] for h in R])
         print(f"{lab}: face up {np.median(up):+.1f} mm (from {up.min():+.1f} to {up.max():+.1f}), forward {np.median(fw):+.1f} mm (from {fw.min():+.1f} to {fw.max():+.1f}), medians")
         for n in PARTS:
             v = [R[h]["shape"][n] for h in R if R[h]["shape"].get(n) is not None]
             print(f"  {n:26s} shape gap median {np.median(v):.2f} mm, {sum(1 for h in R if any(w.startswith(n + ' ') for w in R[h]['flags']))} heads over their mark")
-        print(f"  {len(flags)} heads flagged: " + "; ".join(f"{h} ({', '.join(w)})" for h, w in flags.items()))
+        report(lab, R, flags, broken)
     if os.environ.get("OUT"):
         json.dump(out, open(os.environ["OUT"], "w"))
 

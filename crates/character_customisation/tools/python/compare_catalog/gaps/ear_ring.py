@@ -24,6 +24,15 @@ from scipy.spatial import cKDTree
 
 CAT = os.path.join(DATA, "catalog")
 RING = (15.0, 45.0)
+# each ear's own centre, from skull2_ears.py on KOTOR's raw mesh; hair hides the ears of the other heads, so they are not read
+EARS = json.load(open(need(os.path.join(DATA, "makehuman_test", "skull2", "readings", "ears_kotor.json"))))
+
+
+def centre(h, side):
+    """The middle of the ear's box on that side, in the world's orientation."""
+    e = EARS[h][side]
+    x = json.load(open(need(os.path.join(CAT, "_kotor", f"{h}.json"))))["mm"]["ear"][0] * (1 if side == "left" else -1)
+    return np.array([x, (e["top"] + e["bottom"]) / 2, (e["front"] + e["back"]) / 2]) @ FR
 
 
 def vnormals(v, t):
@@ -44,27 +53,33 @@ def tris():
     return T[~hid[T].any(1)]
 
 
+def ear_shift(to, frm):
+    """The move in height and depth that takes the ear's centre frm onto to."""
+    d = to - frm
+    d[0] = 0
+    return d
+
+
 def ring(h):
-    """KOTOR's reference of head h, its normals, and per side the indices of the ring's vertices."""
+    """KOTOR's reference of head h, its normals, per side the indices of the ring's vertices, and per side the ear's centre."""
     ref, real = bald(h)
     ref = ref @ FR
     T = tris()
     n = vnormals(ref, T)
     used = np.zeros(len(ref), bool); used[T.ravel()] = True
-    ear = np.array(json.load(open(need(os.path.join(CAT, "_kotor", f"{h}.json"))))["mm"]["ear"]) @ FR
-    out = {}
+    out, cen = {}, {}
     for side, s in (("left", 1), ("right", -1)):
-        e = ear * [s, 1, 1]
+        e = cen[side] = centre(h, side)
         d = np.hypot(ref[:, 1] - e[1], ref[:, 2] - e[2])
         out[side] = np.nonzero(used & real & (s * ref[:, 0] > 40) & (d >= RING[0]) & (d <= RING[1]))[0]
-    return ref, n, out
+    return ref, n, out, cen
 
 
-def standoff(ref, n, idx, pts, tree=None):
-    """How far the surface sampled as pts stands out from ref's vertices idx along their normals."""
+def standoff(ref, n, idx, pts, tree=None, shift=0):
+    """How far the surface sampled as pts, moved by shift, stands out from ref's vertices idx along their normals."""
     tree = tree or cKDTree(pts)
-    _, j = tree.query(ref[idx])
-    d = pts[j] - ref[idx]
+    _, j = tree.query(ref[idx] - shift)
+    d = pts[j] + shift - ref[idx]
     along = (d * n[idx]).sum(1)
     # a nearest point more than 3 mm to the side lies across a hole (our hidden ear flaps): no reading there
     side = np.linalg.norm(d - along[:, None] * n[idx], axis=1)
@@ -87,7 +102,7 @@ def our_points(src, h):
 
 
 def kotor_side(names):
-    f = os.path.join(CAT, "_kotor", "ear_ring_kotor.json")
+    f = os.path.join(CAT, "_kotor", "ear_ring_own_kotor.json")
     if os.path.exists(f):
         return json.load(open(f))
     T = tris()
@@ -95,27 +110,33 @@ def kotor_side(names):
     P = {h: sample(R[h][0], T, 1.0)[0] for h in names}
     TR = {h: cKDTree(P[h]) for h in names}
     print("sampled", flush=True)
-    marks, noise = {}, {}
+    marks, noise, noise0 = {}, {}, {}
     for h in names:
-        ref, n, rg = R[h]
+        ref, n, rg, cen = R[h]
         marks[h], noise[h] = {}, {}
         for side in ("left", "right"):
-            g = [score(standoff(ref, n, rg[side], P[o], TR[o])) for o in names if o != h]
+            # the other head moved so its ear's centre lands on this one's: the ring reads the skin round the ear
+            g = [score(standoff(ref, n, rg[side], P[o], TR[o], ear_shift(cen[side], R[o][3][side]))) for o in names if o != h]
             g = [x for x in g if x is not None]
             marks[h][side] = max(1.0, min(g)) if g else None
-        noise[h] = score(standoff(ref, n, rg["left"], P[h] * [-1, 1, 1]))
+        # the right side mirrored and moved so its ear's centre lands on the left ear's centre: KOTOR's ears sit a few mm apart in height
+        # and depth from side to side, and the ring is read round the ear
+        noise0[h] = score(standoff(ref, n, rg["left"], P[h] * [-1, 1, 1]))
+        noise[h] = score(standoff(ref, n, rg["left"], P[h] * [-1, 1, 1], shift=ear_shift(cen["left"], cen["right"] * [-1, 1, 1])))
         print("ring", h, len(rg["left"]), len(rg["right"]), flush=True)
-    out = {"marks": marks, "noise": noise}
+    out = {"marks": marks, "noise": noise, "noise without the ears lined up": noise0}
     json.dump(out, open(f, "w"))
     return out
 
 
 def main():
-    names = heads()
+    names = [h for h in heads() if h in EARS]
     K = kotor_side(names)
     if os.environ.get("PROOF"):
         nz = [K["noise"][h] for h in names if K["noise"][h] is not None]
         mk = [K["marks"][h][s] for h in names for s in ("left", "right") if K["marks"][h][s] is not None]
+        n0 = [K["noise without the ears lined up"][h] for h in names if K["noise without the ears lined up"][h] is not None]
+        print(f"KOTOR's noise without the ears lined up, median {np.median(n0):.2f} mm")
         print(f"KOTOR's noise (left ring against the mirrored right side) median {np.median(nz):.2f} mm; mark (nearest other KOTOR head) median {np.median(mk):.2f} mm")
     out = {}
     from multiprocessing import Pool
@@ -125,7 +146,7 @@ def main():
             OP = dict(zip(names, pool.starmap(our_points, [(d, h) for h in names])))
         res, flags = {}, {}
         for h in names:
-            ref, n, rg = ring(h)
+            ref, n, rg, _ = ring(h)
             r = {}
             for side in ("left", "right"):
                 st = standoff(ref, n, rg[side], OP[h])

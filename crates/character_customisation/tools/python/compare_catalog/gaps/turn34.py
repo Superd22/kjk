@@ -19,7 +19,8 @@ KOTOR's surface is its bald reference on the 28 heads with one (skull_lib.bald).
 skull is read with 4 mm of allowance, the fill's own uncertainty (skull_report.py's rule).
 The gap of a part is the mean |our radius - KOTOR's| over its angles. Its mark for a head is the gap from that KOTOR head to its nearest other
 KOTOR head over the same part (at least 1 mm): a build fails a part when it looks more like another head than its own there. KOTOR's noise is
-its left view against its right view.
+its left view against its right view. A part is also read against a "broken" mark (marks.py): the 90th percentile over KOTOR's heads of the
+gap from each to its nearest other KOTOR head.
 
 Usage: python -I turn34.py <label=build dir> ...   env OUT (json), PROOF=1 (prints the proof on KOTOR)
 KOTOR's outlines and marks are cached in <catalog>/_kotor/turn34_kotor.json."""
@@ -27,6 +28,8 @@ import json, os, sys
 WT = os.path.join(os.path.dirname(os.path.abspath(__file__)).split("/.claude/worktrees/")[0], ".claude", "worktrees")
 sys.path.insert(0, os.environ.get("SKULL_DIR") or os.path.join(WT, "mh-skull-2", "crates/character_customisation/tools/python/makehuman_test"))
 from skull_lib import *
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from marks import broken_marks, summary, report
 
 CAT = os.path.join(DATA, "catalog")
 STEP = 2.0
@@ -109,17 +112,18 @@ def kotor_side(names):
     from multiprocessing import Pool
     with Pool(8) as pool:
         K = dict(zip(names, pool.map(kotor_one, names)))
-    marks, noise = {}, {}
+    marks, noise, raw = {}, {}, {}
     for h in names:
-        marks[h] = {}
+        marks[h], raw[h] = {}, {}
         for vw in VIEWS:
             for pt in PARTS:
                 g = [gap(K[h], K[o], vw, pt) for o in names if o != h]
                 g = [x for x in g if x is not None]
+                raw[h][f"{vw}/{pt}"] = min(g) if g else None
                 marks[h][f"{vw}/{pt}"] = max(1.0, min(g)) if g else None
         # the left view against the right view: the same angles, read on the other side
         noise[h] = {pt: gap({"v": K[h]["left"]}, {"v": K[h]["right"]}, "v", pt) for pt in PARTS}
-    out = {"outlines": K, "marks": marks, "noise": noise}
+    out = {"outlines": K, "marks": marks, "noise": noise, "raw": raw}
     json.dump(out, open(f, "w"))
     return out
 
@@ -128,6 +132,7 @@ def main():
     names = heads()
     K = kotor_side(names)
     KO, MK = K["outlines"], K["marks"]
+    BR = broken_marks(K["raw"])
     if os.environ.get("PROOF"):
         print("KOTOR's noise (left against right) and its mark (nearest other KOTOR head), median mm:")
         for pt in PARTS:
@@ -140,26 +145,30 @@ def main():
         lab, d = arg.split("=", 1)
         with Pool(8) as pool:
             B = dict(zip(names, pool.starmap(build_one, [(d, h) for h in names])))
-        R, flags, own = {}, {}, 0
+        R, flags, own, broken = {}, {}, 0, {}
         for h in names:
             r = {}
             for vw in VIEWS:
                 for pt in PARTS:
                     r[f"{vw}/{pt}"] = gap(B[h], KO[h], vw, pt, KO[h])
             why = [f"{k} {g:.1f} mm (mark {MK[h][k]:.1f})" for k, g in r.items() if g is not None and MK[h].get(k) and g > MK[h][k]]
-            R[h] = {"gap": r, "flags": why}
+            bad = [f"{k} {g:.1f} mm (broken mark {BR[k]:.1f})" for k, g in r.items() if g is not None and BR.get(k) and g > BR[k]]
+            R[h] = {"gap": r, "flags": why, "broken": bad}
             if why:
                 flags[h] = why
+            if bad:
+                broken[h] = bad
             # identity: is our outline nearest its own KOTOR head over every view and part?
             tot = lambda o: np.nansum([gap(B[h], KO[o], vw, pt) or np.nan for vw in VIEWS for pt in PARTS])
             own += int(min(names, key=tot) == h)
         out[lab] = R
+        out[lab + "/summary"] = summary(R, [f"{vw}/{pt}" for vw in VIEWS for pt in PARTS], "gap")
         print(f"{lab}: our outline is nearest its own KOTOR head on {own} of {len(names)} heads")
         for pt in PARTS:
             v = [R[h]["gap"][f"{vw}/{pt}"] for h in names for vw in VIEWS if R[h]["gap"].get(f"{vw}/{pt}") is not None]
             n = sum(1 for h in names if any(w.split(" ")[0:1] and f"/{pt} " in w for w in R[h]["flags"]))
             print(f"  {pt:18s} gap median {np.median(v):.2f} mm, {n} heads over their mark on some view")
-        print(f"  {len(flags)} heads flagged: " + "; ".join(f"{h} ({', '.join(w)})" for h, w in flags.items()))
+        report(lab, R, flags, broken)
     if os.environ.get("OUT"):
         json.dump(out, open(os.environ["OUT"], "w"))
 
