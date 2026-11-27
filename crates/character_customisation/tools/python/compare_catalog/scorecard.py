@@ -111,6 +111,10 @@ def readings(b, ref, tmp, url):
              script="upper_lip_11/scripts/upper_cover.py (mh-mouth-11), page read lipread.mjs", mark="under 85% of the band from the slit to the lip's top edge",
              pre=["node", os.path.join(LIPS11, "lipread.mjs"), j("../lipcover"), url, *HEADS], pre_done=j("../lipcover"), pre_env={"SHOOT_GPU": "1"},
              cwd=LIPS11, cmd=["upper_cover.py", j("cover.json"), f"set={j('../lipcover')}:{b}"], env={}, parse="cover"),
+        dict(n=127, name="Lip colour on the lower lip", zone="mouth", see="The lip colour stops short of the lower lip's bottom edge, so the lower part of a full lower lip looks like bare skin.",
+             script="compare_catalog/gaps/lower_cover.py, page read lipread.mjs (as reading 117)", mark="under 85% of the band from the slit to the lower lip's bottom edge",
+             pre=["node", os.path.join(LIPS11, "lipread.mjs"), j("../lipcover"), url, *HEADS], pre_done=j("../lipcover"), pre_env={"SHOOT_GPU": "1"},
+             cwd=os.path.join(HERE, "gaps"), cmd=["lower_cover.py", j("lower_cover.json"), f"set={j('../lipcover')}:{b}"], env={}, parse="lower_cover"),
         dict(n=118, name="Lips shut in B M P", zone="mouth", see="In lip sync, the lips stay apart in B M P, where they should close.",
              script="makehuman_test/mouth_open.py (mh-mouth), page read mouth_open_read.mjs at rest and in shapes 3 and 11", mark="over 1 mm open in the middle of the mouth in B M P",
              pre=["node", os.path.join(MOUTH, "mouth_open_read.mjs"), url + ("&" if "?" in url else "?") + "hair=none", j("../lipsync")], pre_done=j("../lipsync"), pre_env={"SHAPES": "rest,shape:3,shape:11", "SHOOT_GPU": "1"},
@@ -209,6 +213,9 @@ def parse(r, text, tmp, ref_is_set):
     if p == "cover":
         d = j("cover.json")["set"]
         return {h: f"{v['edge']['mean']:.0%} covered, worst column {v['edge']['worst']:.0%}" for h, v in d.items() if v["edge"]["mean"] is not None and v["edge"]["mean"] < 0.85}
+    if p == "lower_cover":
+        d = j("lower_cover.json")["set"]
+        return {h: f"{v['mean']:.0%} covered, worst column {v['worst']:.0%}" for h, v in d.items() if v["mean"] is not None and v["mean"] < 0.85}
     if p == "bmp":
         d = j("open.json")["set"]
         return {h: f"{v['shape:11']['open']:.1f} mm open in B M P (at rest {v['rest']['open']:.1f})" for h, v in d.items() if v["shape:11"]["open"] > 1.0}
