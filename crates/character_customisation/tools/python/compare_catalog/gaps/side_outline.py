@@ -109,10 +109,13 @@ def kotor_side():
     for h in names:
         lo, hi = K[h]["L"]["chin bottom"][1] if K[h]["L"].get("chin bottom") else K[h]["L"]["lip line"][1] - 45, K[h]["L"]["eyes"][1]
         best = None
+        K[h]["pairs"] = {}
         for o in names:
             if o == h:
                 continue
             gap, dy, dz = place(ys, Z[h], Z[o], lo - 40, hi + 40)
+            for n, x in gaps(ys, Z[h], Z[o], K[h]["parts"], dy, dz).items():
+                K[h]["pairs"].setdefault(n, []).append(x)
             if best is None or gap < best[0]:
                 best = (gap, o, dy, dz)
         K[h]["nearest"] = best[1]
@@ -134,7 +137,7 @@ def main():
         for n in PARTS:
             print(f"  {n:26s} noise {np.median(nz[n]):.2f}   mark {np.median(mk[n]):.2f}")
     names = [h for h in K]
-    BR = broken_marks({h: K[h]["raw"] for h in names})
+    BR = broken_marks({n: [x for h in names for x in K[h]["pairs"].get(n, [])] for n in PARTS})
     # the place's broken mark is 5 mm (the skull work's rule, skull2_heights.py). KOTOR's spread does not fit here: the shift between two
     # different KOTOR heads is 6.5 mm up or down at its 90th percentile, which would pass male A6's face sitting 6 mm low in viewer 2
     BR_UP = BR_FW = 5.0

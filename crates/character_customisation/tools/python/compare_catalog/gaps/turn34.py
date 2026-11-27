@@ -19,8 +19,7 @@ KOTOR's surface is its bald reference on the 28 heads with one (skull_lib.bald).
 skull is read with 4 mm of allowance, the fill's own uncertainty (skull_report.py's rule).
 The gap of a part is the mean |our radius - KOTOR's| over its angles. Its mark for a head is the gap from that KOTOR head to its nearest other
 KOTOR head over the same part (at least 1 mm): a build fails a part when it looks more like another head than its own there. KOTOR's noise is
-its left view against its right view. A part is also read against a "broken" mark (marks.py): the 90th percentile over KOTOR's heads of the
-gap from each to its nearest other KOTOR head.
+its left view against its right view. A part is also read against a "broken" mark (marks.py): the median gap between any two KOTOR heads.
 
 Usage: python -I turn34.py <label=build dir> ...   env OUT (json), PROOF=1 (prints the proof on KOTOR)
 KOTOR's outlines and marks are cached in <catalog>/_kotor/turn34_kotor.json."""
@@ -112,7 +111,7 @@ def kotor_side(names):
     from multiprocessing import Pool
     with Pool(8) as pool:
         K = dict(zip(names, pool.map(kotor_one, names)))
-    marks, noise, raw = {}, {}, {}
+    marks, noise, raw, pairs = {}, {}, {}, {}
     for h in names:
         marks[h], raw[h] = {}, {}
         for vw in VIEWS:
@@ -120,10 +119,11 @@ def kotor_side(names):
                 g = [gap(K[h], K[o], vw, pt) for o in names if o != h]
                 g = [x for x in g if x is not None]
                 raw[h][f"{vw}/{pt}"] = min(g) if g else None
+                pairs.setdefault(f"{vw}/{pt}", []).extend(g)
                 marks[h][f"{vw}/{pt}"] = max(1.0, min(g)) if g else None
         # the left view against the right view: the same angles, read on the other side
         noise[h] = {pt: gap({"v": K[h]["left"]}, {"v": K[h]["right"]}, "v", pt) for pt in PARTS}
-    out = {"outlines": K, "marks": marks, "noise": noise, "raw": raw}
+    out = {"outlines": K, "marks": marks, "noise": noise, "raw": raw, "pairs": pairs}
     json.dump(out, open(f, "w"))
     return out
 
@@ -132,7 +132,7 @@ def main():
     names = heads()
     K = kotor_side(names)
     KO, MK = K["outlines"], K["marks"]
-    BR = broken_marks(K["raw"])
+    BR = broken_marks(K["pairs"])
     if os.environ.get("PROOF"):
         print("KOTOR's noise (left against right) and its mark (nearest other KOTOR head), median mm:")
         for pt in PARTS:

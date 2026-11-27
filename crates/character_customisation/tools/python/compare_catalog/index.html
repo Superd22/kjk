@@ -105,6 +105,9 @@ function scorecard(sc, ref, h, s) {
     const cell = (p) => (p ? `${p.median == null ? "unread" : p.median.toFixed(2) + " mm"}, ${p.broken} broken, ${p.off} off` : "");
     o += `<p class="about">Per part of the outline readings: the median gap over the 57 heads, and how many heads are broken and off there.</p><table><tr><th>Reading</th><th>Part</th>${ref ? "<th>Viewer 2</th>" : ""}<th>${me}</th></tr>${parted.map((r) => Object.keys(r.parts).map((k) => `<tr><td>${r.name}</td><td>${k}</td>${ref ? `<td>${refBy[r.n] && refBy[r.n].parts ? cell(refBy[r.n].parts[k]) : ""}</td>` : ""}<td>${cell(r.parts[k])}</td></tr>`).join("")).join("")}</table>`;
   }
+  const v2 = (ref || sc).readings.find((r) => r.n === 109);
+  const neck = v2 && v2.parts && v2.parts["neck from the side"];
+  if (neck) o += `<p>The neck from the side, in viewer 2: ${neck.broken} of 57 heads are over the broken mark. The median gap is ${neck.median.toFixed(1)} mm. This is an open finding about the shared base's neck, not about one set.</p>`;
   return o + `</details>`;
 }
 

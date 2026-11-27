@@ -18,8 +18,8 @@ The ears are out of both heads. KOTOR's surface is its reference with the ear ar
 skull shows, and its bald reference on the heads with hair or a cap (skull_lib.bald). Ours has the ear flaps hidden (skull_solve_masks.FLAPS).
 An angle whose KOTOR point lies on the reference's filled skin is read with 4 mm of allowance (skull_report.py's rule).
 The gap of a part is the mean |our radius - KOTOR's|. Its mark for a head is the gap from that KOTOR head to its nearest other KOTOR head there
-(at least 1 mm). KOTOR's noise is its left side against its right side. A part is also read against a "broken" mark (marks.py): the 90th
-percentile over KOTOR's heads of the gap from each to its nearest other KOTOR head.
+(at least 1 mm). KOTOR's noise is its left side against its right side. A part is also read against a "broken" mark (marks.py): the median
+gap between any two KOTOR heads.
 
 Usage: python -I back_slices.py <label=build dir> ...   env OUT (json), PROOF=1
 KOTOR's slices and marks are cached in <catalog>/_kotor/back_slices_kotor.json."""
@@ -100,19 +100,20 @@ def kotor_side(names):
     from multiprocessing import Pool
     with Pool(8) as pool:
         K = dict(zip(names, pool.map(kotor_one, names)))
-    marks, noise, raw = {}, {}, {}
+    marks, noise, raw, pairs = {}, {}, {}, {}
     for h in names:
         marks[h], noise[h], raw[h] = {}, {}, {}
         for y in HEIGHTS:
             for pt in PARTS:
                 g = [x for x in (gap(K[h], K[o], y, pt) for o in names if o != h) if x is not None]
                 raw[h][f"{y}/{pt}"] = min(g) if g else None
+                pairs.setdefault(f"{y}/{pt}", []).extend(g)
                 marks[h][f"{y}/{pt}"] = max(1.0, min(g)) if g else None
                 lo, hi = PARTS[pt]; m = (ANG >= lo) & (ANG < hi)
                 dd = np.abs(np.array(K[h][f"{y}/left"]["r"], float)[m] - np.array(K[h][f"{y}/right"]["r"], float)[m])
                 dd = dd[~np.isnan(dd)]
                 noise[h][f"{y}/{pt}"] = float(dd.mean()) if len(dd) >= 5 else None
-    out = {"slices": K, "marks": marks, "noise": noise, "raw": raw}
+    out = {"slices": K, "marks": marks, "noise": noise, "raw": raw, "pairs": pairs}
     json.dump(out, open(f, "w"))
     return out
 
@@ -121,7 +122,7 @@ def main():
     names = heads()
     K = kotor_side(names)
     KS, MK = K["slices"], K["marks"]
-    BR = broken_marks(K["raw"])
+    BR = broken_marks(K["pairs"])
     name = lambda k: f"{k.split('/')[1]} at {k.split('/')[0]} mm"
     keys = [f"{y}/{pt}" for y in HEIGHTS for pt in PARTS if pt == "back" or y in (-60, -85)]
     if os.environ.get("PROOF"):

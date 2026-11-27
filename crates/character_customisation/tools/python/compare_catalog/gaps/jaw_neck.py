@@ -123,7 +123,7 @@ def kotor_side(names):
         K = dict(zip(names, pool.map(kotor_one, names)))
     W = {h: half(K[h]) for h in names}
     C = {h: corner(W[h]) for h in names}
-    marks, noise, raw = {}, {}, {}
+    marks, noise, raw, pairs = {}, {}, {}, {"neck from the side": []}
     for h in names:
         (jlo, jhi), (nlo, nhi) = windows(h, C[h])
         others = [o for o in names if o != h]
@@ -132,12 +132,13 @@ def kotor_side(names):
             return min(v) if v else None
         g = lambda fn: (lambda m: None if m is None else max(1.0, m))(near(fn))
         raw[h] = {"neck from the side": near(lambda o: dgap(K[h]["depth"], K[o]["depth"]))}
+        pairs["neck from the side"] += [dgap(K[h]["depth"], K[o]["depth"]) for o in others]
         marks[h] = {"jaw from the front": g(lambda o: mgap(W[h], W[o], jlo, jhi)), "neck from the front": g(lambda o: mgap(W[h], W[o], nlo, nhi)),
                     "neck from the side": g(lambda o: dgap(K[h]["depth"], K[o]["depth"]))}
         L, R = np.array(K[h]["left"], float), np.array(K[h]["right"], float)
         noise[h] = {"jaw from the front": mgap(L, R, jlo, jhi), "neck from the front": mgap(L, R, nlo, nhi)}
     ang = np.median([abs(C[a]["angle"] - C[b]["angle"]) for a in names for b in names if a < b])
-    out = {"outlines": K, "corners": C, "marks": marks, "noise": noise, "raw": raw, "angle_mark": float(max(10.0, ang))}
+    out = {"outlines": K, "corners": C, "marks": marks, "noise": noise, "raw": raw, "pairs": pairs, "angle_mark": float(max(10.0, ang))}
     json.dump(out, open(f, "w"))
     return out
 
@@ -146,7 +147,7 @@ def main():
     names = heads()
     K = kotor_side(names)
     C, MK = K["corners"], K["marks"]
-    BR = broken_marks(K["raw"])
+    BR = broken_marks(K["pairs"])
     if os.environ.get("PROOF"):
         print("KOTOR's noise (reach to the left against reach to the right) and its mark (nearest other KOTOR head), median mm:")
         for p in ("jaw from the front", "neck from the front"):

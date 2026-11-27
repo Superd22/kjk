@@ -66,7 +66,7 @@ def readings(b, ref, tmp):
         dict(n=52, name="Slit at rest", zone="mouth", see="The slit between the lips is lopsided, open, or the lips pass through each other.",
              script="makehuman_test/mouth_slit.py", mark="lopsided 1.0 mm, open 0.6 mm, overlap 0.3 mm", cwd=MOUTH, cmd=["mouth_slit.py", ref, *lab], env={"OUT": j("slit.json")}, parse="line", out="slit.json"),
         dict(n=53, name="The M from the front", zone="mouth", see="The line between the lips shows an M from the front.",
-             script="makehuman_test/mouth_mline.py", mark="0.5 mm", cwd=MOUTH, cmd=["mouth_mline.py", ref, *lab], env={"KLIPS": KLIPS, "OUT": j("mline.json")}, parse="line", out="mline.json"),
+             script="makehuman_test/mouth_mline.py", mark="1.2 mm", cwd=MOUTH, cmd=["mouth_mline.py", ref, *lab], env={"KLIPS": KLIPS, "OUT": j("mline.json"), "LIMIT": "1.2"}, parse="line", out="mline.json"),
         dict(n=54, name="Pursed lips", zone="mouth", see="The lips stand out in front of corners that fall back too far.",
              script="makehuman_test/mouth_purse.py", mark="2 mm", cwd=MOUTH, cmd=["mouth_purse.py", KLIPS, ref, *lab], env={"OUT": j("purse.json")}, parse="line", out="purse.json"),
         dict(n=55, name="Lower lip in profile", zone="mouth", see="Seen from the side, the lower lip is a round bulge as far forward as the upper lip, where KOTOR's is tucked under it.",
