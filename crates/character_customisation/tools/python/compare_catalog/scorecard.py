@@ -125,6 +125,9 @@ def readings(b, ref, tmp, url):
         dict(n=124, name="Coronal sections", zone="whole face", see="Cut at one depth and seen from the front, our head is narrower or wider than KOTOR's at some height, for example the cheek and the back of the jaw beside the lips.",
              script="compare_catalog/gaps/coronal.py", mark="off: per part, the gap to the nearest other KOTOR head, at least 1 mm; broken: the median gap between two KOTOR heads",
              cwd=os.path.join(HERE, "gaps"), cmd=["coronal.py", *lab], env={"OUT": j("coronal.json")}, parse="gap", out="coronal.json"),
+        dict(n=125, name="Bend of the lower cheek from the front", zone="cheeks", see="From the front, the outline of the cheek from under the cheekbone to the jaw's corner bulges outward where KOTOR's is hollow, or the reverse.",
+             script="compare_catalog/gaps/cheek_bend.py", mark="broken: a bend of the other sign than KOTOR's where KOTOR's is beyond its own left-right noise, or a bend gap over KOTOR's 90th percentile of that noise",
+             cwd=os.path.join(HERE, "gaps"), cmd=["cheek_bend.py", *lab], env={"OUT": j("cheek_bend.json")}, parse="bend"),
         dict(n=83, name="Skull silhouettes", zone="skull", see="The skull's outline differs from KOTOR's from the front, the side, behind or above.",
              script="makehuman_test/skull2_measure.py and skull2_report.py", mark="the gap to the nearest other KOTOR head; the top's height by skull2_report.py's proportion mark", cwd=SKULL,
              cmd=["skull2_measure.py", b, j("q_set.json")], then=["skull2_report.py", os.path.join(R2, "q_kotor3.json"), f"set={j('q_set.json')}"],
@@ -162,6 +165,8 @@ def parse(r, text, tmp, ref_is_set):
             if bad:
                 out[h] = ", ".join(bad)
         return out
+    if p == "bend":
+        return {h: ", ".join(w) for h, w in j("cheek_bend.json")["set/flags"].items()}
     if p == "female":
         return j("female_cues.json")["set/flags"]
     if p == "top":
@@ -296,7 +301,7 @@ def main():
 
 # The readings whose single mark already means "broken". The outline readings carry their own broken mark (gaps/marks.py). Every other
 # reading's flag is "off" only.
-BROKEN_FLAGS = {115, 121}
+BROKEN_FLAGS = {115, 121, 125}
 
 
 def broken_heads(card):
