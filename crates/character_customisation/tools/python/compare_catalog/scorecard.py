@@ -19,11 +19,12 @@ WT = os.environ.get("WORKTREES") or os.path.join(REPO.split("/.claude/worktrees/
 MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/python/makehuman_test")
 SKULL = os.path.join(WT, "mh-skull-2", "crates/character_customisation/tools/python/makehuman_test")
 FOLD = os.path.join(WT, "head-fold-1127", "crates/character_customisation/tools/python/makehuman_test")
-SKIN = os.path.join(WT, "skin-smooth", "crates/character_customisation/tools/python/makehuman_test")
+# skin-smooth-2 carries skin_rough.py with the zone "under the eye" (reading 116)
+SKIN = os.path.join(WT, "skin-smooth-2", "crates/character_customisation/tools/python/makehuman_test")
 IRIS = os.path.join(WT, "eyes-iris-centre", "crates/character_customisation/tools/python/makehuman_test")
 LIPS11 = os.path.join(DATA, "makehuman_test/mouth/upper_lip_11/scripts")
 # KOTOR's rows of skin_rough.py, read once (KOTOR_FROM), since KOTOR's own skin does not change between sets
-SKIN_KOTOR = os.path.join(DATA, "makehuman_test/skin/readings/rough_v2_comb.json")
+SKIN_KOTOR = os.path.join(DATA, "makehuman_test/skin2/readings/rough_kotor_v2.json")
 KLIPS = os.path.join(DATA, "makehuman_test/mouth/values/lips_kotor.json")
 R1 = os.path.join(DATA, "makehuman_test/skull/readings")
 R2 = os.path.join(DATA, "makehuman_test/skull2/readings")
@@ -104,7 +105,7 @@ def readings(b, ref, tmp, url):
              script="compare_catalog/readings/skull_top.py (the top part of makehuman_test/skull4_tops.py on mh-skull-2)", mark="broken: 5 mm either way",
              cwd=os.path.join(HERE, "readings"), cmd=["skull_top.py", SKULL, *lab], env={"OUT": j("top.json")}, parse="top"),
         dict(n=116, name="Skin roughness of the whole head", zone="whole head", see="Shallow dents, ridges and creases that look like wrinkles, where KOTOR's skin is smooth.",
-             script="makehuman_test/skin_rough.py (skin-smooth)", mark="the broad size (7 mm): 1.3 times KOTOR's 75th percentile in the zone; the fine size is reported, not flagged, because the shared base alone reads over its mark",
+             script="makehuman_test/skin_rough.py (skin-smooth-2)", mark="the broad size (7 mm): 1.3 times KOTOR's 75th percentile in the zone; the fine size is reported, not flagged, because the shared base alone reads over its mark",
              cwd=SKIN, cmd=["skin_rough.py", j("skin_rough.json"), *lab], env={"KOTOR_FROM": SKIN_KOTOR}, parse="skinrough"),
         dict(n=117, name="Lip colour on the upper lip", zone="mouth", see="A band the colour of bare skin runs along the upper lip under the painted border.",
              script="upper_lip_11/scripts/upper_cover.py (mh-mouth-11), page read lipread.mjs", mark="under 85% of the band from the slit to the lip's top edge",
