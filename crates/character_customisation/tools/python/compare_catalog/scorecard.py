@@ -20,6 +20,7 @@ MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/pytho
 SKULL = os.path.join(WT, "mh-skull-2", "crates/character_customisation/tools/python/makehuman_test")
 FOLD = os.path.join(WT, "head-fold-1127", "crates/character_customisation/tools/python/makehuman_test")
 SKIN = os.path.join(WT, "skin-smooth", "crates/character_customisation/tools/python/makehuman_test")
+IRIS = os.path.join(WT, "eyes-iris-centre", "crates/character_customisation/tools/python/makehuman_test")
 LIPS11 = os.path.join(DATA, "makehuman_test/mouth/upper_lip_11/scripts")
 # KOTOR's rows of skin_rough.py, read once (KOTOR_FROM), since KOTOR's own skin does not change between sets
 SKIN_KOTOR = os.path.join(DATA, "makehuman_test/skin/readings/rough_v2_comb.json")
@@ -113,6 +114,13 @@ def readings(b, ref, tmp, url):
              script="makehuman_test/mouth_open.py (mh-mouth), page read mouth_open_read.mjs at rest and in shapes 3 and 11", mark="over 1 mm open in the middle of the mouth in B M P",
              pre=["node", os.path.join(MOUTH, "mouth_open_read.mjs"), url + ("&" if "?" in url else "?") + "hair=none", j("../lipsync")], pre_done=j("../lipsync"), pre_env={"SHAPES": "rest,shape:3,shape:11", "SHOOT_GPU": "1"},
              cwd=MOUTH, cmd=["mouth_open.py", j("../lipsync"), f"set={j('../lipsync')}"], env={"OUT": j("open.json")}, parse="bmp"),
+        dict(n=119, name="Iris in its opening", zone="eyes", see="Seen from the front, the iris sits off the middle of its eye opening where KOTOR's sits in the middle of its own: the head looks cross-eyed or wall-eyed.",
+             script="makehuman_test/iris_read.mjs and iris_table.py (eyes-iris-centre), page read with the live paint and with the eye texture",
+             mark="broken: the iris centre more than 0.06 of the opening's width from the head's own KOTOR, with the live paint or with the eye texture",
+             # iris_read.mjs resumes, so a page read that already holds every head only opens Chrome and closes it
+             pre=["sh", "-c", 'node iris_read.mjs "$1" "$3" && node iris_read.mjs "$2" "$3$4skin=baked"', "-", j("../iris_live.json"), j("../iris_texture.json"), url, "&" if "?" in url else "?"],
+             pre_env={"SHOOT_GPU": "1"},
+             cwd=IRIS, cmd=["iris_table.py", j("../iris_live.json"), f"texture={j('../iris_texture.json')}"], env={"OUT": j("iris.json")}, parse="iris"),
         dict(n=120, name="Lower lip fullness", zone="mouth", see="Seen from the side or at three quarters, the lower lip is flatter or fuller than KOTOR's round roll.",
              script="compare_catalog/gaps/lowlip_full.py", mark="off: the gap to the nearest other KOTOR head, at least 1 mm; broken: the median gap between two KOTOR heads",
              cwd=os.path.join(HERE, "gaps"), cmd=["lowlip_full.py", *lab], env={"OUT": j("lowlip_full.json")}, parse="gap", out="lowlip_full.json"),
@@ -164,6 +172,12 @@ def parse(r, text, tmp, ref_is_set):
             bad = [f"{s} ear {v[s]:.0f} degrees against KOTOR's {k:.0f}" for s in ("left", "right") if v[s] - k > 10]
             if bad:
                 out[h] = ", ".join(bad)
+        return out
+    if p == "iris":
+        out = {}
+        for lab, heads in j("iris.json").items():
+            for h, why in heads.items():
+                out[h] = (out[h] + "; " if h in out else "") + f"{'live paint' if lab == 'live' else 'eye texture'}: {why}"
         return out
     if p == "bend":
         return {h: ", ".join(w) for h, w in j("cheek_bend.json")["set/flags"].items()}
@@ -301,7 +315,7 @@ def main():
 
 # The readings whose single mark already means "broken". The outline readings carry their own broken mark (gaps/marks.py). Every other
 # reading's flag is "off" only.
-BROKEN_FLAGS = {115, 121, 125}
+BROKEN_FLAGS = {115, 119, 121, 125}
 
 
 def broken_heads(card):
