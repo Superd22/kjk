@@ -54,6 +54,9 @@ def readings(b, ref, tmp):
         dict(n=109, name="The neck from the side", zone="neck", see="Seen from the side, our neck is thicker or thinner than KOTOR's.",
              script="compare_catalog/gaps/jaw_neck.py", mark="the gap to the nearest other KOTOR head, at least 1 mm",
              cwd=os.path.join(HERE, "gaps"), cmd=["jaw_neck.py", *lab], env={}, parse="line"),
+        dict(n=111, name="Ear turn", zone="ears", see="Seen from the front, our ear shows its bowl where KOTOR's shows its edge: the ear turns toward the front.",
+             script="makehuman_test/skull3_earyaw.py (mh-skull-2)", mark="10 degrees further toward the front than the head's KOTOR ears (KOTOR's median, 9.8, where hair hides them)",
+             cwd=SKULL, cmd=["skull3_earyaw.py", b, j("yaw.json")], env={}, parse="yaw"),
         dict(n=8, name="Eye check", zone="eyes", see="A head goes cross-eyed, or its eye openings and its whole face move up or down against viewer 2.",
              script="makehuman_test/eyes_check.py (copy in compare_catalog/readings)", mark="1.0 mm, 2 degrees",
              cwd=os.path.join(HERE, "readings"), cmd=["eyes_check.py", f"reference={ref}/../eyes:{ref}", f"set={b}/../eyes:{b}"], env={}, parse="FLAG"),
@@ -111,6 +114,16 @@ def parse(r, text, tmp, ref_is_set):
             m = re.match(r"\s+([a-z_0-9]+)\s+FLAG vs \w+: (.*)", line)
             if m:
                 out[m.group(1)] = m.group(2)
+        return out
+    if p == "yaw":
+        d, K = j("yaw.json"), json.load(open(os.path.join(DATA, "makehuman_test/skull3/yaw_kotor.json")))
+        kmed = float(sorted((v["left"] + v["right"]) / 2 for v in K.values())[len(K) // 2])
+        out = {}
+        for h, v in d.items():
+            k = (K[h]["left"] + K[h]["right"]) / 2 if h in K else kmed
+            bad = [f"{s} ear {v[s]:.0f} degrees against KOTOR's {k:.0f}" for s in ("left", "right") if v[s] - k > 10]
+            if bad:
+                out[h] = ", ".join(bad)
         return out
     if p == "bags":
         d = j("bags.json")

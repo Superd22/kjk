@@ -6,8 +6,9 @@ For each head it writes <catalog>/_kotor/<head>.json with, in world metres (the 
   and the left ear (the outermost skin between 35 mm under the eyes and 5 mm over them);
 - for a head whose hair or cap KOTOR models in its face mesh or under its hair, the bald reference on our merged vertices (world metres) and
   which of its vertices lie on KOTOR's real skin. The page uses it to cut the cap off KOTOR's mesh and fill the skull in.
-The heads with their own bald reference are the five with a modelled cap plus comm_w_m and comm_a_f (makehuman_test/skull2/bald_caps), and
-the 21 heads of decision 71 whose skull sits under hair (top_face_v4_inputs/bald/ref).
+The heads with their own bald reference are the five with a modelled cap plus comm_w_m and comm_a_f (makehuman_test/skull2/bald_caps), the
+21 heads of decision 71 whose skull sits under hair (top_face_v4_inputs/bald/ref), and since 2026-11-27 the four with hair modelled on their
+face mesh: Canderous's quiff, Kyle Katarn's raised crown, pfhb04's side locks and Zez-Kai Ell's tail (makehuman_test/skull3/bald_hair4).
 
 Usage: python -I kotor_prep.py <catalog dir> [head ...]   (no heads: all 57)"""
 import json, os, sys
@@ -15,6 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "rea
 from face_place import *
 
 CAPS = os.path.join(DATA, "makehuman_test", "skull2", "bald_caps")
+HAIR4 = os.path.join(DATA, "makehuman_test", "skull3", "bald_hair4")
 BALD = os.path.join(DATA, "top_face_v4_inputs", "bald", "ref")
 KB = os.path.join(DATA, "top_face_v4_inputs", "link8", "kballs_rim")
 FIRST = np.fromfile(need(os.path.join(INPUT, "first.bin")), np.uint32).astype(np.int64)
@@ -22,7 +24,7 @@ GROUP = np.fromfile(need(os.path.join(INPUT, "group.bin")), np.uint32).astype(np
 
 
 def bald_ref(h):
-    for d in (CAPS, BALD):
+    for d in (HAIR4, CAPS, BALD):
         if os.path.exists(os.path.join(d, f"{h}_ref.bin")):
             r = np.fromfile(os.path.join(d, f"{h}_ref.bin"), np.float64).reshape(-1, 3)
             real = np.fromfile(need(os.path.join(d, f"{h}_real.bin")), np.uint8).astype(bool)
