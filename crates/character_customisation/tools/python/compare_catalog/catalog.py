@@ -6,13 +6,14 @@ Usage: python -I catalog.py <set name> <page URL> [--reference <set name>] [--he
   the command; every other part of the query is kept.
 - --reference names the set shown as "viewer 2" next to a test set, so a test set shows KOTOR, viewer 2 and the set side by side. Without it,
   the set is its own reference (the run of viewer 2 itself).
-- --heads defaults to the 14 heads of the standing list; "all" runs the 57.
+- --heads defaults to the 20 heads of the standing list; "all" runs the 57.
 Env SHOOT_GPU=1 runs Chrome on the real GPU (see cdp.mjs). The page is served by serve.sh."""
 import argparse, datetime, json, os, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAT = os.path.expanduser("~/.claude/tools/likeness-fit-data/catalog")
-DEFAULT = ["pmha01", "pmha02", "pmha04", "pmha05", "pmha06", "pfha05", "pfhc02", "pmhc04", "p_bastilah", "p_kreiah", "p_joleeh", "sith_app",
-           "comm_w_m", "comm_a_f"]
+# The 14 player heads first (pfhb04 is "Female B4" in the viewer and pmba01 is "Male B1"), then the six named heads.
+DEFAULT = ["pfha02", "pfha05", "pfha06", "pfhb04", "pfhc02", "pmba01", "pmha01", "pmha02", "pmha04", "pmha05", "pmha06", "pmhc01", "pmhc03",
+           "pmhc04", "p_bastilah", "p_kreiah", "p_joleeh", "sith_app", "comm_a_f", "comm_w_m"]
 
 
 def main():

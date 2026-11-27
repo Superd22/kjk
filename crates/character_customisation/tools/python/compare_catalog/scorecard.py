@@ -9,6 +9,7 @@ Usage: python -I scorecard.py <set name> <page URL> [--reference <set name>]
   flags with why; and the log of every run in <catalog>/_scorecard/<set name>/logs/.
 The worktrees are found under the repository's .claude/worktrees (WORKTREES overrides it)."""
 import argparse, json, os, re, subprocess, sys
+import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 CAT = os.path.expanduser("~/.claude/tools/likeness-fit-data/catalog")
 DATA = os.path.expanduser("~/.claude/tools/likeness-fit-data")
@@ -17,6 +18,11 @@ REPO = os.path.abspath(os.path.join(HERE, "../../../../.."))
 WT = os.environ.get("WORKTREES") or os.path.join(REPO.split("/.claude/worktrees/")[0], ".claude", "worktrees")
 MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/python/makehuman_test")
 SKULL = os.path.join(WT, "mh-skull-2", "crates/character_customisation/tools/python/makehuman_test")
+FOLD = os.path.join(WT, "head-fold-1127", "crates/character_customisation/tools/python/makehuman_test")
+SKIN = os.path.join(WT, "skin-smooth", "crates/character_customisation/tools/python/makehuman_test")
+LIPS11 = os.path.join(DATA, "makehuman_test/mouth/upper_lip_11/scripts")
+# KOTOR's rows of skin_rough.py, read once (KOTOR_FROM), since KOTOR's own skin does not change between sets
+SKIN_KOTOR = os.path.join(DATA, "makehuman_test/skin/readings/rough_v2_comb.json")
 KLIPS = os.path.join(DATA, "makehuman_test/mouth/values/lips_kotor.json")
 R1 = os.path.join(DATA, "makehuman_test/skull/readings")
 R2 = os.path.join(DATA, "makehuman_test/skull2/readings")
@@ -38,7 +44,7 @@ def flagged_line(text):
 
 
 # Each reading: its registry number, name, zone, what a person sees when it fails, its script, its mark, how to run it, and how to read its flags.
-def readings(b, ref, tmp):
+def readings(b, ref, tmp, url):
     j = lambda n: os.path.join(tmp, n)
     lab = [f"set={b}"]
     return [
@@ -90,8 +96,34 @@ def readings(b, ref, tmp):
              script="makehuman_test/skull_measure.py and skull_report.py", mark="off: the gap to the nearest other KOTOR head, at least 1 mm; broken: KOTOR's 90th percentile of that gap", cwd=SKULL,
              cmd=["skull_measure.py", b, j("m_set.json")], then=["skull_report.py", os.path.join(R1, "m_kotor.json"), os.path.join(R1, "m_pairs.json"), f"set={j('m_set.json')}"],
              env={"JSON": j("m_rep.json")}, parse="skull"),
+        dict(n=114, name="Peak at the top of the skull", zone="skull", see="The top of the head comes to a point, from the front or the side, where KOTOR's dome is round.",
+             script="makehuman_test/skull_peak.py (head-fold-1127)", mark="1.5 mm over the head's KOTOR peak", cwd=FOLD,
+             cmd=["skull_peak.py", FOLD, j("peak.json"), *lab], env={}, parse="line"),
+        dict(n=115, name="Height of the skull's top", zone="skull", see="The top of the head sits higher or lower than KOTOR's. It reads only the highest point, not the dome's shape.",
+             script="compare_catalog/readings/skull_top.py (the top part of makehuman_test/skull4_tops.py on mh-skull-2)", mark="broken: 5 mm either way",
+             cwd=os.path.join(HERE, "readings"), cmd=["skull_top.py", SKULL, *lab], env={"OUT": j("top.json")}, parse="top"),
+        dict(n=116, name="Skin roughness of the whole head", zone="whole head", see="Shallow dents, ridges and creases that look like wrinkles, where KOTOR's skin is smooth.",
+             script="makehuman_test/skin_rough.py (skin-smooth)", mark="the broad size (7 mm): 1.3 times KOTOR's 75th percentile in the zone; the fine size is reported, not flagged, because the shared base alone reads over its mark",
+             cwd=SKIN, cmd=["skin_rough.py", j("skin_rough.json"), *lab], env={"KOTOR_FROM": SKIN_KOTOR}, parse="skinrough"),
+        dict(n=117, name="Lip colour on the upper lip", zone="mouth", see="A band the colour of bare skin runs along the upper lip under the painted border.",
+             script="upper_lip_11/scripts/upper_cover.py (mh-mouth-11), page read lipread.mjs", mark="under 85% of the band from the slit to the lip's top edge",
+             pre=["node", os.path.join(LIPS11, "lipread.mjs"), j("../lipcover"), url, *HEADS], pre_done=j("../lipcover"), pre_env={"SHOOT_GPU": "1"},
+             cwd=LIPS11, cmd=["upper_cover.py", j("cover.json"), f"set={j('../lipcover')}:{b}"], env={}, parse="cover"),
+        dict(n=118, name="Lips shut in B M P", zone="mouth", see="In lip sync, the lips stay apart in B M P, where they should close.",
+             script="makehuman_test/mouth_open.py (mh-mouth), page read mouth_open_read.mjs at rest and in shapes 3 and 11", mark="over 1 mm open in the middle of the mouth in B M P",
+             pre=["node", os.path.join(MOUTH, "mouth_open_read.mjs"), url + ("&" if "?" in url else "?") + "hair=none", j("../lipsync")], pre_done=j("../lipsync"), pre_env={"SHAPES": "rest,shape:3,shape:11", "SHOOT_GPU": "1"},
+             cwd=MOUTH, cmd=["mouth_open.py", j("../lipsync"), f"set={j('../lipsync')}"], env={"OUT": j("open.json")}, parse="bmp"),
+        dict(n=120, name="Lower lip fullness", zone="mouth", see="Seen from the side or at three quarters, the lower lip is flatter or fuller than KOTOR's round roll.",
+             script="compare_catalog/gaps/lowlip_full.py", mark="off: the gap to the nearest other KOTOR head, at least 1 mm; broken: the median gap between two KOTOR heads",
+             cwd=os.path.join(HERE, "gaps"), cmd=["lowlip_full.py", *lab], env={"OUT": j("lowlip_full.json")}, parse="gap", out="lowlip_full.json"),
+        dict(n=121, name="Female heads that read as male in clay", zone="whole face", see="In clay, a female head of ours looks male, where KOTOR's same head looks female.",
+             script="compare_catalog/gaps/female_cues.py (after reading 120)", mark="a score under KOTOR's typical male head (narrow lower jaw and full lower lip)",
+             cwd=os.path.join(HERE, "gaps"), cmd=["female_cues.py", *lab], env={"LOWLIP": j("lowlip_full.json"), "OUT": j("female_cues.json")}, parse="female"),
+        dict(n=122, name="Cheek and the back of the jaw beside the mouth", zone="cheeks", see="From the front or from above, the cheek and the back of the jaw beside the mouth are fuller or thinner than KOTOR's.",
+             script="compare_catalog/gaps/cheek_band.py", mark="off: per side and band, the gap to the nearest other KOTOR head, at least 1 mm; broken: the median gap between two KOTOR heads",
+             cwd=os.path.join(HERE, "gaps"), cmd=["cheek_band.py", *lab], env={"OUT": j("cheek_band.json")}, parse="gap", out="cheek_band.json"),
         dict(n=83, name="Skull silhouettes", zone="skull", see="The skull's outline differs from KOTOR's from the front, the side, behind or above.",
-             script="makehuman_test/skull2_measure.py and skull2_report.py", mark="the gap to the nearest other KOTOR head", cwd=SKULL,
+             script="makehuman_test/skull2_measure.py and skull2_report.py", mark="the gap to the nearest other KOTOR head; the top's height by skull2_report.py's proportion mark", cwd=SKULL,
              cmd=["skull2_measure.py", b, j("q_set.json")], then=["skull2_report.py", os.path.join(R2, "q_kotor3.json"), f"set={j('q_set.json')}"],
              env={"CSV": j("q_rep.json")}, parse="skull2"),
     ]
@@ -127,6 +159,33 @@ def parse(r, text, tmp, ref_is_set):
             if bad:
                 out[h] = ", ".join(bad)
         return out
+    if p == "female":
+        return j("female_cues.json")["set/flags"]
+    if p == "top":
+        d = j("top.json")["set"]
+        return {h: f"top {'higher' if v > 0 else 'lower'} by {abs(v):.1f} mm" for h, v in d.items() if abs(v) > 5}
+    if p == "skinrough":
+        d = j("skin_rough.json")
+        zs, rows = d["zones"], d["rows"]
+        out = {}
+        for size in ("broad_med",):
+            for k, z in enumerate(zs):
+                v = [r["kotor"][size][k] for r in rows.values() if r["kotor"][size][k] is not None]
+                if len(v) <= 5:
+                    continue
+                m = 1.3 * float(np.percentile(v, 75))
+                for h, r in rows.items():
+                    x = r["set"][size][k]
+                    if x is not None and x > m:
+                        kk = r["kotor"][size][k]
+                        out.setdefault(h, []).append(f"{z} {x:.2f} degrees (mark {m:.2f}" + ("" if kk is None else f", KOTOR {kk:.2f}") + ")")
+        return {h: "; ".join(w) for h, w in out.items()}
+    if p == "cover":
+        d = j("cover.json")["set"]
+        return {h: f"{v['edge']['mean']:.0%} covered, worst column {v['edge']['worst']:.0%}" for h, v in d.items() if v["edge"]["mean"] is not None and v["edge"]["mean"] < 0.85}
+    if p == "bmp":
+        d = j("open.json")["set"]
+        return {h: f"{v['shape:11']['open']:.1f} mm open in B M P (at rest {v['rest']['open']:.1f})" for h, v in d.items() if v["shape:11"]["open"] > 1.0}
     if p == "bags":
         d = j("bags.json")
         return {h: f"trough {v['set']:.2f} mm against KOTOR's {v['kotor']:.2f}" for h, v in d.items() if v.get("set") is not None and v.get("kotor") is not None and v["set"] > v["kotor"] + 0.5}
@@ -164,7 +223,11 @@ def parse(r, text, tmp, ref_is_set):
         d = j("q_rep.json")["rows"]["set"]
         out = {}
         for h, parts in d.items():
-            w = [f"{k} {x['gap']:.1f} mm" for k, x in parts.items() if x.get("fail")]
+            w = [f"{k} {x['gap']:.1f} mm" for k, x in parts.items() if isinstance(x, dict) and x.get("fail")]
+            # the outline parts skip KOTOR's filled skull, so a top that lies on a bald reference's fill is read only by the top's height
+            # among the proportions (the widths there are not trusted, registry reading 84)
+            if parts.get("props_fail", {}).get("top"):
+                w.append(f"top's height {parts['props']['top']:+.1f} mm")
             if w:
                 out[h] = ", ".join(w)
         return out
@@ -189,13 +252,18 @@ def main():
     if a.only and os.path.exists(os.path.join(out_dir, "scorecard.json")):
         saved = {r["n"]: r for r in json.load(open(os.path.join(out_dir, "scorecard.json")))["readings"]}
     only = {int(x) for x in a.only.split(",") if x}
-    for r in readings(b, ref, tmp):
+    for r in readings(b, ref, tmp, a.url):
         if only and r["n"] not in only:
             if r["n"] in saved:
                 card["readings"].append(saved[r["n"]])
             continue
         env = {**os.environ, **r["env"]}
         text = ""
+        # a page read is skipped once it holds all 57 heads (mouth_open_read.mjs does not resume)
+        done = r.get("pre_done") and os.path.isdir(r["pre_done"]) and len(os.listdir(r["pre_done"])) >= len(HEADS)
+        if r.get("pre") and not done:
+            p = subprocess.run(r["pre"], cwd=r["cwd"], env={**env, **r.get("pre_env", {})}, capture_output=True, text=True)
+            text += p.stdout[-2000:] + p.stderr[-2000:]
         for cmd in [r["cmd"]] + ([r["then"]] if r.get("then") else []):
             p = subprocess.run([PY, "-I", *cmd], cwd=r["cwd"], env=env, capture_output=True, text=True)
             text += p.stdout + p.stderr
@@ -212,11 +280,66 @@ def main():
             d = json.load(open(os.path.join(tmp, r["out"])))
             row["broken"] = {h: ", ".join(v["broken"]) for h, v in d["set"].items() if v["broken"]}
             row["parts"] = d["set/summary"]
+        if ok and r["n"] in BROKEN_FLAGS:
+            row["broken"] = dict(flags)
         card["readings"].append(row)
         print(f"{r['n']:4d} {r['name']:48s} " + (f"{len(flags)} heads flagged" + (f", {len(row['broken'])} broken" if "broken" in row else "") if ok else "did not run, see " + os.path.join(logs, f"{r['n']}.txt")), flush=True)
+    card["broken_heads"] = broken_heads(card)
     os.makedirs(out_dir, exist_ok=True)
     json.dump(card, open(os.path.join(out_dir, "scorecard.json"), "w"), indent=1)
+    open(os.path.join(out_dir, "summary.txt"), "w").write(summary(card))
+    print("summary:", os.path.join(out_dir, "summary.txt"))
+
+
+# The readings whose single mark already means "broken". The outline readings carry their own broken mark (gaps/marks.py). Every other
+# reading's flag is "off" only.
+BROKEN_FLAGS = {115, 121}
+
+
+def broken_heads(card):
+    """The heads that some reading calls broken, the most broken first: per head, each such reading's number, name and what it says."""
+    by = {}
+    for r in card["readings"]:
+        for h, why in r.get("broken", {}).items():
+            by.setdefault(h, []).append({"n": r["n"], "name": r["name"], "why": why})
+    return [{"head": h, "count": len(v), "readings": v} for h, v in sorted(by.items(), key=lambda kv: (-len(kv[1]), kv[0]))]
+
+
+def summary(card):
+    """The set's scorecard as plain text, ready to paste into a report: the broken heads first, then each reading's flagged heads."""
+    L = [f"Scorecard of the set {card['set']} ({card['url']}), all 57 heads.", ""]
+    bh = card["broken_heads"]
+    withb = [r for r in card["readings"] if "broken" in r]
+    L.append(f"Broken heads: {len(bh)} of 57. A head is broken when a reading with a broken mark puts it past that mark. The readings with a "
+             "broken mark are " + ", ".join(f"{r['n']} ({r['name']})" for r in withb) + ".")
+    L.append("")
+    L.append("In short, the most broken first (head: the readings that call it broken):")
+    for b in bh:
+        L.append(f"- {b['head']}: " + ", ".join(str(x["n"]) for x in b["readings"]))
+    L += ["", "Per reading, the broken heads:"]
+    for r in withb:
+        L.append(f"- Reading {r['n']} ({r['name']}), {len(r['broken'])} heads: " + (", ".join(sorted(r["broken"])) or "none"))
+    L += ["", "Every broken head with what each reading says:"]
+    for b in bh:
+        L.append(f"- {b['head']}, broken in {b['count']} reading{'s' if b['count'] > 1 else ''}: " + "; ".join(f"reading {x['n']} ({x['name']}): {x['why']}" for x in b["readings"]))
+    L += ["", "Heads flagged per reading (the reading's own mark, which reads likeness or a fault):"]
+    for r in card["readings"]:
+        if not r["ran"]:
+            L.append(f"- Reading {r['n']} ({r['name']}) did not run.")
+            continue
+        f = r["flags"]
+        L.append(f"- Reading {r['n']} ({r['name']}): {len(f)} heads flagged" + (f", {len(r['broken'])} broken" if "broken" in r else "") + "." + (" " + "; ".join(f"{h}: {w}" for h, w in sorted(f.items())) if f else ""))
+    return "\n".join(L) + "\n"
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--summary"]:
+        # rewrites the broken heads and summary.txt of sets already scored: scorecard.py --summary <set name> ...
+        for name in sys.argv[2:]:
+            f = os.path.join(CAT, name, "scorecard.json")
+            card = json.load(open(f))
+            card["broken_heads"] = broken_heads(card)
+            json.dump(card, open(f, "w"), indent=1)
+            open(os.path.join(CAT, name, "summary.txt"), "w").write(summary(card))
+    else:
+        main()

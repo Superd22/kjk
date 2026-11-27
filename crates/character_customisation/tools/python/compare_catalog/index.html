@@ -46,7 +46,7 @@
 <main id="main"></main>
 <div id="zoom"><img alt=""></div>
 <script>
-const LABELS = { pmha01: "Male A1", pmha02: "Male A2", pmha04: "Male A4", pmha05: "Male A5", pmha06: "Male A6", pfha05: "Female A5", pfhc02: "Female C2",
+const LABELS = { pfhb04: "Female B4", pmba01: "Male B1", pmha01: "Male A1", pmha02: "Male A2", pmha04: "Male A4", pmha05: "Male A5", pmha06: "Male A6", pfha05: "Female A5", pfhc02: "Female C2",
   pmhc04: "Male C4", p_bastilah: "Bastila", p_kreiah: "Kreia", p_joleeh: "Jolee", sith_app: "Sith apprentice", comm_w_m: "Commoner W, male",
   comm_a_f: "Commoner A, female", p_carthh: "Carth" };
 const VIEWS = [["front", "Front"], ["left", "Left side"], ["right", "Right side"], ["three_left", "Three-quarter, left"], ["three_right", "Three-quarter, right"], ["top", "Top"], ["back", "Back"]];
@@ -90,7 +90,7 @@ function scorecard(sc, ref, h, s) {
   const mine = sc.readings.filter((r) => r.flags[h] || (r.broken && r.broken[h]));
   mine.sort((x, y) => !!(y.broken && y.broken[h]) - !!(x.broken && x.broken[h]));
   const fixed = ref ? ref.readings.filter((r) => r.flags[h] && !(sc.readings.find((x) => x.n === r.n) || { flags: {} }).flags[h]) : [];
-  let o = `<h2>Scorecard</h2><p class="about">Every live reading of the registry runs on all 57 heads of the set. The registry, docs/research/2026-11-27-head-measures-registry.md, says how each one was proven. A reading marks a head "off" when the head is further from its own KOTOR head than that KOTOR head is from its nearest other KOTOR head, so it looks more like another head. The four outline readings also mark a head "broken" when it is further from its own KOTOR head than nine KOTOR heads in ten are from their nearest other head. A person sees a broken part as a different head. The head buttons above are sorted by how many readings call the head broken.</p>`;
+  let o = `<h2>Scorecard</h2><p class="about">Every live reading of the registry runs on all 57 heads of the set. The registry, docs/research/2026-11-27-head-measures-registry.md, says how each one was proven. A reading marks a head "off" when the head is further from its own KOTOR head than that KOTOR head is from its nearest other KOTOR head, so it looks more like another head. The four outline readings also mark a head "broken" when it is further from its own KOTOR head than half of all pairs of KOTOR heads are from each other. The height of the skull's top (reading 115) calls a head broken at 5 mm. A person sees a broken part as a different head. The head buttons above are sorted by how many readings call the head broken.</p>`;
   const state = (r, x) => (r.broken && r.broken[x] ? "broken" : r.flags[x] ? "off" : "passes");
   o += mine.length ? `<table><tr><th>Reading that marks ${label(h)}</th><th>Mark</th><th>What it says</th>${ref ? "<th>In viewer 2</th>" : ""}</tr>${mine.map((r) => `<tr><td title="${esc(r.see)}">${r.name}</td><td class="${state(r, h) === "broken" ? "bad" : ""}">${state(r, h)}</td><td style="text-align:left">${esc(r.broken && r.broken[h] ? r.broken[h] : r.flags[h])}${r.broken && r.broken[h] && r.flags[h] ? `<br><span class="about">Off: ${esc(r.flags[h])}</span>` : ""}</td>${ref ? `<td>${refBy[r.n] ? state(refBy[r.n], h) : ""}</td>` : ""}</tr>`).join("")}</table>` : `<p>No reading flags ${label(h)} in this set.</p>`;
   if (fixed.length) o += `<p>Readings that flag ${label(h)} in viewer 2 but not in this set: ${fixed.map((r) => r.name).join(", ")}.</p>`;
@@ -144,7 +144,11 @@ async function show() {
   if (sd["eye check"]) { const e = sd["eye check"]; stand += `<p>Eye check. The eye opening's centre against the eyeball's centre: left eye ${fmt(e.left.off_in, 2)} mm toward the nose and ${fmt(e.left.off_up, 2)} mm up, right eye ${fmt(e.right.off_in, 2)} mm toward the nose and ${fmt(e.right.off_up, 2)} mm up. Each eye's aim toward the nose: left ${fmt(e.left.aim_in)} degrees, right ${fmt(e.right.aim_in)} degrees.</p>`; }
   if (sd.proportions) { const p = sd.proportions; stand += `<p>Proportions of the lower face. Each height below the eye line is divided by the distance between the eyes. KOTOR's eyes are ${p.kotor.apart.toFixed(1)} mm apart and ours ${p.ours.apart.toFixed(1)} mm.</p><table><tr><th>Below the eye line</th><th>KOTOR</th><th>Ours</th></tr>${["nose base", "lip line", "chin bottom"].map((n) => `<tr><td>${NAMES[n]}</td><td>${p.kotor[n] == null ? "unread" : p.kotor[n].toFixed(3)}</td><td>${p.ours[n] == null ? "unread" : p.ours[n].toFixed(3)}</td></tr>`).join("")}</table>`; }
   if (sd["skin above the lip"]) { const m = sd["skin above the lip"]; stand += `<p>Skin between the nose and the upper lip. The roughness reads ${m.ours} degrees on this set against ${m.reference} on viewer 2.${m.flagged ? " This head is flagged as rougher than viewer 2." : ""}</p>`; }
-  $("main").innerHTML = `
+  const bh = (sc && sc.broken_heads) || [];
+  const esc = (t) => String(t).replace(/</g, "&lt;");
+  const brokenBox = sc ? `<details open class="broken"><summary><b>Broken heads in this set: ${bh.length} of 57.</b> The text summary is <a href="${s.name}/summary.txt">summary.txt</a>.</summary>
+    <table><tr><th>Head</th><th>Readings</th><th>What they say</th></tr>${bh.map((b) => `<tr><td>${label(b.head)} (${b.head})</td><td>${b.count}</td><td style="text-align:left">${b.readings.map((x) => `${x.n} ${esc(x.name)}: ${esc(x.why)}`).join("<br>")}</td></tr>`).join("")}</table></details>` : "";
+  $("main").innerHTML = `${brokenBox}
     <h2>${label(h)} <span class="about">(${h})</span></h2>${notes}
     <p class="about">Every picture uses one fixed camera in the world frame the page draws in. Nothing is lined up, so a head that sits lower than KOTOR's shows lower. The hair is off on every head.</p>
     <h2>Silhouettes</h2>

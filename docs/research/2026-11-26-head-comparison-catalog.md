@@ -42,7 +42,7 @@ $PY -I catalog.py viewer2-all "http://127.0.0.1:8765/viewer2/index.html" --heads
 
 The command never overwrites a set. A new run needs a new set name.
 
-The default heads are pmha01, pmha02, pmha04, pmha05, pmha06, pfha05, pfhc02, pmhc04, Bastila, Kreia, Jolee, the Sith apprentice, comm_w_m and comm_a_f. A set of 14 heads takes about four minutes.
+The default heads are the 14 player heads (pfha02, pfha05, pfha06, pfhb04, pfhc02, pmba01, pmha01, pmha02, pmha04, pmha05, pmha06, pmhc01, pmhc03 and pmhc04), then Bastila, Kreia, Jolee, the Sith apprentice, comm_a_f and comm_w_m. In the viewer, pfhb04 is "Female B4" and pmba01 is "Male B1". A set of 20 heads takes about six minutes on the graphics card.
 
 ## The steps inside
 
