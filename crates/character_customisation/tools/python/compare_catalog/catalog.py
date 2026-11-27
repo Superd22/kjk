@@ -38,6 +38,7 @@ def main():
         subprocess.run([py, "-I", os.path.join(HERE, "kotor_prep.py"), CAT, *missing], check=True)
     subprocess.run(["node", os.path.join(HERE, "shoot.mjs"), out, a.url, *hs], check=True)
     subprocess.run([py, "-I", os.path.join(HERE, "readout.py"), out, *([ref] if ref else [])], check=True)
+    subprocess.run([py, "-I", os.path.join(HERE, "gaps", "coronal_strip.py"), out, *([ref] if ref else [])], check=True)
     done = [h for h in hs if os.path.exists(os.path.join(out, h, "numbers.json"))]
     gpu = all(json.load(open(os.path.join(out, h, "shot.json"))).get("gpu") for h in done)
     meta = {"name": a.name, "title": a.title or a.name, "url": a.url, "reference": a.reference, "heads": done,

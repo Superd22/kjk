@@ -33,6 +33,7 @@
   #zoom { position: fixed; inset: 0; background: rgba(0,0,0,.88); display: none; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; }
   #zoom img { max-width: 96vw; max-height: 96vh; width: auto; }
   @media (max-width: 700px) { .row, .cols-head { grid-template-columns: 70px repeat(var(--cols), minmax(0, 1fr)); } .sil { grid-template-columns: 1fr; } }
+img.wide{width:100%;height:auto;background:#fff}
 </style>
 </head>
 <body>
@@ -155,6 +156,9 @@ async function show() {
     <p class="about">The flat outlines from the front, the left side and the top, drawn with a near-orthographic camera. The lines mark the brow, the eyes, the nose tip, the nose's base, the line between the lips and the bottom of the chin. KOTOR's lines are solid and ours are dashed, each in its head's colour. In the top view the lines mark how far forward each landmark sits.</p>
     ${legend}
     <div class="sil">${["front", "left", "top"].map((v) => `<img src="${s.name}/${h}/overlay_${v}.png" alt="Silhouettes, ${v}">`).join("")}</div>
+    <h2>Coronal sections</h2>
+    <p class="about">Vertical cuts parallel to the face, seen from the front, at 7 depths set on KOTOR's own landmarks: from 5 mm behind the mouth's corners to the ear's centre. KOTOR is red${hasRef ? ", viewer 2 blue and this set green" : " and ours blue"}. The grey area at the back cuts is the ear's height, which is not read. Reading 124 scores these sections.</p>
+    <img class="wide" loading="lazy" src="${s.name}/${h}/coronal.png" alt="Coronal sections" onerror="this.replaceWith(document.createTextNode('This set has no coronal sections yet. Run gaps/coronal_strip.py on it.'))">
     <h2>Numbers</h2>
     <p class="about">Heights are in millimetres in the head frame, where 0 is the height of our base head's eyes. A difference of 3 mm or more is shown in red.</p>
     ${table}${stand}
