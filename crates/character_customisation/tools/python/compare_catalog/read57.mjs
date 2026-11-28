@@ -16,8 +16,16 @@ let balls=null,eye=null;if(o.sliderBalls&&o.sliderEyes){const R=o.sliderEyes.mat
 const em=o.sliderEyes.children.find((m)=>m.isMesh),ea=em.geometry.attributes.position;eye=[];em.updateMatrixWorld(true);for(let i=0;i<ea.count;i++){V.fromBufferAttribute(ea,i).applyMatrix4(em.matrixWorld);eye.push(V.x,V.y,V.z)}}
 return {build,extra,balls,eye}})()`;
 const TRIS = `(()=>{const k=headViewer2.slider.kit,R=k.refine,done=new Set(R?Array.from(R.split):[]),out=[];for(let i=0;i<k.tris.length/3;i++){if(done.has(i))continue;out.push(k.tris[3*i],k.tris[3*i+1],k.tris[3*i+2])}if(R)out.push(...Array.from(R.tris));return out})()`;
-const page = await open(9300 + Math.floor(Math.random() * 200), 1000, 1000);
+// READ_JOBS pages (6 by default) read the heads at the same time, each in its own Chrome, each head on a fresh load as before
+const jobs = Math.max(1, +(process.env.READ_JOBS || 6));
+const port0 = 9300 + Math.floor(Math.random() * 150) * 4;
 let n = 0;
+await Promise.all(Array.from({ length: jobs }, (_, k) => readPart(heads.filter((_, i) => i % jobs === k), port0 + k)));
+console.log(`read ${n} heads into ${out}`);
+process.exit(0);
+async function readPart(heads, port) {
+if (!heads.length) return;
+const page = await open(port, 1000, 1000);
 for (const h of heads) {
   if (existsSync(join(out, "builds", `${h}.full.bin`)) && existsSync(join(out, "builds", "full_parents.bin"))) continue;
   const u = new URL(pageUrl);
@@ -34,6 +42,5 @@ for (const h of heads) {
   writeFileSync(join(out, "builds", `${h}.full.bin`), Buffer.from(Float32Array.from([...r.build, ...r.extra]).buffer));
   n++;
 }
-console.log(`read ${n} heads into ${out}`);
 page.close();
-process.exit(0);
+}

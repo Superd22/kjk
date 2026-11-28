@@ -288,11 +288,36 @@ def main():
     if a.only and os.path.exists(os.path.join(out_dir, "scorecard.json")):
         saved = {r["n"]: r for r in json.load(open(os.path.join(out_dir, "scorecard.json")))["readings"]}
     only = {int(x) for x in a.only.split(",") if x}
+    todo = []
     for r in readings(b, ref, tmp, a.url):
         if only and r["n"] not in only:
             if r["n"] in saved:
                 card["readings"].append(saved[r["n"]])
             continue
+        todo.append(r)
+    # the readings run SCORE_JOBS at a time (6 by default). Two kinds wait: readings that share a page read ("pre_done") run one after
+    # the other, so the read is made once, and a reading whose env names another reading's output file waits for that reading
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    locks = {r["pre_done"]: threading.Lock() for r in todo if r.get("pre_done")}
+    made = {os.path.join(tmp, r["out"]): threading.Event() for r in todo if r.get("out")}
+
+    def run(r):
+        for v in r["env"].values():
+            if v in made and v != os.path.join(tmp, r.get("out") or ""):
+                made[v].wait()
+        lock = locks.get(r.get("pre_done"))
+        try:
+            if lock:
+                lock.acquire()
+            return one(r)
+        finally:
+            if lock:
+                lock.release()
+            if r.get("out") and os.path.join(tmp, r["out"]) in made:
+                made[os.path.join(tmp, r["out"])].set()
+
+    def one(r):
         env = {**os.environ, **r["env"]}
         text = ""
         # a page read is skipped once it holds all 57 heads (mouth_open_read.mjs does not resume)
@@ -318,8 +343,13 @@ def main():
             row["parts"] = d["set/summary"]
         if ok and r["n"] in BROKEN_FLAGS:
             row["broken"] = dict(flags)
-        card["readings"].append(row)
-        print(f"{r['n']:4d} {r['name']:48s} " + (f"{len(flags)} heads flagged" + (f", {len(row['broken'])} broken" if "broken" in row else "") if ok else "did not run, see " + os.path.join(logs, f"{r['n']}.txt")), flush=True)
+        return row
+
+    with ThreadPoolExecutor(int(os.environ.get("SCORE_JOBS", "6"))) as pool:
+        for r, row in zip(todo, pool.map(run, todo)):
+            card["readings"].append(row)
+            ok, flags = row["ran"], row["flags"]
+            print(f"{r['n']:4d} {r['name']:48s} " + (f"{len(flags)} heads flagged" + (f", {len(row['broken'])} broken" if "broken" in row else "") if ok else "did not run, see " + os.path.join(logs, f"{r['n']}.txt")), flush=True)
     card["broken_heads"] = broken_heads(card)
     os.makedirs(out_dir, exist_ok=True)
     json.dump(card, open(os.path.join(out_dir, "scorecard.json"), "w"), indent=1)
