@@ -144,10 +144,13 @@ def movement(d, s, value):
     return out
 
 
-def sliders(data):
+def sliders(data, own=None):
+    """The sliders, each file read from `own` (the start set's sliders/, as base_build writes the files whose movements it changed
+    at the mouth corners) when it is there, and from `data` otherwise."""
     out = []
     for f in FILES:
-        d = json.load(open(need(os.path.join(data, f))))
+        path = os.path.join(own, f) if own and os.path.exists(os.path.join(own, f)) else os.path.join(data, f)
+        d = json.load(open(need(path)))
         for s in d["sliders"]:
             if f.startswith("nose/") and s.get("group") != "makehuman":
                 continue
@@ -191,7 +194,7 @@ if __name__ == "__main__":
     names = [h for h in heads() if not os.environ.get("HEADS") or h in os.environ["HEADS"].split(",")]
     sex = sexes()
     start = {k: f32(os.path.join(sets, start_set, f"start_{k}.bin")).astype(np.float64) for k in "mf"}
-    sl = sliders(SLIDERS)
+    sl = sliders(SLIDERS, os.path.join(sets, start_set, "sliders"))
     # the columns: a slider whose two sides differ is two columns, of which only one may be non-zero
     cols, lo, hi, owner, side = [], [], [], [], []
     for i, s in enumerate(sl):

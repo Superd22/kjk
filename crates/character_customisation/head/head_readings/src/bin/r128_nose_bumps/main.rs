@@ -343,6 +343,26 @@ fn main() {
     for arg in std::env::args().skip(1) {
         let (lab, d) = arg.split_once('=').expect("label=build dir");
         let d = PathBuf::from(d);
+        if let Ok(dump) = std::env::var("TIP_DUMP") {
+            let mut acc = vec![(0.0, 0.0); k.zone.len()];
+            for h in names {
+                let v = sh.build(&d, h);
+                let r = relief(&v, &sh.tris, &w);
+                for (j, &i) in k.zone.iter().enumerate() {
+                    acc[j].0 += (r[i] - k.relief[h][i]).abs() / names.len() as f64;
+                    acc[j].1 += (r[i] - k.relief[h][i]) / names.len() as f64;
+                }
+                if *h == std::env::var("TIP_HEAD").unwrap_or("pmha01".into()) {
+                    let rows: Vec<String> = k.zone.iter().map(|&i| format!("{i} {} {} {} {:.3} {:.3}", v[i][0], v[i][1], v[i][2], r[i], k.relief[h][i])).collect();
+                    std::fs::write(format!("{dump}_{lab}.txt"), rows.join("\n")).unwrap();
+                }
+            }
+            let mut ord: Vec<usize> = (0..acc.len()).collect();
+            ord.sort_by(|&a, &b| acc[b].0.total_cmp(&acc[a].0));
+            for &j in ord.iter().take(12) {
+                println!("  {lab} tip vertex {}: mean |ours - KOTOR| {:.2} mm, mean ours - KOTOR {:+.2} mm", k.zone[j], acc[j].0, acc[j].1);
+            }
+        }
         let rows: Vec<Row> = par_map(names, |h| {
             let v = sh.build(&d, h);
             let g = [tip_gap(&relief(&v, &sh.tris, &w), &k.relief[h], &k.zone), notch(&v, &sh.tris, landmarks(h)["eyes"][1].as_f64().unwrap()) - k.notch[h]];
