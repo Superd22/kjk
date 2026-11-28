@@ -434,6 +434,8 @@ pub struct LipHead {
     pub front_dims: [usize; 2],
     /// The upper lip's top edge at each anchor of the upper border, in (u, v), or NaN where none is found. See `top_edges`.
     pub top_edge: Vec<[f64; 2]>,
+    /// The lower lip's bottom edge under each anchor of the lower border, in (u, v), or NaN where none is found. See `bottom_edges`.
+    pub bottom_edge: Vec<[f64; 2]>,
 }
 
 fn curve(anchors: &[Anchor], positions: &[[f64; 3]]) -> Vec<[f64; 3]> {
@@ -464,7 +466,8 @@ impl LipHead {
         let opening: Vec<[f64; 2]> = flat(&ou3).iter().zip(flat(&ol3)).map(|(a, b)| [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])]).collect();
         let (front, front_dims) = front_map(&frame, positions, layout_triangles, layout_to_mesh);
         let top_edge = top_edges(&frame, &up3, &ou3, &ol3, positions, layout_triangles, layout_to_mesh);
-        Some(LipHead { frame, upper: flat(&up3), lower: flat(&lo3), opening, front, front_dims, top_edge })
+        let bottom_edge = bottom_edges(&frame, &lo3, &ou3, &ol3, positions, layout_triangles, layout_to_mesh);
+        Some(LipHead { frame, upper: flat(&up3), lower: flat(&lo3), opening, front, front_dims, top_edge, bottom_edge })
     }
 }
 
@@ -481,16 +484,17 @@ impl LipHead {
 /// How far the skin falls back from the crest's depth where the upper lip's roll ends, in millimetres.
 const EDGE_FALL_MM: f64 = 0.5;
 
-fn top_edges(frame: &MouthFrame, up3: &[[f64; 3]], ou3: &[[f64; 3]], ol3: &[[f64; 3]], positions: &[[f64; 3]], triangles: &[[u32; 3]], layout_to_mesh: &[usize]) -> Vec<[f64; 2]> {
-    let none = vec![[f64::NAN; 2]; up3.len()];
+/// The mouth frame turned upright, with the world's up, and the depth of its front map at (u, v), or NaN off the map. `None` when the
+/// mouth frame leans more than 45 degrees from upright.
+fn upright_map(frame: &MouthFrame, positions: &[[f64; 3]], triangles: &[[u32; 3]], layout_to_mesh: &[usize]) -> Option<(MouthFrame, impl Fn(f64, f64) -> f64)> {
     let world_up = [0.0, 1.0, 0.0];
     if dot(frame.up, world_up) < 0.7 {
-        return none;
+        return None;
     }
     let across = normalize(sub(frame.across, [0.0, dot(frame.across, world_up), 0.0]));
     let upright = MouthFrame { origin: frame.origin, across, up: world_up, forward: cross(across, world_up) };
     let (map, [nu, nv]) = front_map(&upright, positions, triangles, layout_to_mesh);
-    let w_at = |u: f64, v: f64| -> f64 {
+    let w_at = move |u: f64, v: f64| -> f64 {
         let x = (u + FRONT_U_MM) / FRONT_CELL_MM;
         let y = (v - FRONT_V_MM[0]) / FRONT_CELL_MM;
         let (ix, iy) = (x.floor(), y.floor());
@@ -509,11 +513,45 @@ fn top_edges(frame: &MouthFrame, up3: &[[f64; 3]], ou3: &[[f64; 3]], ol3: &[[f64
         }
         if weight > 0.0 { sum / weight } else { f64::NAN }
     };
+    Some((upright, w_at))
+}
+
+/// A point of an upright profile, at height `v` and depth `w` above `u`, back in the mouth frame's (u, v).
+fn from_upright(frame: &MouthFrame, upright: &MouthFrame, u: f64, v: f64, w: f64) -> [f64; 2] {
+    let (r, a) = (RADIUS_MM + w, u / RADIUS_MM);
+    let (x, z) = (r * a.sin(), r * a.cos() - RADIUS_MM);
+    let q = [0, 1, 2].map(|k| upright.origin[k] + x * upright.across[k] + v * upright.up[k] + z * upright.forward[k]);
+    let m = frame.uvw(q);
+    [m[0], m[1]]
+}
+
+/// A profile's depths smoothed along it with a Gaussian of 0.5 mm, for profiles sampled every 0.25 mm.
+fn smoothed(raw: &[f64]) -> Vec<f64> {
+    let kernel: Vec<f64> = (-4..=4).map(|k| (-0.5 * (k as f64 * 0.25 / 0.5).powi(2)).exp()).collect();
+    let ksum: f64 = kernel.iter().sum();
+    (0..raw.len() as i64).map(|i| (-4..=4i64).zip(&kernel).map(|(j, k)| k * raw[(i + j).clamp(0, raw.len() as i64 - 1) as usize]).sum::<f64>() / ksum).collect()
+}
+
+/// An anchor with no edge between two that have one takes the straight line between them, so that the border has no notch there.
+fn fill_gaps(edges: &mut [[f64; 2]]) {
+    let found: Vec<usize> = (0..edges.len()).filter(|&i| edges[i][1].is_finite()).collect();
+    for w in found.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        for i in a + 1..b {
+            let t = (i - a) as f64 / (b - a) as f64;
+            edges[i] = [0, 1].map(|k| edges[a][k] + t * (edges[b][k] - edges[a][k]));
+        }
+    }
+}
+
+fn top_edges(frame: &MouthFrame, up3: &[[f64; 3]], ou3: &[[f64; 3]], ol3: &[[f64; 3]], positions: &[[f64; 3]], triangles: &[[u32; 3]], layout_to_mesh: &[usize]) -> Vec<[f64; 2]> {
+    let none = vec![[f64::NAN; 2]; up3.len()];
+    let Some((upright, w_at)) = upright_map(frame, positions, triangles, layout_to_mesh) else {
+        return none;
+    };
     let opening: Vec<[f64; 2]> = ou3.iter().zip(ol3).map(|(a, b)| { let q = upright.uvw([0, 1, 2].map(|k| 0.5 * (a[k] + b[k]))); [q[0], q[1]] }).collect();
     let opening = rising(opening);
     let step = 0.25;
-    let kernel: Vec<f64> = (-4..=4).map(|k| (-0.5 * (k as f64 * step / 0.5).powi(2)).exp()).collect();
-    let ksum: f64 = kernel.iter().sum();
     let mut edges: Vec<[f64; 2]> = up3
         .iter()
         .map(|&p| {
@@ -524,10 +562,7 @@ fn top_edges(frame: &MouthFrame, up3: &[[f64; 3]], ou3: &[[f64; 3]], ol3: &[[f64
             if vs.len() < 40 {
                 return [f64::NAN; 2];
             }
-            let raw: Vec<f64> = vs.iter().map(|&v| w_at(u, v)).collect();
-            let ws: Vec<f64> = (0..raw.len() as i64)
-                .map(|i| (-4..=4i64).zip(&kernel).map(|(j, k)| k * raw[(i + j).clamp(0, raw.len() as i64 - 1) as usize]).sum::<f64>() / ksum)
-                .collect();
+            let ws = smoothed(&vs.iter().map(|&v| w_at(u, v)).collect::<Vec<_>>());
             // Beside the nose the skin runs on up to the cheek without turning down, so there the line ends 16 mm above the opening.
             let top = vs.iter().position(|&v| v >= v0 + 16.0).unwrap_or(vs.len() - 1);
             let nb = (1..top).find(|&i| vs[i] > v0 + 6.0 && (ws[i + 1] - ws[i - 1]) / (2.0 * step) > 1.2).unwrap_or(top);
@@ -542,25 +577,62 @@ fn top_edges(frame: &MouthFrame, up3: &[[f64; 3]], ou3: &[[f64; 3]], ol3: &[[f64
             }
             // The edge: going up from the crest, the last point before the skin has fallen 0.5 mm back from the crest's depth.
             let i = (c..=nb).take_while(|&k| ahead(k) >= ahead(c) - EDGE_FALL_MM).last().unwrap_or(c);
-            // Back from the upright frame to the mouth frame.
-            let (r, a) = (RADIUS_MM + ws[i], u / RADIUS_MM);
-            let (x, z) = (r * a.sin(), r * a.cos() - RADIUS_MM);
-            let q = [0, 1, 2].map(|k| upright.origin[k] + x * upright.across[k] + vs[i] * upright.up[k] + z * upright.forward[k]);
-            let m = frame.uvw(q);
+            let m = from_upright(frame, &upright, u, vs[i], ws[i]);
             // Higher than 2.5 mm above the anchors' border, the edge is held there: the roll of a full lip that rises further is skin
             // under the nose.
             [m[0], m[1].min(frame.uvw(p)[1] + 2.5)]
         })
         .collect();
-    // An anchor with no edge between two that have one takes the straight line between them, so that the border has no notch there.
-    let found: Vec<usize> = (0..edges.len()).filter(|&i| edges[i][1].is_finite()).collect();
-    for w in found.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        for i in a + 1..b {
-            let t = (i - a) as f64 / (b - a) as f64;
-            edges[i] = [0, 1].map(|k| edges[a][k] + t * (edges[b][k] - edges[a][k]));
-        }
-    }
+    fill_gaps(&mut edges);
+    edges
+}
+
+/// The lower lip's bottom edge under each anchor of the lower border. Going down from the line between the lips, the lower lip's crest
+/// is the point of the head's side profile furthest in front of the straight line from the line between the lips to the profile 16 mm
+/// lower, and the fold over the chin is the point furthest behind that line under the crest. The edge is the lowest point under the
+/// crest that has fallen back by no more than `BOTTOM_FALL` of the way from the crest's depth to the fold's. KOTOR colours a full lower
+/// lip down its whole roll, so a shape that makes the lower lip fuller or taller moves the edge with it.
+const BOTTOM_FALL: f64 = 0.5;
+
+fn bottom_edges(frame: &MouthFrame, lo3: &[[f64; 3]], ou3: &[[f64; 3]], ol3: &[[f64; 3]], positions: &[[f64; 3]], triangles: &[[u32; 3]], layout_to_mesh: &[usize]) -> Vec<[f64; 2]> {
+    let none = vec![[f64::NAN; 2]; lo3.len()];
+    let Some((upright, w_at)) = upright_map(frame, positions, triangles, layout_to_mesh) else {
+        return none;
+    };
+    let opening: Vec<[f64; 2]> = ou3.iter().zip(ol3).map(|(a, b)| { let q = upright.uvw([0, 1, 2].map(|k| 0.5 * (a[k] + b[k]))); [q[0], q[1]] }).collect();
+    let opening = rising(opening);
+    let step = 0.25;
+    let mut edges: Vec<[f64; 2]> = lo3
+        .iter()
+        .map(|&p| {
+            let u = upright.uvw(p)[0];
+            let v0 = hermite(&opening, u);
+            let vs: Vec<f64> = (0..80).map(|i| v0 - i as f64 * step).take_while(|&v| w_at(u, v).is_finite()).collect();
+            if vs.len() < 40 {
+                return [f64::NAN; 2];
+            }
+            let ws = smoothed(&vs.iter().map(|&v| w_at(u, v)).collect::<Vec<_>>());
+            let end = vs.len().min(65) - 1;
+            let (dv, dw) = (vs[end] - vs[0], ws[end] - ws[0]);
+            let len = (dv * dv + dw * dw).sqrt();
+            let ahead = |i: usize| ((ws[i] - ws[0]) * dv - (vs[i] - vs[0]) * dw) / len * dv.signum();
+            let Some(c) = (4..end).max_by(|&a, &b| ahead(a).total_cmp(&ahead(b))) else {
+                return [f64::NAN; 2];
+            };
+            let Some(f) = (c..=end).min_by(|&a, &b| ahead(a).total_cmp(&ahead(b))) else {
+                return [f64::NAN; 2];
+            };
+            if ahead(c) - ahead(f) < 0.5 {
+                return [f64::NAN; 2];
+            }
+            let floor = ahead(c) - BOTTOM_FALL * (ahead(c) - ahead(f));
+            let i = (c..=f).take_while(|&k| ahead(k) >= floor).last().unwrap_or(c);
+            let m = from_upright(frame, &upright, u, vs[i], ws[i]);
+            // Lower than 6 mm under the anchors' border, the edge is held there.
+            [m[0], m[1].max(frame.uvw(p)[1] - 6.0)]
+        })
+        .collect();
+    fill_gaps(&mut edges);
     edges
 }
 
@@ -767,9 +839,11 @@ impl LipShape {
             let pulled = if point(s) > 0.0 { (v - point(s)).max(opening_at(p[0]) + 0.3).min(v) } else { v - point(s) };
             stretch([p[0], pulled])
         }).collect();
-        let lower: Vec<[f64; 2]> = head.lower.iter().map(|&p| {
+        // The painted lower border never sits over the lower lip's bottom edge (`LipHead::bottom_edge`), held as the upper border is.
+        let lower: Vec<[f64; 2]> = head.lower.iter().zip(&head.bottom_edge).map(|(&p, c)| {
             let s = share(p[0]);
             let v = p[1] - (lips.lower_mm + lop(p[0])) * taper(s);
+            let v = if c[1].is_finite() { v - (1.0 - crate::wrinkles::smoothstep(0.7, 0.9, s)) * (v - (c[1] - floor_mm)).max(0.0) } else { v };
             let pulled = if point(s) > 0.0 { (v + point(s)).min(opening_at(p[0]) - 0.3).max(v) } else { v + point(s) };
             stretch([p[0], pulled])
         }).collect();
@@ -886,7 +960,7 @@ mod tests {
     fn the_upper_border_never_sinks_under_the_lips_top_edge() {
         let line = |v: f64| (0..43).map(|i| [-25.0 + 50.0 * i as f64 / 42.0, v]).collect::<Vec<_>>();
         let frame = MouthFrame { origin: [0.0; 3], across: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], forward: [0.0, 0.0, 1.0] };
-        let head = |edge: f64| LipHead { frame, upper: line(5.0), lower: line(-5.0), opening: line(0.0), front: vec![], front_dims: [0, 0], top_edge: line(edge) };
+        let head = |edge: f64| LipHead { frame, upper: line(5.0), lower: line(-5.0), opening: line(0.0), front: vec![], front_dims: [0, 0], top_edge: line(edge), bottom_edge: line(f64::NAN) };
         let thin = Lips { upper_mm: -3.0, ..Lips::DEFAULT };
         let mid = |s: &LipShape| s.upper[s.upper.len() / 2];
         assert!((mid(&LipShape::new(&thin, &head(f64::NAN))) - 2.0).abs() < 0.05);
@@ -894,5 +968,18 @@ mod tests {
         // Above the edge the slider still moves the border.
         let full = Lips { upper_mm: 3.0, ..Lips::DEFAULT };
         assert!((mid(&LipShape::new(&full, &head(7.0))) - 8.0).abs() < 0.05);
+    }
+
+    #[test]
+    fn the_lower_border_never_rises_over_the_lips_bottom_edge() {
+        let line = |v: f64| (0..43).map(|i| [-25.0 + 50.0 * i as f64 / 42.0, v]).collect::<Vec<_>>();
+        let frame = MouthFrame { origin: [0.0; 3], across: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], forward: [0.0, 0.0, 1.0] };
+        let head = |edge: f64| LipHead { frame, upper: line(5.0), lower: line(-5.0), opening: line(0.0), front: vec![], front_dims: [0, 0], top_edge: line(f64::NAN), bottom_edge: line(edge) };
+        let mid = |s: &LipShape| s.lower[s.lower.len() / 2];
+        assert!((mid(&LipShape::new(&Lips::DEFAULT, &head(f64::NAN))) + 7.5).abs() < 0.05);
+        assert!((mid(&LipShape::new(&Lips::DEFAULT, &head(-10.0))) + 10.25).abs() < 0.05);
+        // Under the edge the slider still moves the border.
+        let full = Lips { lower_mm: 6.0, ..Lips::DEFAULT };
+        assert!((mid(&LipShape::new(&full, &head(-10.0))) + 11.0).abs() < 0.05);
     }
 }

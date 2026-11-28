@@ -35,7 +35,7 @@ fn f(v: f64) -> u32 {
 }
 
 fn head_key(h: &LipHead) -> Vec<u64> {
-    h.upper.iter().chain(&h.lower).chain(&h.opening).chain(&h.top_edge).flat_map(|p| [p[0].to_bits(), p[1].to_bits()]).collect()
+    h.upper.iter().chain(&h.lower).chain(&h.opening).chain(&h.top_edge).chain(&h.bottom_edge).flat_map(|p| [p[0].to_bits(), p[1].to_bits()]).collect()
 }
 
 impl GpuLayer for LipLayer {
