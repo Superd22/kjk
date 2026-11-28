@@ -1,0 +1,92 @@
+--- a/viewer2/index.html	2026-11-28 17:13:11
++++ b2/viewer2/index.html	2026-11-28 17:13:11
+@@ -342,26 +342,32 @@
+       <div class="panel-page" id="panel-look">
+       <section class="group" id="fit-group">
+         <div class="group-head"><h2 class="section-title">Head shape test</h2><span class="tag ours">Test</span></div>
+-        <div class="seg full" id="fit-options" role="group" aria-label="Head shape test">
++        <div class="seg full" id="fit-options" role="group" aria-label="Head shape test" style="flex-wrap:wrap">
+           <button type="button" data-fitpick="sliders">Today's sliders</button>
+-          <button type="button" data-fitpick="new">New free fit</button>
+-          <button type="button" data-fitpick="old">Old smoothed fit</button>
++          <button type="button" data-fitpick="mhk">MakeHuman on KOTOR-average base</button>
++          <button type="button" data-fitpick="mhs">MakeHuman on MakeHuman's sex base</button>
++          <button type="button" data-fitpick="mhc">MakeHuman on today's shared base</button>
++          <button type="button" data-fitpick="v5">Free fit</button>
+         </div>
+         <p class="hint" id="fit-note"></p>
+       </section>
+       <script>
+         (function () {
+-          // the free-fit-v2 test: the same head as today's slider head, as the new free fit (?fit=<set>), or as the old smoothed fit of
+-          // 2026-11-19 (viewer 2's own "Smoothed" shape). The ears are hidden unless ?showears=1.
+-          const NEW = "{{fitset}}";
++          // the MakeHuman-sliders-alone test (branch mh-only-per-sex): today's slider head, the head made of a base and MakeHuman's own
++          // sliders only on each of three bases (?fit=mhk, mhs or mhc), or free-fit-v2's free fit (?fit=v5). The ears are hidden unless
++          // ?showears=1.
+           const q = new URLSearchParams(location.search), fit = q.get("fit");
+-          const now = fit && fit !== "old" ? "new" : fit === "old" ? "old" : "sliders";
++          const order = ["sliders", "mhk", "mhs", "mhc", "v5"];
++          const now = order.includes(fit) ? fit : "sliders";
++          const mh = " The head is a base plus MakeHuman's own sliders only, solved to come as close to the KOTOR head as it can. It has no local sliders and no fixed bases. The eyes and their eye curve are today's.";
+           const notes = {
+             sliders: "Today's viewer 2: the head built from the shared base and its slider values.",
+-            new: "The new free fit: every point of our base head moved freely toward the KOTOR head. The ears are left out of the fit and hidden.",
+-            old: "The old free fit of 19 November, smoothed (viewer 2's Shape choice Smoothed), built through the same steps as the other two.",
++            mhk: "The male base is the average of the 32 male heads' free fits, and the female base the average of the 25 female heads' free fits." + mh,
++            mhs: "The male and female bases are MakeHuman's own male and female heads, with their overall size taken out." + mh,
++            mhc: "Every head starts from today's shared base. This is the control." + mh,
++            v5: "The free fit of free-fit-v2 (version 5): every point of our base head moved freely toward the KOTOR head.",
+           };
+-          const sets = { sliders: null, new: NEW, old: "old" }, order = ["sliders", "new", "old"];
++          const sets = { sliders: null, mhk: "mhk", mhs: "mhs", mhc: "mhc", v5: "v5" };
+           let cur = now;
+           const show = (k) => {
+             cur = k;
+--- a/viewer2/sliders.js	2026-11-28 17:13:11
++++ b2/viewer2/sliders.js	2026-11-28 17:13:11
+@@ -308,6 +308,19 @@
+       if (new URLSearchParams(location.search).get("starts") !== "own") {
+         for (let i = 0; i < starts.length / base.length; i++) starts.set(base, i * base.length);
+         for (let i = 0; i < eyeStarts.length / base.length; i++) eyeStarts.set(base, i * base.length);
++      }
++      // MakeHuman-sliders-alone test (branch mh-only-per-sex): ?mhonly=<set> builds each head on its sex's start (/freefit/<set>/start_m.bin
++      // or start_f.bin) with the fixed bases off, MakeHuman's sliders at the set's values (mhonly.json), the eye sliders at today's values,
++      // and every other slider at rest. A set that does not load stops the page.
++      const MHONLY = SQ.get("mhonly");
++      const mhSet = MHONLY ? await getJSON(`/freefit/${MHONLY}/mhonly.json` + VER) : null;
++      if (MHONLY) {
++        const sb = { m: await typed(`/freefit/${MHONLY}/start_m.bin` + VER, Float32Array), f: await typed(`/freefit/${MHONLY}/start_f.bin` + VER, Float32Array) };
++        heads.forEach((h, i) => {
++          const b = sb[mhSet.sex[h.name]];
++          if (!b || b.length !== base.length) throw new Error(`mhonly ${MHONLY}: no start for ${h.name}`);
++          starts.set(b, i * base.length);
++        });
+       }
+       const VC = base.length / 3;
+       const merged = wasm.merge_sets(JSON.stringify(parts.map((p) => JSON.parse(p.text))));
+@@ -479,6 +492,15 @@
+         const solved1 = solved;
+         solved = (name) => { const out = solved1(name) || Float64Array.from(meta, (m) => m.zero || 0); out[skinPart.first] = +SQ.get("smooth"); return out; };
+       }
++      if (MHONLY) {
++        const solved2 = solved, at = Object.fromEntries(meta.map((m, k) => [m.feature + ":" + m.name, k]));
++        solved = (name) => {
++          const t = solved2(name) || Float64Array.from(meta, (m) => m.zero || 0), out = Float64Array.from(meta, (m) => m.zero || 0);
++          meta.forEach((m, k) => { if (m.feature === "eyes") out[k] = t[k]; });
++          for (const [key, v] of Object.entries((mhSet.values || {})[name] || {})) { if (!(key in at)) throw new Error(`mhonly names ${key}, which the kit does not have`); out[at[key]] = v; }
++          return out;
++        };
++      }
+       // the smoothing of the total movement: the merged vertices' movement from the start D is replaced by D + t (S D - D), and every copy of a
+       // merged vertex and every new vertex of the finer triangles (by its parents' weights) moves with it
+       const skinOp = skinPart ? await fetch(D + "skin/smooth2.bin" + VER, { cache: "no-cache" }).then((r) => r.arrayBuffer()).then((buf) => {
+@@ -517,7 +539,7 @@
+       // skin-smooth-2 stack only: ?fixedoff=<feature,...> (or "all") leaves those features' fixed movements out, to measure each source of
+       // the skin's roughness on its own
+       const FIXED_OFF = new Set((new URLSearchParams(location.search).get("fixedoff") || "").split(",").filter(Boolean));
+-      const isOff = (s) => FIXED_OFF.has(s.feature) || FIXED_OFF.has("all");
++      const isOff = (s) => FIXED_OFF.has(s.feature) || FIXED_OFF.has("all") || !!MHONLY;
+       const fixedAt = meta.map((s, k) => (s.fixed && !isOff(s) ? k : -1)).filter((k) => k >= 0);
+       const fixedOffAt = meta.map((s, k) => (s.fixed && isOff(s) ? k : -1)).filter((k) => k >= 0);
+       const earKit = EARS_SET ? await getJSON(D + `ears/ears_${EARS_SET}.json` + VER) : null;
