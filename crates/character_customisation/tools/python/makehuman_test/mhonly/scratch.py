@@ -34,6 +34,7 @@ HOLD_W = float(os.environ.get("HOLD_W", "0.005"))
 FILL_W = float(os.environ.get("FILL_W", "0.2"))
 LM_W = float(os.environ.get("LM_W", "1.0"))
 ITER = int(os.environ.get("ITER", "6"))
+RANGE = float(os.environ.get("RANGE", "1"))
 SLIDERS = os.environ.get("SLIDER_DATA", os.path.join(DATA, "sliders/web"))
 FILES = ["mh/sliders_mh_brow.json", "mh/sliders_mh_cheeks.json", "mh/sliders_mh_chin.json", "mh/sliders_mh_neck.json", "mh/sliders_mh_asym.json",
          "mh/sliders_mh_eyes.json", "mh/sliders_mh_head.json", "mouth/sliders_mhnfi.json", "nose/sliders_nb2.json"]
@@ -44,6 +45,50 @@ KOTOR_EYES = os.path.join(DATA, "sliders/eyes/kotor_eyes.json")
 OPENINGS = os.path.join(DATA, "top_face_v4_inputs/link8/targets")
 LIDS = os.path.join(DATA, "lids/lid_edges.json")
 BALL_MM = 12.3
+LIPS_KOTOR = os.path.join(DATA, "makehuman_test/mouth/values/lips_kotor.json")
+MOUTH_INSIDE = os.environ.get("MOUTH_INSIDE", "drop")
+LOW = 14.0
+
+
+def mouth_inside(h, v, t):
+    """The triangles of KOTOR's raw mesh that lie inside its mouth: in the box round its line between the lips (2 mm past each corner,
+    14 mm under and 5 mm over the line), and more than 1 mm behind the front-most surface seen straight from the front. On most heads
+    the slit between KOTOR's lips runs 10 to 15 mm deep. Its floor faces up and back, and the underside of the upper lip faces down,
+    so a lower lip that starts behind KOTOR's is matched onto them and pulled up behind the upper lip."""
+    lk = json.load(open(need(LIPS_KOTOR))).get(h)
+    if not lk or "columns" not in lk:
+        return np.zeros(len(t), bool)
+    ly = lk["anchor"][1]
+    half = max(lk["halves"]) + 2.0
+    px = 0.25
+    xs = np.arange(-half, half, px)
+    ys = np.arange(ly - LOW, ly + 5.0, px)
+    zb = np.full((len(ys), len(xs)), -np.inf)
+    for tri in t:
+        p = v[tri]
+        x0, x1 = p[:, 0].min(), p[:, 0].max()
+        y0, y1 = p[:, 1].min(), p[:, 1].max()
+        i = (xs >= x0) & (xs <= x1)
+        j = (ys >= y0) & (ys <= y1)
+        if not i.any() or not j.any():
+            continue
+        X, Y = np.meshgrid(xs[i], ys[j])
+        a, b, c = p
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-12:
+            continue
+        w0 = ((b[1] - c[1]) * (X - c[0]) + (c[0] - b[0]) * (Y - c[1])) / den
+        w1 = ((c[1] - a[1]) * (X - c[0]) + (a[0] - c[0]) * (Y - c[1])) / den
+        w2 = 1 - w0 - w1
+        m = (w0 >= 0) & (w1 >= 0) & (w2 >= 0)
+        z = np.where(m, w0 * a[2] + w1 * b[2] + w2 * c[2], -np.inf)
+        sub = zb[np.ix_(j, i)]
+        zb[np.ix_(j, i)] = np.maximum(sub, z)
+    c = v[t].mean(1)
+    ix = np.clip(np.round((c[:, 0] + half) / px).astype(int), 0, len(xs) - 1)
+    iy = np.clip(np.round((c[:, 1] - ly + LOW) / px).astype(int), 0, len(ys) - 1)
+    inbox = (np.abs(c[:, 0]) < half) & (c[:, 1] > ly - LOW) & (c[:, 1] < ly + 5.0)
+    return inbox & (c[:, 2] < zb[iy, ix] - 1.0)
 
 
 def movement(d, s, value):
@@ -73,7 +118,7 @@ def sliders(data):
             if s.get("fixed") or s["kind"] != "shape" or (KEYS[f] == "mh_chin" and s["name"] == "Jaw drop"):
                 continue
             up, dn = movement(d, s, 1.0), movement(d, s, -1.0)
-            out.append({"key": f"{KEYS[f]}:{s['name']}", "low": s["low"], "high": s["high"], "up": up, "dn": dn})
+            out.append({"key": f"{KEYS[f]}:{s['name']}", "low": RANGE * s["low"], "high": RANGE * s["high"], "up": up, "dn": dn})
     return out
 
 
@@ -132,6 +177,11 @@ if __name__ == "__main__":
         skin[inner] = False
     T = merged_tris()
     kv_all = {h: kotor_surface(h) for h in names}
+    if MOUTH_INSIDE == "drop":
+        for h in names:
+            v, t_, fl = kv_all[h]
+            if fl is None:
+                kv_all[h] = (v, t_[~mouth_inside(h, v, t_)], fl)
     lms = {h: eye_targets(h) for h in names}
     x = {h: np.zeros(c) for h in names}
     log = []
