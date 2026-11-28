@@ -1,0 +1,44 @@
+//! The gates on the bare bases. The command writes two builds of the 57 heads: `shared`, where every head is the cleaned shared base,
+//! and `sex`, where every head is its sex's KOTOR-average base. It runs three readings of the scorecard on them, as the Rust binaries of
+//! `head_readings`, and fails if any of them flags a head:
+//! - reading 134, folded skin at the mouth corners, on both builds;
+//! - reading 52, the slit at rest, on both builds, against the reference build (viewer 2's own scorecard set);
+//! - reading 133, crumpled skin round the mouth, on `sex`, read as the change from the cleaned shared base. On `shared` that change is
+//!   zero, so it would read nothing.
+
+use std::path::Path;
+use std::process::Command;
+
+/// Runs one reading and returns the heads it flags, read from its `OUT` file.
+fn run(bin: &Path, args: &[String], envs: &[(&str, &Path)], out: &Path) -> Vec<(String, Vec<String>)> {
+    let mut c = Command::new(bin);
+    c.args(args).env("OUT", out);
+    for (k, v) in envs {
+        c.env(k, v);
+    }
+    let o = c.output().unwrap_or_else(|e| panic!("{}: {e}", bin.display()));
+    print!("{}", String::from_utf8_lossy(&o.stdout));
+    assert!(o.status.success(), "{} failed: {}", bin.display(), String::from_utf8_lossy(&o.stderr));
+    let j: serde_json::Value = serde_json::from_slice(&std::fs::read(out).expect("reading output")).expect("reading output");
+    let flagged = j.get("flagged").unwrap_or(&j);
+    flagged.as_object().expect("flagged").iter().map(|(k, v)| (k.clone(), v.as_array().unwrap().iter().map(|h| h.as_str().unwrap().to_string()).collect())).collect()
+}
+
+/// Runs the gates and returns what failed, one line per reading and build.
+pub fn check(readings: &Path, reference: &Path, dir: &Path, shared_base: &Path) -> Vec<String> {
+    let lab = |n: &str| format!("{n}={}", dir.join(n).display());
+    let mut failed = Vec::new();
+    let runs: [(&str, &str, Vec<String>, Vec<(&str, &Path)>); 3] = [
+        ("134", "r134_corner_fold", vec![lab("shared"), lab("sex")], vec![]),
+        ("52", "r52_mouth_slit", vec![reference.display().to_string(), lab("shared"), lab("sex")], vec![]),
+        ("133", "r133_lip_crumple", vec![lab("sex")], vec![("BASE", shared_base)]),
+    ];
+    for (n, bin, args, envs) in runs {
+        for (set, heads) in run(&readings.join(bin), &args, &envs, &dir.join(format!("r{n}.json"))) {
+            if !heads.is_empty() {
+                failed.push(format!("reading {n} flags {} heads of the {set} build: {}", heads.len(), heads.join(", ")));
+            }
+        }
+    }
+    failed
+}
