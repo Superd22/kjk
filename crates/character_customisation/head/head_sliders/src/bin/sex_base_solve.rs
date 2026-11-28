@@ -37,6 +37,8 @@ struct Meta {
     step: f64,
     #[serde(default)]
     lm_w: f64,
+    #[serde(default)]
+    bend_w: f64,
     heads: Vec<HeadMeta>,
 }
 
@@ -469,6 +471,37 @@ fn per_head(outs: &[Out], heads: &[HeadMeta], f: impl Fn(&Out) -> f64) -> serde_
     serde_json::Value::Object(outs.iter().zip(heads).map(|(o, h)| (h.name.clone(), serde_json::Value::from(f(o)))).collect())
 }
 
+/// The cost of each pair of columns' bending: how far each skin vertex's change leaves the mean change of its neighbours along the
+/// triangles (the umbrella Laplacian), squared and averaged over the skin vertices, in mm^2. Small creases and dents bend the change a
+/// lot, while a broad move of the face bends it little, so `bend_w` holds back the crumpling without shrinking the sliders.
+fn bend(am: &DMatrix<f64>, skin: &[u8], tris: &[u32], n0: usize) -> DMatrix<f64> {
+    let mut nb: Vec<Vec<usize>> = vec![Vec::new(); n0];
+    for t in tris.chunks_exact(3) {
+        for k in 0..3 {
+            let (i, j) = (t[k] as usize, t[(k + 1) % 3] as usize);
+            if !nb[i].contains(&j) {
+                nb[i].push(j);
+            }
+            if !nb[j].contains(&i) {
+                nb[j].push(i);
+            }
+        }
+    }
+    let c = am.ncols();
+    let rows: Vec<usize> = (0..n0).filter(|&i| skin[i] != 0 && !nb[i].is_empty()).collect();
+    let mut l = DMatrix::<f64>::zeros(3 * rows.len(), c);
+    for (r, &i) in rows.iter().enumerate() {
+        let w = 1.0 / nb[i].len() as f64;
+        for ax in 0..3 {
+            for k in 0..c {
+                let mean: f64 = nb[i].iter().map(|&j| am[(3 * j + ax, k)]).sum::<f64>() * w;
+                l[(3 * r + ax, k)] = am[(3 * i + ax, k)] - mean;
+            }
+        }
+    }
+    l.tr_mul(&l) / rows.len().max(1) as f64
+}
+
 fn main() {
     let dir = PathBuf::from(std::env::args().nth(1).expect("usage: sex_base_solve <bundle dir>"));
     let meta: Meta = serde_json::from_slice(&bytes(&dir, "meta.json")).expect("meta.json");
@@ -476,7 +509,10 @@ fn main() {
     let a = f64s(&dir, "A.f64");
     assert_eq!(a.len(), n0 * 3 * c, "A.f64 holds {} values", a.len());
     let am = DMatrix::from_row_slice(n0 * 3, c, &a);
-    let hold = am.tr_mul(&am) * (meta.hold_w / n0 as f64);
+    let mut hold = am.tr_mul(&am) * (meta.hold_w / n0 as f64);
+    if meta.bend_w > 0.0 {
+        hold += bend(&am, &bytes(&dir, "skin.u8"), &u32s(&dir, "tris.u32"), n0) * meta.bend_w;
+    }
     let fadepin = f64s(&dir, "fadepin.f64");
     let nb_ptr = u32s(&dir, "nb_ptr.u32");
     let nb = u32s(&dir, "nb.u32");

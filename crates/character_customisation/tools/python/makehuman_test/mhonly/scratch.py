@@ -29,10 +29,11 @@ from skull_measure import kotor_surface
 from skull_solve_masks import FLAPS
 from sexbase_prep import sexes
 
-RIDGE = float(os.environ.get("RIDGE", "0.01"))
+RIDGE = float(os.environ.get("RIDGE", "3"))
 HOLD_W = float(os.environ.get("HOLD_W", "0.005"))
 FILL_W = float(os.environ.get("FILL_W", "0.2"))
-LM_W = float(os.environ.get("LM_W", "1.0"))
+LM_W = float(os.environ.get("LM_W", "0.3"))
+BEND_W = float(os.environ.get("BEND_W", "0"))
 ITER = int(os.environ.get("ITER", "6"))
 RANGE = float(os.environ.get("RANGE", "1"))
 SLIDERS = os.environ.get("SLIDER_DATA", os.path.join(DATA, "sliders/web"))
@@ -48,6 +49,41 @@ BALL_MM = 12.3
 LIPS_KOTOR = os.path.join(DATA, "makehuman_test/mouth/values/lips_kotor.json")
 MOUTH_INSIDE = os.environ.get("MOUTH_INSIDE", "drop")
 LOW = 14.0
+SMOOTH_TARGET = int(os.environ.get("SMOOTH_TARGET", "0"))
+
+
+def smoothed(v, t, rounds):
+    """KOTOR's raw surface without its flat facets and hard edges: each triangle split in four twice, then `rounds` steps of Taubin
+    smoothing (a step toward the mean of the neighbours, then a slightly larger step back), which takes the creases out without
+    shrinking the surface. The vertices on an open edge stay put."""
+    for _ in range(2):
+        edges = {}
+        nv = [*v]
+        def mid(a, b):
+            k = (min(a, b), max(a, b))
+            if k not in edges:
+                edges[k] = len(nv)
+                nv.append((v[a] + v[b]) / 2)
+            return edges[k]
+        nt = []
+        for a, b, c in t:
+            ab, bc, ca = mid(a, b), mid(b, c), mid(c, a)
+            nt += [(a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca)]
+        v, t = np.array(nv), np.array(nt)
+    e = np.sort(np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), 1)
+    u, n = np.unique(e, axis=0, return_counts=True)
+    fixed = np.zeros(len(v), bool)
+    fixed[u[n == 1].ravel()] = True
+    deg = np.bincount(u.ravel(), minlength=len(v)).astype(float)
+    for _ in range(rounds):
+        for lam in (0.5, -0.53):
+            m = np.zeros_like(v)
+            np.add.at(m, u[:, 0], v[u[:, 1]])
+            np.add.at(m, u[:, 1], v[u[:, 0]])
+            d = m / np.maximum(deg, 1)[:, None] - v
+            d[fixed] = 0
+            v = v + lam * d
+    return v, t
 
 
 def mouth_inside(h, v, t):
@@ -182,6 +218,11 @@ if __name__ == "__main__":
             v, t_, fl = kv_all[h]
             if fl is None:
                 kv_all[h] = (v, t_[~mouth_inside(h, v, t_)], fl)
+    if SMOOTH_TARGET:
+        for h in names:
+            v, t_, fl = kv_all[h]
+            if fl is None:
+                kv_all[h] = (*smoothed(v, t_, SMOOTH_TARGET), None)
     lms = {h: eye_targets(h) for h in names}
     x = {h: np.zeros(c) for h in names}
     log = []
@@ -209,7 +250,7 @@ if __name__ == "__main__":
         put("kv.f64", np.concatenate(kvs), "<f8"); put("kt.u32", np.concatenate(kts), "<u4"); put("kfill.u8", np.concatenate(kfs), "u1")
         put("lm.f64", np.array(lm), "<f8"); put("lm_n.u32", lmn, "<u4")
         # eye_mm 0: the skin round the eyes is fitted like the rest, and no part of the head is left to a construction
-        json.dump({"n0": N0, "cols": c, "rounds": 1, "iter": ITER, "fill_w": FILL_W, "match_mm": match, "eye_mm": -1.0, "lm_w": LM_W,
+        json.dump({"n0": N0, "cols": c, "rounds": 1, "iter": ITER, "fill_w": FILL_W, "match_mm": match, "eye_mm": -1.0, "lm_w": LM_W, "bend_w": BEND_W,
                    "smooth": 0, "hold_w": HOLD_W, "step": 0.7, "heads": hm}, open(os.path.join(B, "meta.json"), "w"))
         REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../../.."))
         subprocess.run([need(os.environ.get("SOLVER") or os.path.join(REPO, "target/release/sex_base_solve")), B], check=True)
@@ -231,7 +272,7 @@ if __name__ == "__main__":
             bound += abs(x[h][k] - (hi[k] if x[h][k] > 0 else lo[k])) < 1e-6 and abs(x[h][k]) > 1e-6
         vals[h] = v
     json.dump({"start": start_set, "sex": {h: sex[h] for h in names}, "values": vals,
-               "solve": {"ridge": RIDGE, "hold_w": HOLD_W, "lm_w": LM_W, "iter": ITER}}, open(os.path.join(out, "values.json"), "w"))
+               "solve": {"ridge": RIDGE, "hold_w": HOLD_W, "lm_w": LM_W, "bend_w": BEND_W, "iter": ITER}}, open(os.path.join(out, "values.json"), "w"))
     json.dump(log, open(os.path.join(out, "log.json"), "w"))
     last = log[-1][-1]
     json.dump({"heads": [{"head": h, "gap_mm": last["gap"][h], "eye_mm": last["lm"][h]} for h in names]}, open(os.path.join(out, "report.json"), "w"), indent=0)
