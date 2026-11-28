@@ -14,6 +14,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CAT = os.path.expanduser("~/.claude/tools/likeness-fit-data/catalog")
 DATA = os.path.expanduser("~/.claude/tools/likeness-fit-data")
 PY = sys.executable
+# The readings run as the Rust binaries of head_readings (built with cargo build --release -p head_readings), each named after the script it
+# replaced; a script with no binary still runs in Python
+RUST_BIN = os.path.join(os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../..")), "target", "release")
+RUST = {"side_outline.py": "r105_side_outline", "turn34.py": "r106_turn34", "back_slices.py": "r107_back_slices", "jaw_neck.py": "r109_jaw_neck",
+        "skull3_earyaw.py": "r111_ear_turn", "skull_peak.py": "r114_skull_peak", "skull_top.py": "r115_skull_top", "skin_rough.py": "r116_skin_rough",
+        "iris_table.py": "r119_iris", "lowlip_full.py": "r120_lowlip_full", "female_cues.py": "r121_female_cues", "cheek_band.py": "r122_cheek_band",
+        "coronal.py": "r124_coronal_sections", "cheek_bend.py": "r125_cheek_bend", "lowlip_reach.py": "r126_lowlip_reach", "nose_bumps.py": "r128_nose_bumps",
+        "top_bags.py": "r25_bags", "top_pad.py": "r26_pad", "top_rough.py": "r27_top_rough", "top_browbar.py": "r28_browbar",
+        "mouth_slit.py": "r52_mouth_slit", "mouth_mline.py": "r53_mouth_mline", "mouth_purse.py": "r54_mouth_purse", "mouth_lowlip.py": "r55_lowlip_profile",
+        "mouth_skin.py": "r58_upper_lip_skin", "mouth_box.py": "r59_nose_box", "mouth_bump.py": "r60_corner_bumps", "skull_measure.py": "r78_skull_measure",
+        "skull_report.py": "r78_skull_report", "eyes_check.py": "r8_eyes_check", "skull2_measure.py": "r83_skull2_measure",
+        "skull2_report.py": "r83_skull2_report", "mouth_jawear.py": "r90_jaw_ear_crease"}
 REPO = os.path.abspath(os.path.join(HERE, "../../../../.."))
 WT = os.environ.get("WORKTREES") or os.path.join(REPO.split("/.claude/worktrees/")[0], ".claude", "worktrees")
 MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/python/makehuman_test")
@@ -326,7 +338,10 @@ def main():
             p = subprocess.run(r["pre"], cwd=r["cwd"], env={**env, **r.get("pre_env", {})}, capture_output=True, text=True)
             text += p.stdout[-2000:] + p.stderr[-2000:]
         for cmd in [r["cmd"]] + ([r["then"]] if r.get("then") else []):
-            p = subprocess.run([PY, "-I", *cmd], cwd=r["cwd"], env=env, capture_output=True, text=True)
+            exe = os.path.join(RUST_BIN, RUST.get(os.path.basename(cmd[0]), ""))
+            run_cmd = [exe, *cmd[1:]] if os.path.basename(cmd[0]) in RUST and os.path.exists(exe) else [PY, "-I", *cmd]
+            p = subprocess.run(run_cmd, cwd=r["cwd"], env=env, capture_output=True, text=True)
+            text += f"[ran {os.path.basename(run_cmd[0])}]\n"
             text += p.stdout + p.stderr
         open(os.path.join(logs, f"{r['n']}.txt"), "w").write(text)
         try:
