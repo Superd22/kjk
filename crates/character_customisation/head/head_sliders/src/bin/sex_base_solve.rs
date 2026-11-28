@@ -11,6 +11,11 @@
 //! `side.i32`, `skin.u8`, `tris.u32`, `nb_ptr.u32`, `nb.u32`, `fadepin.f64`, and per head, concatenated in the order of `meta.json`:
 //! `x0.f64`, `today.f64`, `sexmove.f64`, `eyes.f64`, `kv.f64`, `kt.u32` and `kfill.u8`. It writes `dx.f64` (per head, per column), `dF.f64` and
 //! `log.json`.
+//!
+//! A bundle may also hold point targets for single vertices (`lm.f64`, five numbers per target: the merged vertex, its target x, y and z
+//! in mm and its weight; `lm_n.u32`, how many targets each head has, in the order of `meta.json`). Each target pulls its vertex to the
+//! point, with the head's mean of weight times squared distance counted `lm_w` against the mean squared gap. The MakeHuman-only test
+//! uses them for the eyes, whose opening KOTOR paints instead of modelling.
 
 use nalgebra::{DMatrix, DVector};
 use serde::Deserialize;
@@ -30,6 +35,8 @@ struct Meta {
     smooth: usize,
     hold_w: f64,
     step: f64,
+    #[serde(default)]
+    lm_w: f64,
     heads: Vec<HeadMeta>,
 }
 
@@ -285,6 +292,8 @@ struct Head {
     d: Vec<f64>,
     eyes: [V; 2],
     surf: Surface,
+    /// Point targets: the merged vertex, the point (mm) and the weight.
+    lm: Vec<(usize, V, f64)>,
 }
 
 struct Out {
@@ -294,6 +303,7 @@ struct Out {
     change: f64,
     left: Vec<V>,
     wt: Vec<f64>,
+    lm_gap: f64,
 }
 
 fn vertex_normals(p: &[V], tris: &[u32]) -> Vec<V> {
@@ -380,10 +390,26 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
                 rhs[j] = -dot(nrm[j], sub(p0[i], cp[j])) * sw;
             }
             let mut hm = r.tr_mul(&r) + &s.hold;
+            let mut b = r.tr_mul(&rhs);
+            if !h.lm.is_empty() {
+                let wl: f64 = h.lm.iter().map(|t| t.2).sum::<f64>().max(1e-9);
+                let mut rl = DMatrix::<f64>::zeros(3 * h.lm.len(), c);
+                let mut bl = DVector::<f64>::zeros(3 * h.lm.len());
+                for (j, &(i, t, wt)) in h.lm.iter().enumerate() {
+                    let sw = (m.lm_w * wt / wl).sqrt();
+                    for ax in 0..3 {
+                        for k in 0..c {
+                            rl[(3 * j + ax, k)] = s.a[(3 * i + ax) * c + k] * sw;
+                        }
+                        bl[3 * j + ax] = (t[ax] - p0[i][ax]) * sw;
+                    }
+                }
+                hm += rl.tr_mul(&rl);
+                b += rl.tr_mul(&bl);
+            }
             for k in 0..c {
                 hm[(k, k)] += s.ridge[k];
             }
-            let b = r.tr_mul(&rhs);
             let (mut l3, mut h3) = (lo2.clone(), hi2.clone());
             for k in 0..c {
                 if held[k] {
@@ -435,7 +461,8 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
             nch += 1.0;
         }
     }
-    Out { dx, today_gap, gap: (sg / sw.max(1.0)).sqrt(), change: ch / nch, left, wt }
+    let lm_gap = if h.lm.is_empty() { 0.0 } else { (h.lm.iter().map(|&(i, t, _)| { let d = norm(sub(p[i], t)); d * d }).sum::<f64>() / h.lm.len() as f64).sqrt() };
+    Out { dx, today_gap, gap: (sg / sw.max(1.0)).sqrt(), change: ch / nch, left, wt, lm_gap }
 }
 
 fn per_head(outs: &[Out], heads: &[HeadMeta], f: impl Fn(&Out) -> f64) -> serde_json::Value {
@@ -478,6 +505,13 @@ fn main() {
         ov += hm.kv;
         ot += hm.kt;
     }
+    let lm_all = if dir.join("lm.f64").exists() { f64s(&dir, "lm.f64") } else { Vec::new() };
+    let lm_n = if dir.join("lm_n.u32").exists() { u32s(&dir, "lm_n.u32") } else { vec![0; nh] };
+    let mut lm_off = vec![0usize; nh + 1];
+    for h in 0..nh {
+        lm_off[h + 1] = lm_off[h] + lm_n[h] as usize;
+    }
+    assert_eq!(lm_all.len(), 5 * lm_off[nh], "lm.f64 holds {} values for {} targets", lm_all.len(), lm_off[nh]);
     let heads: Vec<Mutex<Option<Head>>> = (0..nh).map(|_| Mutex::new(None)).collect();
     let next = AtomicUsize::new(0);
     std::thread::scope(|sc| {
@@ -496,6 +530,7 @@ fn main() {
                     d: ds[h * 3 * n0..(h + 1) * 3 * n0].to_vec(),
                     eyes: [at(&eyes, 2 * h), at(&eyes, 2 * h + 1)],
                     surf,
+                    lm: (lm_off[h]..lm_off[h + 1]).map(|j| (lm_all[5 * j] as usize, [lm_all[5 * j + 1], lm_all[5 * j + 2], lm_all[5 * j + 3]], lm_all[5 * j + 4])).collect(),
                 });
             });
         }
@@ -562,7 +597,10 @@ fn main() {
             sm.iter().copied().fold(0.0, f64::max),
             t0.elapsed().as_secs_f64()
         );
-        log.push(serde_json::json!({"round": rnd + 1, "gap": per_head(&outs, &shared.meta.heads, |o| o.gap), "change": per_head(&outs, &shared.meta.heads, |o| o.change)}));
+        if outs.iter().any(|o| o.lm_gap > 0.0) {
+            println!("round {}: point targets, root mean square distance {:.3} mm", rnd + 1, mean(&|o| o.lm_gap));
+        }
+        log.push(serde_json::json!({"round": rnd + 1, "gap": per_head(&outs, &shared.meta.heads, |o| o.gap), "change": per_head(&outs, &shared.meta.heads, |o| o.change), "lm": per_head(&outs, &shared.meta.heads, |o| o.lm_gap)}));
         if rnd + 1 < shared.meta.rounds {
             for (f, st) in df.iter_mut().zip(&step) {
                 for k in 0..3 {
