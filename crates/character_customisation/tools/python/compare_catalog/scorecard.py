@@ -25,7 +25,8 @@ RUST = {"side_outline.py": "r105_side_outline", "turn34.py": "r106_turn34", "bac
         "mouth_slit.py": "r52_mouth_slit", "mouth_mline.py": "r53_mouth_mline", "mouth_purse.py": "r54_mouth_purse", "mouth_lowlip.py": "r55_lowlip_profile",
         "mouth_skin.py": "r58_upper_lip_skin", "mouth_box.py": "r59_nose_box", "mouth_bump.py": "r60_corner_bumps", "skull_measure.py": "r78_skull_measure",
         "skull_report.py": "r78_skull_report", "eyes_check.py": "r8_eyes_check", "skull2_measure.py": "r83_skull2_measure",
-        "skull2_report.py": "r83_skull2_report", "mouth_jawear.py": "r90_jaw_ear_crease"}
+        "skull2_report.py": "r83_skull2_report", "mouth_jawear.py": "r90_jaw_ear_crease", "upper_cover.py": "r117_upper_lip_cover",
+        "lower_cover.py": "r127_lower_lip_cover", "mouth_open.py": "r118_lips_shut_bmp"}
 REPO = os.path.abspath(os.path.join(HERE, "../../../../.."))
 WT = os.environ.get("WORKTREES") or os.path.join(REPO.split("/.claude/worktrees/")[0], ".claude", "worktrees")
 MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/python/makehuman_test")
@@ -339,7 +340,9 @@ def main():
             text += p.stdout[-2000:] + p.stderr[-2000:]
         for cmd in [r["cmd"]] + ([r["then"]] if r.get("then") else []):
             exe = os.path.join(RUST_BIN, RUST.get(os.path.basename(cmd[0]), ""))
-            run_cmd = [exe, *cmd[1:]] if os.path.basename(cmd[0]) in RUST and os.path.exists(exe) else [PY, "-I", *cmd]
+            # skull_peak.py and skull_top.py take the folder of their scripts first, which the binaries do not take
+            args = cmd[2:] if os.path.basename(cmd[0]) in ("skull_peak.py", "skull_top.py") else cmd[1:]
+            run_cmd = [exe, *args] if os.path.basename(cmd[0]) in RUST and os.path.exists(exe) else [PY, "-I", *cmd]
             p = subprocess.run(run_cmd, cwd=r["cwd"], env=env, capture_output=True, text=True)
             text += f"[ran {os.path.basename(run_cmd[0])}]\n"
             text += p.stdout + p.stderr
