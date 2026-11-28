@@ -151,4 +151,8 @@ impl Frame {
         let r = sub(p, self.origin);
         self.rot.map(|a| dot(a, r) * self.scale)
     }
+
+    pub fn world(&self, l: P3) -> P3 {
+        (0..3).fold(self.origin, |s, k| add(s, scale(self.rot[k], l[k] / self.scale)))
+    }
 }

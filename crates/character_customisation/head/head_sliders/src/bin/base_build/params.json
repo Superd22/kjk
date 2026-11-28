@@ -5,7 +5,31 @@
     "radius_mm": 4.0,
     "upper_facing": 0.4,
     "rounds": 600,
-    "step": 0.2
+    "step": 0.2,
+    "close": {
+      "reach_mm": [
+        2.0,
+        6.0
+      ],
+      "facing": 0.5,
+      "search_mm": 1.5,
+      "spread_mm": 8.0,
+      "blur_mm": 0.6,
+      "fall_mm": 3.0,
+      "share": 1.0,
+      "rounds": 4,
+      "fill": {
+        "reach_mm": [
+          3.0,
+          6.5
+        ],
+        "hole_mm": 0.75,
+        "px_mm": 0.05,
+        "share": 1.0,
+        "rounds": 3,
+        "behind_mm": 2.0
+      }
+    }
   },
   "average": {
     "rounds": 40,

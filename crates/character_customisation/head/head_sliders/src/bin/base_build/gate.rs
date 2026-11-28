@@ -2,6 +2,7 @@
 //! and `sex`, where every head is its sex's KOTOR-average base. It runs three readings of the scorecard on them, as the Rust binaries of
 //! `head_readings`, and fails if any of them flags a head:
 //! - reading 134, folded skin at the mouth corners, on both builds;
+//! - reading 135, the pocket at the mouth corners, on both builds;
 //! - reading 52, the slit at rest, on both builds, against the reference build (viewer 2's own scorecard set);
 //! - reading 133, crumpled skin round the mouth, on `sex`, read as the change from the cleaned shared base. On `shared` that change is
 //!   zero, so it would read nothing.
@@ -28,8 +29,9 @@ fn run(bin: &Path, args: &[String], envs: &[(&str, &Path)], out: &Path) -> Vec<(
 pub fn check(readings: &Path, reference: &Path, dir: &Path, shared_base: &Path) -> Vec<String> {
     let lab = |n: &str| format!("{n}={}", dir.join(n).display());
     let mut failed = Vec::new();
-    let runs: [(&str, &str, Vec<String>, Vec<(&str, &Path)>); 3] = [
+    let runs: [(&str, &str, Vec<String>, Vec<(&str, &Path)>); 4] = [
         ("134", "r134_corner_fold", vec![lab("shared"), lab("sex")], vec![]),
+        ("135", "r135_corner_pocket", vec![lab("shared"), lab("sex")], vec![]),
         ("52", "r52_mouth_slit", vec![reference.display().to_string(), lab("shared"), lab("sex")], vec![]),
         ("133", "r133_lip_crumple", vec![lab("sex")], vec![("BASE", shared_base)]),
     ];

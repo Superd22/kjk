@@ -95,5 +95,5 @@ fn main() {
         }
         std::process::exit(1);
     }
-    println!("gates passed: readings 134, 52 and 133 flag no head on the bare bases");
+    println!("gates passed: readings 134, 135, 52 and 133 flag no head on the bare bases");
 }
