@@ -3852,6 +3852,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "head_readings"
+version = "0.0.0"
+dependencies = [
+ "nalgebra",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "head_rig"
 version = "0.0.0"
 dependencies = [

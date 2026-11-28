@@ -26,7 +26,7 @@ pub fn heads() -> Vec<String> {
 /// One of the lip paint's curves as sparse weights over the vertices, 43 points from one corner to the other.
 pub type Curve = Vec<Vec<(usize, f64)>>;
 
-fn anchors(name: &str) -> Curve {
+pub fn anchors(name: &str) -> Curve {
     let path = match std::env::var("LIPS_RS") {
         Ok(p) => PathBuf::from(p),
         Err(_) => {

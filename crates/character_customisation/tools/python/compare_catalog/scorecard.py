@@ -26,7 +26,8 @@ RUST = {"side_outline.py": "r105_side_outline", "turn34.py": "r106_turn34", "bac
         "mouth_skin.py": "r58_upper_lip_skin", "mouth_box.py": "r59_nose_box", "mouth_bump.py": "r60_corner_bumps", "skull_measure.py": "r78_skull_measure",
         "skull_report.py": "r78_skull_report", "eyes_check.py": "r8_eyes_check", "skull2_measure.py": "r83_skull2_measure",
         "skull2_report.py": "r83_skull2_report", "mouth_jawear.py": "r90_jaw_ear_crease", "upper_cover.py": "r117_upper_lip_cover",
-        "lower_cover.py": "r127_lower_lip_cover", "mouth_open.py": "r118_lips_shut_bmp", "eye_height": "r131_eye_height", "lowlip_sunk": "r132_lowlip_sunk"}
+        "lower_cover.py": "r127_lower_lip_cover", "mouth_open.py": "r118_lips_shut_bmp", "eye_height": "r131_eye_height", "lowlip_sunk": "r132_lowlip_sunk",
+        "lip_crumple": "r133_lip_crumple"}
 REPO = os.path.abspath(os.path.join(HERE, "../../../../.."))
 WT = os.environ.get("WORKTREES") or os.path.join(REPO.split("/.claude/worktrees/")[0], ".claude", "worktrees")
 MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/python/makehuman_test")
@@ -166,6 +167,9 @@ def readings(b, ref, tmp, url):
         dict(n=132, name="Lower lip sunk behind the upper lip", zone="mouth", see="The lower lip folds up behind the upper lip, so the upper lip looks pulled up and thin over a mouth with no lower lip.",
              script="head_readings r132_lowlip_sunk", mark="off: the lower lip's front more than 3 mm further behind the upper lip's crest than on KOTOR's head; broken: more than 5 mm",
              cwd=HERE, cmd=["lowlip_sunk", f"set={b}"], env={"OUT": j("lowlip_sunk.json")}, parse="sunk", out="lowlip_sunk.json"),
+        dict(n=133, name="Crumpled skin round the mouth", zone="mouth", see="Small dents and lumps on the lips and on the skin over the upper lip, and a wavy line between the lips, show as dark marks a few millimetres wide.",
+             script="head_readings r133_lip_crumple", mark="the part of the head's change from the shared base that moves the skin in or out beyond its neighbours, 0.25 mm (root mean square round the mouth)",
+             cwd=HERE, cmd=["lip_crumple", f"set={b}"], env={"OUT": j("lip_crumple.json")}, parse="line", out="lip_crumple.json"),
         dict(n=83, name="Skull silhouettes", zone="skull", see="The skull's outline differs from KOTOR's from the front, the side, behind or above.",
              script="makehuman_test/skull2_measure.py and skull2_report.py", mark="the gap to the nearest other KOTOR head; the top's height by skull2_report.py's proportion mark", cwd=SKULL,
              cmd=["skull2_measure.py", b, j("q_set.json")], then=["skull2_report.py", os.path.join(R2, "q_kotor3.json"), f"set={j('q_set.json')}"],
