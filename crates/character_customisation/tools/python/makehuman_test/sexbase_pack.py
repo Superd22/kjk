@@ -1,7 +1,7 @@
 """The sex-base test, step 3: packs solved groups into a set the test page reads (sliders.js, ?sexbase=<set>).
 
 Per sex the base is the shared base plus the sex's move (sex_<m|f>.bin of the prep) plus the group's fixed base correction (dF.bin of
-sexbase_solve.py). The control set "all" has no sex move, and both of its bases are the shared base plus the correction solved on all 57.
+sexbase_run.py). The control set "all" has no sex move, and both of its bases are the shared base plus the correction solved on all 57.
 
 Usage: python -I sexbase_pack.py <prep dir> <out set dir> m=<solve dir> f=<solve dir>
        python -I sexbase_pack.py <prep dir> <out set dir> all=<solve dir>"""
