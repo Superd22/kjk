@@ -1,0 +1,580 @@
+//! The sex-base test's solve (makehuman_test/sexbase_solve.py writes its inputs and reads its outputs). Usage: `sex_base_solve <bundle dir>`.
+//!
+//! A group of heads is solved again on its own base: each head's slider values, and one correction of the fixed bases shared by the
+//! group. A head is today's build, plus the group's base move, plus the correction, plus each slider's movement times its change. Its
+//! target is KOTOR's surface, read point to plane at the closest point of a dense sampling, found again in each of `iter` rounds. The
+//! changes are held in each slider's range, pulled toward 0 by each column's ridge, and every vertex's change counts `hold_w` per mm^2
+//! against the mean squared gap. A slider with two sides keeps only its larger one. After all heads, the correction grows by the mean
+//! leftover over the group along KOTOR's normals, smoothed and faded by `fadepin`, and the heads are solved again, `rounds` times.
+//!
+//! The bundle holds `meta.json` and little-endian arrays: `A.f64` (vertex, axis, column), `lo.f64`, `hi.f64`, `ridge.f64`, `owner.u32`,
+//! `side.i32`, `skin.u8`, `tris.u32`, `nb_ptr.u32`, `nb.u32`, `fadepin.f64`, and per head, concatenated in the order of `meta.json`:
+//! `x0.f64`, `today.f64`, `sexmove.f64`, `eyes.f64`, `kv.f64`, `kt.u32` and `kfill.u8`. It writes `dx.f64` (per head, per column), `dF.f64` and
+//! `log.json`.
+
+use nalgebra::{DMatrix, DVector};
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Deserialize)]
+struct Meta {
+    n0: usize,
+    cols: usize,
+    rounds: usize,
+    iter: usize,
+    fill_w: f64,
+    match_mm: f64,
+    eye_mm: f64,
+    smooth: usize,
+    hold_w: f64,
+    step: f64,
+    heads: Vec<HeadMeta>,
+}
+
+#[derive(Deserialize)]
+struct HeadMeta {
+    name: String,
+    kv: usize,
+    kt: usize,
+}
+
+fn bytes(dir: &Path, name: &str) -> Vec<u8> {
+    std::fs::read(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+fn f64s(dir: &Path, name: &str) -> Vec<f64> {
+    bytes(dir, name).chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect()
+}
+fn u32s(dir: &Path, name: &str) -> Vec<u32> {
+    bytes(dir, name).chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect()
+}
+fn i32s(dir: &Path, name: &str) -> Vec<i32> {
+    bytes(dir, name).chunks_exact(4).map(|c| i32::from_le_bytes(c.try_into().unwrap())).collect()
+}
+
+type V = [f64; 3];
+fn sub(a: V, b: V) -> V {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn dot(a: V, b: V) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: V, b: V) -> V {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+fn norm(a: V) -> f64 {
+    dot(a, a).sqrt()
+}
+fn at(v: &[f64], i: usize) -> V {
+    [v[3 * i], v[3 * i + 1], v[3 * i + 2]]
+}
+
+/// KOTOR's surface sampled every `step` mm, as skull_lib.sample does, with each point's triangle normal turned away from a point inside
+/// the head, its filled mark, and a grid for the closest point within `reach` mm.
+struct Surface {
+    p: Vec<V>,
+    n: Vec<V>,
+    fill: Vec<bool>,
+    lo: V,
+    cell: f64,
+    dims: [usize; 3],
+    start: Vec<u32>,
+    items: Vec<u32>,
+}
+
+impl Surface {
+    fn new(kv: &[f64], kt: &[u32], kfill: &[u8], step: f64, reach: f64) -> Self {
+        let (mut p, mut n, mut fill) = (Vec::new(), Vec::new(), Vec::new());
+        let inside = [0.0, -20.0, -70.0];
+        let filled = kfill.iter().any(|&f| f != 0);
+        for t in kt.chunks_exact(3) {
+            let (a, b, c) = (at(kv, t[0] as usize), at(kv, t[1] as usize), at(kv, t[2] as usize));
+            let e = norm(sub(b, a)).max(norm(sub(c, b))).max(norm(sub(a, c)));
+            let k = ((e / step).ceil() as usize).max(1);
+            let mut nn = cross(sub(b, a), sub(c, a));
+            let l = norm(nn) + 1e-12;
+            nn = [nn[0] / l, nn[1] / l, nn[2] / l];
+            for w in 0..=k {
+                for u in 0..=k - w {
+                    let (u, w) = (u as f64 / k as f64, w as f64 / k as f64);
+                    let q = [a[0] + u * (b[0] - a[0]) + w * (c[0] - a[0]), a[1] + u * (b[1] - a[1]) + w * (c[1] - a[1]), a[2] + u * (b[2] - a[2]) + w * (c[2] - a[2])];
+                    let s = if dot(nn, sub(q, inside)) < 0.0 { -1.0 } else { 1.0 };
+                    p.push(q);
+                    n.push([s * nn[0], s * nn[1], s * nn[2]]);
+                    fill.push(false);
+                }
+            }
+        }
+        if filled {
+            // a point's filled mark is its nearest KOTOR vertex's
+            let nv = kv.len() / 3;
+            let vs: Vec<V> = (0..nv).map(|i| at(kv, i)).collect();
+            let g = Grid::new(&vs, 3.0);
+            for (q, f) in p.iter().zip(fill.iter_mut()) {
+                *f = g.nearest(&vs, *q, f64::INFINITY).is_some_and(|(i, _)| kfill[i] != 0);
+            }
+        }
+        let g = Grid::new(&p, reach / 4.0);
+        Self { p, n, fill, lo: g.lo, cell: g.cell, dims: g.dims, start: g.start, items: g.items }
+    }
+
+    fn nearest(&self, q: V, reach: f64) -> Option<(usize, f64)> {
+        nearest_in(&self.p, self.lo, self.cell, self.dims, &self.start, &self.items, q, reach)
+    }
+}
+
+struct Grid {
+    lo: V,
+    cell: f64,
+    dims: [usize; 3],
+    start: Vec<u32>,
+    items: Vec<u32>,
+}
+
+impl Grid {
+    fn new(p: &[V], cell: f64) -> Self {
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for q in p {
+            for k in 0..3 {
+                lo[k] = lo[k].min(q[k]);
+                hi[k] = hi[k].max(q[k]);
+            }
+        }
+        let dims = [0, 1, 2].map(|k| (((hi[k] - lo[k]) / cell) as usize + 1).max(1));
+        let id = |q: &V| {
+            let c = [0, 1, 2].map(|k| (((q[k] - lo[k]) / cell) as usize).min(dims[k] - 1));
+            (c[2] * dims[1] + c[1]) * dims[0] + c[0]
+        };
+        let mut count = vec![0u32; dims[0] * dims[1] * dims[2] + 1];
+        for q in p {
+            count[id(q) + 1] += 1;
+        }
+        for i in 1..count.len() {
+            count[i] += count[i - 1];
+        }
+        let mut fillp = count.clone();
+        let mut items = vec![0u32; p.len()];
+        for (i, q) in p.iter().enumerate() {
+            let c = id(q);
+            items[fillp[c] as usize] = i as u32;
+            fillp[c] += 1;
+        }
+        Self { lo, cell, dims, start: count, items }
+    }
+
+    fn nearest(&self, p: &[V], q: V, reach: f64) -> Option<(usize, f64)> {
+        nearest_in(p, self.lo, self.cell, self.dims, &self.start, &self.items, q, reach)
+    }
+}
+
+/// The closest point to q within `reach` (infinite: anywhere), searching the grid's shells outward.
+#[allow(clippy::too_many_arguments)]
+fn nearest_in(p: &[V], lo: V, cell: f64, dims: [usize; 3], start: &[u32], items: &[u32], q: V, reach: f64) -> Option<(usize, f64)> {
+    let c = [0, 1, 2].map(|k| ((q[k] - lo[k]) / cell).floor() as i64);
+    let mut best: Option<(usize, f64)> = None;
+    let max_r = if reach.is_finite() { (reach / cell).ceil() as i64 + 1 } else { dims.iter().copied().max().unwrap() as i64 + 1 };
+    for r in 0..=max_r {
+        // every cell at Chebyshev distance r from c
+        for dz in -r..=r {
+            for dy in -r..=r {
+                for dx in -r..=r {
+                    if dx.abs().max(dy.abs()).max(dz.abs()) != r {
+                        continue;
+                    }
+                    let cc = [c[0] + dx, c[1] + dy, c[2] + dz];
+                    if (0..3).any(|k| cc[k] < 0 || cc[k] >= dims[k] as i64) {
+                        continue;
+                    }
+                    let id = (cc[2] as usize * dims[1] + cc[1] as usize) * dims[0] + cc[0] as usize;
+                    for &i in &items[start[id] as usize..start[id + 1] as usize] {
+                        let d = norm(sub(p[i as usize], q));
+                        if best.is_none_or(|(_, b)| d < b) {
+                            best = Some((i as usize, d));
+                        }
+                    }
+                }
+            }
+        }
+        // a point in a cell further out is at least (r * cell) away
+        if let Some((_, b)) = best
+            && b <= r as f64 * cell
+        {
+            break;
+        }
+    }
+    best.filter(|&(_, d)| d < reach)
+}
+
+/// min 1/2 x'Hx - b'x with lo <= x <= hi, by a primal active set: Newton steps on the free values, stopping at the first bound met,
+/// and freeing the bound value whose gradient points most strongly inside.
+fn box_qp(h: &DMatrix<f64>, b: &DVector<f64>, lo: &[f64], hi: &[f64]) -> DVector<f64> {
+    let n = b.len();
+    let mut x = DVector::from_iterator(n, (0..n).map(|i| 0.0f64.clamp(lo[i], hi[i])));
+    // 0 free, -1 at its low end, 1 at its high end
+    let mut st: Vec<i8> = (0..n).map(|i| if hi[i] - lo[i] < 1e-12 { -1 } else if x[i] <= lo[i] { -1 } else if x[i] >= hi[i] { 1 } else { 0 }).collect();
+    for _ in 0..4 * n + 50 {
+        let free: Vec<usize> = (0..n).filter(|&i| st[i] == 0).collect();
+        let grad = h * &x - b;
+        let mut p = DVector::zeros(n);
+        if !free.is_empty() {
+            let hf = DMatrix::from_fn(free.len(), free.len(), |r, c| h[(free[r], free[c])]);
+            let gf = DVector::from_iterator(free.len(), free.iter().map(|&i| -grad[i]));
+            let sol = hf.cholesky().expect("the solve's matrix is not positive definite").solve(&gf);
+            for (k, &i) in free.iter().enumerate() {
+                p[i] = sol[k];
+            }
+        }
+        if p.amax() < 1e-10 {
+            let mut worst = (None, 1e-9);
+            for i in 0..n {
+                if hi[i] - lo[i] < 1e-12 {
+                    continue;
+                }
+                let v = if st[i] == -1 { -grad[i] } else if st[i] == 1 { grad[i] } else { 0.0 };
+                if v > worst.1 {
+                    worst = (Some(i), v);
+                }
+            }
+            match worst.0 {
+                Some(i) => st[i] = 0,
+                None => break,
+            }
+            continue;
+        }
+        let mut alpha = 1.0;
+        let mut block = None;
+        for &i in &free {
+            let t = if p[i] < 0.0 { (lo[i] - x[i]) / p[i] } else if p[i] > 0.0 { (hi[i] - x[i]) / p[i] } else { f64::INFINITY };
+            if t < alpha {
+                alpha = t.max(0.0);
+                block = Some(i);
+            }
+        }
+        x += alpha * &p;
+        if let Some(i) = block {
+            if p[i] < 0.0 {
+                x[i] = lo[i];
+                st[i] = -1;
+            } else {
+                x[i] = hi[i];
+                st[i] = 1;
+            }
+        }
+    }
+    x
+}
+
+struct Shared {
+    meta: Meta,
+    a: Vec<f64>,
+    lo: Vec<f64>,
+    hi: Vec<f64>,
+    ridge: Vec<f64>,
+    owner: Vec<u32>,
+    side: Vec<i32>,
+    skin: Vec<bool>,
+    tris: Vec<u32>,
+    hold: DMatrix<f64>,
+}
+
+struct Head {
+    x0: Vec<f64>,
+    x_today: Vec<f64>,
+    d: Vec<f64>,
+    eyes: [V; 2],
+    surf: Surface,
+}
+
+struct Out {
+    dx: Vec<f64>,
+    today_gap: f64,
+    gap: f64,
+    change: f64,
+    left: Vec<V>,
+    wt: Vec<f64>,
+}
+
+fn vertex_normals(p: &[V], tris: &[u32]) -> Vec<V> {
+    let mut vn = vec![[0.0; 3]; p.len()];
+    for t in tris.chunks_exact(3) {
+        let (a, b, c) = (t[0] as usize, t[1] as usize, t[2] as usize);
+        let f = cross(sub(p[b], p[a]), sub(p[c], p[a]));
+        for v in [a, b, c] {
+            for k in 0..3 {
+                vn[v][k] += f[k];
+            }
+        }
+    }
+    for n in &mut vn {
+        let l = norm(*n) + 1e-12;
+        *n = [n[0] / l, n[1] / l, n[2] / l];
+    }
+    vn
+}
+
+fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
+    let m = &s.meta;
+    let (n0, c) = (m.n0, m.cols);
+    let x_today: Vec<V> = (0..n0).map(|i| at(&h.x_today, i)).collect();
+    let idx: Vec<usize> = (0..n0)
+        .filter(|&i| s.skin[i] && h.eyes.iter().map(|e| norm(sub(x_today[i], *e))).fold(f64::INFINITY, f64::min) > m.eye_mm)
+        .collect();
+    let p0: Vec<V> = (0..n0).map(|i| {
+        let d = at(&h.d, i);
+        [x_today[i][0] + d[0] + df[i][0], x_today[i][1] + d[1] + df[i][1], x_today[i][2] + d[2] + df[i][2]]
+    }).collect();
+    let lo2: Vec<f64> = (0..c).map(|k| s.lo[k] - h.x0[k]).collect();
+    let hi2: Vec<f64> = (0..c).map(|k| s.hi[k] - h.x0[k]).collect();
+    let mut dx = vec![0.0; c];
+    let mv = |dx: &[f64], i: usize| -> V {
+        let mut r = [0.0; 3];
+        for (k, rk) in r.iter_mut().enumerate() {
+            let row = &s.a[(3 * i + k) * c..(3 * i + k + 1) * c];
+            *rk = row.iter().zip(dx).map(|(a, x)| a * x).sum();
+        }
+        r
+    };
+    let place = |dx: &[f64]| -> Vec<V> {
+        (0..n0).map(|i| { let d = mv(dx, i); [p0[i][0] + d[0], p0[i][1] + d[1], p0[i][2] + d[2]] }).collect()
+    };
+    let mut today_gap = f64::NAN;
+    let (mut cp, mut nrm, mut w) = (vec![[0.0; 3]; idx.len()], vec![[0.0; 3]; idx.len()], vec![0.0; idx.len()]);
+    for it in 0..m.iter {
+        let mut held = vec![false; c];
+        for clash in 0..3 {
+            let p = place(&dx);
+            let vn = vertex_normals(&p, &s.tris);
+            for (j, &i) in idx.iter().enumerate() {
+                match h.surf.nearest(p[i], m.match_mm) {
+                    Some((k, _)) => {
+                        cp[j] = h.surf.p[k];
+                        nrm[j] = h.surf.n[k];
+                        w[j] = if dot(vn[i], nrm[j]) > 0.5 { if h.surf.fill[k] { m.fill_w } else { 1.0 } } else { 0.0 };
+                    }
+                    None => w[j] = 0.0,
+                }
+            }
+            if it == 0 && clash == 0 {
+                let (mut sg, mut sw) = (0.0, 0.0);
+                for (j, &i) in idx.iter().enumerate() {
+                    let g = dot(nrm[j], sub(x_today[i], cp[j]));
+                    sg += w[j] * g * g;
+                    sw += w[j];
+                }
+                today_gap = (sg / sw.max(1.0)).sqrt();
+            }
+            let wsum: f64 = w.iter().sum::<f64>().max(1.0);
+            let mut r = DMatrix::<f64>::zeros(idx.len(), c);
+            let mut rhs = DVector::<f64>::zeros(idx.len());
+            for (j, &i) in idx.iter().enumerate() {
+                if w[j] == 0.0 {
+                    continue;
+                }
+                let sw = (w[j] / wsum).sqrt();
+                for k in 0..c {
+                    let a = [s.a[(3 * i) * c + k], s.a[(3 * i + 1) * c + k], s.a[(3 * i + 2) * c + k]];
+                    r[(j, k)] = dot(nrm[j], a) * sw;
+                }
+                rhs[j] = -dot(nrm[j], sub(p0[i], cp[j])) * sw;
+            }
+            let mut hm = r.tr_mul(&r) + &s.hold;
+            for k in 0..c {
+                hm[(k, k)] += s.ridge[k];
+            }
+            let b = r.tr_mul(&rhs);
+            let (mut l3, mut h3) = (lo2.clone(), hi2.clone());
+            for k in 0..c {
+                if held[k] {
+                    l3[k] = -h.x0[k];
+                    h3[k] = -h.x0[k];
+                }
+                if l3[k] > h3[k] {
+                    l3[k] = h3[k];
+                }
+            }
+            dx = box_qp(&hm, &b, &l3, &h3).iter().copied().collect();
+            // a slider with two sides keeps only its larger one
+            let mut any = false;
+            let mut k = 0;
+            while k < c {
+                if s.side[k] == 1 && k + 1 < c && s.owner[k + 1] == s.owner[k] {
+                    let (xp, xn) = (h.x0[k] + dx[k], h.x0[k + 1] + dx[k + 1]);
+                    if xp > 1e-6 && xn > 1e-6 {
+                        held[if xp < xn { k } else { k + 1 }] = true;
+                        any = true;
+                    }
+                    k += 2;
+                } else {
+                    k += 1;
+                }
+            }
+            if !any {
+                break;
+            }
+        }
+    }
+    let p = place(&dx);
+    let (mut sg, mut sw) = (0.0, 0.0);
+    let mut left = vec![[0.0; 3]; n0];
+    let mut wt = vec![0.0; n0];
+    for (j, &i) in idx.iter().enumerate() {
+        let g = dot(nrm[j], sub(p[i], cp[j]));
+        sg += w[j] * g * g;
+        sw += w[j];
+        if w[j] > 0.0 {
+            left[i] = [-g * nrm[j][0], -g * nrm[j][1], -g * nrm[j][2]];
+            wt[i] = 1.0;
+        }
+    }
+    let (mut ch, mut nch) = (0.0, 0.0);
+    for i in 0..n0 {
+        if s.skin[i] {
+            ch += norm(mv(&dx, i));
+            nch += 1.0;
+        }
+    }
+    Out { dx, today_gap, gap: (sg / sw.max(1.0)).sqrt(), change: ch / nch, left, wt }
+}
+
+fn per_head(outs: &[Out], heads: &[HeadMeta], f: impl Fn(&Out) -> f64) -> serde_json::Value {
+    serde_json::Value::Object(outs.iter().zip(heads).map(|(o, h)| (h.name.clone(), serde_json::Value::from(f(o)))).collect())
+}
+
+fn main() {
+    let dir = PathBuf::from(std::env::args().nth(1).expect("usage: sex_base_solve <bundle dir>"));
+    let meta: Meta = serde_json::from_slice(&bytes(&dir, "meta.json")).expect("meta.json");
+    let (n0, c) = (meta.n0, meta.cols);
+    let a = f64s(&dir, "A.f64");
+    assert_eq!(a.len(), n0 * 3 * c, "A.f64 holds {} values", a.len());
+    let am = DMatrix::from_row_slice(n0 * 3, c, &a);
+    let hold = am.tr_mul(&am) * (meta.hold_w / n0 as f64);
+    let fadepin = f64s(&dir, "fadepin.f64");
+    let nb_ptr = u32s(&dir, "nb_ptr.u32");
+    let nb = u32s(&dir, "nb.u32");
+    let (x0s, xs, ds, eyes, kvs, kts, kfs) =
+        (f64s(&dir, "x0.f64"), f64s(&dir, "today.f64"), f64s(&dir, "sexmove.f64"), f64s(&dir, "eyes.f64"), f64s(&dir, "kv.f64"), u32s(&dir, "kt.u32"), bytes(&dir, "kfill.u8"));
+    let shared = Shared {
+        lo: f64s(&dir, "lo.f64"),
+        hi: f64s(&dir, "hi.f64"),
+        ridge: f64s(&dir, "ridge.f64"),
+        owner: u32s(&dir, "owner.u32"),
+        side: i32s(&dir, "side.i32"),
+        skin: bytes(&dir, "skin.u8").iter().map(|&b| b != 0).collect(),
+        tris: u32s(&dir, "tris.u32"),
+        a,
+        hold,
+        meta,
+    };
+    let nh = shared.meta.heads.len();
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+    let t0 = std::time::Instant::now();
+    // KOTOR's surfaces, sampled once for every round
+    let mut offs = Vec::new();
+    let (mut ov, mut ot) = (0, 0);
+    for hm in &shared.meta.heads {
+        offs.push((ov, ot));
+        ov += hm.kv;
+        ot += hm.kt;
+    }
+    let heads: Vec<Mutex<Option<Head>>> = (0..nh).map(|_| Mutex::new(None)).collect();
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|sc| {
+        for _ in 0..threads {
+            sc.spawn(|| loop {
+                let h = next.fetch_add(1, Ordering::Relaxed);
+                if h >= nh {
+                    break;
+                }
+                let hm = &shared.meta.heads[h];
+                let (ov, ot) = offs[h];
+                let surf = Surface::new(&kvs[3 * ov..3 * (ov + hm.kv)], &kts[3 * ot..3 * (ot + hm.kt)], &kfs[ov..ov + hm.kv], shared.meta.step, shared.meta.match_mm);
+                *heads[h].lock().unwrap() = Some(Head {
+                    x0: x0s[h * c..(h + 1) * c].to_vec(),
+                    x_today: xs[h * 3 * n0..(h + 1) * 3 * n0].to_vec(),
+                    d: ds[h * 3 * n0..(h + 1) * 3 * n0].to_vec(),
+                    eyes: [at(&eyes, 2 * h), at(&eyes, 2 * h + 1)],
+                    surf,
+                });
+            });
+        }
+    });
+    let heads: Vec<Head> = heads.into_iter().map(|m| m.into_inner().unwrap().unwrap()).collect();
+    eprintln!("{nh} heads, {c} columns: surfaces sampled in {:.1} s", t0.elapsed().as_secs_f64());
+    let mut df = vec![[0.0; 3]; n0];
+    let mut log = Vec::new();
+    let mut last: Vec<Out> = Vec::new();
+    for rnd in 0..shared.meta.rounds {
+        let outs: Vec<Mutex<Option<Out>>> = (0..nh).map(|_| Mutex::new(None)).collect();
+        let next = AtomicUsize::new(0);
+        std::thread::scope(|sc| {
+            for _ in 0..threads {
+                sc.spawn(|| loop {
+                    let h = next.fetch_add(1, Ordering::Relaxed);
+                    if h >= nh {
+                        break;
+                    }
+                    *outs[h].lock().unwrap() = Some(solve_head(&shared, &heads[h], &df));
+                });
+            }
+        });
+        let outs: Vec<Out> = outs.into_iter().map(|m| m.into_inner().unwrap().unwrap()).collect();
+        let mean = |f: &dyn Fn(&Out) -> f64| outs.iter().map(f).sum::<f64>() / nh as f64;
+        if rnd == 0 {
+            println!("today: mean gap {:.3} mm", mean(&|o| o.today_gap));
+            log.push(serde_json::json!({"round": 0, "gap": per_head(&outs, &shared.meta.heads, |o| o.today_gap)}));
+        }
+        // the group's mean leftover, smoothed and faded, is the next step of the correction
+        let mut step = vec![[0.0; 3]; n0];
+        for (i, st) in step.iter_mut().enumerate() {
+            let wsum: f64 = outs.iter().map(|o| o.wt[i]).sum();
+            if wsum >= 0.3 * nh as f64 {
+                for (k, sk) in st.iter_mut().enumerate() {
+                    *sk = outs.iter().map(|o| o.left[i][k]).sum::<f64>() / wsum.max(1.0);
+                }
+            }
+        }
+        for _ in 0..shared.meta.smooth {
+            let prev = step.clone();
+            for (i, st) in step.iter_mut().enumerate() {
+                let ns = &nb[nb_ptr[i] as usize..nb_ptr[i + 1] as usize];
+                if ns.is_empty() {
+                    continue;
+                }
+                for k in 0..3 {
+                    let m = ns.iter().map(|&j| prev[j as usize][k]).sum::<f64>() / ns.len() as f64;
+                    st[k] = 0.5 * prev[i][k] + 0.5 * m;
+                }
+            }
+        }
+        for (st, f) in step.iter_mut().zip(&fadepin) {
+            for v in st.iter_mut() {
+                *v *= f;
+            }
+        }
+        let sm: Vec<f64> = step.iter().map(|v| norm(*v)).collect();
+        println!(
+            "round {}: mean gap {:.3} mm, mean change of the skin {:.2} mm; correction step largest {:.2} mm ({:.0} s)",
+            rnd + 1,
+            mean(&|o| o.gap),
+            mean(&|o| o.change),
+            sm.iter().copied().fold(0.0, f64::max),
+            t0.elapsed().as_secs_f64()
+        );
+        log.push(serde_json::json!({"round": rnd + 1, "gap": per_head(&outs, &shared.meta.heads, |o| o.gap), "change": per_head(&outs, &shared.meta.heads, |o| o.change)}));
+        if rnd + 1 < shared.meta.rounds {
+            for (f, st) in df.iter_mut().zip(&step) {
+                for k in 0..3 {
+                    f[k] += st[k];
+                }
+            }
+        }
+        last = outs;
+    }
+    let dx: Vec<u8> = last.iter().flat_map(|o| o.dx.iter().flat_map(|v| v.to_le_bytes())).collect();
+    std::fs::write(dir.join("dx.f64"), dx).unwrap();
+    let dfb: Vec<u8> = df.iter().flat_map(|v| v.iter().flat_map(|x| x.to_le_bytes())).collect();
+    std::fs::write(dir.join("dF.f64"), dfb).unwrap();
+    std::fs::write(dir.join("log.json"), serde_json::to_vec(&log).unwrap()).unwrap();
+}
