@@ -7,13 +7,16 @@
 //! - dark: at least `DARK_L` L* darker, a dirty or bruised patch;
 //! - cold: at least `COLD` less red (a*) or less yellow (b*), a green or blue cast that skin never has.
 //!
+//! Red and cold count only where the skin is at least `SEEN_L` L* light before or after the change. Colour in a nearly black texel, such
+//! as the inside of a nostril, cannot be seen.
+//!
 //! Single flagged texels are grain and count for nothing. A patch is a group of touching flagged texels of at least `PATCH_TEXELS`, which
 //! is about 2 mm across on the face at 2,048 pixels.
 //!
 //! Usage: skin_texture_reading <live dir> <shots dir> <base variant> <variant> <out dir> <head> ...
 //!
 //! It reads `<shots dir>/<head>_<variant>_tex.png` for both variants, prints one line per head, and writes `<out dir>/<head>_<variant>_flags.png`,
-//! the variant's texture with its flagged patches painted magenta.
+//! the variant's texture with its flagged patches painted by kind: ashen white, red in red, dark in black and cold in blue.
 
 use head_paint::pigment::linear_to_lab;
 use head_paint::pixel_map::PixelMap;
@@ -24,6 +27,7 @@ const ASHEN_CHROMA: f64 = 0.15;
 const RED_A: f64 = 8.0;
 const DARK_L: f64 = 12.0;
 const COLD: f64 = 5.0;
+const SEEN_L: f64 = 20.0;
 const PATCH_TEXELS: usize = 40;
 
 fn lab(p: &[u8]) -> [f64; 3] {
@@ -72,11 +76,11 @@ fn main() {
             let (cb, cv) = (b[1].hypot(b[2]), v[1].hypot(v[2]));
             let k = if v[0] - b[0] >= ASHEN_L && cv <= (1.0 - ASHEN_CHROMA) * cb {
                 1
-            } else if v[1] - b[1] >= RED_A {
+            } else if v[1] - b[1] >= RED_A && b[0].max(v[0]) >= SEEN_L {
                 2
             } else if b[0] - v[0] >= DARK_L {
                 3
-            } else if b[1] - v[1] >= COLD || b[2] - v[2] >= COLD {
+            } else if (b[1] - v[1] >= COLD || b[2] - v[2] >= COLD) && b[0].max(v[0]) >= SEEN_L {
                 4
             } else {
                 0
@@ -117,7 +121,8 @@ fn main() {
                 patches += 1;
                 largest = largest.max(group.len());
                 for at in group {
-                    marked.put_pixel((at % n) as u32, (at / n) as u32, image::Rgb([255, 0, 255]));
+                    let mark = [[255, 255, 255], [255, 0, 0], [0, 0, 0], [0, 80, 255]][kind[at] as usize - 1];
+                    marked.put_pixel((at % n) as u32, (at / n) as u32, image::Rgb(mark));
                 }
             }
         }

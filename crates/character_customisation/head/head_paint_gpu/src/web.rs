@@ -42,6 +42,22 @@ pub fn tile_sizes() -> Vec<f64> {
     vec![crate::tile::TILE_MM, f64::from(crate::tile::TILE_PIXELS), crate::layers::maps::TILE_TEXEL_MM]
 }
 
+/// The baked skin textures, as a JSON list of `[name, label]`, counted from 1 by the slider "Texture".
+#[wasm_bindgen]
+pub fn skin_textures_json() -> String {
+    serde_json::to_string(&head_paint::skin::TEXTURES).expect("json")
+}
+
+/// The skin texture a recipe's values paint with, counted from 1: the slider "Texture" when it is set, or the pick from the head's melanin
+/// and age when it is at 0.
+#[wasm_bindgen]
+pub fn skin_texture_of(values: &[f64]) -> u32 {
+    let r = head_paint::controls::recipe_from(values);
+    let chosen = r.skin.texture_choice.round() as usize;
+    let count = head_paint::skin::TEXTURES.len();
+    (if chosen >= 1 { chosen.min(count) } else { head_paint::skin::texture_pick(r.base_tone.melanin, r.wrinkles.age) }) as u32
+}
+
 #[wasm_bindgen]
 pub struct GpuPainter {
     inner: Rc<RefCell<painter::GpuPainter>>,
@@ -82,10 +98,10 @@ impl GpuPainter {
         self.inner.borrow_mut().set_head(p);
     }
 
-    /// Gives the skin texture of the texture sliders: the RGBA bytes of `mh_skin_bake`'s colour and detail pictures, `size` texels square,
-    /// rows from the top. Later paints read it.
-    pub fn set_skin_texture(&self, colour: &[u8], detail: &[u8], size: u32) {
-        self.inner.borrow_mut().set_skin_texture(colour, detail, size);
+    /// Gives the skin texture of "Texture detail": the RGBA bytes of `mh_skin_bake`'s detail picture, `size` texels square, rows from the
+    /// top. Later paints read it.
+    pub fn set_skin_texture(&self, detail: &[u8], size: u32) {
+        self.inner.borrow_mut().set_skin_texture(detail, size);
     }
 
     /// Makes the eye paint and the irises read each lid's edge from the rim that the eye curve lays on the visible edge of the opening

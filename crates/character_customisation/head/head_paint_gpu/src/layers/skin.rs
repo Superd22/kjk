@@ -10,7 +10,7 @@
 //! 2. and 3. the eight zone amounts from "Blood in the cheeks" to "Darker round the mouth";
 //! 4. "Lighter middle of the face", "Zone size", "Light from the front" (0 on a mesh without the landmarks), and one unused number;
 //! 5. the three grain sliders and the grain size;
-//! 6. whether the skin texture acts (1 or 0), "Texture colour", "Texture detail" and "Detail in colour";
+//! 6. whether the skin texture acts (1 or 0), "Texture detail", "Detail in colour", and one unused number;
 //! 7. to 24. the points: the two cheeks, the two ears, the chin, the forehead, the nose's root and tip, the two mouth corners, the inner
 //!    and outer corner of the first eye, then of the second, the middle of the eyes, and the face's across, up and forward directions;
 //! 25. onward: the table, `TABLE_U` colours per row of blood, `TABLE_B` rows.
@@ -92,7 +92,7 @@ impl GpuLayer for SkinLayer {
         words.extend([f(v[12]), f(v[13].max(0.05)), f(if self.points.is_some() { v[14] } else { 0.0 }), 0]);
         words.extend([f(v[15]), f(v[16]), f(v[17]), f(v[18].max(0.1))]);
         let texture_on = input.layers.base_tone && !s.texture_is_none();
-        words.extend([f(f64::from(u8::from(texture_on))), f(v[19]), f(v[20]), f(v[21])]);
+        words.extend([f(f64::from(u8::from(texture_on))), f(v[19]), f(v[20]), 0]);
         let points = self.points.clone().unwrap_or_else(|| vec![[0.0; 3]; 18]);
         for p in &points {
             words.extend([f(p[0]), f(p[1]), f(p[2]), 0]);
