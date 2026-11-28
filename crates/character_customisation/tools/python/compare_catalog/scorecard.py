@@ -26,7 +26,8 @@ RUST = {"side_outline.py": "r105_side_outline", "turn34.py": "r106_turn34", "bac
         "mouth_skin.py": "r58_upper_lip_skin", "mouth_box.py": "r59_nose_box", "mouth_bump.py": "r60_corner_bumps", "skull_measure.py": "r78_skull_measure",
         "skull_report.py": "r78_skull_report", "eyes_check.py": "r8_eyes_check", "skull2_measure.py": "r83_skull2_measure",
         "skull2_report.py": "r83_skull2_report", "mouth_jawear.py": "r90_jaw_ear_crease", "upper_cover.py": "r117_upper_lip_cover",
-        "lower_cover.py": "r127_lower_lip_cover", "mouth_open.py": "r118_lips_shut_bmp"}
+        "lower_cover.py": "r127_lower_lip_cover", "mouth_open.py": "r118_lips_shut_bmp", "eye_height": "r131_eye_height", "lowlip_sunk": "r132_lowlip_sunk",
+        "lip_crumple": "r133_lip_crumple"}
 REPO = os.path.abspath(os.path.join(HERE, "../../../../.."))
 WT = os.environ.get("WORKTREES") or os.path.join(REPO.split("/.claude/worktrees/")[0], ".claude", "worktrees")
 MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/python/makehuman_test")
@@ -160,6 +161,15 @@ def readings(b, ref, tmp, url):
         dict(n=128, name="Ridge across the nose's tip and notch at its root", zone="nose", see="Seen from below, a ridge runs across the tip of the nose, bent into a V on a narrow tip; or at three quarters, a sharp notch at the root of the nose makes the bridge under it look like a bump.",
              script="compare_catalog/gaps/nose_bumps.py", mark="off: the gap from the head's KOTOR target to its nearest other KOTOR target; broken: the median gap between two KOTOR targets (1.75 mm for the tip, 0.10/mm for the root)",
              cwd=os.path.join(HERE, "gaps"), cmd=["nose_bumps.py", *lab], env={"OUT": j("nose_bumps.json")}, parse="gap", out="nose_bumps.json"),
+        dict(n=131, name="Eyes' height against KOTOR's", zone="eyes", see="The eyes sit higher or lower in the face than KOTOR's eyes do.",
+             script="head_readings r131_eye_height", mark="off: the eyeballs' centres more than 2 mm higher or lower than KOTOR's; broken: more than 5 mm",
+             cwd=HERE, cmd=["eye_height", f"set={b}/.."], env={"OUT": j("eye_height.json")}, parse="eyeh", out="eye_height.json"),
+        dict(n=132, name="Lower lip sunk behind the upper lip", zone="mouth", see="The lower lip folds up behind the upper lip, so the upper lip looks pulled up and thin over a mouth with no lower lip.",
+             script="head_readings r132_lowlip_sunk", mark="off: the lower lip's front more than 3 mm further behind the upper lip's crest than on KOTOR's head; broken: more than 5 mm",
+             cwd=HERE, cmd=["lowlip_sunk", f"set={b}"], env={"OUT": j("lowlip_sunk.json")}, parse="sunk", out="lowlip_sunk.json"),
+        dict(n=133, name="Crumpled skin round the mouth", zone="mouth", see="Small dents and lumps on the lips and on the skin over the upper lip, and a wavy line between the lips, show as dark marks a few millimetres wide.",
+             script="head_readings r133_lip_crumple", mark="the part of the head's change from the shared base that moves the skin in or out beyond its neighbours, 0.25 mm (root mean square round the mouth)",
+             cwd=HERE, cmd=["lip_crumple", f"set={b}"], env={"OUT": j("lip_crumple.json")}, parse="line", out="lip_crumple.json"),
         dict(n=83, name="Skull silhouettes", zone="skull", see="The skull's outline differs from KOTOR's from the front, the side, behind or above.",
              script="makehuman_test/skull2_measure.py and skull2_report.py", mark="the gap to the nearest other KOTOR head; the top's height by skull2_report.py's proportion mark", cwd=SKULL,
              cmd=["skull2_measure.py", b, j("q_set.json")], then=["skull2_report.py", os.path.join(R2, "q_kotor3.json"), f"set={j('q_set.json')}"],
@@ -203,6 +213,12 @@ def parse(r, text, tmp, ref_is_set):
             for h, why in heads.items():
                 out[h] = (out[h] + "; " if h in out else "") + f"{'live paint' if lab == 'live' else 'eye texture'}: {why}"
         return out
+    if p == "sunk":
+        d = j("lowlip_sunk.json")["set"]
+        return {h: f"lower lip sunk {v['gap']:.1f} mm further than KOTOR's" for h, v in d.items() if v["gap"] is not None and v["gap"] > 3.0}
+    if p == "eyeh":
+        d = j("eye_height.json")["set"]
+        return {h: f"eyes {abs(v):.1f} mm {'higher' if v > 0 else 'lower'} than KOTOR's" for h, v in d.items() if abs(v) > 2.0}
     if p == "bend":
         return {h: ", ".join(w) for h, w in j("cheek_bend.json")["set/flags"].items()}
     if p == "female":
@@ -361,6 +377,12 @@ def main():
             row["parts"] = d["set/summary"]
         if ok and r["n"] in BROKEN_FLAGS:
             row["broken"] = dict(flags)
+        if ok and r["n"] == 132:
+            d = json.load(open(os.path.join(tmp, "lowlip_sunk.json")))["set"]
+            row["broken"] = {h: w for h, w in flags.items() if d[h]["gap"] > 5.0}
+        if ok and r["n"] == 131:
+            d = json.load(open(os.path.join(tmp, "eye_height.json")))["set"]
+            row["broken"] = {h: w for h, w in flags.items() if abs(d[h]) > 5.0}
         return row
 
     with ThreadPoolExecutor(int(os.environ.get("SCORE_JOBS", "6"))) as pool:
