@@ -18,11 +18,17 @@ struct SkinParams {
     zones_c: vec4<f32>,
     // The standard deviations of the lightness grain in L*, the red grain in a* and the yellow grain in b*, and the grain's size in mm.
     grain: vec4<f32>,
+    // Whether the skin texture acts, its colour's share, its detail's strength, and the detail's share that changes colour.
+    texture: vec4<f32>,
     points: array<vec4<f32>, 18>,
     table: array<vec4<f32>, 117>,
 }
 
 @group(0) @binding(20) var<uniform> skin_params: SkinParams;
+// The skin texture in the layout, rows from the top: its colour as sRGB bytes, and its detail as 128 + 64 log2 of the ratio of each linear
+// channel to the texture's local mean (`mh_skin_bake`). Before a texture is given both are a single texel.
+@group(0) @binding(30) var skin_texture_colour: texture_2d<f32>;
+@group(0) @binding(31) var skin_texture_detail: texture_2d<f32>;
 
 // The colour under the shading at the pixel being painted, which `skin_shift` takes its tint from. The paint pass sets it.
 var<private> skin_tint: vec3<f32>;
@@ -79,6 +85,26 @@ fn skin_base(pt: Point) -> vec3<f32> {
     let low = mix(skin_table(i0, j0), skin_table(i0 + 1u, j0), tu);
     let high = mix(skin_table(i0, j0 + 1u), skin_table(i0 + 1u, j0 + 1u), tu);
     return skin_grain(mix(low, high, tb), p);
+}
+
+// The skin texture at the texel being painted, under every other layer: the base colour mixed toward the texture's colour, then
+// multiplied by the texture's detail. `pixel` is the fragment's position in the paint target, whose size is `frame.resolution`.
+fn skin_texture_apply(c: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+    let t = skin_params.texture;
+    if (t.x == 0.0) {
+        return c;
+    }
+    let dims = textureDimensions(skin_texture_colour);
+    let at = vec2<i32>(min(vec2<u32>(pixel * vec2<f32>(dims) / f32(frame.resolution)), dims - vec2<u32>(1u)));
+    var out = mix(c, decode3(textureLoad(skin_texture_colour, at, 0).rgb), t.y);
+    if (t.z != 0.0) {
+        let d = (textureLoad(skin_texture_detail, at, 0).rgb * 255.0 - 128.0) / 64.0;
+        let grey = dot(d, vec3<f32>(0.2126, 0.7152, 0.0722));
+        // Above 1 only the light and dark grow: the colour part stays at the texture's own strength, because doubling it turns
+        // MakeHuman's painted highlights grey and its nose wings raw.
+        out = out * exp2(t.z * grey + min(t.z, 1.0) * t.w * (d - vec3<f32>(grey)));
+    }
+    return out;
 }
 
 // The skin grain: three independent band-limited noises, one each for L*, a* and b*, with specks of the grain size and of half and a

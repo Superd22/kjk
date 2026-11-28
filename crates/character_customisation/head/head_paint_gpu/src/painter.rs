@@ -21,6 +21,8 @@ use head_paint::pixel_map::nearest_true;
 const FINISH_SHADER: &str = include_str!("../shaders/finish.wgsl");
 /// The binding of the shared landmarks in `common.wgsl`.
 const MARKS_BINDING: u32 = 9;
+/// The bindings of the skin texture's colour and detail in `skin.wgsl`.
+const SKIN_TEXTURE_BINDINGS: [u32; 2] = [30, 31];
 
 /// The uniform binding of layer `k`; its storage buffer is the next binding. Binding 9 is the landmarks', so it is skipped.
 fn layer_binding(k: u32) -> u32 {
@@ -96,6 +98,8 @@ pub struct GpuPainter {
     hair_edit: Option<head_paint::hair_grid::GridEdit>,
     /// The facial hair's hair groups.
     hair_groups: head_paint::hair_groups::HairGroups,
+    /// The skin texture's colour and detail (`set_skin_texture`), a single neutral texel each until one is given.
+    skin_textures: [wgpu::Texture; 2],
 }
 
 fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
@@ -121,6 +125,14 @@ impl GpuPainter {
             if layer.has_storage() {
                 entries.push(storage_entry(layer_binding(k as u32) + 1, fragment, true));
             }
+        }
+        for binding in SKIN_TEXTURE_BINDINGS {
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: fragment,
+                ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                count: None,
+            });
         }
         let paint_bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("paint"), entries: &entries });
         let source: String = layers::PAINT_SHADER.join("\n");
@@ -205,6 +217,7 @@ impl GpuPainter {
         let frame = device.create_buffer(&wgpu::BufferDescriptor { label: Some("frame"), size: 64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let marks = device.create_buffer(&wgpu::BufferDescriptor { label: Some("marks"), size: 176, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let layer_buffers = (0..layer_count).map(|_| LayerBuffers::new(device, 16, 16)).collect();
+        let skin_textures = [0, 1].map(|_| skin_texture(&gpu, 1, &[128, 128, 128, 255]));
         GpuPainter {
             index_count: flat.len() as u32,
             gpu,
@@ -229,7 +242,16 @@ impl GpuPainter {
             targets: Vec::new(),
             hair_edit: None,
             hair_groups: Default::default(),
+            skin_textures,
         }
+    }
+
+    /// Gives the skin texture of the skin layer's texture sliders: `colour` and `detail` hold the RGBA bytes of `mh_skin_bake`'s two
+    /// pictures, `size` texels square, rows from the top.
+    pub fn set_skin_texture(&mut self, colour: &[u8], detail: &[u8], size: u32) {
+        assert!(colour.len() == (4 * size * size) as usize && detail.len() == colour.len(), "a skin texture must hold 4 bytes per texel");
+        self.skin_textures = [skin_texture(&self.gpu, size, colour), skin_texture(&self.gpu, size, detail)];
+        self.paint_bind = None;
     }
 
     pub fn gpu(&self) -> &Gpu {
@@ -434,6 +456,10 @@ impl GpuPainter {
                 }
             }
             entries.push(wgpu::BindGroupEntry { binding: MARKS_BINDING, resource: self.marks.as_entire_binding() });
+            let views = self.skin_textures.each_ref().map(|t| t.create_view(&wgpu::TextureViewDescriptor::default()));
+            for (binding, view) in SKIN_TEXTURE_BINDINGS.into_iter().zip(&views) {
+                entries.push(wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) });
+            }
             self.paint_bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("paint"), layout: &self.paint_bind_layout, entries: &entries }));
         }
 
@@ -528,6 +554,28 @@ fn painted_descriptor(resolution: u32) -> wgpu::TextureDescriptor<'static> {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     }
+}
+
+/// A texture of `size` texels square from RGBA bytes, rows from the top, read by the paint pass as numbers from 0 to 1.
+fn skin_texture(gpu: &Gpu, size: u32, rgba: &[u8]) -> wgpu::Texture {
+    let extent = wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 };
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("skin texture"),
+        size: extent,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    gpu.queue.write_texture(
+        texture.as_image_copy(),
+        rgba,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * size), rows_per_image: Some(size) },
+        extent,
+    );
+    texture
 }
 
 fn layer_uniform(device: &wgpu::Device, size: u64) -> wgpu::Buffer {

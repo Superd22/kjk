@@ -48,3 +48,11 @@ path = "src/bin/face_tone.rs"
 name = "shading_maps"
 path = "src/bin/shading_maps.rs"
 
+
+[[bin]]
+name = "mh_skin_bake"
+path = "src/bin/mh_skin_bake.rs"
+
+[[bin]]
+name = "skin_texture_reading"
+path = "src/bin/skin_texture_reading.rs"
