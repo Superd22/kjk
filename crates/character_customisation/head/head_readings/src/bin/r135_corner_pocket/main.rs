@@ -70,9 +70,8 @@ fn pocket(p: &[P3], tris: &[[usize; 3]], c: P3, yaw: f64, o: &Opts) -> f64 {
     let n = (2.0 * half / o.px) as usize;
     let q: Vec<P3> = p.iter().map(|&v| turn(v)).map(|v| [(v[0] + half) / o.px, (half - v[1]) / o.px, v[2]]).collect();
     let mut zb = vec![f64::NEG_INFINITY; n * n];
-    let mut who = vec![usize::MAX; n * n];
     let nf = n as f64;
-    for (ti, t) in tris.iter().enumerate() {
+    for t in tris {
         let (a, b, cc) = (q[t[0]], q[t[1]], q[t[2]]);
         let (xmin, xmax) = (a[0].min(b[0]).min(cc[0]), a[0].max(b[0]).max(cc[0]));
         let (ymin, ymax) = (a[1].min(b[1]).min(cc[1]), a[1].max(b[1]).max(cc[1]));
@@ -95,7 +94,6 @@ fn pocket(p: &[P3], tris: &[[usize; 3]], c: P3, yaw: f64, o: &Opts) -> f64 {
                     let s = &mut zb[y * n + x];
                     if z > *s {
                         *s = z;
-                        who[y * n + x] = ti;
                     }
                 }
             }
@@ -105,31 +103,6 @@ fn pocket(p: &[P3], tris: &[[usize; 3]], c: P3, yaw: f64, o: &Opts) -> f64 {
     let z: Vec<f64> = zb.iter().map(|&z| if z.is_finite() { z } else { floor }).collect();
     let r = (o.hole / o.px).round() as usize;
     let closed = square(&square(&z, n, n, r, true), n, n, r, false);
-    if let Ok(path) = std::env::var("DUMP") {
-        let lo = z.iter().copied().fold(f64::INFINITY, f64::min).max(-8.0);
-        let mut img = format!("P6 {n} {n} 255\n").into_bytes();
-        for i in 0..n * n {
-            let g = (((z[i] - lo) / (8.0 - lo)).clamp(0.0, 1.0) * 255.0) as u8;
-            let (dx, dy) = (((i % n) as f64 + 0.5) * o.px - half, half - ((i / n) as f64 + 0.5) * o.px);
-            let inside = dx * dx + dy * dy < o.near * o.near;
-            img.extend(if inside && closed[i] - z[i] > o.deep { [255, 0, 0] } else if inside { [g, g, g] } else { [g / 2, g / 2, g / 3] });
-        }
-        std::fs::write(format!("{path}_{}_{yaw}.ppm", if c[0] < 0.0 { "r" } else { "l" }), img).unwrap();
-        let mut count: std::collections::BTreeMap<usize, usize> = Default::default();
-        for i in 0..n * n {
-            let (dx, dy) = (((i % n) as f64 + 0.5) * o.px - half, half - ((i / n) as f64 + 0.5) * o.px);
-            if dx * dx + dy * dy < o.near * o.near && closed[i] - z[i] > o.deep && who[i] != usize::MAX {
-                *count.entry(who[i]).or_default() += 1;
-            }
-        }
-        for (t, k) in count {
-            let v = tris[t];
-            let (a, b, cc) = (p[v[0]], p[v[1]], p[v[2]]);
-            let nn = [(b[1] - a[1]) * (cc[2] - a[2]) - (b[2] - a[2]) * (cc[1] - a[1]), (b[2] - a[2]) * (cc[0] - a[0]) - (b[0] - a[0]) * (cc[2] - a[2]), (b[0] - a[0]) * (cc[1] - a[1]) - (b[1] - a[1]) * (cc[0] - a[0])];
-            let l = (nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]).sqrt();
-            println!("  {} yaw {yaw}: tri {:?} px {k} centre {:?} n {:?}", if c[0] < 0.0 { "r" } else { "l" }, v, [0, 1, 2].map(|j| ((a[j] + b[j] + cc[j]) / 3.0 * 100.0).round() / 100.0), nn.map(|q| (q / l * 100.0).round() / 100.0));
-        }
-    }
     let mut area = 0.0;
     for y in 0..n {
         for x in 0..n {

@@ -1,5 +1,5 @@
 //! The gates on the bare bases. The command writes two builds of the 57 heads: `shared`, where every head is the cleaned shared base,
-//! and `sex`, where every head is its sex's KOTOR-average base. It runs three readings of the scorecard on them, as the Rust binaries of
+//! and `sex`, where every head is its sex's KOTOR-average base. It runs four readings of the scorecard on them, as the Rust binaries of
 //! `head_readings`, and fails if any of them flags a head:
 //! - reading 134, folded skin at the mouth corners, on both builds;
 //! - reading 135, the pocket at the mouth corners, on both builds;

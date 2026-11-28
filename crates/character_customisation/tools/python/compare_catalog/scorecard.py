@@ -27,7 +27,7 @@ RUST = {"side_outline.py": "r105_side_outline", "turn34.py": "r106_turn34", "bac
         "skull_report.py": "r78_skull_report", "eyes_check.py": "r8_eyes_check", "skull2_measure.py": "r83_skull2_measure",
         "skull2_report.py": "r83_skull2_report", "mouth_jawear.py": "r90_jaw_ear_crease", "upper_cover.py": "r117_upper_lip_cover",
         "lower_cover.py": "r127_lower_lip_cover", "mouth_open.py": "r118_lips_shut_bmp", "eye_height": "r131_eye_height", "lowlip_sunk": "r132_lowlip_sunk",
-        "lip_crumple": "r133_lip_crumple", "corner_fold": "r134_corner_fold"}
+        "lip_crumple": "r133_lip_crumple", "corner_fold": "r134_corner_fold", "corner_pocket": "r135_corner_pocket"}
 REPO = os.path.abspath(os.path.join(HERE, "../../../../.."))
 WT = os.environ.get("WORKTREES") or os.path.join(REPO.split("/.claude/worktrees/")[0], ".claude", "worktrees")
 MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/python/makehuman_test")
@@ -173,6 +173,9 @@ def readings(b, ref, tmp, url, base=None):
         dict(n=134, name="Folded skin at the mouth corners", zone="mouth", see="A small dark notch at a corner of the mouth, or a faint fold on the lower lip beside it.",
              script="head_readings r134_corner_fold", mark="the length of skin edges within 4 mm of a corner where the skin turns away from the camera and back, seen from the front and from 35 degrees to each side, 0.5 mm",
              cwd=HERE, cmd=["corner_fold", f"set={b}"], env={"OUT": j("corner_fold.json")}, parse="line", out="corner_fold.json"),
+        dict(n=135, name="Pocket at the mouth corners", zone="mouth", see="Seen at three quarters, a corner of the mouth ends in a small dark pocket with a white tip.",
+             script="head_readings r135_corner_pocket", mark="the area within 2.5 mm of a corner that lies more than 0.75 mm below the depth map closed with a square of half-width 0.75 mm, seen from the front and from 35 degrees to each side, 0.5 mm²",
+             cwd=HERE, cmd=["corner_pocket", f"set={b}"], env={"OUT": j("corner_pocket.json")}, parse="line", out="corner_pocket.json"),
         dict(n=83, name="Skull silhouettes", zone="skull", see="The skull's outline differs from KOTOR's from the front, the side, behind or above.",
              script="makehuman_test/skull2_measure.py and skull2_report.py", mark="the gap to the nearest other KOTOR head; the top's height by skull2_report.py's proportion mark", cwd=SKULL,
              cmd=["skull2_measure.py", b, j("q_set.json")], then=["skull2_report.py", os.path.join(R2, "q_kotor3.json"), f"set={j('q_set.json')}"],
