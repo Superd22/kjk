@@ -339,7 +339,9 @@ def main():
             text += p.stdout[-2000:] + p.stderr[-2000:]
         for cmd in [r["cmd"]] + ([r["then"]] if r.get("then") else []):
             exe = os.path.join(RUST_BIN, RUST.get(os.path.basename(cmd[0]), ""))
-            run_cmd = [exe, *cmd[1:]] if os.path.basename(cmd[0]) in RUST and os.path.exists(exe) else [PY, "-I", *cmd]
+            # skull_peak.py and skull_top.py take the folder of their scripts first, which the binaries do not take
+            args = cmd[2:] if os.path.basename(cmd[0]) in ("skull_peak.py", "skull_top.py") else cmd[1:]
+            run_cmd = [exe, *args] if os.path.basename(cmd[0]) in RUST and os.path.exists(exe) else [PY, "-I", *cmd]
             p = subprocess.run(run_cmd, cwd=r["cwd"], env=env, capture_output=True, text=True)
             text += f"[ran {os.path.basename(run_cmd[0])}]\n"
             text += p.stdout + p.stderr
