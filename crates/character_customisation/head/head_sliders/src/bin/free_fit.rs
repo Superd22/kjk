@@ -15,19 +15,22 @@
 //! - The ears are masked out. They ride along with the skin around them and are hidden in the comparisons.
 //! - The eye opening and the lids within EYE_HOLD of each eyeball's centre are held on the slider head, whose eye curve reads KOTOR's
 //!   painted opening. The fit's pull fades in from EYE_HOLD to EYE_FREE.
-//! - The line between the lips has no pull of its own and rides along with the lips, and both lips are pulled only weakly (FF_LIPS, FF_LOWER_LIP), because the mouth set
+//! - The lips are stiff (FF_LIP_STIFF), so they move with the face as one piece and keep their slit; the line between them has no pull
+//!   of its own, and both lips are pulled only weakly (FF_LIPS, FF_LOWER_LIP), because the mouth set
 //!   ma31i shapes its roll better than KOTOR's few triangles do.
-//! - The neck's rim and the skin below it are held, because the neck pin puts them where KOTOR's body meets the head.
+//! - The neck's rim and the skin below it are held, because the neck pin puts them where KOTOR's body meets the head. The pull fades in
+//!   over FF_NECK_RAMP mm above them.
 //! - The hidden insides (the mouth's bag and the nostrils) have no target and move with the skin around them.
 //!
-//! The last step smooths the shape (FF_SMOOTH), as the old fit's did, with the eye area, the lips and the neck's rim held.
+//! The last step smooths the shape (FF_SMOOTH), as the old fit's did, with the neck's rim held. The eye area then goes back to the slider
+//! head exactly, and the lips to their shape before the smoothing.
 //!
 //! After each solve, triangles that turned over and neighbours that folded against each other (the fold guard of `check.rs`, over the
 //! whole head) are found. Their vertices and their neighbours are made stiffer, and the round is solved again.
 //!
 //! Usage: `free_fit <set name> [heads...]`, with the environment:
 //! - FF_INPUT: the slider kit's inputs (default ~/.claude/tools/likeness-fit-data/sliders/input),
-//! - FF_START: the folder of today's builds and eyeballs as read57.mjs writes them (default freefit2/today),
+//! - FF_START: the folder of today's builds as read57.mjs writes them (default freefit2/today),
 //! - FF_OUT: where the sets go (default ~/.claude/tools/likeness-fit-data/freefit2), and the weights named below.
 //!
 //! Writes `<out>/<set>/<head>.bin` (4,750 float32 positions in the fit's frame, in metres, like the kit's builds) and `report.json`.
@@ -40,8 +43,8 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-/// The most the fold guard may stiffen one vertex, so the system stays well scaled for the solver.
-const STIFF_CAP: f64 = 64.0;
+/// The most the lips' stiffness and the fold guard may stiffen one vertex, so the system stays well scaled for the solver.
+const STIFF_CAP: f64 = 256.0;
 
 fn env_f(name: &str, default: f64) -> f64 {
     std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
@@ -213,6 +216,9 @@ struct Shared {
     ears: Vec<bool>,
     lip_line: Vec<bool>,
     held_neck: Vec<bool>,
+    /// Each merged vertex's distance from the nearer eyeball's centre on the shared base (mm).
+    eye_d: Vec<f64>,
+    base_eyes: [V3; 2],
     lap: Sparse,
 }
 
@@ -258,6 +264,12 @@ fn shared(input: &Input) -> Shared {
     for &r in &input.u32s("extra/rim") {
         held_neck[group[r as usize] as usize] = true;
     }
+    let be = input.points("base_eyes");
+    let base_eyes = [scale(be[0], 1000.0), scale(be[1], 1000.0)];
+    let eye_d: Vec<f64> = first.iter().map(|&f| {
+        let p = scale(mesh.base[f as usize], 1000.0);
+        length(sub(p, base_eyes[0])).min(length(sub(p, base_eyes[1])))
+    }).collect();
     // the uniform Laplacian L = I - mean of the neighbours; the bending term is L^T L
     let mut lap = Sparse::new(n);
     for i in 0..n {
@@ -280,6 +292,8 @@ fn shared(input: &Input) -> Shared {
         ears,
         lip_line,
         held_neck,
+        eye_d,
+        base_eyes,
         lap,
     }
 }
@@ -360,6 +374,8 @@ struct Weights {
     lip_hold: f64,
     lip_free: f64,
     reverse: f64,
+    lip_stiff: f64,
+    neck_ramp: f64,
     smooth: f64,
     smooth_hold: f64,
     smooth_lips: f64,
@@ -387,6 +403,8 @@ fn weights() -> Weights {
         lip_hold: env_f("FF_LIP_HOLD", 9.0),
         lip_free: env_f("FF_LIP_FREE", 15.0),
         reverse: env_f("FF_REVERSE", 0.5),
+        lip_stiff: env_f("FF_LIP_STIFF", 30.0),
+        neck_ramp: env_f("FF_NECK_RAMP", 10.0),
         smooth: env_f("FF_SMOOTH", 3.0),
         smooth_hold: env_f("FF_SMOOTH_HOLD", 50.0),
         smooth_lips: env_f("FF_SMOOTH_LIPS", 1.0),
@@ -433,14 +451,6 @@ fn fit_head(sh: &Shared, input: &Input, start_dir: &Path, w: &Weights, name: &st
     let mm = |p: V3| scale(p, 1000.0);
     let today = read_f32(&start_dir.join("builds").join(format!("{name}.bin")));
     let s: Vec<V3> = sh.first.iter().map(|&f| mm(today[f as usize])).collect();
-    let eyes_json: Value = serde_json::from_str(&std::fs::read_to_string(start_dir.join("eyes").join(format!("{name}.json"))).expect("the head's eyeballs"))
-        .expect("eyes json");
-    let eyes: Vec<V3> = eyes_json["balls"]
-        .as_array()
-        .expect("balls")
-        .iter()
-        .map(|b| mm([b["c"][0].as_f64().unwrap(), b["c"][1].as_f64().unwrap(), b["c"][2].as_f64().unwrap()]))
-        .collect();
     let kv: Vec<V3> = input.points(&format!("heads/{name}/kotor_v")).into_iter().map(mm).collect();
     let kf = input.triangles(&format!("heads/{name}/kotor_f"));
     let kskin: Option<Vec<u8>> = input.has(&format!("extra/heads/{name}/kotor_skin")).then(|| input.u8s(&format!("extra/heads/{name}/kotor_skin")));
@@ -451,7 +461,7 @@ fn fit_head(sh: &Shared, input: &Input, start_dir: &Path, w: &Weights, name: &st
         let real: Vec<bool> = std::fs::read(d.join(format!("{name}_real.bin"))).expect("real").iter().map(|&x| x != 0).collect();
         (r, real)
     });
-    let centre = scale(add(eyes[0], eyes[1]), 0.5);
+    let centre = scale(add(sh.base_eyes[0], sh.base_eyes[1]), 0.5);
     let middle = add(centre, [0.0, 0.0, -80.0]);
     // on a haired head, KOTOR's hair triangles are not a target; a triangle counts as skin when two of its corners are skin
     let kkeep: Vec<bool> = match (&bald, &kskin) {
@@ -464,7 +474,8 @@ fn fit_head(sh: &Shared, input: &Input, start_dir: &Path, w: &Weights, name: &st
         target(r.clone(), sh.tris.clone(), keep, middle)
     });
     // the pull of each vertex, and whether it goes to the bald reference
-    let eye_d: Vec<f64> = s.iter().map(|&p| length(sub(p, eyes[0])).min(length(sub(p, eyes[1])))).collect();
+    // the eye area is the same vertices on every head: those near the eyeballs' centres on the shared base
+    let eye_d = &sh.eye_d;
     let ear_d = distance_to(&s, &sh.ears, 50.0);
     let neck_d = distance_to(&s, &sh.held_neck, 50.0);
     let lip_d = distance_to(&s, &sh.lip_line, 50.0);
@@ -480,7 +491,7 @@ fn fit_head(sh: &Shared, input: &Input, start_dir: &Path, w: &Weights, name: &st
         wt *= smoothstep(w.eye_hold, w.eye_free, eye_d[i]);
         wt *= smoothstep(2.0, 10.0, ear_d[i]);
         wt *= if sh.ears[i] { 0.0 } else { 1.0 };
-        wt *= smoothstep(0.0, 25.0, neck_d[i]);
+        wt *= smoothstep(0.0, w.neck_ramp, neck_d[i]);
         wt *= smoothstep(0.5, 3.0, lip_d[i]);
         if lip_d[i] < w.lip_free {
             // the lips, both of them: KOTOR's few lip triangles only nudge the slider head's lips
@@ -511,7 +522,8 @@ fn fit_head(sh: &Shared, input: &Input, start_dir: &Path, w: &Weights, name: &st
     let bsamples = btarget.as_ref().map(|b| samples(&b.v, &b.tris, &b.keep, w.step)).unwrap_or_default();
 
     let mut d = vec![[0.0; 3]; sh.n];
-    let mut extra_stiff = vec![1.0; sh.n];
+    // the lips are stiff, so they move with the face as one piece and keep the slider head's shape and the slit between them
+    let mut extra_stiff: Vec<f64> = (0..sh.n).map(|i| 1.0 + w.lip_stiff * (1.0 - smoothstep(w.lip_hold, w.lip_free, lip_d[i]))).collect();
     let mut last_faults = (0, 0);
     let mut worst_cg: f64 = 0.0;
     for (si, &lambda) in w.stiff.iter().enumerate() {
@@ -666,6 +678,14 @@ fn fit_head(sh: &Shared, input: &Input, start_dir: &Path, w: &Weights, name: &st
         }
         let mut y = x.clone();
         worst_cg = worst_cg.max(cg(&m.csr(), &rhs, &mut y, 6000, 1e-9));
+        // the smoothing would still round the lid's edge and pull the line between the lips toward the mouth's inside: the eye area
+        // goes back to the slider head (its eye curve reads KOTOR's opening), and the lips to their shape before the smoothing
+        for i in 0..sh.n {
+            let lips = 1.0 - smoothstep(w.lip_hold, w.lip_free, lip_d[i]);
+            let eye = 1.0 - smoothstep(w.eye_hold, w.eye_free, eye_d[i]);
+            let p = add(scale(y[i], 1.0 - lips), scale(x[i], lips));
+            y[i] = add(scale(p, 1.0 - eye), scale(s[i], eye));
+        }
         x = y;
     }
     // the report: how far the fit and the start lie from KOTOR's surface, per vertex weighted by its pull
@@ -717,7 +737,7 @@ fn main() {
     });
     let summary = json!({
         "set": set, "seconds": t0.elapsed().as_secs_f64(),
-        "weights": {"eye_hold": w.eye_hold, "eye_free": w.eye_free, "lower_lip": w.lower_lip, "lips": w.lips, "lip_hold": w.lip_hold, "lip_free": w.lip_free, "reverse": w.reverse, "smooth": w.smooth, "smooth_hold": w.smooth_hold, "smooth_lips": w.smooth_lips, "reverse_cap": w.reverse_cap, "cap": w.cap,
+        "weights": {"eye_hold": w.eye_hold, "eye_free": w.eye_free, "lower_lip": w.lower_lip, "lips": w.lips, "lip_hold": w.lip_hold, "lip_free": w.lip_free, "reverse": w.reverse, "lip_stiff": w.lip_stiff, "neck_ramp": w.neck_ramp, "smooth": w.smooth, "smooth_hold": w.smooth_hold, "smooth_lips": w.smooth_lips, "reverse_cap": w.reverse_cap, "cap": w.cap,
                     "hold": w.hold, "membrane": w.membrane, "stiff": w.stiff, "rounds": w.rounds, "guard": w.guard, "step": w.step},
         "heads": reports,
     });
