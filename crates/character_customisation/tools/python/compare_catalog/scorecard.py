@@ -27,7 +27,7 @@ RUST = {"side_outline.py": "r105_side_outline", "turn34.py": "r106_turn34", "bac
         "skull_report.py": "r78_skull_report", "eyes_check.py": "r8_eyes_check", "skull2_measure.py": "r83_skull2_measure",
         "skull2_report.py": "r83_skull2_report", "mouth_jawear.py": "r90_jaw_ear_crease", "upper_cover.py": "r117_upper_lip_cover",
         "lower_cover.py": "r127_lower_lip_cover", "mouth_open.py": "r118_lips_shut_bmp", "eye_height": "r131_eye_height", "lowlip_sunk": "r132_lowlip_sunk",
-        "lip_crumple": "r133_lip_crumple"}
+        "lip_crumple": "r133_lip_crumple", "corner_fold": "r134_corner_fold"}
 REPO = os.path.abspath(os.path.join(HERE, "../../../../.."))
 WT = os.environ.get("WORKTREES") or os.path.join(REPO.split("/.claude/worktrees/")[0], ".claude", "worktrees")
 MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/python/makehuman_test")
@@ -60,7 +60,7 @@ def flagged_line(text):
 
 
 # Each reading: its registry number, name, zone, what a person sees when it fails, its script, its mark, how to run it, and how to read its flags.
-def readings(b, ref, tmp, url):
+def readings(b, ref, tmp, url, base=None):
     j = lambda n: os.path.join(tmp, n)
     lab = [f"set={b}"]
     return [
@@ -169,7 +169,10 @@ def readings(b, ref, tmp, url):
              cwd=HERE, cmd=["lowlip_sunk", f"set={b}"], env={"OUT": j("lowlip_sunk.json")}, parse="sunk", out="lowlip_sunk.json"),
         dict(n=133, name="Crumpled skin round the mouth", zone="mouth", see="Small dents and lumps on the lips and on the skin over the upper lip, and a wavy line between the lips, show as dark marks a few millimetres wide.",
              script="head_readings r133_lip_crumple", mark="the part of the head's change from the shared base that moves the skin in or out beyond its neighbours, 0.25 mm (root mean square round the mouth)",
-             cwd=HERE, cmd=["lip_crumple", f"set={b}"], env={"OUT": j("lip_crumple.json")}, parse="line", out="lip_crumple.json"),
+             cwd=HERE, cmd=["lip_crumple", f"set={b}"], env={"OUT": j("lip_crumple.json"), **({"BASE": base} if base else {})}, parse="line", out="lip_crumple.json"),
+        dict(n=134, name="Folded skin at the mouth corners", zone="mouth", see="A small dark notch at a corner of the mouth, or a faint fold on the lower lip beside it.",
+             script="head_readings r134_corner_fold", mark="the length of skin edges within 4 mm of a corner where the skin turns away from the camera and back, seen from the front and from 35 degrees to each side, 0.5 mm",
+             cwd=HERE, cmd=["corner_fold", f"set={b}"], env={"OUT": j("corner_fold.json")}, parse="line", out="corner_fold.json"),
         dict(n=83, name="Skull silhouettes", zone="skull", see="The skull's outline differs from KOTOR's from the front, the side, behind or above.",
              script="makehuman_test/skull2_measure.py and skull2_report.py", mark="the gap to the nearest other KOTOR head; the top's height by skull2_report.py's proportion mark", cwd=SKULL,
              cmd=["skull2_measure.py", b, j("q_set.json")], then=["skull2_report.py", os.path.join(R2, "q_kotor3.json"), f"set={j('q_set.json')}"],
@@ -301,6 +304,8 @@ def parse(r, text, tmp, ref_is_set):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("name"); ap.add_argument("url"); ap.add_argument("--reference", default="viewer2-2026-11-26")
+    # the shared base the set's heads are built on, when it is not sliders/input/base.bin (reading 133 reads each head's change from it)
+    ap.add_argument("--base")
     ap.add_argument("--only", default="", help="registry numbers to run, comma separated; the others keep their saved results")
     a = ap.parse_args()
     base = os.path.join(CAT, "_scorecard", a.name)
@@ -318,7 +323,7 @@ def main():
         saved = {r["n"]: r for r in json.load(open(os.path.join(out_dir, "scorecard.json")))["readings"]}
     only = {int(x) for x in a.only.split(",") if x}
     todo = []
-    for r in readings(b, ref, tmp, a.url):
+    for r in readings(b, ref, tmp, a.url, a.base):
         if only and r["n"] not in only:
             if r["n"] in saved:
                 card["readings"].append(saved[r["n"]])

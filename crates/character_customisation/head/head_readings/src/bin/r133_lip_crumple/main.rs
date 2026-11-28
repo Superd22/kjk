@@ -12,7 +12,8 @@
 //! mouths look crumpled, read 0.29 to 0.46 mm. MakeHuman's own sex base reads 0.08 mm. The heads solved on today's shared base (`zc3`),
 //! and on the smoothed KOTOR-average bases, read 0.04 to 0.15 mm. Today's slider heads read 0.11 to 0.25 mm.
 //!
-//! Usage: `r133_lip_crumple <label=build dir> ...`, env `OUT` (json { "flagged": { label: [heads] }, "values": { label: { head: value } } }), `MARK`, `NEAR`, `DUMP` (a folder for
+//! Usage: `r133_lip_crumple <label=build dir> ...`, env `OUT` (json { "flagged": { label: [heads] }, "values": { label: { head: value } } }), `MARK`, `NEAR`, `BASE` (the shared base the heads are built on, as 4,750 float64 positions in metres; by default
+//! `sliders/input/base.bin`), `DUMP` (a folder for
 //! each head's zone, as lines of x y z and value).
 
 #[path = "../mouth_a_common/mod.rs"]
@@ -112,7 +113,7 @@ fn mesh(fr: &Frame) -> Mesh {
             }
         }
     }
-    let base = io::f64s(&input.join("base.bin"))
+    let base = io::f64s(&std::env::var("BASE").map(std::path::PathBuf::from).unwrap_or_else(|_| input.join("base.bin")))
         .as_chunks::<3>()
         .0
         .iter()
