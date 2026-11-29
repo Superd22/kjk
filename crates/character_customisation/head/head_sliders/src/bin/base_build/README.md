@@ -220,3 +220,30 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
 | `gate.sliders` | 9 files | The slider files of the single-slider gate. |
 | `gate.reference` | `catalog/_scorecard/viewer2-2026-11-26/builds` | The reference build that reading 52 compares the slit against. |
 | `sex` | 57 heads | Each head's sex, which decides which base it averages into. |
+
+## After the solve: the eyeballs pushed to meet the lids
+
+On the solved heads, the lids stand off the plain eyeball: the lower lid's margin and the corners float up to a few mm in front of the
+white, with a shadowed ledge between them. `eyeball_lift` (a binary of `head_sliders`, with the code in `head_eyes::ball`) writes, for
+every head of a solved set, how far each point of the eyeball moves to meet the lids, into `<set>/eyeballs/<head>.bin`. Viewer 2 draws
+each eyeball with these pushes and stops with a red panel when a head has none.
+
+```
+cargo build --release -p head_sliders --bin eyeball_lift
+target/release/eyeball_lift ~/.claude/tools/likeness-fit-data/mhonly/sets/zb23s
+```
+
+- On the front of the eyeball, every point moves straight forward. Viewer 2 maps the eye's paint by each point's place seen from the
+  front, so the iris keeps its place, size and shape seen from the front.
+- Toward the eyeball's outline seen from the front, the way a point moves turns to straight out from the centre, so the eyeball also
+  fills a corner of the opening that reaches past its outline.
+- Under the lids, each point moves until it lies 0.1 mm behind the lid in front of it. In the opening, the push is the smoothest surface
+  that meets those values at the lid's margin.
+- No point may show in front of the outer skin outside the opening, seen from the front or from 35 degrees to either side, as reading
+  138 looks. A point of the plain eyeball that already shows through the skin stays where it is, and so do the points round it.
+- The eyeball keeps the plain sphere's normals, so it is lit as the plain eyeball. As the lid closes, the viewer lets the push down, so
+  the closing lid piece, made for the plain eyeball, always passes over it.
+
+Reading 140 (`head_readings`) measures the gap that this step closes. Readings 136, 138 and 140 read the pushed eyeball when the set's
+dir is followed by its push dir (`label=<set dir>:<set dir>/eyeballs`). Two runs give byte-identical files. The step takes about a
+minute per set.
