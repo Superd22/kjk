@@ -89,9 +89,11 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
 6. **The corners again.** The average's change folds the left corner again (reading 134 reads 7 to 11 mm on the bases without this
    step), so steps 1 and 2 run once more on each sex's base, after step 5 (or before it, with `slit.after_corners`). Then step 3 runs
    on it as described there.
-7. **The nose tip** (`nose.rs`, `soften`). The cleaned shared base's nose tip stands about 1.5 mm further out from its smoothed skin
-   than KOTOR's heads do. The step smooths the skin the way reading 128 does (`nose.rounds` steps, each moving every vertex half way to
-   the mean of its neighbours) and keeps only `nose.keep` of each vertex's relief over the smoothed skin near the tip.
+7. **The nose tip** (`nose.rs`, `soften`). The step smooths the skin the way reading 128 does (`nose.rounds` steps, each moving every
+   vertex half way to the mean of its neighbours) and keeps only `nose.keep` of each vertex's relief over the smoothed skin near the
+   tip. It is off (`nose.keep` 1). With `nose.keep` 0.6, reading 128 flagged only 4 heads as broken, but the side of the nose, by the
+   wings, got small lumps and dents in close-up on Male A4, Female A5 and Female B4. The "Nose tip roundness" slider of step 9 does
+   this job instead.
 8. **The sliders' movements at the mouth** (`moves.rs`). The bases close the slit near the corners, and many of MakeHuman's movements
    open it again, because they move the upper and the lower lip by different amounts. The step changes the movements of every slider
    file in `moves.files` and writes the changed files to `sliders/<file>`. The solve (`mhonly/scratch.py`) reads them from there.
@@ -108,12 +110,18 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
    Both changes are linear, so a mix of sliders at any values is the mix of the changed movements.
 9. **The "Nose tip roundness" slider** (`nose.rs`, `roundness`). MakeHuman's nose sliders have no control over how round or sharp the
    tip is, and KOTOR's heads differ there both ways: on `zb2s3`, 10 of the heads flagged by reading 128 had a sharper tip than KOTOR's
-   and 6 a flatter one. The slider is made from the cleaned shared base's own relief at the tip. At +1, every skin vertex near the tip
-   moves onto the smoothed skin of step 7, so the tip loses all of its relief and is rounder. At -1, it moves the same distance the
-   other way, so the relief doubles and the tip is sharper. The movement is full within `nose.roundness.reach_mm[0]` of the tip and
-   falls smoothly to nothing at `nose.roundness.reach_mm[1]`. The slider is added to the nose's file as a slider without keys, in the
-   group "base". It moves only 50 vertices, so the solve's usual hold on each slider (ridge 3) kept it near 0. It carries its own,
-   smaller hold (`nose.roundness.ridge`), which the solve reads from the slider.
+   and 6 a flatter one. The slider is made from the cleaned shared base's own relief at the tip: the difference between the skin
+   smoothed `nose.roundness.fine_rounds` times and the skin smoothed `nose.rounds` times. At +1, every skin vertex near the tip moves
+   by `nose.roundness.scale` times that difference, so the tip loses that share of its relief and is rounder. At -1, it moves the same
+   distance the other way, and the tip is sharper. The movement is full within `nose.roundness.reach_mm[0]` of the tip and falls
+   smoothly to nothing at `nose.roundness.reach_mm[1]`.
+   - Without the light smoothing, the movement carries the base's small dents and lumps, and the slider deepens them.
+   - With the full relief (`scale` 1), +1 digs a crater on top of the tip, because the tip stands about 5 mm out from the smoothed skin.
+   - With a wider reach (8 to 14 mm), the movement reaches the creases by the nose's wings and makes lumps there.
+
+   The slider is added to the nose's file as a slider without keys, in the group "base". It moves only the tip, so the solve's usual
+   hold on each slider (ridge 3) kept it near 0. It carries its own, smaller hold (`nose.roundness.ridge`), which the solve reads from
+   the slider.
 10. **The gates** (`gate.rs`). Reading 134 (folded skin at the mouth corners), reading 135 (the pocket at the mouth corners) and
    reading 52 (the slit at rest) run on both builds in `_gate`. Reading 133 (crumpled skin round the mouth) runs on the sex bases, as
    their change from the cleaned shared base. No skin edge may cross the skin round the mouth on the shared base or either sex's base
@@ -165,12 +173,14 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
 | `slit.after_corners` | false | Whether step 5 runs after the corners' clean-up of step 6 instead of before it. |
 | `slit.floor_mm` | 0.15 | The height, in mm, that step 5 lifts the bases' slit to where it is lower. It is never lifted above the cleaned shared base's height. |
 | `slit.fall_mm` | 4 | Above and below the slit's middle, the lift of step 5 falls smoothly to nothing at this height. |
-| `nose.rounds` | 12 | How many smoothing steps make the smoothed skin of steps 7 and 9. Reading 128 smooths the same way. |
-| `nose.keep` | 0.6 | The share of the tip's relief that step 7 keeps. |
+| `nose.rounds` | 12 | How many smoothing steps make the heavily smoothed skin of steps 7 and 9. Reading 128 smooths the same way. |
+| `nose.keep` | 1 | The share of the tip's relief that step 7 keeps. At 1 the step does nothing. |
 | `nose.reach_mm` | 10, 15 | Step 7 is full within the first distance from the tip and falls smoothly to nothing at the second. |
 | `nose.roundness.name` | Nose tip roundness | The new slider's name. |
-| `nose.roundness.reach_mm` | 8, 14 | The slider's movement is full within the first distance from the tip and falls smoothly to nothing at the second. |
-| `nose.roundness.ridge` | 0.3 | The solve's hold on the slider. The other sliders have 3. |
+| `nose.roundness.fine_rounds` | 2 | How many smoothing steps make the lightly smoothed skin of step 9. |
+| `nose.roundness.scale` | 0.5 | The share of the tip's relief that the slider takes off at +1 and adds at -1. |
+| `nose.roundness.reach_mm` | 5, 9 | The slider's movement is full within the first distance from the tip and falls smoothly to nothing at the second. |
+| `nose.roundness.ridge` | 0.075 | The solve's hold on the slider. The other sliders have 3. |
 | `sliders` | `sliders/web` | The folder of the slider files. |
 | `moves.sigma_mm` | 1 | The width of the Gaussian that averages each movement in step 8. |
 | `moves.reach_mm` | 4, 8 | Round each corner, the average replaces the movement fully within the first distance and not at all from the second. |

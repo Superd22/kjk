@@ -27,6 +27,8 @@ pub struct Roundness {
     pub name: String,
     pub reach_mm: [f64; 2],
     pub ridge: f64,
+    pub fine_rounds: usize,
+    pub scale: f64,
 }
 
 fn smooth(t: f64) -> f64 {
@@ -71,16 +73,18 @@ pub fn soften(m: &Mesh, full: &[P3], p: &Params) -> Vec<P3> {
     m.full(&out)
 }
 
-/// The "Nose tip roundness" slider as a slider without keys: at +1 every skin vertex near the tip moves onto the smoothed skin, so
-/// the tip loses all of the base's relief and is rounder; at -1 it moves the same way out, so the relief doubles and the tip is
-/// sharper. The movement is full within `reach_mm[0]` of the tip and falls smoothly to nothing at `reach_mm[1]`.
+/// The "Nose tip roundness" slider as a slider without keys: at +1 every skin vertex near the tip moves by `scale` times the difference
+/// between the skin smoothed `fine_rounds` times and the skin smoothed `rounds` times, so the tip loses that share of its relief and is
+/// rounder; at -1 it moves the same way out, and the tip is sharper. The light smoothing keeps the base's small dents and lumps
+/// out of the movement, so the slider does not deepen them. The movement is full within `reach_mm[0]` of the tip and falls smoothly to nothing at `reach_mm[1]`.
 pub fn roundness(m: &Mesh, base: &[P3], p: &Params) -> serde_json::Value {
     let (fr, x, tip, s) = tip_and_smoothed(m, base, p.rounds);
+    let (_, _, _, fine) = tip_and_smoothed(m, base, p.roundness.fine_rounds);
     let mut mv = vec![[0.0; 3]; x.len()];
     for v in 0..x.len() {
         let w = reach(&x, tip, v, p.roundness.reach_mm);
         if w > 0.0 && m.skin[m.first[v]] {
-            mv[v] = sub(fr.world(add(x[v], scale(sub(s[v], x[v]), w))), fr.world(x[v]));
+            mv[v] = sub(fr.world(add(x[v], scale(sub(s[v], fine[v]), w * p.roundness.scale))), fr.world(x[v]));
         }
     }
     let full = m.full(&mv);
