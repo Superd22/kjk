@@ -8,7 +8,7 @@
 //! The step takes the eye targets of `mhonly/scratch.py` for every head of the sex and averages them:
 //! - the eyeball's vertices go to KOTOR's eyeball, with our eyeball's front on the front of KOTOR's;
 //! - each vertex of the opening's edge goes to KOTOR's painted outline, at the same share of the way from the inner corner to the outer
-//!   corner as on the shared base.
+//!   corner as on the shared base, but never closer to our eyeball's centre than that vertex is on the shared base.
 //!
 //! Each eyeball moves as one piece, by the mean of its vertices' moves to their targets. The other vertices within `reach_mm` of an
 //! eyeball's centre move freely and smoothly: the step finds the change that brings the edge to its targets while keeping the change's
@@ -44,6 +44,18 @@ fn usizes(v: &Value) -> Vec<usize> {
     v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect()
 }
 
+/// KOTOR's eyeball is larger than ours, so on a small eye or at a far corner, a point of KOTOR's painted outline can lie inside our
+/// eyeball, and a lid edge pulled there sinks into the eyeball, which then shows through the skin. Such a target moves forward along the
+/// eye's line of sight until it lies `least` from our eyeball's centre: the edge vertex's own distance on the shared base.
+fn outside_ball(t: P3, centre: P3, least: f64, look: P3) -> P3 {
+    let d = sub(t, centre);
+    if norm(d) >= least {
+        return t;
+    }
+    let a = dot(d, look);
+    add(t, scale(look, -a + (a * a - dot(d, d) + least * least).sqrt()))
+}
+
 /// One head's eye targets: (vertex of the full mesh, target point in metres in the kit's frame).
 fn targets(base: &[P3], lids: &Value, kotor: &Value, opening: &Value, ball: f64) -> Vec<(usize, P3)> {
     let mut out = Vec::new();
@@ -74,7 +86,7 @@ fn targets(base: &[P3], lids: &Value, kotor: &Value, opening: &Value, ball: f64)
             let t = share.as_f64().unwrap() * total;
             let i = s.partition_point(|&x| x < t).clamp(1, a.len() - 1);
             let f = if s[i] > s[i - 1] { ((t - s[i - 1]) / (s[i] - s[i - 1])).clamp(0.0, 1.0) } else { 0.0 };
-            out.push((v, add(a[i - 1], scale(sub(a[i], a[i - 1]), f))));
+            out.push((v, outside_ball(add(a[i - 1], scale(sub(a[i], a[i - 1]), f)), front, norm(sub(base[v], c)), look)));
         }
     }
     out

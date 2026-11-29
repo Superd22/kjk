@@ -178,6 +178,17 @@ def crumple_mask():
     return mask
 
 
+def outside_ball(t, centre, least, look):
+    """KOTOR's eyeball is larger than ours, so on a small eye or at a far corner, a point of KOTOR's painted outline can lie inside our
+    eyeball, and a lid edge pulled there sinks into the eyeball, which then shows through the skin. Such a target moves forward along
+    the eye's line of sight until it lies `least` from our eyeball's centre: the edge vertex's own distance on the shared base."""
+    d = t - centre
+    if np.linalg.norm(d) >= least:
+        return t
+    a = d @ look
+    return t + (-a + np.sqrt(a * a - d @ d + least * least)) * look
+
+
 def eye_targets(h):
     """The eye's point targets of head h: (vertex of the 4,750, target point in the kit's frame in metres)."""
     lids = json.load(open(need(LIDS)))["eyes"]
@@ -201,7 +212,8 @@ def eye_targets(h):
             arch = np.array(o[side][lid])
             s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(arch, axis=0), axis=1))])
             s /= s[-1]
-            out.append((int(v), np.array([np.interp(share, s, arch[:, a]) for a in range(3)])))
+            t = np.array([np.interp(share, s, arch[:, a]) for a in range(3)])
+            out.append((int(v), outside_ball(t, front, np.linalg.norm(b[v] - c), look)))
     return out
 
 
