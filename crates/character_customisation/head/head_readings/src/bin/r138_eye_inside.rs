@@ -6,7 +6,11 @@
 //! draws each eye as a depth map of every triangle of the head, with pixels of 0.1 mm, seen from the front and from 35 degrees to each side, turned about the eyeball's
 //! centre. A pixel shows the eyeball through the skin when the eyeball's front lies more than DEPTH (0.1 mm) in front of the front-most
 //! skin, that skin is outer skin facing the camera within 22 mm of the eyeball's centre, and the pixel lies outside the opening: the polygon of the opening's edge, grown by EDGE (0.3 mm). Inside the opening the
-//! eyeball is meant to show. Seen at an angle, the eyeball also shows through the opening past the edge's polygon, where the lids'
+//! eyeball is meant to show. The eyeball's point at the pixel must also lie under the skin: the line from the eyeball's centre out
+//! through it meets skin more than DEPTH inside the eyeball. Seen at 35 degrees, the edge's polygon folds over itself where the opening
+//! wraps round the eyeball, and the far side of the eyeball shows past it with only the socket behind (7 to 9 mm deeper). That part of
+//! the eyeball lies in the opening, and close-ups show no white through the skin there (22 heads flagged on 2026-11-29 without the
+//! check, 5 with it: the eyeball through the lower lid on Admiral's head and Keanu's head, none on Male A4 or Male W). Seen at an angle, the eyeball also shows through the opening past the edge's polygon, where the lids'
 //! lining lies behind it. Outer skin has no hidden vertex and no vertex of the opening's edge or of its copies (`edge_copies`), which
 //! lie on the eyeball by design, so the lining does not count. A head's value is the largest such area over the three views, added over both eyes (mm²). It also gives
 //! the deepest pixel (mm).
@@ -50,6 +54,8 @@ struct Mesh {
     tris: Vec<[usize; 3]>,
     /// whether a triangle is outer skin: no hidden vertex, and no vertex of the opening's edge or its copies, which lie on the eyeball
     outer: Vec<bool>,
+    /// whether a triangle has no hidden vertex: the skin that may cover the eyeball, the opening's edge included
+    seen: Vec<bool>,
     balls: [Vec<usize>; 2],
     edges: [Vec<usize>; 2],
 }
@@ -87,7 +93,8 @@ fn mesh() -> Mesh {
         }
     }
     let outer = tris.iter().map(|t| t.iter().all(|&v| hidden[group[v]] == 0 && !on_ball[group[v]])).collect();
-    Mesh { tris, outer, balls: [bl, br], edges: [el, er] }
+    let seen = tris.iter().map(|t| t.iter().all(|&v| hidden[group[v]] == 0)).collect();
+    Mesh { tris, outer, seen, balls: [bl, br], edges: [el, er] }
 }
 
 /// A point turned by `yaw` degrees about the vertical line through c, then taken relative to c.
@@ -194,7 +201,9 @@ fn read(m: &Mesh, p: &[P3], depth: f64, edge: f64, balls: &Option<[Vec<[P3; 3]>;
                     if !front.is_finite() || !s.is_finite() {
                         continue;
                     }
-                    if facing[j * n + i] && front - s > depth && !inside(&poly, x, y) && !near_line(&poly, x, y, edge) {
+                    if facing[j * n + i] && front - s > depth && !inside(&poly, x, y) && !near_line(&poly, x, y, edge)
+                        && covered(m, &q, [x, y, front], depth)
+                    {
                         out.push((e, vi, x, y, front - s));
                     }
                 }
@@ -202,6 +211,40 @@ fn read(m: &Mesh, p: &[P3], depth: f64, edge: f64, balls: &Option<[Vec<[P3; 3]>;
         }
     }
     out
+}
+
+/// Whether the eyeball's point b (relative to the eyeball's centre) lies under the skin: the line from the centre out through b meets
+/// skin with no hidden vertex more than `depth` inside b. Where it meets none, b lies in the opening, which is meant to show even when
+/// a view at an angle sees it past the edge's polygon.
+fn covered(m: &Mesh, q: &[P3], b: P3, depth: f64) -> bool {
+    let lb = len(b);
+    let d = [b[0] / lb, b[1] / lb, b[2] / lb];
+    m.tris.iter().zip(&m.seen).any(|(t, &seen)| {
+        if !seen {
+            return false;
+        }
+        let (a, e1, e2) = (q[t[0]], sub(q[t[1]], q[t[0]]), sub(q[t[2]], q[t[0]]));
+        if len(a) > NEAR {
+            return false;
+        }
+        let pv = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+        let det = e1[0] * pv[0] + e1[1] * pv[1] + e1[2] * pv[2];
+        if det.abs() < 1e-12 {
+            return false;
+        }
+        let tv = [-a[0], -a[1], -a[2]];
+        let u = (tv[0] * pv[0] + tv[1] * pv[1] + tv[2] * pv[2]) / det;
+        if !(0.0..=1.0).contains(&u) {
+            return false;
+        }
+        let qv = [tv[1] * e1[2] - tv[2] * e1[1], tv[2] * e1[0] - tv[0] * e1[2], tv[0] * e1[1] - tv[1] * e1[0]];
+        let v = (d[0] * qv[0] + d[1] * qv[1] + d[2] * qv[2]) / det;
+        if v < 0.0 || u + v > 1.0 {
+            return false;
+        }
+        let at = (e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]) / det;
+        at > 0.0 && at < lb - depth
+    })
 }
 
 /// Draws a triangle into a depth map of n by n pixels round the origin, keeping the front-most depth.

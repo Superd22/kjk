@@ -172,7 +172,7 @@ async function serve() {
       if (now !== want && !(await click(`[data-skin-main="${want}"]`))) throw new Error(`the page has no ${q.paint} paint (the live paint needs the GPU)`);
     }
   }
-  async function aim(h, angle, crop, dist) {
+  async function aim(h, angle, crop, dist, eye) {
     const yaw = YAW[angle];
     if (yaw === undefined) throw new Error(`unknown angle ${angle}`);
     if (crop === "head") {
@@ -182,8 +182,9 @@ async function serve() {
       await ev(`(()=>{const c=headViewer2.ours.headCentre,t=window.HeadPaint&&HeadPaint.test;return t?t.aim([c.x,c.y,c.z],[${Math.sin(a)},0.06,${Math.cos(a)}],${dist}):false})()`);
     }
     else if (crop === "eyes") {
-      // seen from the side, the eye nearer the camera
-      const side = yaw === 0 ? "" : await ev(`(()=>{const b=headViewer2.ours.sliderBalls;return (b[0].c[0]>b[1].c[0])===(${Math.sin((yaw * Math.PI) / 180)}>0)?"L":"R"})()`);
+      // seen from the side, the eye nearer the camera, or the one further from it with eye "far"
+      const far = eye === "far";
+      const side = yaw === 0 ? "" : await ev(`(()=>{const b=headViewer2.ours.sliderBalls;return ((b[0].c[0]>b[1].c[0])===(${Math.sin((yaw * Math.PI) / 180)}>0))!==${far}?"L":"R"})()`);
       await ev(`headViewer2.eyeCloseUp(${dist}, ${yaw}, 0${side ? `, "${side}"` : ""})`);
     } else if (crop === "mouth") await ev(`headViewer2.closeUp(${dist}, ${yaw})`);
     else if (crop === "nose") await ev(`headViewer2.noseCloseUp(${dist}, ${yaw}, 0)`);
@@ -220,7 +221,7 @@ async function serve() {
       if (why) { failed[h] = why; cells.push(...angles.flatMap(() => crops.map(() => null))); continue; }
       await settle();
       for (const c of crops) for (const a of angles) {
-        await aim(h, a, c, (q.dist && q.dist[c]) || DIST[c]);
+        await aim(h, a, c, (q.dist && q.dist[c]) || DIST[c], q.eye);
         const data = await grab();
         const f = join(q.out, `${h}_${c}_${a}.png`);
         writeFileSync(f, Buffer.from(data, "base64"));
