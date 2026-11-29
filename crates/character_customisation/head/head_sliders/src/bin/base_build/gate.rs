@@ -13,14 +13,18 @@
 use std::path::Path;
 use std::process::Command;
 
-/// Runs one reading and returns the heads it flags, read from its `OUT` file.
-fn run(bin: &Path, args: &[String], envs: &[(&str, &Path)], out: &Path) -> Vec<(String, Vec<String>)> {
+/// Starts one reading, writing to its `OUT` file.
+fn start(bin: &Path, args: &[String], envs: &[(&str, &Path)], out: &Path) -> std::process::Output {
     let mut c = Command::new(bin);
     c.args(args).env("OUT", out);
     for (k, v) in envs {
         c.env(k, v);
     }
-    let o = c.output().unwrap_or_else(|e| panic!("{}: {e}", bin.display()));
+    c.output().unwrap_or_else(|e| panic!("{}: {e}", bin.display()))
+}
+
+/// Prints a finished reading's printout and returns the heads it flags, read from its `OUT` file.
+fn flagged(bin: &Path, o: &std::process::Output, out: &Path) -> Vec<(String, Vec<String>)> {
     print!("{}", String::from_utf8_lossy(&o.stdout));
     assert!(o.status.success(), "{} failed: {}", bin.display(), String::from_utf8_lossy(&o.stderr));
     let j: serde_json::Value = serde_json::from_slice(&std::fs::read(out).expect("reading output")).expect("reading output");
@@ -40,8 +44,13 @@ pub fn check(readings: &Path, reference: &Path, dir: &Path, shared_base: &Path) 
         ("137", "r137_eye_crumple", vec![lab("sex")], vec![("SEXBASE", dir)]),
         ("138", "r138_eye_inside", vec![lab("sex")], vec![]),
     ];
-    for (n, bin, args, envs) in runs {
-        for (set, heads) in run(&readings.join(bin), &args, &envs, &dir.join(format!("r{n}.json"))) {
+    // the readings run side by side, each into its own file, and their printouts follow in this order
+    let outputs: Vec<std::process::Output> = std::thread::scope(|sc| {
+        let jobs: Vec<_> = runs.iter().map(|(n, bin, args, envs)| sc.spawn(move || start(&readings.join(bin), args, envs, &dir.join(format!("r{n}.json"))))).collect();
+        jobs.into_iter().map(|j| j.join().expect("reading thread")).collect()
+    });
+    for ((n, bin, _, _), o) in runs.iter().zip(&outputs) {
+        for (set, heads) in flagged(&readings.join(bin), o, &dir.join(format!("r{n}.json"))) {
             if !heads.is_empty() {
                 failed.push(format!("reading {n} flags {} heads of the {set} build: {}", heads.len(), heads.join(", ")));
             }
