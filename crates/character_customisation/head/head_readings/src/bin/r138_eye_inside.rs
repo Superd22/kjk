@@ -13,7 +13,10 @@
 //!
 //! A head is flagged when its area is over MARK (0.5 mm²).
 //!
-//! Usage: `r138_eye_inside <label=build dir> ...`, env `OUT` (json { "flagged": { label: [heads] }, "values": { label: { head: area } },
+//! With a folder of pushes after the build dir (`label=build dir:push dir`), the eyeball is the pushed eyeball of `head_eyes::ball`
+//! that viewer 2 draws, read from `<push dir>/<head>.bin`, drawn like the skin.
+//!
+//! Usage: `r138_eye_inside <label=build dir[:push dir]> ...`, env `OUT` (json { "flagged": { label: [heads] }, "values": { label: { head: area } },
 //! "depth": { label: { head: mm } } }), `MARK`, `DEPTH`, `EDGE`, `DUMP` (a folder for each flagged head's pixels, as lines of eye, view,
 //! x, y and depth in the turned frame).
 
@@ -114,8 +117,9 @@ fn near_line(poly: &[[f64; 2]], x: f64, y: f64, r: f64) -> bool {
     })
 }
 
-/// Per eye and view, the pixels where the eyeball shows through the skin: (eye, view, x, y, depth in mm).
-fn read(m: &Mesh, p: &[P3], depth: f64, edge: f64) -> Vec<(usize, usize, f64, f64, f64)> {
+/// Per eye and view, the pixels where the eyeball shows through the skin: (eye, view, x, y, depth in mm). `balls` holds each eye's
+/// pushed eyeball as triangles in the head frame (`head_eyes::ball`), or is None for the plain spheres.
+fn read(m: &Mesh, p: &[P3], depth: f64, edge: f64, balls: &Option<[Vec<[P3; 3]>; 2]>) -> Vec<(usize, usize, f64, f64, f64)> {
     let n = (2.0 * HALF / PX) as usize;
     let mut out = Vec::new();
     for (e, ring) in m.balls.iter().enumerate() {
@@ -168,16 +172,28 @@ fn read(m: &Mesh, p: &[P3], depth: f64, edge: f64) -> Vec<(usize, usize, f64, f6
                     }
                 }
             }
+            // the pushed eyeball's front, drawn like the skin
+            let pushed = balls.as_ref().map(|b| {
+                let mut f = vec![f64::NEG_INFINITY; n * n];
+                for t in &b[e] {
+                    raster(&mut f, n, turn(t[0], c, yaw), turn(t[1], c, yaw), turn(t[2], c, yaw));
+                }
+                f
+            });
             for j in 0..n {
                 let y = -HALF + (j as f64 + 0.5) * PX;
                 for i in 0..n {
                     let x = -HALF + (i as f64 + 0.5) * PX;
                     let d2 = x * x + y * y;
                     let s = zb[j * n + i];
-                    if d2 >= r * r || !s.is_finite() {
+                    let front = match &pushed {
+                        Some(f) => f[j * n + i],
+                        None if d2 < r * r => (r * r - d2).sqrt(),
+                        None => f64::NEG_INFINITY,
+                    };
+                    if !front.is_finite() || !s.is_finite() {
                         continue;
                     }
-                    let front = (r * r - d2).sqrt();
                     if facing[j * n + i] && front - s > depth && !inside(&poly, x, y) && !near_line(&poly, x, y, edge) {
                         out.push((e, vi, x, y, front - s));
                     }
@@ -188,6 +204,49 @@ fn read(m: &Mesh, p: &[P3], depth: f64, edge: f64) -> Vec<(usize, usize, f64, f6
     out
 }
 
+/// Draws a triangle into a depth map of n by n pixels round the origin, keeping the front-most depth.
+fn raster(zb: &mut [f64], n: usize, a: P3, b: P3, c: P3) {
+    let (x0, x1) = (a[0].min(b[0]).min(c[0]), a[0].max(b[0]).max(c[0]));
+    let (y0, y1) = (a[1].min(b[1]).min(c[1]), a[1].max(b[1]).max(c[1]));
+    if x1 < -HALF || x0 > HALF || y1 < -HALF || y0 > HALF {
+        return;
+    }
+    let den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+    if den.abs() < 1e-12 {
+        return;
+    }
+    let i0 = ((x0 + HALF) / PX).floor().max(0.0) as usize;
+    let i1 = (((x1 + HALF) / PX).ceil() as usize).min(n - 1);
+    let j0 = ((y0 + HALF) / PX).floor().max(0.0) as usize;
+    let j1 = (((y1 + HALF) / PX).ceil() as usize).min(n - 1);
+    for j in j0..=j1 {
+        let y = -HALF + (j as f64 + 0.5) * PX;
+        for i in i0..=i1 {
+            let x = -HALF + (i as f64 + 0.5) * PX;
+            let w0 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / den;
+            let w1 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / den;
+            let w2 = 1.0 - w0 - w1;
+            if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                let o = &mut zb[j * n + i];
+                *o = o.max(w0 * a[2] + w1 * b[2] + w2 * c[2]);
+            }
+        }
+    }
+}
+
+/// Each eye's pushed eyeball as triangles in the head frame, from a head in metres and its file of pushes.
+fn pushed_balls(m: &Mesh, fr: &Frame, raw: &[P3], file: &std::path::Path) -> [Vec<[P3; 3]>; 2] {
+    let push = head_eyes::ball::read(&std::fs::read(file).unwrap_or_else(|e| panic!("{}: {e}", file.display())));
+    let tris = head_eyes::ball::triangles();
+    [0, 1].map(|e| {
+        let ring: Vec<u32> = m.balls[e].iter().map(|&v| v as u32).collect();
+        let k = ring.len() as f64;
+        let c = ring.iter().fold([0.0; 3], |s, &v| [0, 1, 2].map(|a| s[a] + raw[v as usize][a] / k));
+        let pts: Vec<P3> = head_eyes::ball::points(c, head_eyes::piece::eyeball_radius(raw, &ring) / 1000.0, &push[e]).iter().map(|x| fr.local(*x)).collect();
+        tris.iter().map(|t| t.map(|v| pts[v as usize])).collect()
+    })
+}
+
 fn main() {
     let mark = env_f64("MARK", 0.5);
     let depth = env_f64("DEPTH", 0.1);
@@ -196,14 +255,23 @@ fn main() {
     let m = mesh();
     let (mut values, mut deepest, mut flagged) = (serde_json::Map::new(), serde_json::Map::new(), serde_json::Map::new());
     for a in std::env::args().skip(1) {
-        let (lab, d) = labelled(&a);
+        let (lab, spec) = labelled(&a);
+        let spec = spec.to_string_lossy().to_string();
+        let (d, pushes) = match spec.split_once(':') {
+            Some((d, l)) => (std::path::PathBuf::from(d), Some(std::path::PathBuf::from(l))),
+            None => (std::path::PathBuf::from(&spec), None),
+        };
         let (mut per, mut deep, mut flags, mut names, mut vals) = (serde_json::Map::new(), serde_json::Map::new(), Vec::new(), Vec::new(), Vec::new());
         for h in heads() {
             if !d.join(format!("{h}.bin")).exists() {
                 continue;
             }
             let p = fr.read_dir(&d, &h);
-            let hits = read(&m, &p, depth, edge);
+            let balls = pushes.as_ref().map(|l| {
+                let raw: Vec<P3> = io::f32s(&d.join(format!("{h}.bin"))).as_chunks::<3>().0.iter().map(|c| [c[0] as f64, c[1] as f64, c[2] as f64]).collect();
+                pushed_balls(&m, &fr, &raw, &l.join(format!("{h}.bin")))
+            });
+            let hits = read(&m, &p, depth, edge, &balls);
             let mut per_view = [[0.0f64; 3]; 2];
             for x in &hits {
                 per_view[x.0][x.1] += PX * PX;

@@ -1,5 +1,8 @@
 //! Reading 136, the eyes' likeness to KOTOR's: each eye opening's place, width, height, tilt and the shape of its two lid lines.
 //!
+//! With a folder of pushes after the builds dir (`label=builds dir:push dir`), the eyeball is the pushed eyeball of
+//! `head_eyes::ball` that viewer 2 draws, read from `<push dir>/<head>.bin`.
+//!
 //! An eye's opening is the white of the eye that shows, and nothing else. KOTOR paints its eye openings on its eyeball instead of
 //! modelling them. Their outlines are the upper and lower arches of `top_face_v4_inputs/link8/targets_c/<head>.json` (KOTOR's painted
 //! outline, cleaned of its low-poly points, link 8 of the top of the face), which run from the inner corner to the outer corner. KOTOR's
@@ -153,7 +156,8 @@ fn compare(ours: &Opening, kotor: &Opening, left: bool) -> (Parts, [f64; 3]) {
 
 /// Our opening as the white of the eye that shows from the front (see the top). `ring` is the eyeball's 8 vertices, `tris` the head's
 /// triangles. Returns None when no eyeball shows.
-fn visible(p: &[P3], tris: &[[usize; 3]], ring: &[usize]) -> Option<Opening> {
+/// `ball` holds the pushed eyeball as triangles in the head frame (`head_eyes::ball`), or is None for the plain sphere.
+fn visible(p: &[P3], tris: &[[usize; 3]], ring: &[usize], ball: Option<&[[P3; 3]]>) -> Option<Opening> {
     const PX: f64 = 0.1;
     const HALF: f64 = 22.0;
     let k = ring.len() as f64;
@@ -192,8 +196,37 @@ fn visible(p: &[P3], tris: &[[usize; 3]], ring: &[usize]) -> Option<Opening> {
             }
         }
     }
+    // the pushed eyeball's front, drawn like the skin
+    let mut zball = vec![f64::NEG_INFINITY; n * n];
+    for t in ball.unwrap_or(&[]) {
+        let [a, b, cc] = t.map(|q| [q[0] - c[0], q[1] - c[1], q[2] - c[2]]);
+        let den = (b[1] - cc[1]) * (a[0] - cc[0]) + (cc[0] - b[0]) * (a[1] - cc[1]);
+        if den.abs() < 1e-12 || [a, b, cc].iter().all(|q| q[2] < 0.0) {
+            continue;
+        }
+        let ij = |x: f64| ((x + HALF) / PX).floor().clamp(0.0, (n - 1) as f64) as usize;
+        let (i0, i1) = (ij(a[0].min(b[0]).min(cc[0])), ij(a[0].max(b[0]).max(cc[0])));
+        let (j0, j1) = (ij(a[1].min(b[1]).min(cc[1])), ij(a[1].max(b[1]).max(cc[1])));
+        for j in j0..=j1 {
+            let y = -HALF + (j as f64 + 0.5) * PX;
+            for i in i0..=i1 {
+                let x = -HALF + (i as f64 + 0.5) * PX;
+                let w0 = ((b[1] - cc[1]) * (x - cc[0]) + (cc[0] - b[0]) * (y - cc[1])) / den;
+                let w1 = ((cc[1] - a[1]) * (x - cc[0]) + (a[0] - cc[0]) * (y - cc[1])) / den;
+                let w2 = 1.0 - w0 - w1;
+                if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                    let o = &mut zball[j * n + i];
+                    *o = o.max(w0 * a[2] + w1 * b[2] + w2 * cc[2]);
+                }
+            }
+        }
+    }
     let front = |i: usize, j: usize| -> Option<f64> {
         let (x, y) = (-HALF + (i as f64 + 0.5) * PX, -HALF + (j as f64 + 0.5) * PX);
+        if ball.is_some() {
+            let z = zball[j * n + i];
+            return z.is_finite().then_some(z);
+        }
         let d2 = x * x + y * y;
         (d2 < r * r).then(|| (r * r - d2).sqrt())
     };
@@ -304,8 +337,11 @@ fn main() {
         .collect();
     let mut json = String::from("{");
     for (n, arg) in std::env::args().skip(1).enumerate() {
-        let (lab, dir) = arg.split_once('=').expect("label=builds dir");
-        let dir = PathBuf::from(dir);
+        let (lab, spec) = arg.split_once('=').expect("label=builds dir");
+        let (dir, pushes) = match spec.split_once(':') {
+            Some((d, l)) => (PathBuf::from(d), Some(PathBuf::from(l))),
+            None => (PathBuf::from(spec), None),
+        };
         let _ = write!(json, "{}\"{lab}\": {{", if n > 0 { ", " } else { "" });
         let mut all: Vec<Parts> = Vec::new();
         let (mut missed, mut bad) = (Vec::new(), Vec::new());
@@ -315,13 +351,27 @@ fn main() {
             if !path.exists() {
                 continue;
             }
-            let p: Vec<P3> = io::f32s(&path).as_chunks::<3>().0.iter().map(|c| frame.local([f64::from(c[0]), f64::from(c[1]), f64::from(c[2])])).collect();
+            let raw: Vec<P3> = io::f32s(&path).as_chunks::<3>().0.iter().map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
+            let p: Vec<P3> = raw.iter().map(|q| frame.local(*q)).collect();
+            // each eye's pushed eyeball, made in metres as viewer 2 makes it and taken to the head frame
+            let balls: Option<[Vec<[P3; 3]>; 2]> = pushes.as_ref().map(|l| {
+                let push = head_eyes::ball::read(&std::fs::read(l.join(format!("{h}.bin"))).expect("push file"));
+                let bt = head_eyes::ball::triangles();
+                [("L", 0), ("R", 1)].map(|(key, e)| {
+                    let ring: Vec<u32> = lids["eyes"][key]["eyeball_centre_vertices"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
+                    let k = ring.len() as f64;
+                    let c = ring.iter().fold([0.0; 3], |s, &v| [0, 1, 2].map(|a| s[a] + raw[v as usize][a] / k));
+                    let pts: Vec<P3> = head_eyes::ball::points(c, head_eyes::piece::eyeball_radius(&raw, &ring) / 1000.0, &push[e]).iter().map(|q| frame.local(*q)).collect();
+                    bt.iter().map(|t| t.map(|v| pts[v as usize])).collect()
+                })
+            });
             let our = |key: &str| -> Opening {
                 if edge_ring {
                     return ours(&p, key);
                 }
                 let ring: Vec<usize> = lids["eyes"][key]["eyeball_centre_vertices"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect();
-                visible(&p, &tris, &ring).unwrap_or_else(|| ours(&p, key))
+                let ball = balls.as_ref().map(|b| b[usize::from(key == "R")].as_slice());
+                visible(&p, &tris, &ring, ball).unwrap_or_else(|| ours(&p, key))
             };
             let (ol, or) = (our("L"), our("R"));
             if let Ok(d) = std::env::var("DUMP") {
