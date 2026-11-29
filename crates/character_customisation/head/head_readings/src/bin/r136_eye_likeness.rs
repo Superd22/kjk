@@ -25,7 +25,9 @@
 //!
 //! A head's value of each part is the mean over its two eyes of the size of the difference. A head misses when one part is past its
 //! mark: place 1.5 mm, width 2 mm, height 1.5 mm, tilt 5 degrees, upper or lower 0.6 mm. The marks are env `PLACE`, `WIDTH`, `HEIGHT`,
-//! `TILT` and `LID`. Kreia (`p_kreiah`) is read like the others.
+//! `TILT` and `LID`. Kreia (`p_kreiah`) is read like the others. A head listed in `top_face_v4_inputs/link8/eye_exceptions.json`'s
+//! "inner_corner_broken" (KOTOR's mesh is broken at its inner corners, David's call) is held only to the height mark; its values are
+//! still written.
 //!
 //! Usage: `r136_eye_likeness <label=builds dir> ...` (the folder that holds `<head>.bin`, 4,750 float32 positions in metres in the
 //! kit's frame), env `OUT` (json of every value), `DUMP` (a folder for each head's outlines, ours, KOTOR's and the edge ring's, in the
@@ -290,6 +292,11 @@ fn visible(p: &[P3], tris: &[[usize; 3]], ring: &[usize], ball: Option<&[[P3; 3]
 
 fn main() {
     let (miss, broken) = (env_f64("MISS", 1.0), env_f64("BROKEN", 2.0));
+    let broken_inner: Vec<String> = std::fs::read(data_dir().join("top_face_v4_inputs/link8/eye_exceptions.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .and_then(|e| e["inner_corner_broken"].as_object().map(|o| o.keys().cloned().collect()))
+        .unwrap_or_default();
     let marks = Parts {
         gap: miss,
         upper: miss,
@@ -393,6 +400,9 @@ fn main() {
                 height: m(|p| p.height),
                 tilt: m(|p| p.tilt),
             };
+            // a head whose inner corner KOTOR's mesh breaks (eye_exceptions.json) is held only to its height, which does not hang on
+            // the inner corner; every other part is read from both corners
+            let v = if broken_inner.contains(h) { Parts { gap: 0.0, upper: 0.0, lower: 0.0, place: 0.0, width: 0.0, tilt: 0.0, ..v } } else { v };
             let over = [
                 v.gap > marks.gap,
                 v.upper > marks.upper,
