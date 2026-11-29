@@ -68,8 +68,10 @@ fn main() {
     println!("shared base: {moved} of {} vertices moved by the clean-up of the mouth corners", m.base.len());
 
     let fr = Frame::new(m.eyes);
-    // each head's eye targets, which the solve (mhonly/scratch.py) reads
-    let et = eyes::all_targets(&m, &fr, &d, params.sex.keys(), &params.eyes);
+    // the corrections of the edge's targets, and each head's eye targets, which the solve (mhonly/scratch.py) reads
+    let fix = eyes::corrections(&d, params.sex.keys(), &params.eyes);
+    std::fs::write(out.join("eye_corrections.json"), serde_json::to_string(&fix).unwrap()).expect("eye_corrections.json");
+    let et = eyes::all_targets(&m, &fr, &d, params.sex.keys(), &params.eyes, &fix);
     std::fs::write(out.join("eye_targets.json"), serde_json::to_string(&et).unwrap()).expect("eye_targets.json");
     let mut bases = BTreeMap::new();
     let mut before_eyes = BTreeMap::new();
@@ -79,7 +81,7 @@ fn main() {
         let avg = kbase::base(&m, &shared, &fits, &params.average);
         let pre = mouth::clean(&m, &avg, &params.corner);
         println!("{k}: the average of {} fits", names.len());
-        let (b, before, after) = eyes::step(&m, &fr, &d, &names, &pre, &params.eyes);
+        let (b, before, after) = eyes::step(&m, &fr, &d, &names, &pre, &params.eyes, &fix);
         println!("{k}: the eye step brings the opening and the eyeball to the sex's mean eye targets within {after:.2} mm (root mean square), from {before:.2} mm");
         let b = as_f32(&b);
         write_f32(&out.join(format!("start_{k}.bin")), &b);

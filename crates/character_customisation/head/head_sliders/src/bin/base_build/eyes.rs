@@ -37,6 +37,65 @@ pub struct Params {
     /// The skin that `fair` counts on: from the first to the second distance (head-frame mm) from the nearest vertex of the lower lid,
     /// lower than that vertex, in front of the eyeball's centre, and no more than 2 mm past the opening's ends.
     pub fair_mm: [f64; 2],
+    /// How far the opening's edge stands off the eyeball, as a share of its stand-off on the shared base: 1 keeps MakeHuman's, 0 puts
+    /// the edge on the eyeball. Seen from the front, the lid between the edge and the eyeball hides the white of the eye.
+    pub stand_off: f64,
+    /// The corrections of the edge's targets, as `eye_corrections.json` of an earlier run (absolute path), or empty for none.
+    #[serde(default)]
+    pub corrections: String,
+    /// Reading 136's outline dumps of the heads solved on those targets (absolute path and label: files `<this><head>.json`), or empty.
+    /// Each edge target then moves further by how far our visible white falls short of KOTOR's outline at that vertex.
+    #[serde(default)]
+    pub correct_from: String,
+}
+
+/// A point at a share of an arch's length, seen from the front (x and y only).
+fn at_share(a: &[P3], share: f64) -> P3 {
+    let mut s = vec![0.0];
+    for w in a.windows(2) {
+        s.push(s.last().unwrap() + (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]));
+    }
+    let t = share * s.last().unwrap();
+    let i = s.partition_point(|&x| x < t).clamp(1, a.len() - 1);
+    let f = if s[i] > s[i - 1] { ((t - s[i - 1]) / (s[i] - s[i - 1])).clamp(0.0, 1.0) } else { 0.0 };
+    add(a[i - 1], scale(sub(a[i], a[i - 1]), f))
+}
+
+/// Every head's corrections of the edge's targets, as { head: { "L": [[x, y, z], ...], "R": ... } } in head-frame mm, one per edge
+/// vertex in the order of `lids/lid_edges.json`: the earlier corrections, plus how far KOTOR's outline lies from our visible white at
+/// that vertex's lid and share, seen from the front (link 8's `eye_correct.py` did the same on the eye curve).
+pub fn corrections<'a>(data: &Path, heads: impl Iterator<Item = &'a String>, p: &Params) -> Value {
+    let lids = json(&data.join(&p.lids));
+    let prev = if p.corrections.is_empty() { Value::Null } else { json(Path::new(&p.corrections)) };
+    Value::Object(
+        heads
+            .map(|h| {
+                // reading 136 leaves out a head it does not read, and that head keeps its earlier corrections
+                let file = format!("{}{h}.json", p.correct_from);
+                let dump = (!p.correct_from.is_empty() && Path::new(&file).exists()).then(|| json(Path::new(&file)));
+                let eye = |key: &str| -> Value {
+                    let ed = &lids["eyes"][key];
+                    let lid = ed["lid"].as_array().unwrap();
+                    let share = ed["share_from_inner_corner"].as_array().unwrap();
+                    Value::from(
+                        (0..lid.len())
+                            .map(|i| {
+                                let mut c = if prev.is_null() { [0.0; 3] } else { arr(&prev[h.as_str()][key][i]) };
+                                if let Some(d) = &dump {
+                                    let l = lid[i].as_str().unwrap();
+                                    let line = |k: &str| -> Vec<P3> { d[key][k].as_array().unwrap().iter().map(arr).collect() };
+                                    let (k, v) = (at_share(&line(&format!("kotor_{l}")), share[i].as_f64().unwrap()), at_share(&line(l), share[i].as_f64().unwrap()));
+                                    c = add(c, [k[0] - v[0], k[1] - v[1], 0.0]);
+                                }
+                                serde_json::json!(c)
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                };
+                (h.clone(), serde_json::json!({ "L": eye("L"), "R": eye("R") }))
+            })
+            .collect(),
+    )
 }
 
 pub fn json(path: &Path) -> Value {
@@ -73,21 +132,22 @@ fn place(base: &[P3], ed: &Value, ball: &Value) -> (P3, &'static str, P3, f64) {
 ///
 /// The eyeball's 8 vertices go to KOTOR's eyeball (`place`), scaled about its centre. Each vertex of the opening's edge goes to KOTOR's
 /// painted outline, at the same share of the way from the inner corner to the outer corner as on the shared base, moved along the line
-/// to the eyeball's centre until it lies as far from it, against the eyeball's radius, as the edge does on the shared base. So the
-/// outline keeps its direction from the eyeball's centre, the corners keep KOTOR's depth (link 8), and the lid stands off the eyeball
-/// as MakeHuman's does, so it cannot sink into it.
-pub fn targets(base: &[P3], lids: &Value, ball: &Value, opening: &Value) -> Vec<(usize, P3)> {
+/// to the eyeball's centre until it stands off the eyeball by `stand_off` times its stand-off on the shared base, against the
+/// eyeball's radius. So the outline keeps its direction from the eyeball's centre, the corners keep KOTOR's depth (link 8), and the lid
+/// cannot sink into the eyeball.
+pub fn targets(base: &[P3], fr: &Frame, lids: &Value, ball: &Value, opening: &Value, stand_off: f64, fix: &Value) -> Vec<(usize, P3)> {
     let mut out = Vec::new();
     for key in ["L", "R"] {
         let ed = &lids["eyes"][key];
         let ring = usizes(&ed["eyeball_centre_vertices"]);
         let (c, side, centre, size) = place(base, ed, ball);
+        let radius = 12.3 / 6.907 * (ring.iter().map(|&v| norm(sub(base[v], c)).powi(2)).sum::<f64>() / ring.len() as f64).sqrt();
         let arch = |l: &str| -> Vec<P3> { opening[side][l].as_array().unwrap().iter().map(arr).collect() };
         for &v in &ring {
             out.push((v, add(centre, scale(sub(base[v], c), size))));
         }
         let shares = ed["share_from_inner_corner"].as_array().unwrap();
-        for ((v, lid), share) in usizes(&ed["edge"]).into_iter().zip(ed["lid"].as_array().unwrap()).zip(shares) {
+        for (n, ((v, lid), share)) in usizes(&ed["edge"]).into_iter().zip(ed["lid"].as_array().unwrap()).zip(shares).enumerate() {
             let a = arch(lid.as_str().unwrap());
             let mut s = vec![0.0];
             for w in a.windows(2) {
@@ -97,20 +157,23 @@ pub fn targets(base: &[P3], lids: &Value, ball: &Value, opening: &Value) -> Vec<
             let t = share.as_f64().unwrap() * total;
             let i = s.partition_point(|&x| x < t).clamp(1, a.len() - 1);
             let f = if s[i] > s[i - 1] { ((t - s[i - 1]) / (s[i] - s[i - 1])).clamp(0.0, 1.0) } else { 0.0 };
-            let d = sub(add(a[i - 1], scale(sub(a[i], a[i - 1]), f)), centre);
-            out.push((v, add(centre, scale(d, size * norm(sub(base[v], c)) / norm(d)))));
+            // the correction, from head-frame mm to the kit's frame
+            let fx = sub(fr.world(arr(&fix[key][n])), fr.world([0.0; 3]));
+            let d = sub(add(add(a[i - 1], scale(sub(a[i], a[i - 1]), f)), fx), centre);
+            let reach = radius + stand_off * (norm(sub(base[v], c)) - radius);
+            out.push((v, add(centre, scale(d, size * reach / norm(d)))));
         }
     }
     out
 }
 
 /// Every head's eye targets, as { head: [[vertex, x, y, z], ...] } in metres in the kit's frame, for the solve.
-pub fn all_targets<'a>(m: &Mesh, fr: &Frame, data: &Path, heads: impl Iterator<Item = &'a String>, p: &Params) -> Value {
+pub fn all_targets<'a>(m: &Mesh, fr: &Frame, data: &Path, heads: impl Iterator<Item = &'a String>, p: &Params, fix: &Value) -> Value {
     let lids = json(&data.join(&p.lids));
     Value::Object(
         heads
             .map(|h| {
-                let t = targets(&m.base, &lids, &json(&data.join(&p.balls).join(format!("{h}.json"))), &json(&data.join(&p.openings).join(format!("{h}.json"))));
+                let t = targets(&m.base, fr, &lids, &json(&data.join(&p.balls).join(format!("{h}.json"))), &json(&data.join(&p.openings).join(format!("{h}.json"))), p.stand_off, &fix[h.as_str()]);
                 (h.clone(), Value::from(t.into_iter().map(|(v, q)| serde_json::json!([v, q[0], q[1], q[2]])).collect::<Vec<_>>()))
             })
             .collect(),
@@ -119,12 +182,12 @@ pub fn all_targets<'a>(m: &Mesh, fr: &Frame, data: &Path, heads: impl Iterator<I
 
 /// The step on one sex's base (full mesh, metres). Returns the moved base and the root mean square distance to the mean targets before
 /// and after, in head-frame mm.
-pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], p: &Params) -> (Vec<P3>, f64, f64) {
+pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], p: &Params, fix: &Value) -> (Vec<P3>, f64, f64) {
     let lids = json(&data.join(&p.lids));
     // the mean target of each targeted vertex over the sex's heads, in head-frame mm
     let mut sum: Vec<(usize, P3)> = Vec::new();
     for h in heads {
-        let t = targets(&m.base, &lids, &json(&data.join(&p.balls).join(format!("{h}.json"))), &json(&data.join(&p.openings).join(format!("{h}.json"))));
+        let t = targets(&m.base, fr, &lids, &json(&data.join(&p.balls).join(format!("{h}.json"))), &json(&data.join(&p.openings).join(format!("{h}.json"))), p.stand_off, &fix[h.as_str()]);
         if sum.is_empty() {
             sum = t.iter().map(|&(v, _)| (v, [0.0; 3])).collect();
         }
