@@ -20,17 +20,9 @@
 //! A bundle may also hold `crumple.u8`, a mask of the merged vertices round the eyes. When `crumple_w` is over 0, each head's total
 //! change counts `crumple_w` times the mean over the mask of its crumple squared (mm^2): how far each masked vertex's change moves it in
 //! or out of the skin, along the head's normal, beyond the mean change of its neighbours. That is reading 137, so a solve that chases the
-//! eye targets with many sliders at once is held back from crumpling the lids, while each slider can still move far.
-//!
-//! A bundle may also hold `ball.u8`, a mask of the merged vertices of the outer skin round the eyes, and `ball_ring.u32`, the merged
-//! vertices that hold each eyeball (left eye, then right eye, `ball_ring_n` each). When `ball_w` is over 0, the skin is kept outside our
-//! eyeball. In each pass, every masked vertex in front of an eyeball's centre that lies closer to it than `ball_mm` is pushed back out
-//! to `ball_mm`, along the line from the centre, counting the vertex's movement less the eyeball's own. Each such vertex's squared
-//! distance short of `ball_mm` counts `ball_w` over the mask's size against the mean squared gap. Where the solve narrows an opening a
-//! lot, the skin beside the corner is otherwise pulled inside the eyeball, and the white of the eyeball shows through it (reading 138).
-//! With `ball_drop`, a masked vertex also loses its match to KOTOR's surface when the matched point lies in front of an eyeball's centre
-//! and closer to it than `ball_mm`: KOTOR's eyeball is larger than ours, and its skin there cannot be followed without sinking ours
-//! into our eyeball.
+//! eye targets with many sliders at once is held back from crumpling the lids, while each slider can still move far. The mask's value is
+//! each vertex's weight: a vertex marked 4 counts 4 times. The skin below the lower lid gets a larger weight, which keeps bags from
+//! forming there (readings 25 and 139).
 
 use nalgebra::{DMatrix, DVector};
 use serde::Deserialize;
@@ -56,14 +48,6 @@ struct Meta {
     bend_w: f64,
     #[serde(default)]
     crumple_w: f64,
-    #[serde(default)]
-    ball_w: f64,
-    #[serde(default)]
-    ball_mm: f64,
-    #[serde(default)]
-    ball_ring_n: usize,
-    #[serde(default)]
-    ball_drop: bool,
     /// The least cosine between our normal and KOTOR's for a match on the vertices of `crumple.u8`; elsewhere it is 0.5.
     #[serde(default = "half")]
     eye_facing: f64,
@@ -318,13 +302,9 @@ struct Shared {
     skin: Vec<bool>,
     tris: Vec<u32>,
     hold: DMatrix<f64>,
-    /// The masked vertices of `crumple.u8` and each one's neighbours.
-    crumple: Vec<(usize, Vec<usize>)>,
+    /// The masked vertices of `crumple.u8`, each one's neighbours, and its weight (the mask's value).
+    crumple: Vec<(usize, Vec<usize>, f64)>,
     in_zone: Vec<bool>,
-    /// The masked vertices of `ball.u8`, and the vertices that hold each eyeball.
-    ball: Vec<usize>,
-    ball_rings: Vec<Vec<usize>>,
-    in_ball_mask: Vec<bool>,
 }
 
 struct Head {
@@ -381,14 +361,15 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
     let crumple = if m.crumple_w > 0.0 && !s.crumple.is_empty() {
         let vn = vertex_normals(&p0, &s.tris);
         let mut k = DMatrix::<f64>::zeros(s.crumple.len(), c);
-        for (r, (i, nb)) in s.crumple.iter().enumerate() {
+        for (r, (i, nb, g)) in s.crumple.iter().enumerate() {
             let w = 1.0 / nb.len() as f64;
+            let g = g.sqrt();
             for col in 0..c {
                 let mut l = [0.0; 3];
                 for (ax, la) in l.iter_mut().enumerate() {
                     *la = s.a[(3 * i + ax) * c + col] - nb.iter().map(|&j| s.a[(3 * j + ax) * c + col]).sum::<f64>() * w;
                 }
-                k[(r, col)] = dot(vn[*i], l);
+                k[(r, col)] = g * dot(vn[*i], l);
             }
         }
         let kk = k.tr_mul(&k) * (m.crumple_w / s.crumple.len() as f64);
@@ -416,11 +397,6 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
         for clash in 0..3 {
             let p = place(&dx);
             let vn = vertex_normals(&p, &s.tris);
-            let centres: Vec<V> = if m.ball_drop {
-                s.ball_rings.iter().map(|r| r.iter().fold([0.0; 3], |a, &v| [a[0] + p[v][0] / r.len() as f64, a[1] + p[v][1] / r.len() as f64, a[2] + p[v][2] / r.len() as f64])).collect()
-            } else {
-                Vec::new()
-            };
             for (j, &i) in idx.iter().enumerate() {
                 match h.surf.nearest(p[i], m.match_mm) {
                     Some((k, _)) => {
@@ -428,9 +404,6 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
                         nrm[j] = h.surf.n[k];
                         let facing = if s.in_zone[i] { m.eye_facing } else { 0.5 };
                         w[j] = if dot(vn[i], nrm[j]) > facing { if h.surf.fill[k] { m.fill_w } else { 1.0 } } else { 0.0 };
-                        if s.in_ball_mask[i] && centres.iter().any(|c| { let d = sub(cp[j], *c); d[2] > 0.0 && norm(d) < m.ball_mm }) {
-                            w[j] = 0.0;
-                        }
                     }
                     None => w[j] = 0.0,
                 }
@@ -479,11 +452,6 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
             if let Some((kk, kx0)) = &crumple {
                 hm += kk;
                 b -= kx0;
-            }
-            if m.ball_w > 0.0 {
-                let (rb, bb) = ball_rows(s, &p0, &p);
-                hm += rb.tr_mul(&rb);
-                b += rb.tr_mul(&bb);
             }
             for k in 0..c {
                 hm[(k, k)] += s.ridge[k];
@@ -541,49 +509,6 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
     }
     let lm_gap = if h.lm.is_empty() { 0.0 } else { (h.lm.iter().map(|&(i, t, _)| { let d = norm(sub(p[i], t)); d * d }).sum::<f64>() / h.lm.len() as f64).sqrt() };
     Out { dx, today_gap, gap: (sg / sw.max(1.0)).sqrt(), change: ch / nch, left, wt, lm_gap }
-}
-
-/// The rows that push the skin back out of the eyeballs (see `ball.u8` above): for each masked vertex in front of an eyeball's centre
-/// and closer to it than `ball_mm` at the current places `p`, the distance from the centre along the line to
-/// the vertex, as a function of the change, set to `ball_mm`. The rows are for the whole change from `p0`, like the solve's.
-fn ball_rows(s: &Shared, p0: &[V], p: &[V]) -> (DMatrix<f64>, DVector<f64>) {
-    let (m, c) = (&s.meta, s.meta.cols);
-    let sw = (m.ball_w / s.ball.len().max(1) as f64).sqrt();
-    let mut rows: Vec<(Vec<f64>, f64)> = Vec::new();
-    for ring in &s.ball_rings {
-        let k = ring.len() as f64;
-        let mean = |q: &[V]| ring.iter().fold([0.0; 3], |a, &v| [a[0] + q[v][0] / k, a[1] + q[v][1] / k, a[2] + q[v][2] / k]);
-        let (c0, cn) = (mean(p0), mean(p));
-        // the eyeball's own movement per column
-        let ac: Vec<V> = (0..c).map(|col| {
-            let mut r = [0.0; 3];
-            for &v in ring {
-                for (ax, ra) in r.iter_mut().enumerate() {
-                    *ra += s.a[(3 * v + ax) * c + col] / k;
-                }
-            }
-            r
-        }).collect();
-        for &i in &s.ball {
-            let d = sub(p[i], cn);
-            let r = norm(d);
-            if d[2] <= 0.0 || r >= m.ball_mm || r < 1e-6 {
-                continue;
-            }
-            let u = [d[0] / r, d[1] / r, d[2] / r];
-            let row: Vec<f64> = (0..c).map(|col| sw * dot(u, sub([s.a[(3 * i) * c + col], s.a[(3 * i + 1) * c + col], s.a[(3 * i + 2) * c + col]], ac[col]))).collect();
-            rows.push((row, sw * (m.ball_mm - dot(u, sub(p0[i], c0)))));
-        }
-    }
-    let mut rb = DMatrix::<f64>::zeros(rows.len(), c);
-    let mut bb = DVector::<f64>::zeros(rows.len());
-    for (j, (row, rhs)) in rows.into_iter().enumerate() {
-        for (col, x) in row.into_iter().enumerate() {
-            rb[(j, col)] = x;
-        }
-        bb[j] = rhs;
-    }
-    (rb, bb)
 }
 
 fn per_head(outs: &[Out], heads: &[HeadMeta], f: impl Fn(&Out) -> f64) -> serde_json::Value {
@@ -658,18 +583,11 @@ fn main() {
                     }
                 }
             }
-            (0..n0).filter(|&i| mask[i] != 0 && nb[i].len() >= 3).map(|i| (i, nb[i].clone())).collect()
+            (0..n0).filter(|&i| mask[i] != 0 && nb[i].len() >= 3).map(|i| (i, nb[i].clone(), mask[i] as f64)).collect()
         } else {
             Vec::new()
         },
         in_zone: if dir.join("crumple.u8").exists() { bytes(&dir, "crumple.u8").iter().map(|&b| b != 0).collect() } else { vec![false; n0] },
-        in_ball_mask: if dir.join("ball.u8").exists() { bytes(&dir, "ball.u8").iter().map(|&b| b != 0).collect() } else { vec![false; n0] },
-        ball: if dir.join("ball.u8").exists() { bytes(&dir, "ball.u8").iter().enumerate().filter(|x| *x.1 != 0).map(|x| x.0).collect() } else { Vec::new() },
-        ball_rings: if dir.join("ball_ring.u32").exists() {
-            u32s(&dir, "ball_ring.u32").chunks(meta.ball_ring_n.max(1)).map(|r| r.iter().map(|&v| v as usize).collect()).collect()
-        } else {
-            Vec::new()
-        },
         tris: u32s(&dir, "tris.u32"),
         a,
         hold,

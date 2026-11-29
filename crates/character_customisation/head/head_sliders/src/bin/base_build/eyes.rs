@@ -34,6 +34,12 @@ pub struct Params {
     /// How much nearer KOTOR's painted outline lies to our eyeball's centre than our opening's edge does on the shared base (mm of the
     /// kit's frame). A larger value puts the eyeball further forward.
     pub inset_mm: f64,
+    /// The weight of the base's own bending on the skin below each lower lid, against the squared distances of the edge to its
+    /// targets. It fairs out the groove under the lower lid, which shows as a bag (readings 25 and 139).
+    pub fair: f64,
+    /// The skin that `fair` counts on: from the first to the second distance (head-frame mm) from the nearest vertex of the lower lid,
+    /// lower than that vertex, in front of the eyeball's centre, and no more than 2 mm past the opening's ends.
+    pub fair_mm: [f64; 2],
 }
 
 pub fn json(path: &Path) -> Value {
@@ -184,6 +190,20 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
             want[m.group[v]] = Some(sub(*t, local[m.group[v]]));
         }
     }
+    // the skin below the lower lids, on the shared base
+    let mut below = vec![false; n0];
+    for (key, c) in ["L", "R"].iter().zip(&centres) {
+        let ed = &lids["eyes"][*key];
+        let low: Vec<P3> = usizes(&ed["edge"]).into_iter().zip(ed["lid"].as_array().unwrap()).filter(|(_, l)| l.as_str() == Some("lower")).map(|(v, _)| fr.local(m.base[v])).collect();
+        let (x0, x1) = low.iter().fold((f64::MAX, f64::MIN), |(a, b), q| (a.min(q[0]), b.max(q[0])));
+        for (i, bl) in below.iter_mut().enumerate() {
+            let q = fr.local(m.base[m.first[i]]);
+            let (d, k) = low.iter().enumerate().map(|(k, l)| (norm(sub(q, *l)), k)).fold((f64::MAX, 0), |a, b| if b.0 < a.0 { b } else { a });
+            if d > p.fair_mm[0] && d < p.fair_mm[1] && q[1] < low[k][1] && q[2] > c[2] && q[0] > x0 - 2.0 && q[0] < x1 + 2.0 {
+                *bl = true;
+            }
+        }
+    }
     for (i, k) in known.iter_mut().enumerate() {
         if k.is_none() && centres.iter().all(|c| norm(sub(local[i], *c)) >= p.reach_mm) {
             *k = Some([0.0; 3]);
@@ -200,7 +220,9 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
     let mut b = nalgebra::DVector::<f64>::zeros(3 * n);
     // the bending counts on the free vertices and on the still vertices next to them, so the change leaves reach_mm without a kink
     let rows: Vec<usize> = (0..n0).filter(|&i| known[i].is_none() || (known[i] == Some([0.0; 3]) && m.nb[i].iter().any(|&j| known[j].is_none()))).collect();
-    for &i in &rows {
+    // below the lower lids, the base's own bending counts too: the row of L at i plus L of the base at i, weighted fair
+    let fair_rows: Vec<usize> = (0..n0).filter(|&i| below[i] && known[i].is_none()).collect();
+    for (&i, wt, own) in rows.iter().map(|i| (i, p.bend, false)).chain(fair_rows.iter().map(|i| (i, p.fair, true))) {
         let w = 1.0 / m.nb[i].len() as f64;
         // the row of L at i: d_i - w * sum of the neighbours' d, split into free columns and a known constant
         let mut row: Vec<(usize, f64)> = Vec::new();
@@ -215,12 +237,15 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
                 None => row.push((col[j], -w)),
             }
         }
+        if own {
+            cst = add(cst, sub(local[i], scale(m.nb[i].iter().fold([0.0; 3], |s, &j| add(s, local[j])), w)));
+        }
         for &(r, x) in &row {
             for ax in 0..3 {
                 for &(c, y) in &row {
-                    a[(3 * r + ax, 3 * c + ax)] += p.bend * x * y;
+                    a[(3 * r + ax, 3 * c + ax)] += wt * x * y;
                 }
-                b[3 * r + ax] -= p.bend * x * cst[ax];
+                b[3 * r + ax] -= wt * x * cst[ax];
             }
         }
     }

@@ -33,11 +33,9 @@ BEND_W = float(os.environ.get("BEND_W", "0"))
 EYE_RIDGE = float(os.environ.get("EYE_RIDGE", "0.01"))
 CRUMPLE_W = float(os.environ.get("CRUMPLE_W", "300"))
 CRUMPLE_MM = float(os.environ.get("CRUMPLE_MM", "28"))
+BAG_W = int(os.environ.get("BAG_W", "1"))
+BAG_MM = (1.5, float(os.environ.get("BAG_MM", "14")))
 EYE_FACING = float(os.environ.get("EYE_FACING", "0.5"))
-BALL_W = float(os.environ.get("BALL_W", "0"))
-BALL_MARGIN = float(os.environ.get("BALL_MARGIN", "0.3"))
-BALL_DROP = int(os.environ.get("BALL_DROP", "0"))
-BALL_REACH = 22.0
 ITER = int(os.environ.get("ITER", "6"))
 RANGE = float(os.environ.get("RANGE", "1"))
 EYE_RANGE = float(os.environ.get("EYE_RANGE", str(RANGE)))
@@ -48,7 +46,6 @@ KEYS = {"mh/sliders_mh_brow.json": "mh_brow", "mh/sliders_mh_cheeks.json": "mh_c
         "mh/sliders_mh_neck.json": "mh_neck", "mh/sliders_mh_asym.json": "mh_asym", "mh/sliders_mh_eyes.json": "mh_eyes",
         "mh/sliders_mh_head.json": "mh_head", "mouth/sliders_mhnfi.json": "mh_mouth", "nose/sliders_nb2.json": "nose"}
 LIDS = os.path.join(DATA, "lids/lid_edges.json")
-BALL_MM = 12.3  # our eyeball's radius on the kit's base, in mm
 LIPS_KOTOR = os.path.join(DATA, "makehuman_test/mouth/values/lips_kotor.json")
 MOUTH_INSIDE = os.environ.get("MOUTH_INSIDE", "drop")
 LOW = 14.0
@@ -176,22 +173,22 @@ def crumple_mask():
     return mask
 
 
-def ball_mask():
-    """The merged vertices of the outer skin within BALL_REACH mm of either eyeball's centre on the shared base: no hidden vertex, and
-    none of the opening's edge or its copies, which lie on the eyeball by design. The solve keeps them outside our eyeball
-    (sex_base_solve's `ball.u8`), and the eyeballs' rings (`ball_ring.u32`) give its centre."""
+def bag_zone():
+    """The merged skin vertices below either opening's lower lid, as reading 139 reads them: from BAG_MM[0] to BAG_MM[1] mm from the
+    nearest vertex of the lower lid's edge on the shared base, lower than that vertex, in front of the eyeball's centre, and no more
+    than 2 mm past the opening's ends. The solve counts their crumple BAG_W times, so it keeps bags from forming under the eyes."""
     lids = json.load(open(need(LIDS)))["eyes"]
     b = LOCAL(base())
-    mask = np.zeros(N0, bool)
+    q = b[first]
+    zone = np.zeros(N0, bool)
     for ed in lids.values():
         c = b[np.array(ed["eyeball_centre_vertices"])].mean(0)
-        mask |= np.linalg.norm(b[first] - c, axis=1) < BALL_REACH
-    for ed in lids.values():
-        mask[group[np.array(ed["edge"])]] = False
-        mask[group[np.array(ed["edge_copies"]).ravel()]] = False
-        mask[group[np.array(ed["eyeball_centre_vertices"])]] = False
-    rings = np.concatenate([group[np.array(lids[k]["eyeball_centre_vertices"])] for k in "LR"])
-    return mask, rings
+        low = b[np.array([v for v, l in zip(ed["edge"], ed["lid"]) if l == "lower"])]
+        d = np.linalg.norm(q[:, None] - low[None], axis=2)
+        k = d.argmin(1)
+        zone |= (d.min(1) > BAG_MM[0]) & (d.min(1) < BAG_MM[1]) & (q[:, 1] < low[k, 1]) & (q[:, 2] > c[2])
+        zone &= ~((np.abs(q[:, 0] - c[0]) < 40) & ((q[:, 0] < low[:, 0].min() - 2) | (q[:, 0] > low[:, 0].max() + 2)))
+    return zone
 
 
 def eye_targets(sets, start_set, h):
@@ -249,10 +246,9 @@ if __name__ == "__main__":
         put("lo.f64", lo, "<f8"); put("hi.f64", hi, "<f8")
         put("ridge.f64", [EYE_RIDGE if sl[i]["key"].startswith("mh_eyes:") else RIDGE for i in owner], "<f8")
         if CRUMPLE_W > 0:
-            put("crumple.u8", crumple_mask() & skin, "u1")
-        if BALL_W > 0 or BALL_DROP:
-            bm, rings = ball_mask()
-            put("ball.u8", bm & skin, "u1"); put("ball_ring.u32", rings, "<u4")
+            m = (crumple_mask() & skin).astype(np.uint8)
+            m[(m > 0) & bag_zone()] = BAG_W
+            put("crumple.u8", m, "u1")
         put("owner.u32", owner, "<u4"); put("side.i32", side, "<i4")
         put("skin.u8", skin, "u1"); put("tris.u32", T, "<u4"); put("fadepin.f64", np.zeros(N0), "<f8")
         put("nb_ptr.u32", np.zeros(N0 + 1), "<u4"); put("nb.u32", np.zeros(0), "<u4")
@@ -272,8 +268,7 @@ if __name__ == "__main__":
         put("lm.f64", np.array(lm), "<f8"); put("lm_n.u32", lmn, "<u4")
         # eye_mm 0: the skin round the eyes is fitted like the rest, and no part of the head is left to a construction
         json.dump({"n0": N0, "cols": c, "rounds": 1, "iter": ITER, "fill_w": FILL_W, "match_mm": match, "eye_mm": -1.0, "lm_w": LM_W, "bend_w": BEND_W,
-                   "crumple_w": CRUMPLE_W, "eye_facing": EYE_FACING,
-                   "ball_w": BALL_W, "ball_mm": BALL_MM * FSC / 1000 + BALL_MARGIN, "ball_ring_n": 8, "ball_drop": bool(BALL_DROP), "smooth": 0, "hold_w": HOLD_W, "step": 0.7, "heads": hm}, open(os.path.join(B, "meta.json"), "w"))
+                   "crumple_w": CRUMPLE_W, "eye_facing": EYE_FACING, "smooth": 0, "hold_w": HOLD_W, "step": 0.7, "heads": hm}, open(os.path.join(B, "meta.json"), "w"))
         REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../../.."))
         subprocess.run([need(os.environ.get("SOLVER") or os.path.join(REPO, "target/release/sex_base_solve")), B], check=True)
         dx = np.fromfile(os.path.join(B, "dx.f64"), "<f8").reshape(len(names), c)
@@ -294,7 +289,7 @@ if __name__ == "__main__":
             bound += abs(x[h][k] - (hi[k] if x[h][k] > 0 else lo[k])) < 1e-6 and abs(x[h][k]) > 1e-6
         vals[h] = v
     json.dump({"start": start_set, "sex": {h: sex[h] for h in names}, "values": vals,
-               "solve": {"ridge": RIDGE, "eye_ridge": EYE_RIDGE, "hold_w": HOLD_W, "lm_w": LM_W, "bend_w": BEND_W, "crumple_w": CRUMPLE_W, "crumple_mm": CRUMPLE_MM, "eye_facing": EYE_FACING, "ball_w": BALL_W, "ball_margin": BALL_MARGIN, "ball_drop": BALL_DROP, "iter": ITER}}, open(os.path.join(out, "values.json"), "w"))
+               "solve": {"ridge": RIDGE, "eye_ridge": EYE_RIDGE, "hold_w": HOLD_W, "lm_w": LM_W, "bend_w": BEND_W, "crumple_w": CRUMPLE_W, "crumple_mm": CRUMPLE_MM, "bag_w": BAG_W, "bag_mm": BAG_MM, "eye_facing": EYE_FACING, "iter": ITER}}, open(os.path.join(out, "values.json"), "w"))
     json.dump(log, open(os.path.join(out, "log.json"), "w"))
     last = log[-1][-1]
     json.dump({"heads": [{"head": h, "gap_mm": last["gap"][h], "eye_mm": last["lm"][h]} for h in names]}, open(os.path.join(out, "report.json"), "w"), indent=0)

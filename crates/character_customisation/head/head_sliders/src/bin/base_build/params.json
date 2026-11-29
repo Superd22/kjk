@@ -53,7 +53,9 @@
     "lids": "lids/lid_edges.json",
     "reach_mm": 22.0,
     "bend": 30.0,
-    "inset_mm": 0.0
+    "inset_mm": 0.0,
+    "fair": 0.0,
+    "fair_mm": [1.5, 10.0]
   },
   "gate": {
     "reference": "catalog/_scorecard/viewer2-2026-11-26/builds"
