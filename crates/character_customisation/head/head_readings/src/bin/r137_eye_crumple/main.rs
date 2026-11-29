@@ -12,7 +12,8 @@
 //! Usage: `r137_eye_crumple <label=build dir> ...`, env `OUT` (json { "flagged": { label: [heads] }, "values": { label: { head: value } } }),
 //! `MARK`, `NEAR`, `BASE` (the shared base the heads are built on, as 4,750 float64 positions in metres; by default
 //! `sliders/input/base.bin`), `SEXBASE` (a folder with each sex's base as `start_m.bin` and `start_f.bin`, float32 metres; when set,
-//! each head's change is read from its own sex's base, and the sex comes from the set's `values.json`), `DUMP` (a folder for each head's zone, as lines of x y z and value).
+//! each head's change is read from its own sex's base, and the sex comes from the set's `values.json`, or else from the base folder's
+//! `mhonly.json`), `DUMP` (a folder for each head's zone, as lines of x y z and value).
 
 #[path = "../mouth_a_common/mod.rs"]
 #[allow(dead_code)]
@@ -174,7 +175,8 @@ fn main() {
             let p = fr.read_dir(&d, h);
             let zone = match &sexbase {
                 Some(sb) => {
-                    let sex = io::json(&d.join("values.json"))["sex"][h.as_str()].as_str().expect("the head's sex").to_string();
+                    let sexes = if d.join("values.json").exists() { io::json(&d.join("values.json")) } else { io::json(&sb.dir.join("mhonly.json")) };
+                    let sex = sexes["sex"][h.as_str()].as_str().expect("the head's sex").to_string();
                     let base = sb.read_dir(&sex);
                     read(&Mesh { base, ..m.clone() }, &p, near)
                 }
