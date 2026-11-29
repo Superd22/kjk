@@ -8,6 +8,9 @@
 //!
 //! Usage: `scorecard_builds <out dir> [set] [--root <served folder>] [--reference <builds dir>]`. Without a set, the SET that the served
 //! sliders.js names. Every head is written again, so the builds always match the set's files.
+//! `--raw` writes the heads as the solve wrote them, without the page's filled ear flaps, as full.py built from a set's own files.
+//! `scorecard_builds <out dir> --from-builds <builds dir>` writes only the full builds, from the 4,750-vertex builds of another folder
+//! (for example the page's own builds of today's heads), to compare the fixed weights with the page's own finer triangles.
 
 use head_readings::viewer2::{Kit, ROOT, f32s, u32s};
 use nalgebra::{DMatrix, DVector};
@@ -53,12 +56,17 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut root = PathBuf::from(ROOT);
     let mut reference = PathBuf::from(std::env::var("HOME").unwrap()).join(REFERENCE);
-    let (mut out, mut set) = (None, None);
+    let (mut out, mut set, mut from, mut raw) = (None, None, None::<PathBuf>, false);
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--root" => {
                 root = PathBuf::from(&args[i + 1]);
+                i += 1;
+            }
+            "--raw" => raw = true,
+            "--from-builds" => {
+                from = Some(PathBuf::from(&args[i + 1]));
                 i += 1;
             }
             "--reference" => {
@@ -71,7 +79,6 @@ fn main() {
         i += 1;
     }
     let out = out.expect("usage: scorecard_builds <out dir> [set] [--root <served folder>] [--reference <builds dir>]");
-    let kit = Kit::load(&root, set.as_deref());
     let (bdir, edir) = (out.join("builds"), out.join("eyes"));
     std::fs::create_dir_all(&bdir).unwrap();
     std::fs::create_dir_all(&edir).unwrap();
@@ -81,19 +88,36 @@ fn main() {
     let (w, miss) = weights(&reference, &parents);
     std::fs::write(bdir.join("full_tris.bin"), &tris).unwrap();
     std::fs::write(bdir.join("full_parents.bin"), &pbytes).unwrap();
-    let names = kit.names();
-    for h in &names {
-        let b = kit.build(h);
-        let bytes: Vec<u8> = b.iter().flat_map(|x| x.to_le_bytes()).collect();
-        std::fs::write(bdir.join(format!("{h}.bin")), &bytes).unwrap();
+    let full_of = |b: &[f32]| -> Vec<u8> {
         // full.py: the build as float64, the new vertices as the weighted sum of their parents, all written as float32
-        let mut full = bytes;
+        let mut full: Vec<u8> = b.iter().flat_map(|x| x.to_le_bytes()).collect();
         for (p, wk) in parents.iter().zip(&w) {
             for c in 0..3 {
                 let x: f64 = (0..3).map(|j| f64::from(b[3 * p[j] + c]) * wk[j]).sum();
                 full.extend_from_slice(&(x as f32).to_le_bytes());
             }
         }
+        full
+    };
+    if let Some(from) = from {
+        let mut n = 0;
+        for e in std::fs::read_dir(&from).unwrap().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let Some(h) = name.strip_suffix(".bin").filter(|h| !h.ends_with(".full") && !h.starts_with("full_")) else { continue };
+            let b = f32s(&std::fs::read(e.path()).unwrap());
+            std::fs::write(bdir.join(&name), std::fs::read(e.path()).unwrap()).unwrap();
+            std::fs::write(bdir.join(format!("{h}.full.bin")), full_of(&b)).unwrap();
+            n += 1;
+        }
+        println!("{n} heads' full builds from {} written to {}; the weights miss the reference by up to {:.4} mm", from.display(), out.display(), miss * 1000.0);
+        return;
+    }
+    let kit = Kit::load(&root, set.as_deref());
+    let names = kit.names();
+    for h in &names {
+        let b: Vec<f32> = if raw { kit.raw(h).iter().map(|x| *x as f32).collect() } else { kit.build(h) };
+        let full = full_of(&b);
+        std::fs::write(bdir.join(format!("{h}.bin")), &full[..4 * b.len()]).unwrap();
         std::fs::write(bdir.join(format!("{h}.full.bin")), &full).unwrap();
         let balls: Vec<serde_json::Value> =
             kit.balls(&b).iter().map(|(c, r)| serde_json::json!({"c": c, "r": r})).collect();

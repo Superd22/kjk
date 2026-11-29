@@ -1,8 +1,14 @@
 """The scorecard of a set: every live reading of the registry (docs/research/2026-11-27-head-measures-registry.md) that needs only the page's
 own builds, run on all 57 heads, with each head's flags. The catalog page shows it next to the pictures.
 
-Usage: python -I scorecard.py <set name> <page URL> [--reference <set name>]
-- read57.mjs reads the page's builds into <catalog>/_scorecard/<set name>/ (resumable; a head already read is not read again).
+Usage: python -I scorecard.py <name> [page URL] [--set <solved set>] [--raw] [--reference <name>]
+- Without a page URL, the builds are made from the solved set's own files (mhonly/sets/<set>; --set, else <name> when it is a set, else
+  the set viewer 2 shows) by the Rust command scorecard_builds, byte for byte as viewer 2 builds them, and reading 119 reads the iris with
+  r119_iris_read, with no browser. --raw builds the heads as the solve wrote them, without the page's filled ear flaps, as full.py did.
+  Readings 117, 127 and 118 still draw in a page (the live paint's lip colour and the rig's lip-sync shapes). The scorecard serves a copy
+  of viewer 2's folder showing the set on a port of its own and stops it at the end, so no server has to be running.
+- With a page URL, read57.mjs reads that page's builds into <catalog>/_scorecard/<name>/ (resumable; a head already read is not read
+  again), and every page read runs on that page.
 - Each reading runs from the worktree that holds it, read-only, on those builds. The reference (viewer 2's own scorecard set, by default
   viewer2-2026-11-26) is the build that the readings with a reference compare against. Without a reference the set is its own.
 - Writes <catalog>/<set name>/scorecard.json: per reading its name, what a person sees when it fails, its script, its mark and the heads it
@@ -62,9 +68,23 @@ def flagged_line(text):
 
 
 # Each reading: its registry number, name, zone, what a person sees when it fails, its script, its mark, how to run it, and how to read its flags.
-def readings(b, ref, tmp, url, base=None, sexbase=None):
+def readings(b, ref, tmp, url, base=None, sexbase=None, offline_set=None):
     j = lambda n: os.path.join(tmp, n)
     lab = [f"set={b}"]
+    rs = readings_list(b, ref, tmp, url, base, sexbase, j, lab)
+    if offline_set:
+        # reading 119 reads the set's files: r119_iris_read draws each eye as the page draws it, with the live paint and with the eye texture
+        exe = os.path.join(RUST_BIN, "r119_iris_read")
+        for r in rs:
+            if r["n"] == 119:
+                r["pre"] = ["sh", "-c", f'rm -f "$1" "$2" && "{exe}" "$1" "$3" --mode live >/dev/null && "{exe}" "$2" "$3" --mode texture >/dev/null',
+                            "-", j("../iris_live.json"), j("../iris_texture.json"), offline_set]
+                r["pre_env"] = {}
+                r["script"] = "head_readings r119_iris_read and r119_iris (no browser)"
+    return rs
+
+
+def readings_list(b, ref, tmp, url, base, sexbase, j, lab):
     return [
         dict(n=105, name="Side outline and the face's place", zone="whole face", see="Seen from the side, our face sits lower, higher, further back or further forward than KOTOR's, or a part of the outline has another shape.",
              script="compare_catalog/gaps/side_outline.py", mark="off: 3 mm for the place, and per part the gap to the nearest other KOTOR head; broken: 5 mm for the place, and per part KOTOR's 90th percentile of that gap",
@@ -321,9 +341,46 @@ def parse(r, text, tmp, ref_is_set):
         return out
 
 
+SETS = os.path.join(DATA, "mhonly", "sets")
+VIEWER = "/private/tmp/claude-501/-Users-david-perso-kjk/10035d93-2b63-4fbe-8d90-9e81fd5ef380/scratchpad/viewer-local"
+
+
+def own_page(set_name, tmp):
+    """A copy of viewer 2's served folder that shows the set: symlinks to every file, and a copy of sliders.js with its SET changed, served
+    by a server of the scorecard's own on a free port. Returns the page's URL and the server, which the caller stops."""
+    import socket, time
+    root = os.path.join(tmp, "page")
+    if os.path.lexists(root):
+        subprocess.run(["rm", "-rf", root], check=True)
+    os.makedirs(os.path.join(root, "viewer2"))
+    for f in os.listdir(VIEWER):
+        if f != "viewer2":
+            os.symlink(os.path.join(VIEWER, f), os.path.join(root, f))
+    for f in os.listdir(os.path.join(VIEWER, "viewer2")):
+        if f != "sliders.js":
+            os.symlink(os.path.join(VIEWER, "viewer2", f), os.path.join(root, "viewer2", f))
+    js = open(os.path.join(VIEWER, "viewer2", "sliders.js")).read()
+    js = re.sub(r'const SET = "[^"]*";', f'const SET = "{set_name}";', js, count=1)
+    open(os.path.join(root, "viewer2", "sliders.js"), "w").write(js)
+    with socket.socket() as sk:
+        sk.bind(("127.0.0.1", 0))
+        port = sk.getsockname()[1]
+    server = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", root], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(100):
+        try:
+            socket.create_connection(("127.0.0.1", port), 0.2).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    return f"http://127.0.0.1:{port}/viewer2/index.html?hair=none", server
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("name"); ap.add_argument("url"); ap.add_argument("--reference", default="viewer2-2026-11-26")
+    ap.add_argument("name"); ap.add_argument("url", nargs="?"); ap.add_argument("--reference", default="viewer2-2026-11-26")
+    # the solved set the builds are made from, when no page URL is given
+    ap.add_argument("--set")
+    ap.add_argument("--raw", action="store_true")
     # the shared base the set's heads are built on, when it is not sliders/input/base.bin (reading 133 reads each head's change from it)
     ap.add_argument("--base")
     # the folder of the sex bases the set's heads are built on (start_m.bin, start_f.bin and mhonly.json; reading 137 reads each head's
@@ -332,7 +389,16 @@ def main():
     ap.add_argument("--only", default="", help="registry numbers to run, comma separated; the others keep their saved results")
     a = ap.parse_args()
     base = os.path.join(CAT, "_scorecard", a.name)
-    subprocess.run(["node", os.path.join(HERE, "read57.mjs"), base, a.url], check=True)
+    server = None
+    offline = not a.url
+    if offline:
+        served_set = re.search(r'const SET = "([^"]*)";', open(os.path.join(VIEWER, "viewer2", "sliders.js")).read()).group(1)
+        set_name = a.set or (a.name if os.path.isdir(os.path.join(SETS, a.name)) else served_set)
+        subprocess.run([os.path.join(RUST_BIN, "scorecard_builds"), base, set_name, *(["--raw"] if a.raw else [])], check=True)
+        a.url, server = own_page(set_name, base)
+        print(f"builds of the set {set_name} written with no browser; readings 117, 127 and 118 read the scorecard's own page {a.url}")
+    else:
+        subprocess.run(["node", os.path.join(HERE, "read57.mjs"), base, a.url], check=True)
     b = os.path.join(base, "builds")
     ref = os.path.join(CAT, "_scorecard", a.reference, "builds")
     if not os.path.exists(os.path.join(ref, "full_tris.bin")):
@@ -340,13 +406,16 @@ def main():
     tmp = os.path.join(base, "out"); logs = os.path.join(base, "logs")
     os.makedirs(tmp, exist_ok=True); os.makedirs(logs, exist_ok=True)
     card = {"set": a.name, "url": a.url, "reference": a.reference, "readings": []}
+    if offline:
+        card["solved_set"] = set_name
+        card["url"] = f"no browser (builds from mhonly/sets/{set_name}{', raw' if a.raw else ''})"
     out_dir = os.path.join(CAT, a.name)
     saved = {}
     if a.only and os.path.exists(os.path.join(out_dir, "scorecard.json")):
         saved = {r["n"]: r for r in json.load(open(os.path.join(out_dir, "scorecard.json")))["readings"]}
     only = {int(x) for x in a.only.split(",") if x}
     todo = []
-    for r in readings(b, ref, tmp, a.url, a.base, a.sexbase):
+    for r in readings(b, ref, tmp, a.url, a.base, a.sexbase, set_name if offline else None):
         if only and r["n"] not in only:
             if r["n"] in saved:
                 card["readings"].append(saved[r["n"]])
@@ -382,6 +451,10 @@ def main():
         if r.get("pre") and not done:
             p = subprocess.run(r["pre"], cwd=r["cwd"], env={**env, **r.get("pre_env", {})}, capture_output=True, text=True)
             text += p.stdout[-2000:] + p.stderr[-2000:]
+            if p.returncode != 0:
+                text += f"\nscorecard: the page read failed (exit {p.returncode})"
+                open(os.path.join(logs, f"{r['n']}.txt"), "w").write(text)
+                return {k: r[k] for k in ("n", "name", "zone", "see", "script", "mark")} | {"ran": False, "flags": {}}
         for cmd in [r["cmd"]] + ([r["then"]] if r.get("then") else []):
             exe = os.path.join(RUST_BIN, RUST.get(os.path.basename(cmd[0]), ""))
             # skull_peak.py and skull_top.py take the folder of their scripts first, which the binaries do not take
@@ -416,11 +489,18 @@ def main():
             row["broken"] = {h: w for h, w in flags.items() if abs(d[h]) > 5.0}
         return row
 
-    with ThreadPoolExecutor(int(os.environ.get("SCORE_JOBS", "6"))) as pool:
-        for r, row in zip(todo, pool.map(run, todo)):
-            card["readings"].append(row)
-            ok, flags = row["ran"], row["flags"]
-            print(f"{r['n']:4d} {r['name']:48s} " + (f"{len(flags)} heads flagged" + (f", {len(row['broken'])} broken" if "broken" in row else "") if ok else "did not run, see " + os.path.join(logs, f"{r['n']}.txt")), flush=True)
+    try:
+        with ThreadPoolExecutor(int(os.environ.get("SCORE_JOBS", "6"))) as pool:
+            for r, row in zip(todo, pool.map(run, todo)):
+                card["readings"].append(row)
+                ok, flags = row["ran"], row["flags"]
+                print(f"{r['n']:4d} {r['name']:48s} " + (f"{len(flags)} heads flagged" + (f", {len(row['broken'])} broken" if "broken" in row else "") if ok else "did not run, see " + os.path.join(logs, f"{r['n']}.txt")), flush=True)
+    finally:
+        if server:
+            server.terminate()
+    missed = [r["n"] for r in card["readings"] if not r["ran"]]
+    if missed:
+        print(f"STOP: readings {', '.join(map(str, missed))} did not run; their logs are in {logs}", flush=True)
     card["broken_heads"] = broken_heads(card)
     os.makedirs(out_dir, exist_ok=True)
     json.dump(card, open(os.path.join(out_dir, "scorecard.json"), "w"), indent=1)
