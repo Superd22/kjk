@@ -39,6 +39,9 @@ EYE_FACING = float(os.environ.get("EYE_FACING", "0.5"))
 ITER = int(os.environ.get("ITER", "6"))
 RANGE = float(os.environ.get("RANGE", "1"))
 EYE_RANGE = float(os.environ.get("EYE_RANGE", str(RANGE)))
+# the eyeball size slider's range, as the shares it may shrink and grow each eyeball by ("0.35,0.7"), or empty for no such slider
+EYEBALL = [float(v) for v in os.environ["EYEBALL"].split(",")] if os.environ.get("EYEBALL") else None
+EYEBALL_FALL = [float(v) for v in os.environ.get("EYEBALL_FALL", "1.1,1.8").split(",")]
 SLIDERS = os.environ.get("SLIDER_DATA", os.path.join(DATA, "sliders/web"))
 FILES = ["mh/sliders_mh_brow.json", "mh/sliders_mh_cheeks.json", "mh/sliders_mh_chin.json", "mh/sliders_mh_neck.json", "mh/sliders_mh_asym.json",
          "mh/sliders_mh_eyes.json", "mh/sliders_mh_head.json", "mouth/sliders_mhnfi.json", "nose/sliders_nb2.json"]
@@ -204,6 +207,18 @@ if __name__ == "__main__":
     sex = sexes()
     start = {k: f32(os.path.join(sets, start_set, f"start_{k}.bin")).astype(np.float64) for k in "mf"}
     sl = sliders(SLIDERS)
+    if EYEBALL:
+        # no MakeHuman slider sizes the eyeball (its 8 vertices keep their spread), and KOTOR's eyeballs run from 0.78 to 1.64 times ours.
+        # The socket grows with it: every vertex is scaled about the eyeball's centre, fully out to EYEBALL_FALL[0] times the eyeball's
+        # radius and fading out smoothly by EYEBALL_FALL[1] times it, so the eyeball does not poke through the skin round it.
+        mean = (start["m"] + start["f"]) / 2
+        for key, name in (("L", "left"), ("R", "right")):
+            ring = np.array(json.load(open(need(os.path.join(DATA, "lids/lid_edges.json"))))["eyes"][key]["eyeball_centre_vertices"])
+            c = mean[ring].mean(0)
+            radius = 12.3 / 6.907 * np.sqrt(((mean[ring] - c) ** 2).sum(1).mean())
+            t = np.clip((np.linalg.norm(mean - c, axis=1) / radius - EYEBALL_FALL[0]) / (EYEBALL_FALL[1] - EYEBALL_FALL[0]), 0, 1)
+            up = (mean - c) * (1 - t * t * (3 - 2 * t))[:, None]
+            sl.append({"key": f"eyeball:Size ({name})", "low": -EYEBALL[0], "high": EYEBALL[1], "up": up, "dn": -up})
     # the columns: a slider whose two sides differ is two columns, of which only one may be non-zero
     cols, lo, hi, owner, side = [], [], [], [], []
     for i, s in enumerate(sl):

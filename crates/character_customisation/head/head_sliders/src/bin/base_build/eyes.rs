@@ -40,6 +40,11 @@ pub struct Params {
     /// How far the opening's edge stands off the eyeball, as a share of its stand-off on the shared base: 1 keeps MakeHuman's, 0 puts
     /// the edge on the eyeball. Seen from the front, the lid between the edge and the eyeball hides the white of the eye.
     pub stand_off: f64,
+    /// How far from the eyeball's centre, seen from the front, an edge target may lie, as a share of the eyeball's radius, or 0 for no
+    /// limit. The corrections push the corners sideways, and a corner past the eyeball's outline lets the eyeball poke through the
+    /// skin beyond it (reading 138). A target past the limit is brought in to it, at the same distance from the eyeball's centre.
+    #[serde(default)]
+    pub inside: f64,
     /// The corrections of the edge's targets, as `eye_corrections.json` of an earlier run (absolute path), or empty for none.
     #[serde(default)]
     pub corrections: String,
@@ -134,8 +139,9 @@ fn place(base: &[P3], ed: &Value, ball: &Value) -> (P3, &'static str, P3, f64) {
 /// painted outline, at the same share of the way from the inner corner to the outer corner as on the shared base, moved along the line
 /// to the eyeball's centre until it stands off the eyeball by `stand_off` times its stand-off on the shared base, against the
 /// eyeball's radius. So the outline keeps its direction from the eyeball's centre, the corners keep KOTOR's depth (link 8), and the lid
-/// cannot sink into the eyeball.
-pub fn targets(base: &[P3], fr: &Frame, lids: &Value, ball: &Value, opening: &Value, stand_off: f64, fix: &Value) -> Vec<(usize, P3)> {
+/// cannot sink into the eyeball. With `inside`, a target is then kept within that share of the eyeball's radius of its centre, seen
+/// from the front.
+pub fn targets(base: &[P3], fr: &Frame, lids: &Value, ball: &Value, opening: &Value, p: &Params, fix: &Value) -> Vec<(usize, P3)> {
     let mut out = Vec::new();
     for key in ["L", "R"] {
         let ed = &lids["eyes"][key];
@@ -160,8 +166,19 @@ pub fn targets(base: &[P3], fr: &Frame, lids: &Value, ball: &Value, opening: &Va
             // the correction, from head-frame mm to the kit's frame
             let fx = sub(fr.world(arr(&fix[key][n])), fr.world([0.0; 3]));
             let d = sub(add(add(a[i - 1], scale(sub(a[i], a[i - 1]), f)), fx), centre);
-            let reach = radius + stand_off * (norm(sub(base[v], c)) - radius);
-            out.push((v, add(centre, scale(d, size * reach / norm(d)))));
+            let reach = radius + p.stand_off * (norm(sub(base[v], c)) - radius);
+            let mut q = add(centre, scale(d, size * reach / norm(d)));
+            if p.inside > 0.0 {
+                let (lc, lq) = (fr.local(centre), fr.local(q));
+                let rb = p.inside * norm(sub(fr.local(add(centre, [size * radius, 0.0, 0.0])), lc));
+                let (x, y) = (lq[0] - lc[0], lq[1] - lc[1]);
+                let side = x.hypot(y);
+                if side > rb {
+                    let r = norm(sub(lq, lc));
+                    q = fr.world([lc[0] + x * rb / side, lc[1] + y * rb / side, lc[2] + (r * r - rb * rb).sqrt()]);
+                }
+            }
+            out.push((v, q));
         }
     }
     out
@@ -173,7 +190,7 @@ pub fn all_targets<'a>(m: &Mesh, fr: &Frame, data: &Path, heads: impl Iterator<I
     Value::Object(
         heads
             .map(|h| {
-                let t = targets(&m.base, fr, &lids, &json(&data.join(&p.balls).join(format!("{h}.json"))), &json(&data.join(&p.openings).join(format!("{h}.json"))), p.stand_off, &fix[h.as_str()]);
+                let t = targets(&m.base, fr, &lids, &json(&data.join(&p.balls).join(format!("{h}.json"))), &json(&data.join(&p.openings).join(format!("{h}.json"))), p, &fix[h.as_str()]);
                 (h.clone(), Value::from(t.into_iter().map(|(v, q)| serde_json::json!([v, q[0], q[1], q[2]])).collect::<Vec<_>>()))
             })
             .collect(),
@@ -187,7 +204,7 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
     // the mean target of each targeted vertex over the sex's heads, in head-frame mm
     let mut sum: Vec<(usize, P3)> = Vec::new();
     for h in heads {
-        let t = targets(&m.base, fr, &lids, &json(&data.join(&p.balls).join(format!("{h}.json"))), &json(&data.join(&p.openings).join(format!("{h}.json"))), p.stand_off, &fix[h.as_str()]);
+        let t = targets(&m.base, fr, &lids, &json(&data.join(&p.balls).join(format!("{h}.json"))), &json(&data.join(&p.openings).join(format!("{h}.json"))), p, &fix[h.as_str()]);
         if sum.is_empty() {
             sum = t.iter().map(|&(v, _)| (v, [0.0; 3])).collect();
         }
