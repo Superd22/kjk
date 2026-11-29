@@ -1,8 +1,15 @@
 //! Reading 136, the eyes' likeness to KOTOR's: each eye opening's place, width, height, tilt and the shape of its two lid lines.
 //!
-//! KOTOR paints its eye openings instead of modelling them. Their outlines are the upper and lower arches of
-//! `top_face_v4_inputs/link8/targets/<head>.json`, which run from the inner corner to the outer corner. Ours is the skin's edge round
-//! the eyeball on the 4,750 vertices (`lids/lid_edges.json`). Both are read in the head frame, in mm, and seen from the front (x and y).
+//! An eye's opening is the white of the eye that shows, and nothing else. KOTOR paints its eye openings on its eyeball instead of
+//! modelling them. Their outlines are the upper and lower arches of `top_face_v4_inputs/link8/targets_c/<head>.json` (KOTOR's painted
+//! outline, cleaned of its low-poly points, link 8 of the top of the face), which run from the inner corner to the outer corner. KOTOR's
+//! 3D eyelid piece is left out. Ours is where our skin stops hiding our eyeball, seen from the front: the reading draws each eye as a
+//! depth map of every triangle within 22 mm of the eyeball's centre and of the eyeball, the sphere the viewer draws round its 8 ring
+//! vertices, with pixels of 0.1 mm. The eyeball shows where its front lies more than 0.05 mm in front of all the skin. The largest such
+//! patch is the opening. Its corners are its furthest columns in and out, and its lids are the top and the bottom of each column, at
+//! the eyeball's front. MakeHuman's fold of skin round the eye can stand off the eyeball, so the ring of edge vertices
+//! (`lids/lid_edges.json`) is not the opening. `EDGE_RING=1` reads that ring instead, as the reading did before. Both are read in the
+//! head frame, in mm, and seen from the front (x and y).
 //!
 //! Per eye:
 //! - `place`: how far the middle of our two corners lies from the middle of KOTOR's, in 3D.
@@ -18,12 +25,14 @@
 //! `TILT` and `LID`. Kreia (`p_kreiah`) is read like the others.
 //!
 //! Usage: `r136_eye_likeness <label=builds dir> ...` (the folder that holds `<head>.bin`, 4,750 float32 positions in metres in the
-//! kit's frame), env `OUT` (json of every value).
+//! kit's frame), env `OUT` (json of every value), `DUMP` (a folder for each head's outlines, ours, KOTOR's and the edge ring's, in the
+//! head frame).
 
 #[path = "top_a_common/mod.rs"]
 mod common;
 
 use common::{Frame, P3, data_dir, env_f64, median, read_heads};
+use head_readings::io::u32s;
 use head_readings::io;
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -142,6 +151,107 @@ fn compare(ours: &Opening, kotor: &Opening, left: bool) -> (Parts, [f64; 3]) {
     (parts, [wk, hk, tilt(ak, left)])
 }
 
+/// Our opening as the white of the eye that shows from the front (see the top). `ring` is the eyeball's 8 vertices, `tris` the head's
+/// triangles. Returns None when no eyeball shows.
+fn visible(p: &[P3], tris: &[[usize; 3]], ring: &[usize]) -> Option<Opening> {
+    const PX: f64 = 0.1;
+    const HALF: f64 = 22.0;
+    let k = ring.len() as f64;
+    let c = ring.iter().fold([0.0; 3], |s, &v| [s[0] + p[v][0] / k, s[1] + p[v][1] / k, s[2] + p[v][2] / k]);
+    let spread = (ring.iter().map(|&v| (0..3).map(|a| (p[v][a] - c[a]).powi(2)).sum::<f64>()).sum::<f64>() / k).sqrt();
+    let r = 12.3 * spread / 6.907;
+    let n = (2.0 * HALF / PX) as usize;
+    let mut zb = vec![f64::NEG_INFINITY; n * n];
+    for t in tris {
+        let [a, b, cc] = t.map(|v| [p[v][0] - c[0], p[v][1] - c[1], p[v][2] - c[2]]);
+        if [a, b, cc].iter().any(|q| q[0].hypot(q[1]).hypot(q[2]) > HALF) {
+            continue;
+        }
+        let den = (b[1] - cc[1]) * (a[0] - cc[0]) + (cc[0] - b[0]) * (a[1] - cc[1]);
+        if den.abs() < 1e-12 {
+            continue;
+        }
+        let ij = |x: f64| ((x + HALF) / PX).floor().clamp(0.0, (n - 1) as f64) as usize;
+        let (i0, i1) = (ij(a[0].min(b[0]).min(cc[0])), ij(a[0].max(b[0]).max(cc[0])));
+        let (j0, j1) = (ij(a[1].min(b[1]).min(cc[1])), ij(a[1].max(b[1]).max(cc[1])));
+        for j in j0..=j1 {
+            let y = -HALF + (j as f64 + 0.5) * PX;
+            for i in i0..=i1 {
+                let x = -HALF + (i as f64 + 0.5) * PX;
+                let w0 = ((b[1] - cc[1]) * (x - cc[0]) + (cc[0] - b[0]) * (y - cc[1])) / den;
+                let w1 = ((cc[1] - a[1]) * (x - cc[0]) + (a[0] - cc[0]) * (y - cc[1])) / den;
+                let w2 = 1.0 - w0 - w1;
+                if w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0 {
+                    let z = w0 * a[2] + w1 * b[2] + w2 * cc[2];
+                    let o = &mut zb[j * n + i];
+                    *o = o.max(z);
+                }
+            }
+        }
+    }
+    let front = |i: usize, j: usize| -> Option<f64> {
+        let (x, y) = (-HALF + (i as f64 + 0.5) * PX, -HALF + (j as f64 + 0.5) * PX);
+        let d2 = x * x + y * y;
+        (d2 < r * r).then(|| (r * r - d2).sqrt())
+    };
+    let shows: Vec<bool> = (0..n * n).map(|ix| front(ix % n, ix / n).is_some_and(|f| f > zb[ix] + 0.05)).collect();
+    // the largest patch where the eyeball shows
+    let mut label = vec![0u32; n * n];
+    let (mut best, mut best_n, mut next) = (0u32, 0usize, 0u32);
+    for start in 0..n * n {
+        if !shows[start] || label[start] != 0 {
+            continue;
+        }
+        next += 1;
+        let (mut stack, mut count) = (vec![start], 0usize);
+        label[start] = next;
+        while let Some(ix) = stack.pop() {
+            count += 1;
+            let (i, j) = (ix % n, ix / n);
+            for (di, dj) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+                let (a, b) = (i as i64 + di, j as i64 + dj);
+                if a >= 0 && b >= 0 && (a as usize) < n && (b as usize) < n {
+                    let q = b as usize * n + a as usize;
+                    if shows[q] && label[q] == 0 {
+                        label[q] = next;
+                        stack.push(q);
+                    }
+                }
+            }
+        }
+        if count > best_n {
+            (best, best_n) = (next, count);
+        }
+    }
+    if best_n == 0 {
+        return None;
+    }
+    let mut cols: Vec<(usize, usize, usize)> = Vec::new();
+    for i in 0..n {
+        let js: Vec<usize> = (0..n).filter(|&j| label[j * n + i] == best).collect();
+        if let (Some(&lo), Some(&hi)) = (js.first(), js.last()) {
+            cols.push((i, lo, hi));
+        }
+    }
+    let at = |i: usize, y: f64| -> P3 {
+        let x = -HALF + (i as f64 + 0.5) * PX;
+        let z = (r * r - x * x - y * y).max(0.0).sqrt();
+        [c[0] + x, c[1] + y, c[2] + z]
+    };
+    let yc = |j: usize| -HALF + (j as f64 + 0.5) * PX;
+    // from the inner corner (nearer the head's middle) to the outer
+    if c[0] < 0.0 {
+        cols.reverse();
+    }
+    let (first, last) = (cols[0], cols[cols.len() - 1]);
+    let inner = at(first.0, 0.5 * (yc(first.1) + yc(first.2)));
+    let outer = at(last.0, 0.5 * (yc(last.1) + yc(last.2)));
+    let mid = &cols[1..cols.len().saturating_sub(1).max(1)];
+    let upper = std::iter::once(inner).chain(mid.iter().map(|&(i, _, hi)| at(i, yc(hi) + 0.5 * PX))).chain(std::iter::once(outer)).collect();
+    let lower = std::iter::once(inner).chain(mid.iter().map(|&(i, lo, _)| at(i, yc(lo) - 0.5 * PX))).chain(std::iter::once(outer)).collect();
+    Some(Opening { upper, lower })
+}
+
 fn main() {
     let (miss, broken) = (env_f64("MISS", 1.0), env_f64("BROKEN", 2.0));
     let marks = Parts {
@@ -156,6 +266,8 @@ fn main() {
     let frame = Frame::head();
     let heads = read_heads();
     let lids = io::json(&data_dir().join("lids/lid_edges.json"));
+    let edge_ring = std::env::var("EDGE_RING").is_ok_and(|v| v == "1");
+    let tris: Vec<[usize; 3]> = u32s(&data_dir().join("sliders/web/triangles.bin")).as_chunks::<3>().0.iter().map(|t| t.map(|v| v as usize)).collect();
     let pt = |v: &serde_json::Value| -> P3 { frame.local([v[0].as_f64().unwrap(), v[1].as_f64().unwrap(), v[2].as_f64().unwrap()]) };
     // our two eyes: the head's left eye (x > 0) is "L"
     let ours = |p: &[P3], key: &str| -> Opening {
@@ -179,7 +291,7 @@ fn main() {
     let kotor: Vec<[Opening; 2]> = heads
         .iter()
         .map(|h| {
-            let o = io::json(&data_dir().join(format!("top_face_v4_inputs/link8/targets/{h}.json")));
+            let o = io::json(&data_dir().join(format!("{}/{h}.json", std::env::var("KOTOR_OUTLINES").unwrap_or_else(|_| "top_face_v4_inputs/link8/targets_c".into()))));
             let side = |s: &str| -> Opening {
                 let arch = |l: &str| -> Vec<P3> { o[s][l].as_array().unwrap().iter().map(&pt).collect() };
                 Opening { upper: arch("upper"), lower: arch("lower") }
@@ -201,7 +313,23 @@ fn main() {
                 continue;
             }
             let p: Vec<P3> = io::f32s(&path).as_chunks::<3>().0.iter().map(|c| frame.local([f64::from(c[0]), f64::from(c[1]), f64::from(c[2])])).collect();
-            let eyes = [compare(&ours(&p, "L"), &kotor[hi][0], true), compare(&ours(&p, "R"), &kotor[hi][1], false)];
+            let our = |key: &str| -> Opening {
+                if edge_ring {
+                    return ours(&p, key);
+                }
+                let ring: Vec<usize> = lids["eyes"][key]["eyeball_centre_vertices"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect();
+                visible(&p, &tris, &ring).unwrap_or_else(|| ours(&p, key))
+            };
+            let (ol, or) = (our("L"), our("R"));
+            if let Ok(d) = std::env::var("DUMP") {
+                let pts = |l: &[P3]| l.iter().map(|q| format!("[{:.3},{:.3},{:.3}]", q[0], q[1], q[2])).collect::<Vec<_>>().join(",");
+                let eye = |o: &Opening, k: &Opening, r: &Opening| {
+                    format!("{{\"upper\":[{}],\"lower\":[{}],\"kotor_upper\":[{}],\"kotor_lower\":[{}],\"ring_upper\":[{}],\"ring_lower\":[{}]}}", pts(&o.upper), pts(&o.lower), pts(&k.upper), pts(&k.lower), pts(&r.upper), pts(&r.lower))
+                };
+                let t = format!("{{\"L\":{},\"R\":{}}}", eye(&ol, &kotor[hi][0], &ours(&p, "L")), eye(&or, &kotor[hi][1], &ours(&p, "R")));
+                std::fs::write(format!("{d}/{lab}_{h}.json"), t).expect("DUMP");
+            }
+            let eyes = [compare(&ol, &kotor[hi][0], true), compare(&or, &kotor[hi][1], false)];
             let m = |f: fn(&Parts) -> f64| 0.5 * (f(&eyes[0].0).abs() + f(&eyes[1].0).abs());
             let v = Parts {
                 gap: m(|p| p.gap),
