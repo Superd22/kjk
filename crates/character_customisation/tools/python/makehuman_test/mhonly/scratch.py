@@ -41,7 +41,8 @@ RANGE = float(os.environ.get("RANGE", "1"))
 EYE_RANGE = float(os.environ.get("EYE_RANGE", str(RANGE)))
 # the eyeball size slider's range, as the shares it may shrink and grow each eyeball by ("0.35,0.7"), or empty for no such slider
 EYEBALL = [float(v) for v in os.environ["EYEBALL"].split(",")] if os.environ.get("EYEBALL") else None
-# skin kept outside the eyeball: (margin mm, weight, extra passes), or empty for none
+# skin kept outside the eyeball: (margin mm, weight, extra passes[, how far behind the eyeball's centre the skin counts, as a share of
+# its radius]), or empty for none
 OUTSIDE = [float(v) for v in os.environ["OUTSIDE"].split(",")] if os.environ.get("OUTSIDE") else None
 EYEBALL_FALL = [float(v) for v in os.environ.get("EYEBALL_FALL", "1.1,1.8").split(",")]
 SLIDERS = os.environ.get("SLIDER_DATA", os.path.join(DATA, "sliders/web"))
@@ -200,7 +201,8 @@ def outside_targets(p, outer):
     """Point targets that push the skin found inside an eyeball back out to it, on head p (4,750 positions, the kit's frame): (merged
     vertex, target in the head frame, mm). `outer` marks the vertices that count: every vertex but the openings' edges, their copies and
     the eyeballs' own vertices. The hidden fold of the upper lid counts too: on a large eyeball it lies inside it, and reading 136 then
-    reads the eyeball over the lid. Only the skin in front of the eyeball's centre counts, where the eyeball would show."""
+    reads the eyeball over the lid. Only the skin in front of the eyeball's centre counts, where the eyeball would show, or from
+    OUTSIDE[3] times the radius behind it, so the eyeball does not show past the corners from the side."""
     q = LOCAL(p[first])
     lids = json.load(open(need(os.path.join(DATA, "lids/lid_edges.json"))))["eyes"]
     out = []
@@ -210,7 +212,7 @@ def outside_targets(p, outer):
         r = 12.3 / 6.907 * np.sqrt(((ring - c) ** 2).sum(1).mean()) + OUTSIDE[0]
         d = q - c
         n = np.linalg.norm(d, axis=1)
-        for v in np.nonzero(outer & (n < r) & (d[:, 2] > 0))[0]:
+        for v in np.nonzero(outer & (n < r) & (d[:, 2] > -(OUTSIDE[3] if len(OUTSIDE) > 3 else 0) * r))[0]:
             out.append((v, c + d[v] * r / n[v]))
     return out
 
