@@ -21,7 +21,9 @@
 //! vertices. When `broad_w` is over 0, each head's total change counts `broad_w` times the mean over the list of how far each vertex's
 //! change moves it in or out of the skin beyond the mean change of the vertices round it. It is the crumple below, read over a wider
 //! patch than the vertex's own neighbours, so it holds back a bulge a few mm wide that the crumple does not see. The MakeHuman-only test
-//! uses it under the lower lids (reading 141).
+//! uses it under the lower lids (reading 141). An optional `fixed.u8` (one byte per column) keeps the columns marked 1 at each head's
+//! starting value, so a solve can start from a solved set and change only some sliders. An optional `broad_cols.u8` (one byte per column) limits it to the columns marked 1, so
+//! the sliders that are not marked may still bulge the patch.
 //!
 //! A bundle may also hold `crumple.u8`, a mask of the merged vertices round the eyes. When `crumple_w` is over 0, each head's total
 //! change counts `crumple_w` times the mean over the mask of its crumple squared (mm^2): how far each masked vertex's change moves it in
@@ -56,6 +58,10 @@ struct Meta {
     crumple_w: f64,
     #[serde(default)]
     broad_w: f64,
+    #[serde(default)]
+    clear_w: f64,
+    #[serde(default)]
+    clear_mm: f64,
     /// The least cosine between our normal and KOTOR's for a match on the vertices of `crumple.u8`; elsewhere it is 0.5.
     #[serde(default = "half")]
     eye_facing: f64,
@@ -315,6 +321,13 @@ struct Shared {
     in_zone: Vec<bool>,
     /// The vertices of `broad.u32`, each with the vertices round it, and a weight of 1.
     broad: Vec<(usize, Vec<usize>, f64)>,
+    /// Each eyeball's ring of 8 vertices, and the vertices of `clear.u32` that must stay out of the eyeballs.
+    clear_rings: [Vec<usize>; 2],
+    clear_near: Vec<usize>,
+    /// The columns each head keeps at its starting value (`fixed.u8`, none when the file is missing).
+    fixed: Vec<bool>,
+    /// The columns `broad.u32` holds (`broad_cols.u8`, all of them when the file is missing).
+    broad_cols: Vec<bool>,
 }
 
 struct Head {
@@ -366,17 +379,17 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
         let d = at(&h.d, i);
         [x_today[i][0] + d[0] + df[i][0], x_today[i][1] + d[1] + df[i][1], x_today[i][2] + d[2] + df[i][2]]
     }).collect();
-    let lo2: Vec<f64> = (0..c).map(|k| s.lo[k] - h.x0[k]).collect();
-    let hi2: Vec<f64> = (0..c).map(|k| s.hi[k] - h.x0[k]).collect();
+    let lo2: Vec<f64> = (0..c).map(|k| if s.fixed[k] { 0.0 } else { s.lo[k] - h.x0[k] }).collect();
+    let hi2: Vec<f64> = (0..c).map(|k| if s.fixed[k] { 0.0 } else { s.hi[k] - h.x0[k] }).collect();
     // the cost of each masked vertex's change in or out of the skin beyond the mean change of its own neighbours, as a matrix over the
     // columns, and its product with the head's starting values
-    let held_in = |list: &[(usize, Vec<usize>, f64)], weight: f64| {
+    let held_in = |list: &[(usize, Vec<usize>, f64)], weight: f64, cols: &[bool]| {
         let vn = vertex_normals(&p0, &s.tris);
         let mut k = DMatrix::<f64>::zeros(list.len(), c);
         for (r, (i, nb, g)) in list.iter().enumerate() {
             let w = 1.0 / nb.len() as f64;
             let g = g.sqrt();
-            for col in 0..c {
+            for col in (0..c).filter(|&col| cols[col]) {
                 let mut l = [0.0; 3];
                 for (ax, la) in l.iter_mut().enumerate() {
                     *la = s.a[(3 * i + ax) * c + col] - nb.iter().map(|&j| s.a[(3 * j + ax) * c + col]).sum::<f64>() * w;
@@ -388,9 +401,9 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
         let kx0 = &kk * DVector::from_column_slice(&h.x0);
         (kk, kx0)
     };
-    let broad = (m.broad_w > 0.0 && !s.broad.is_empty()).then(|| held_in(&s.broad, m.broad_w));
+    let broad = (m.broad_w > 0.0 && !s.broad.is_empty()).then(|| held_in(&s.broad, m.broad_w, &s.broad_cols));
     let crumple = if m.crumple_w > 0.0 && !s.crumple.is_empty() {
-        Some(held_in(&s.crumple, m.crumple_w))
+        Some(held_in(&s.crumple, m.crumple_w, &vec![true; c]))
     } else {
         None
     };
@@ -406,6 +419,9 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
     let place = |dx: &[f64]| -> Vec<V> {
         (0..n0).map(|i| { let d = mv(dx, i); [p0[i][0] + d[0], p0[i][1] + d[1], p0[i][2] + d[2]] }).collect()
     };
+    // the vertices kept out of the eyeballs: once a vertex comes within clear_mm of an eyeball, it is pulled out to 2 * clear_mm
+    // outside it along the line from the eyeball's centre, for the rest of the solve
+    let mut clear: Vec<(usize, usize)> = Vec::new();
     let mut today_gap = f64::NAN;
     let (mut cp, mut nrm, mut w) = (vec![[0.0; 3]; idx.len()], vec![[0.0; 3]; idx.len()], vec![0.0; idx.len()]);
     for it in 0..m.iter {
@@ -449,6 +465,44 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
             }
             let mut hm = r.tr_mul(&r) + &s.hold;
             let mut b = r.tr_mul(&rhs);
+            if m.clear_w > 0.0 && !s.clear_near.is_empty() {
+                let mut balls = Vec::new();
+                for ring in &s.clear_rings {
+                    let k = ring.len() as f64;
+                    let c = ring.iter().fold([0.0; 3], |a, &v| [a[0] + p[v][0] / k, a[1] + p[v][1] / k, a[2] + p[v][2] / k]);
+                    let r = 12.3 / 6.907 * (ring.iter().map(|&v| norm(sub(p[v], c)).powi(2)).sum::<f64>() / k).sqrt();
+                    balls.push((c, r));
+                }
+                for &i in &s.clear_near {
+                    for (e, &(c, r)) in balls.iter().enumerate() {
+                        if p[i][2] > c[2] && norm(sub(p[i], c)) < r + m.clear_mm && !clear.contains(&(i, e)) {
+                            clear.push((i, e));
+                        }
+                    }
+                }
+                if !clear.is_empty() {
+                    let sw = (m.clear_w / clear.len() as f64).sqrt();
+                    let mut rc = DMatrix::<f64>::zeros(clear.len(), c);
+                    let mut bc = DVector::<f64>::zeros(clear.len());
+                    for (j, &(i, e)) in clear.iter().enumerate() {
+                        let (bc_, r) = balls[e];
+                        let ring = &s.clear_rings[e];
+                        let d = sub(p[i], bc_);
+                        let u = [d[0] / norm(d), d[1] / norm(d), d[2] / norm(d)];
+                        let c0 = ring.iter().fold([0.0; 3], |a, &v| [a[0] + p0[v][0] / 8.0, a[1] + p0[v][1] / 8.0, a[2] + p0[v][2] / 8.0]);
+                        for k in 0..c {
+                            let mut a = [0.0; 3];
+                            for ax in 0..3 {
+                                a[ax] = s.a[(3 * i + ax) * c + k] - ring.iter().map(|&v| s.a[(3 * v + ax) * c + k]).sum::<f64>() / ring.len() as f64;
+                            }
+                            rc[(j, k)] = dot(u, a) * sw;
+                        }
+                        bc[j] = (r + 2.0 * m.clear_mm - dot(u, sub(p0[i], c0))) * sw;
+                    }
+                    hm += rc.tr_mul(&rc);
+                    b += rc.tr_mul(&bc);
+                }
+            }
             if !h.lm.is_empty() {
                 let wl: f64 = h.lm.iter().map(|t| t.2).sum::<f64>().max(1e-9);
                 let mut rl = DMatrix::<f64>::zeros(3 * h.lm.len(), c);
@@ -615,6 +669,23 @@ fn main() {
             out
         } else {
             Vec::new()
+        },
+        clear_rings: if dir.join("clear.u32").exists() {
+            let raw = u32s(&dir, "clear.u32");
+            [raw[0..8].iter().map(|&v| v as usize).collect(), raw[8..16].iter().map(|&v| v as usize).collect()]
+        } else {
+            [Vec::new(), Vec::new()]
+        },
+        clear_near: if dir.join("clear.u32").exists() { u32s(&dir, "clear.u32")[16..].iter().map(|&v| v as usize).collect() } else { Vec::new() },
+        fixed: if dir.join("fixed.u8").exists() {
+            bytes(&dir, "fixed.u8").iter().map(|&b| b != 0).collect()
+        } else {
+            vec![false; meta.cols]
+        },
+        broad_cols: if dir.join("broad_cols.u8").exists() {
+            bytes(&dir, "broad_cols.u8").iter().map(|&b| b != 0).collect()
+        } else {
+            vec![true; meta.cols]
         },
         in_zone: if dir.join("crumple.u8").exists() { bytes(&dir, "crumple.u8").iter().map(|&b| b != 0).collect() } else { vec![false; n0] },
         tris: u32s(&dir, "tris.u32"),

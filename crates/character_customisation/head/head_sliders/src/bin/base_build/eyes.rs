@@ -30,6 +30,10 @@ pub struct Params {
     pub balls: String,
     pub lids: String,
     pub reach_mm: f64,
+    /// The reach below each eyeball's centre, when it differs from `reach_mm`: the skin under the lower lid can fade out over a longer
+    /// way than the lids and the brow above.
+    #[serde(default)]
+    pub reach_below_mm: Option<f64>,
     pub bend: f64,
     /// The weight of the base's own bending on the skin below each lower lid, against the squared distances of the edge to its
     /// targets. It fairs out the groove under the lower lid, which shows as a bag (readings 25 and 139).
@@ -313,7 +317,8 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
         }
     }
     for (i, k) in known.iter_mut().enumerate() {
-        if k.is_none() && centres.iter().all(|c| norm(sub(local[i], *c)) >= p.reach_mm) {
+        let reach = |c: &P3| if local[i][1] < c[1] { p.reach_below_mm.unwrap_or(p.reach_mm) } else { p.reach_mm };
+        if k.is_none() && centres.iter().all(|c| norm(sub(local[i], *c)) >= reach(c)) {
             *k = Some([0.0; 3]);
         }
     }
