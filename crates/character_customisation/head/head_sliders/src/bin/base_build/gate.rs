@@ -1,5 +1,5 @@
 //! The gates on the bare bases. The command writes two builds of the 57 heads: `shared`, where every head is the cleaned shared base,
-//! and `sex`, where every head is its sex's KOTOR-average base. It runs four readings of the scorecard on them, as the Rust binaries of
+//! and `sex`, where every head is its sex's KOTOR-average base. It runs six readings of the scorecard on them, as the Rust binaries of
 //! `head_readings`, and fails if any of them flags a head:
 //! - reading 134, folded skin at the mouth corners, on both builds;
 //! - reading 135, the pocket at the mouth corners, on both builds;
@@ -8,6 +8,7 @@
 //!   zero, so it would read nothing.
 //! - reading 137, crumpled skin round the eyes, on `sex`, read as the change from each sex's base before the eye step (`start_m.bin`
 //!   and `start_f.bin` in the gate folder), so it reads the eye step alone.
+//! - reading 138, the eyeball through the skin, on `sex`.
 
 use std::path::Path;
 use std::process::Command;
@@ -31,12 +32,13 @@ fn run(bin: &Path, args: &[String], envs: &[(&str, &Path)], out: &Path) -> Vec<(
 pub fn check(readings: &Path, reference: &Path, dir: &Path, shared_base: &Path) -> Vec<String> {
     let lab = |n: &str| format!("{n}={}", dir.join(n).display());
     let mut failed = Vec::new();
-    let runs: [(&str, &str, Vec<String>, Vec<(&str, &Path)>); 5] = [
+    let runs: [(&str, &str, Vec<String>, Vec<(&str, &Path)>); 6] = [
         ("134", "r134_corner_fold", vec![lab("shared"), lab("sex")], vec![]),
         ("135", "r135_corner_pocket", vec![lab("shared"), lab("sex")], vec![]),
         ("52", "r52_mouth_slit", vec![reference.display().to_string(), lab("shared"), lab("sex")], vec![]),
         ("133", "r133_lip_crumple", vec![lab("sex")], vec![("BASE", shared_base)]),
         ("137", "r137_eye_crumple", vec![lab("sex")], vec![("SEXBASE", dir)]),
+        ("138", "r138_eye_inside", vec![lab("sex")], vec![]),
     ];
     for (n, bin, args, envs) in runs {
         for (set, heads) in run(&readings.join(bin), &args, &envs, &dir.join(format!("r{n}.json"))) {

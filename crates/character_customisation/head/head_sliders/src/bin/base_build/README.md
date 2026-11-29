@@ -1,13 +1,13 @@
 # base_build
 
 `base_build` builds the bases of the MakeHuman-only heads in one step. It starts from the shared base mesh and the free fits, and it
-writes the shared base with clean mouth corners and the male and female KOTOR-average bases. Then it checks the bare bases with four
+writes the shared base with clean mouth corners and the male and female KOTOR-average bases. Then it checks the bare bases with six
 readings of the scorecard and fails if any reading flags a head. It runs in about 3 seconds. Running it twice gives byte-identical files.
 
 ## Running it
 
 ```
-cargo build --release -p head_sliders --bin base_build -p head_readings --bin r134_corner_fold --bin r135_corner_pocket --bin r52_mouth_slit --bin r133_lip_crumple
+cargo build --release -p head_sliders --bin base_build -p head_readings --bin r134_corner_fold --bin r135_corner_pocket --bin r52_mouth_slit --bin r133_lip_crumple --bin r137_eye_crumple --bin r138_eye_inside
 target/release/base_build ~/.claude/tools/likeness-fit-data/mhonly/sets/zb1
 ```
 
@@ -63,12 +63,14 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
    sits too far out and too far forward. MakeHuman's eye sliders cannot fix the outer corner: the ones that move it in also move it
    forward as far. The step gives each sex's base the opening of that sex's average KOTOR head. It averages the eye targets of
    `mhonly/scratch.py` over the sex's heads: the eyeball goes to KOTOR's eyeball, with its front on the front of KOTOR's, and each
-   vertex of the opening's edge goes to KOTOR's painted outline. Each eyeball moves as one piece. The skin within 22 mm of an eyeball's
+   vertex of the opening's edge goes to KOTOR's painted outline. KOTOR's eyeball is larger than ours, so a point of that outline can
+   lie inside our eyeball. Such a target moves straight forward, along the head frame's z, until it is as far from our eyeball's
+   centre as its vertex is on the shared base. Seen from the front, it does not move. Each eyeball moves as one piece. The skin within 22 mm of an eyeball's
    centre moves freely and smoothly, so that the edge meets its targets while the change bends as little as possible. The bending also
-   counts on the first ring of still vertices beyond 22 mm, so the change fades out without a kink. The mean targets go from 3.8 mm
-   (male) and 4.6 mm (female) away to 0.8 mm and 1.1 mm.
+   counts on the first ring of still vertices beyond 22 mm, so the change fades out without a kink. The mean targets go from 4.5 mm
+   (male) and 4.6 mm (female) away to 1.2 mm and 1.3 mm.
 6. **The gates** (`gate.rs`). Reading 134 (folded skin at the mouth corners), reading 135 (the pocket at the mouth corners) and
-   reading 52 (the slit at rest) run on both builds in `_gate`. Reading 133 (crumpled skin round the mouth) runs on the sex bases, as their change from the cleaned shared base. Reading 137 (crumpled skin round the eyes) runs on the sex bases, as their change from the bases before step 5, so it reads the eye step alone. If any of
+   reading 52 (the slit at rest) run on both builds in `_gate`. Reading 133 (crumpled skin round the mouth) runs on the sex bases, as their change from the cleaned shared base. Reading 137 (crumpled skin round the eyes) runs on the sex bases, as their change from the bases before step 5, so it reads the eye step alone. Reading 138 (the eyeball through the skin) runs on the sex bases. If any of
    them flags a head, the command prints what failed and exits with an error.
 
 ## The parameters (`params.json`)

@@ -6,9 +6,11 @@
 //! back, as KOTOR's lies: the sliders that move it in move it forward as much.
 //!
 //! The step takes the eye targets of `mhonly/scratch.py` for every head of the sex and averages them:
-//! - the eyeball's vertices go to KOTOR's eyeball, with our eyeball's front on the front of KOTOR's;
+//! - the eyeball's vertices go behind the middle of KOTOR's painted opening, along the line from KOTOR's eyeball's centre, to where the
+//!   painted outline lies as far from our eyeball's centre as our opening's edge does on the shared base (`place`);
 //! - each vertex of the opening's edge goes to KOTOR's painted outline, at the same share of the way from the inner corner to the outer
-//!   corner as on the shared base, but never closer to our eyeball's centre than that vertex is on the shared base.
+//!   corner as on the shared base, but never closer to our eyeball's centre than that vertex is on the shared base. A target that lies
+//!   closer moves straight forward, so it keeps its place seen from the front;
 //!
 //! Each eyeball moves as one piece, by the mean of its vertices' moves to their targets. The other vertices within `reach_mm` of an
 //! eyeball's centre move freely and smoothly: the step finds the change that brings the edge to its targets while keeping the change's
@@ -27,12 +29,14 @@ pub struct Params {
     pub openings: String,
     pub kotor_eyes: String,
     pub lids: String,
-    pub ball_mm: f64,
     pub reach_mm: f64,
     pub bend: f64,
+    /// How much nearer KOTOR's painted outline lies to our eyeball's centre than our opening's edge does on the shared base (mm of the
+    /// kit's frame). A larger value puts the eyeball further forward.
+    pub inset_mm: f64,
 }
 
-fn json(path: &Path) -> Value {
+pub fn json(path: &Path) -> Value {
     serde_json::from_slice(&read_bytes(path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -45,33 +49,61 @@ fn usizes(v: &Value) -> Vec<usize> {
 }
 
 /// KOTOR's eyeball is larger than ours, so on a small eye or at a far corner, a point of KOTOR's painted outline can lie inside our
-/// eyeball, and a lid edge pulled there sinks into the eyeball, which then shows through the skin. Such a target moves forward along the
-/// eye's line of sight until it lies `least` from our eyeball's centre: the edge vertex's own distance on the shared base.
-fn outside_ball(t: P3, centre: P3, least: f64, look: P3) -> P3 {
+/// eyeball, and a lid edge pulled there sinks into the eyeball, which then shows through the skin. Such a target moves straight forward,
+/// along the head frame's z (`front`), until it lies `least` from our eyeball's centre: the edge vertex's own distance on the shared
+/// base. Seen from the front, as reading 136 compares the openings, the target does not move.
+fn outside_ball(t: P3, centre: P3, least: f64, front: P3) -> P3 {
     let d = sub(t, centre);
     if norm(d) >= least {
         return t;
     }
-    let a = dot(d, look);
-    add(t, scale(look, -a + (a * a - dot(d, d) + least * least).sqrt()))
+    let a = dot(d, front);
+    add(t, scale(front, -a + (a * a - dot(d, d) + least * least).sqrt()))
+}
+
+/// One eye's place: our eyeball's centre on the shared base, the side's name in the opening's file, the eye's line of sight (from
+/// KOTOR's eyeball's centre to the middle of its painted opening) and our eyeball's target centre, in metres in the kit's frame.
+///
+/// The target centre lies on the line of sight, behind the middle of KOTOR's painted opening, where the painted outline lies as far
+/// from it on average as our opening's edge lies from our eyeball's centre on the shared base, less `inset` (metres). So the lids rest on our eyeball
+/// where KOTOR paints them. KOTOR's eyeball is larger than ours, and on some heads its fitted sphere does not follow the painted eye
+/// (Female C2's left eyeball fits a sphere of 21 mm whose centre lies 6 mm behind the painted opening). Our eyeball's front put on that
+/// sphere's front stood 2.4 mm ahead of KOTOR's painted eye on a typical head, so the eyeball bulged past the lids, and the skin round
+/// it was pulled inside it.
+fn place(base: &[P3], ed: &Value, kotor: &Value, opening: &Value, inset: f64) -> (P3, &'static str, P3, P3) {
+    let ring = usizes(&ed["eyeball_centre_vertices"]);
+    let c = scale(ring.iter().fold([0.0; 3], |s, &v| add(s, base[v])), 1.0 / ring.len() as f64);
+    let rim = usizes(&ed["edge"]);
+    let edge = rim.iter().map(|&v| norm(sub(base[v], c))).sum::<f64>() / rim.len() as f64 - inset;
+    let ke = kotor.as_array().unwrap().iter().find(|e| (e["centre"][0].as_f64().unwrap() > 0.0) == (c[0] > 0.0)).unwrap();
+    let side = if c[0] > 0.0 { "left" } else { "right" };
+    let kc = arr(&ke["centre"]);
+    let all: Vec<P3> = ["upper", "lower"].iter().flat_map(|l| opening[side][*l].as_array().unwrap().iter().map(arr)).collect();
+    let mid = scale(all.iter().fold([0.0; 3], |s, p| add(s, *p)), 1.0 / all.len() as f64);
+    let look = sub(mid, kc);
+    let look = scale(look, 1.0 / norm(look));
+    // the mean distance grows with t, so bisect for the t where it is `edge`
+    let mean = |t: f64| all.iter().map(|p| norm(sub(*p, sub(mid, scale(look, t))))).sum::<f64>() / all.len() as f64;
+    let (mut lo, mut hi) = (0.0, 4.0 * edge);
+    for _ in 0..60 {
+        let t = 0.5 * (lo + hi);
+        if mean(t) < edge {
+            lo = t;
+        } else {
+            hi = t;
+        }
+    }
+    (c, side, look, sub(mid, scale(look, 0.5 * (lo + hi))))
 }
 
 /// One head's eye targets: (vertex of the full mesh, target point in metres in the kit's frame).
-fn targets(base: &[P3], lids: &Value, kotor: &Value, opening: &Value, ball: f64) -> Vec<(usize, P3)> {
+pub fn targets(base: &[P3], lids: &Value, kotor: &Value, opening: &Value, ahead: P3, inset: f64) -> Vec<(usize, P3)> {
     let mut out = Vec::new();
     for key in ["L", "R"] {
         let ed = &lids["eyes"][key];
         let ring = usizes(&ed["eyeball_centre_vertices"]);
-        let c = scale(ring.iter().fold([0.0; 3], |s, &v| add(s, base[v])), 1.0 / ring.len() as f64);
-        let ke = kotor.as_array().unwrap().iter().find(|e| (e["centre"][0].as_f64().unwrap() > 0.0) == (c[0] > 0.0)).unwrap();
-        let side = if c[0] > 0.0 { "left" } else { "right" };
-        let kc = arr(&ke["centre"]);
+        let (c, side, _, front) = place(base, ed, kotor, opening, inset);
         let arch = |l: &str| -> Vec<P3> { opening[side][l].as_array().unwrap().iter().map(arr).collect() };
-        let all: Vec<P3> = arch("upper").into_iter().chain(arch("lower")).collect();
-        let mid = scale(all.iter().fold([0.0; 3], |s, p| add(s, *p)), 1.0 / all.len() as f64);
-        let look = sub(mid, kc);
-        let look = scale(look, 1.0 / norm(look));
-        let front = add(kc, scale(look, ke["radius"].as_f64().unwrap() - ball));
         for &v in &ring {
             out.push((v, add(front, sub(base[v], c))));
         }
@@ -86,10 +118,30 @@ fn targets(base: &[P3], lids: &Value, kotor: &Value, opening: &Value, ball: f64)
             let t = share.as_f64().unwrap() * total;
             let i = s.partition_point(|&x| x < t).clamp(1, a.len() - 1);
             let f = if s[i] > s[i - 1] { ((t - s[i - 1]) / (s[i] - s[i - 1])).clamp(0.0, 1.0) } else { 0.0 };
-            out.push((v, outside_ball(add(a[i - 1], scale(sub(a[i], a[i - 1]), f)), front, norm(sub(base[v], c)), look)));
+            out.push((v, outside_ball(add(a[i - 1], scale(sub(a[i], a[i - 1]), f)), front, norm(sub(base[v], c)), ahead)));
         }
     }
     out
+}
+
+/// The head frame's z in the kit's frame.
+fn ahead(fr: &Frame) -> P3 {
+    let a = sub(fr.world([0.0, 0.0, 1.0]), fr.world([0.0; 3]));
+    scale(a, 1.0 / norm(a))
+}
+
+/// Every head's eye targets, as { head: [[vertex, x, y, z], ...] } in metres in the kit's frame, for the solve.
+pub fn all_targets<'a>(m: &Mesh, fr: &Frame, data: &Path, heads: impl Iterator<Item = &'a String>, p: &Params) -> Value {
+    let lids = json(&data.join(&p.lids));
+    let kotor = json(&data.join(&p.kotor_eyes));
+    Value::Object(
+        heads
+            .map(|h| {
+                let t = targets(&m.base, &lids, &kotor[h.as_str()], &json(&data.join(&p.openings).join(format!("{h}.json"))), ahead(fr), p.inset_mm / 1000.0);
+                (h.clone(), Value::from(t.into_iter().map(|(v, q)| serde_json::json!([v, q[0], q[1], q[2]])).collect::<Vec<_>>()))
+            })
+            .collect(),
+    )
 }
 
 /// The step on one sex's base (full mesh, metres). Returns the moved base and the root mean square distance to the mean targets before
@@ -97,10 +149,11 @@ fn targets(base: &[P3], lids: &Value, kotor: &Value, opening: &Value, ball: f64)
 pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], p: &Params) -> (Vec<P3>, f64, f64) {
     let lids = json(&data.join(&p.lids));
     let kotor = json(&data.join(&p.kotor_eyes));
+    let ahead = ahead(fr);
     // the mean target of each targeted vertex over the sex's heads, in head-frame mm
     let mut sum: Vec<(usize, P3)> = Vec::new();
     for h in heads {
-        let t = targets(&m.base, &lids, &kotor[h.as_str()], &json(&data.join(&p.openings).join(format!("{h}.json"))), p.ball_mm / 1000.0);
+        let t = targets(&m.base, &lids, &kotor[h.as_str()], &json(&data.join(&p.openings).join(format!("{h}.json"))), ahead, p.inset_mm / 1000.0);
         if sum.is_empty() {
             sum = t.iter().map(|&(v, _)| (v, [0.0; 3])).collect();
         }

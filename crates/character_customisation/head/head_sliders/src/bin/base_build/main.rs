@@ -68,6 +68,9 @@ fn main() {
     println!("shared base: {moved} of {} vertices moved by the clean-up of the mouth corners", m.base.len());
 
     let fr = Frame::new(m.eyes);
+    // each head's eye targets, which the solve (mhonly/scratch.py) reads
+    let et = eyes::all_targets(&m, &fr, &d, params.sex.keys(), &params.eyes);
+    std::fs::write(out.join("eye_targets.json"), serde_json::to_string(&et).unwrap()).expect("eye_targets.json");
     let mut bases = BTreeMap::new();
     let mut before_eyes = BTreeMap::new();
     for k in ["m", "f"] {
@@ -107,5 +110,5 @@ fn main() {
         }
         std::process::exit(1);
     }
-    println!("gates passed: readings 134, 135, 52, 133 and 137 flag no head on the bare bases");
+    println!("gates passed: readings 134, 135, 52, 133, 137 and 138 flag no head on the bare bases");
 }
