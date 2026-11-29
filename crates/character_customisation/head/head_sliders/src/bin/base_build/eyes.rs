@@ -390,7 +390,7 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
                 }
             }
         }
-        let d = a2.cholesky().expect("the eye step's system").solve(&b2);
+        let d = solve_by_axis(&a2, &b2);
         let d = nalgebra::DMatrix::from_fn(n, 3, |i, ax| d[3 * i + ax]);
         for (i, q) in moved.iter_mut().enumerate() {
             let dv = match known[i] {
@@ -440,4 +440,49 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
         }
     }
     (out, before, after)
+}
+
+/// `a.cholesky().solve(b)` for the eye step's system, bit for bit, on one axis's block. The three axes of a vertex never meet in `a`,
+/// and their blocks are equal, so nalgebra's factor of the whole matrix holds the factor of one block and exact zeros: each zero term
+/// leaves a sum as it is. Its last step sums each dot product in 8 running sums by place in the whole vector, which is copied here.
+fn solve_by_axis(a: &nalgebra::DMatrix<f64>, b: &nalgebra::DVector<f64>) -> nalgebra::DVector<f64> {
+    let n = a.nrows() / 3;
+    let split = (0..3 * n).all(|r| (0..3 * n).all(|c| if r % 3 != c % 3 { a[(r, c)] == 0.0 } else { a[(r, c)].to_bits() == a[(r - r % 3, c - c % 3)].to_bits() }));
+    if !split {
+        return a.clone().cholesky().expect("the eye step's system").solve(b);
+    }
+    let l = nalgebra::DMatrix::from_fn(n, n, |r, c| a[(3 * r, 3 * c)]).cholesky().expect("the eye step's system").unpack_dirty();
+    let mut out = b.clone();
+    for ax in 0..3 {
+        let mut x = nalgebra::DVector::from_fn(n, |i, _| b[3 * i + ax]);
+        l.solve_lower_triangular_unchecked_mut(&mut x);
+        for i in (0..n).rev() {
+            // the place in the whole vector: the dot product runs over the rows after 3 i + ax, of which this axis's are every third
+            let len = 3 * n - (3 * i + ax) - 1;
+            let full = len - len % 8;
+            let mut acc = [0.0; 8];
+            let mut tail = Vec::new();
+            for r in i + 1..n {
+                let m = 3 * (r - i) - 1;
+                if m < full {
+                    acc[m % 8] += l[(r, i)] * x[r];
+                } else {
+                    tail.push(l[(r, i)] * x[r]);
+                }
+            }
+            let mut dot = 0.0;
+            dot += acc[0] + acc[4];
+            dot += acc[1] + acc[5];
+            dot += acc[2] + acc[6];
+            dot += acc[3] + acc[7];
+            for t in tail {
+                dot += t;
+            }
+            x[i] = (x[i] - dot) / l[(i, i)];
+        }
+        for i in 0..n {
+            out[3 * i + ax] = x[i];
+        }
+    }
+    out
 }

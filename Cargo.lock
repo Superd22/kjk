@@ -3883,6 +3883,7 @@ version = "0.0.0"
 name = "head_sliders"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "head_eye_curve",
  "head_eyes",
  "head_paint",

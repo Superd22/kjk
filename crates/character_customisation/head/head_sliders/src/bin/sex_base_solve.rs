@@ -25,6 +25,9 @@
 //! starting value, so a solve can start from a solved set and change only some sliders. An optional `broad_cols.u8` (one byte per column) limits it to the columns marked 1, so
 //! the sliders that are not marked may still bulge the patch.
 //!
+//! Each KOTOR surface's fill marks and the order of its search tree are kept on disk between runs, in `SOLVE_CACHE` (by default a folder
+//! in the temporary folder; `off` keeps nothing), under a hash of the surface. Every result is the same with or without them.
+//!
 //! A bundle may also hold `crumple.u8`, a mask of the merged vertices round the eyes. When `crumple_w` is over 0, each head's total
 //! change counts `crumple_w` times the mean over the mask of its crumple squared (mm^2): how far each masked vertex's change moves it in
 //! or out of the skin, along the head's normal, beyond the mean change of its neighbours. That is reading 137, so a solve that chases the
@@ -110,26 +113,25 @@ fn at(v: &[f64], i: usize) -> V {
 }
 
 /// KOTOR's surface sampled every `step` mm, as skull_lib.sample does, with each point's triangle normal turned away from a point inside
-/// the head, its filled mark, and a grid for the closest point within `reach` mm.
+/// the head, its filled mark, and a tree for the closest point.
 struct Surface {
     p: Vec<V>,
     n: Vec<V>,
     fill: Vec<bool>,
-    lo: V,
-    cell: f64,
-    dims: [usize; 3],
-    start: Vec<u32>,
-    items: Vec<u32>,
+    tree: Tree,
 }
 
 impl Surface {
-    fn new(kv: &[f64], kt: &[u32], kfill: &[u8], step: f64, reach: f64) -> Self {
+    fn new(kv: &[f64], kt: &[u32], kfill: &[u8], step: f64) -> Self {
         let (mut p, mut n, mut fill) = (Vec::new(), Vec::new(), Vec::new());
         let inside = [0.0, -20.0, -70.0];
         let filled = kfill.iter().any(|&f| f != 0);
+        // each triangle's first point, its centre and its longest edge
+        let mut tri_at = Vec::with_capacity(kt.len() / 3 + 1);
         for t in kt.chunks_exact(3) {
             let (a, b, c) = (at(kv, t[0] as usize), at(kv, t[1] as usize), at(kv, t[2] as usize));
             let e = norm(sub(b, a)).max(norm(sub(c, b))).max(norm(sub(a, c)));
+            tri_at.push((p.len(), [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0, (a[2] + b[2] + c[2]) / 3.0], e));
             let k = ((e / step).ceil() as usize).max(1);
             let mut nn = cross(sub(b, a), sub(c, a));
             let l = norm(nn) + 1e-12;
@@ -145,21 +147,221 @@ impl Surface {
                 }
             }
         }
+        // The fill marks and the tree's order depend only on KOTOR's surface, the same in every pass and every run: they are kept on disk.
+        let key = {
+            let mut k = blake3::Hasher::new();
+            k.update(b"sex_base_solve surface 1");
+            k.update(&step.to_le_bytes());
+            for v in kv {
+                k.update(&v.to_le_bytes());
+            }
+            for v in kt {
+                k.update(&v.to_le_bytes());
+            }
+            k.update(kfill);
+            k.finalize().to_hex()
+        };
+        let path = cache_dir().map(|d| d.join(format!("{key}.bin")));
+        if let Some(raw) = path.as_ref().and_then(|f| std::fs::read(f).ok()).filter(|r| r.len() == 5 * p.len()) {
+            let order: Vec<u32> = raw[..4 * p.len()].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+            for (f, &b) in fill.iter_mut().zip(&raw[4 * p.len()..]) {
+                *f = b != 0;
+            }
+            let tree = Tree::from_order(&p, &order);
+            return Self { p, n, fill, tree };
+        }
         if filled {
             // a point's filled mark is its nearest KOTOR vertex's
             let nv = kv.len() / 3;
             let vs: Vec<V> = (0..nv).map(|i| at(kv, i)).collect();
             let g = Grid::new(&vs, 3.0);
-            for (q, f) in p.iter().zip(fill.iter_mut()) {
-                *f = g.nearest(&vs, *q, f64::INFINITY).is_some_and(|(i, _)| kfill[i] != 0);
+            // A point's nearest vertex is no further than its triangle's corners, so it lies within twice the longest edge of the
+            // triangle's centre. When every vertex there has the same mark, so do all the triangle's points.
+            tri_at.push((p.len(), [0.0; 3], 0.0));
+            let mut near = Vec::new();
+            for t in tri_at.windows(2) {
+                let ((from, centre, e), (to, ..)) = (t[0], t[1]);
+                near.clear();
+                g.each_within(&vs, centre, 2.0 * e * (1.0 + 1e-9) + 1e-9, |i| near.push(i));
+                let on = kfill[near[0]] != 0;
+                if near.iter().all(|&i| (kfill[i] != 0) == on) {
+                    fill[from..to].fill(on);
+                    continue;
+                }
+                // Otherwise the closest of those vertices, unless vertices of both marks tie for it, where the grid's order decides.
+                for (q, f) in p[from..to].iter().zip(&mut fill[from..to]) {
+                    let (mut bd, mut on, mut tie) = (f64::INFINITY, false, false);
+                    for &i in &near {
+                        let d = norm(sub(vs[i], *q));
+                        if d < bd {
+                            (bd, on, tie) = (d, kfill[i] != 0, false);
+                        } else if d == bd && (kfill[i] != 0) != on {
+                            tie = true;
+                        }
+                    }
+                    *f = if tie { g.nearest(&vs, *q, f64::INFINITY).is_some_and(|(i, _)| kfill[i] != 0) } else { on };
+                }
             }
         }
-        let g = Grid::new(&p, reach / 4.0);
-        Self { p, n, fill, lo: g.lo, cell: g.cell, dims: g.dims, start: g.start, items: g.items }
+        let tree = Tree::new(&p);
+        if let Some(f) = path {
+            let mut raw: Vec<u8> = tree.pts.iter().flat_map(|&(_, i)| i.to_le_bytes()).collect();
+            raw.extend(fill.iter().map(|&f| f as u8));
+            let tmp = f.with_extension(format!("{}.part", std::process::id()));
+            if std::fs::write(&tmp, raw).is_ok() {
+                let _ = std::fs::rename(&tmp, &f);
+            }
+        }
+        Self { p, n, fill, tree }
     }
 
-    fn nearest(&self, q: V, reach: f64) -> Option<(usize, f64)> {
-        nearest_in(&self.p, self.lo, self.cell, self.dims, &self.start, &self.items, q, reach)
+    fn nearest(&self, q: V, reach: f64, hint: Option<usize>) -> Option<(usize, f64)> {
+        self.tree.nearest(&self.p, q, reach, hint)
+    }
+}
+
+/// A k-d tree over the sampled points, for the closest point within a reach. Of points at the same distance, the first one sampled is
+/// the closest, which is what the grid search gave: the points sampled at the same place share a cell and keep their order there.
+struct Tree {
+    /// Per node: the split axis (3 for a leaf), the split value, and for a leaf its range of `pts`, for an inner node the place of its
+    /// upper child (the lower child is the next node).
+    nodes: Vec<(u8, f64, u32, u32)>,
+    /// Per node: the box round its points.
+    boxes: Vec<(V, V)>,
+    /// The points in the order of the leaves, each with its index.
+    pts: Vec<(V, u32)>,
+}
+
+const LEAF: usize = 8;
+
+fn bounds(pts: &[(V, u32)]) -> (V, V) {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for (q, _) in pts {
+        for k in 0..3 {
+            lo[k] = lo[k].min(q[k]);
+            hi[k] = hi[k].max(q[k]);
+        }
+    }
+    (lo, hi)
+}
+
+/// Where the sampled surfaces' fill marks and tree orders are kept: `SOLVE_CACHE`, or a folder in the temporary folder. `SOLVE_CACHE=off`
+/// keeps nothing.
+fn cache_dir() -> Option<PathBuf> {
+    let dir = match std::env::var("SOLVE_CACHE") {
+        Ok(v) if v == "off" => return None,
+        Ok(v) => PathBuf::from(v),
+        Err(_) => std::env::temp_dir().join("kjk-sex-base-solve"),
+    };
+    std::fs::create_dir_all(&dir).ok().map(|_| dir)
+}
+
+impl Tree {
+    /// The tree that `new` builds, from the order of its points: each node's split is the least value of its upper half.
+    fn from_order(p: &[V], order: &[u32]) -> Self {
+        let mut t = Self { nodes: Vec::with_capacity(4 * p.len() / LEAF), boxes: Vec::with_capacity(4 * p.len() / LEAF), pts: order.iter().map(|&i| (p[i as usize], i)).collect() };
+        t.build_ordered(0, p.len());
+        t
+    }
+
+    fn build_ordered(&mut self, from: usize, to: usize) -> usize {
+        let at = self.nodes.len();
+        let (lo, hi) = bounds(&self.pts[from..to]);
+        self.boxes.push((lo, hi));
+        if to - from <= LEAF {
+            self.nodes.push((3, 0.0, from as u32, to as u32));
+            return at;
+        }
+        let ax = (0..3).max_by(|&a, &b| (hi[a] - lo[a]).total_cmp(&(hi[b] - lo[b]))).unwrap();
+        let mid = (from + to) / 2;
+        let split = self.pts[mid..to].iter().map(|q| q.0[ax]).fold(f64::INFINITY, f64::min);
+        self.nodes.push((ax as u8, split, 0, 0));
+        self.build_ordered(from, mid);
+        let upper = self.build_ordered(mid, to);
+        self.nodes[at].3 = upper as u32;
+        at
+    }
+
+    fn new(p: &[V]) -> Self {
+        let mut t = Self { nodes: Vec::with_capacity(4 * p.len() / LEAF), boxes: Vec::with_capacity(4 * p.len() / LEAF), pts: p.iter().enumerate().map(|(i, &q)| (q, i as u32)).collect() };
+        t.build(0, p.len());
+        t
+    }
+
+    fn build(&mut self, from: usize, to: usize) -> usize {
+        let at = self.nodes.len();
+        let (lo, hi) = bounds(&self.pts[from..to]);
+        self.boxes.push((lo, hi));
+        if to - from <= LEAF {
+            self.nodes.push((3, 0.0, from as u32, to as u32));
+            return at;
+        }
+        let ax = (0..3).max_by(|&a, &b| (hi[a] - lo[a]).total_cmp(&(hi[b] - lo[b]))).unwrap();
+        let mid = (from + to) / 2;
+        self.pts[from..to].select_nth_unstable_by(mid - from, |a, b| a.0[ax].total_cmp(&b.0[ax]));
+        let split = self.pts[mid].0[ax];
+        self.nodes.push((ax as u8, split, 0, 0));
+        self.build(from, mid);
+        let upper = self.build(mid, to);
+        self.nodes[at].3 = upper as u32;
+        at
+    }
+
+    /// The closest point to q nearer than `reach`, and its distance. Every point below a node's split is at most the split along its
+    /// axis, every point above at least the split, and rounding keeps those orders, so a side further than the best along the axis
+    /// alone is skipped. `hint`, a point that may be close, only narrows the search from the start. The margin keeps any point whose
+    /// root could tie the best.
+    fn nearest(&self, p: &[V], q: V, reach: f64, hint: Option<usize>) -> Option<(usize, f64)> {
+        let mut best: Option<(usize, f64)> = None;
+        let mut lim = reach * reach * (1.0 + 1e-12);
+        if let Some(i) = hint {
+            let e = sub(p[i], q);
+            lim = lim.min(dot(e, e) * (1.0 + 1e-12));
+        }
+        let mut stack: [(u32, f64); 64] = [(0, self.gap(0, q)); 64];
+        let mut top = 1;
+        while top > 0 {
+            top -= 1;
+            let (node, gap) = stack[top];
+            if gap > lim {
+                continue;
+            }
+            let (ax, split, a, b) = self.nodes[node as usize];
+            if ax == 3 {
+                for &(pt, i) in &self.pts[a as usize..b as usize] {
+                    let e = sub(pt, q);
+                    let sq = dot(e, e);
+                    if sq > lim {
+                        continue;
+                    }
+                    let d = norm(e);
+                    if d < reach && best.is_none_or(|(bi, bd)| d < bd || (d == bd && (i as usize) < bi)) {
+                        best = Some((i as usize, d));
+                        lim = lim.min(sq * (1.0 + 1e-12));
+                    }
+                }
+                continue;
+            }
+            let dd = q[ax as usize] - split;
+            let (near, far) = if dd < 0.0 { (node + 1, b) } else { (b, node + 1) };
+            for child in [far, near] {
+                let gap = self.gap(child as usize, q);
+                if gap <= lim {
+                    stack[top] = (child, gap);
+                    top += 1;
+                }
+            }
+        }
+        best
+    }
+
+    /// The squared distance from q to a node's box, summed as a point's squared distance is, so it is never more than any of its
+    /// points' (rounding keeps each axis's order).
+    fn gap(&self, node: usize, q: V) -> f64 {
+        let (lo, hi) = self.boxes[node];
+        let e = [0, 1, 2].map(|k| if q[k] < lo[k] { lo[k] - q[k] } else if q[k] > hi[k] { q[k] - hi[k] } else { 0.0 });
+        dot(e, e)
     }
 }
 
@@ -206,6 +408,22 @@ impl Grid {
     fn nearest(&self, p: &[V], q: V, reach: f64) -> Option<(usize, f64)> {
         nearest_in(p, self.lo, self.cell, self.dims, &self.start, &self.items, q, reach)
     }
+
+    /// Calls `f` with every point within `reach` of q.
+    fn each_within(&self, p: &[V], q: V, reach: f64, mut f: impl FnMut(usize)) {
+        let lo = [0, 1, 2].map(|k| (((q[k] - reach - self.lo[k]) / self.cell).floor().max(0.0) as usize).min(self.dims[k] - 1));
+        let hi = [0, 1, 2].map(|k| (((q[k] + reach - self.lo[k]) / self.cell).floor().max(0.0) as usize).min(self.dims[k] - 1));
+        for z in lo[2]..=hi[2] {
+            for y in lo[1]..=hi[1] {
+                let row = (z * self.dims[1] + y) * self.dims[0];
+                for &i in &self.items[self.start[row + lo[0]] as usize..self.start[row + hi[0] + 1] as usize] {
+                    if norm(sub(p[i as usize], q)) <= reach {
+                        f(i as usize);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The closest point to q within `reach` (infinite: anywhere), searching the grid's shells outward.
@@ -213,6 +431,7 @@ impl Grid {
 fn nearest_in(p: &[V], lo: V, cell: f64, dims: [usize; 3], start: &[u32], items: &[u32], q: V, reach: f64) -> Option<(usize, f64)> {
     let c = [0, 1, 2].map(|k| ((q[k] - lo[k]) / cell).floor() as i64);
     let mut best: Option<(usize, f64)> = None;
+    let mut bsq = f64::INFINITY;
     let max_r = if reach.is_finite() { (reach / cell).ceil() as i64 + 1 } else { dims.iter().copied().max().unwrap() as i64 + 1 };
     for r in 0..=max_r {
         // every cell at Chebyshev distance r from c
@@ -228,9 +447,15 @@ fn nearest_in(p: &[V], lo: V, cell: f64, dims: [usize; 3], start: &[u32], items:
                     }
                     let id = (cc[2] as usize * dims[1] + cc[1] as usize) * dims[0] + cc[0] as usize;
                     for &i in &items[start[id] as usize..start[id + 1] as usize] {
-                        let d = norm(sub(p[i as usize], q));
+                        // the root only for a point no further than the best, as the root never decreases
+                        let e = sub(p[i as usize], q);
+                        if dot(e, e) > bsq {
+                            continue;
+                        }
+                        let d = norm(e);
                         if best.is_none_or(|(_, b)| d < b) {
                             best = Some((i as usize, d));
+                            bsq = dot(e, e);
                         }
                     }
                 }
@@ -246,21 +471,78 @@ fn nearest_in(p: &[V], lo: V, cell: f64, dims: [usize; 3], start: &[u32], items:
     best.filter(|&(_, d)| d < reach)
 }
 
+/// The Cholesky factor of H on the free values, kept from one step of the active set to the next, bit for bit as nalgebra's
+/// `cholesky()` gives it. Its column j (of the free values in order) only reads the matrix and the columns before it, so when a value is
+/// freed or bound, the columns before its place are kept, and the new value's row in them is filled in.
+struct Chol {
+    /// The factor by global index: row a, column b at a * n + b.
+    l: Vec<f64>,
+    free: Vec<usize>,
+}
+
+impl Chol {
+    fn factor(&mut self, h: &DMatrix<f64>, free: &[usize]) {
+        let n = h.nrows();
+        let same = self.free.iter().zip(free).take_while(|(a, b)| a == b).count();
+        let from = if same == self.free.len() && same == free.len() {
+            return;
+        } else if free.len() == self.free.len() + 1 && self.free[same..] == free[same + 1..] {
+            // a freed value: its row in the kept columns
+            let i = free[same];
+            for j in 0..same {
+                let fj = free[j];
+                let mut v = h[(i, fj)];
+                for &fk in &free[..j] {
+                    v += -self.l[fj * n + fk] * self.l[i * n + fk];
+                }
+                self.l[i * n + fj] = v / self.l[fj * n + fj];
+            }
+            same
+        } else if free.len() + 1 == self.free.len() && free[same..] == self.free[same + 1..] {
+            same
+        } else {
+            0
+        };
+        for j in from..free.len() {
+            let fj = free[j];
+            for &fr in &free[j..] {
+                let mut v = h[(fr, fj)];
+                for &fk in &free[..j] {
+                    v += -self.l[fj * n + fk] * self.l[fr * n + fk];
+                }
+                self.l[fr * n + fj] = v;
+            }
+            let diag = self.l[fj * n + fj];
+            assert!(diag != 0.0 && diag >= 0.0, "the solve's matrix is not positive definite");
+            let denom = diag.sqrt();
+            self.l[fj * n + fj] = denom;
+            for &fr in &free[j + 1..] {
+                self.l[fr * n + fj] /= denom;
+            }
+        }
+        self.free.clear();
+        self.free.extend_from_slice(free);
+    }
+}
+
 /// min 1/2 x'Hx - b'x with lo <= x <= hi, by a primal active set: Newton steps on the free values, stopping at the first bound met,
 /// and freeing the bound value whose gradient points most strongly inside.
 fn box_qp(h: &DMatrix<f64>, b: &DVector<f64>, lo: &[f64], hi: &[f64]) -> DVector<f64> {
     let n = b.len();
     let mut x = DVector::from_iterator(n, (0..n).map(|i| 0.0f64.clamp(lo[i], hi[i])));
     // 0 free, -1 at its low end, 1 at its high end
+    let mut chol = Chol { l: vec![0.0; n * n], free: Vec::new() };
     let mut st: Vec<i8> = (0..n).map(|i| if hi[i] - lo[i] < 1e-12 { -1 } else if x[i] <= lo[i] { -1 } else if x[i] >= hi[i] { 1 } else { 0 }).collect();
     for _ in 0..4 * n + 50 {
         let free: Vec<usize> = (0..n).filter(|&i| st[i] == 0).collect();
         let grad = h * &x - b;
         let mut p = DVector::zeros(n);
         if !free.is_empty() {
-            let hf = DMatrix::from_fn(free.len(), free.len(), |r, c| h[(free[r], free[c])]);
-            let gf = DVector::from_iterator(free.len(), free.iter().map(|&i| -grad[i]));
-            let sol = hf.cholesky().expect("the solve's matrix is not positive definite").solve(&gf);
+            chol.factor(h, &free);
+            let mut sol = DVector::from_iterator(free.len(), free.iter().map(|&i| -grad[i]));
+            let lf = DMatrix::from_fn(free.len(), free.len(), |r, c| if c <= r { chol.l[free[r] * n + free[c]] } else { 0.0 });
+            lf.solve_lower_triangular_unchecked_mut(&mut sol);
+            lf.ad_solve_lower_triangular_unchecked_mut(&mut sol);
             for (k, &i) in free.iter().enumerate() {
                 p[i] = sol[k];
             }
@@ -368,6 +650,71 @@ fn vertex_normals(p: &[V], tris: &[u32]) -> Vec<V> {
     vn
 }
 
+/// R'R and R'y for the rows R and right-hand sides y of `groups`, bit for bit as nalgebra's `tr_mul` gives them on the full matrix
+/// with zero rows for the unmatched vertices. Its dot product sums the rows in 8 running sums by the row's place modulo 8 (groups 0 to
+/// 7, in order), adds them as (0 + 4) + (1 + 5) + (2 + 6) + (3 + 7), then adds the rows after the last full 8 (group 8) one by one.
+/// A zero row adds an exact 0 to each sum, so leaving it out changes nothing. Each row holds the columns `act` of the `c`, padded with
+/// zeros to `cp`, and the other columns' entries are 0.
+fn normal_eq(groups: &[(Vec<f64>, Vec<f64>)], act: &[usize], c: usize, cp: usize, gbuf: &mut [f64]) -> (DMatrix<f64>, DVector<f64>) {
+    for (g, (rows, _)) in groups[..8].iter().enumerate() {
+        let out = &mut gbuf[g * cp * cp..(g + 1) * cp * cp];
+        for a0 in (0..cp).step_by(4) {
+            for b0 in ((a0 / 8) * 8..cp).step_by(8) {
+                let mut acc = [[0.0f64; 8]; 4];
+                for row in rows.chunks_exact(cp) {
+                    let xb: &[f64; 8] = row[b0..b0 + 8].try_into().unwrap();
+                    for (ai, acc) in acc.iter_mut().enumerate() {
+                        let xa = row[a0 + ai];
+                        for (bi, v) in acc.iter_mut().enumerate() {
+                            *v += xa * xb[bi];
+                        }
+                    }
+                }
+                for (ai, acc) in acc.iter().enumerate() {
+                    out[(a0 + ai) * cp + b0..(a0 + ai) * cp + b0 + 8].copy_from_slice(acc);
+                }
+            }
+        }
+    }
+    let g = |k: usize, a: usize, b: usize| gbuf[k * cp * cp + a * cp + b];
+    let tail = &groups[8].0;
+    let mut h = DMatrix::<f64>::zeros(c, c);
+    let n = act.len();
+    for a in 0..n {
+        for b in a..n {
+            let mut res = 0.0;
+            res += g(0, a, b) + g(4, a, b);
+            res += g(1, a, b) + g(5, a, b);
+            res += g(2, a, b) + g(6, a, b);
+            res += g(3, a, b) + g(7, a, b);
+            for row in tail.chunks_exact(cp) {
+                res += row[a] * row[b];
+            }
+            h[(act[a], act[b])] = res;
+            h[(act[b], act[a])] = res;
+        }
+    }
+    let mut y = DVector::<f64>::zeros(c);
+    for k in 0..n {
+        let mut acc = [0.0; 8];
+        for (g, (rows, rhs)) in groups[..8].iter().enumerate() {
+            for (row, r) in rows.chunks_exact(cp).zip(rhs) {
+                acc[g] += row[k] * r;
+            }
+        }
+        let mut res = 0.0;
+        res += acc[0] + acc[4];
+        res += acc[1] + acc[5];
+        res += acc[2] + acc[6];
+        res += acc[3] + acc[7];
+        for (row, r) in groups[8].0.chunks_exact(cp).zip(&groups[8].1) {
+            res += row[k] * r;
+        }
+        y[act[k]] = res;
+    }
+    (h, y)
+}
+
 fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
     let m = &s.meta;
     let (n0, c) = (m.n0, m.cols);
@@ -422,17 +769,41 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
     // the vertices kept out of the eyeballs: once a vertex comes within clear_mm of an eyeball, it is pulled out to 2 * clear_mm
     // outside it along the line from the eyeball's centre, for the rest of the solve
     let mut clear: Vec<(usize, usize)> = Vec::new();
+    // the point targets' part of the normal equations, the same in every round
+    let lm_eq = (!h.lm.is_empty()).then(|| {
+        let wl: f64 = h.lm.iter().map(|t| t.2).sum::<f64>().max(1e-9);
+        let mut rl = DMatrix::<f64>::zeros(3 * h.lm.len(), c);
+        let mut bl = DVector::<f64>::zeros(3 * h.lm.len());
+        for (j, &(i, t, wt)) in h.lm.iter().enumerate() {
+            let sw = (m.lm_w * wt / wl).sqrt();
+            for ax in 0..3 {
+                for k in 0..c {
+                    rl[(3 * j + ax, k)] = s.a[(3 * i + ax) * c + k] * sw;
+                }
+                bl[3 * j + ax] = (t[ax] - p0[i][ax]) * sw;
+            }
+        }
+        (rl.tr_mul(&rl), rl.tr_mul(&bl))
+    });
+    // The columns the solve may change. A fixed column stays at exactly 0 and is never freed, so its entries of the normal equations
+    // are only ever multiplied by that 0, and only the changing columns' are computed.
+    let act: Vec<usize> = (0..c).filter(|&k| !s.fixed[k]).collect();
+    let cp = act.len().div_ceil(8) * 8;
+    let mut groups: Vec<(Vec<f64>, Vec<f64>)> = vec![(Vec::new(), Vec::new()); 9];
+    let mut gbuf = vec![0.0; 8 * cp * cp];
     let mut today_gap = f64::NAN;
-    let (mut cp, mut nrm, mut w) = (vec![[0.0; 3]; idx.len()], vec![[0.0; 3]; idx.len()], vec![0.0; idx.len()]);
+    let mut hint: Vec<Option<usize>> = vec![None; idx.len()];
+    let (mut cp_, mut nrm, mut w) = (vec![[0.0; 3]; idx.len()], vec![[0.0; 3]; idx.len()], vec![0.0; idx.len()]);
     for it in 0..m.iter {
         let mut held = vec![false; c];
         for clash in 0..3 {
             let p = place(&dx);
             let vn = vertex_normals(&p, &s.tris);
             for (j, &i) in idx.iter().enumerate() {
-                match h.surf.nearest(p[i], m.match_mm) {
+                match h.surf.nearest(p[i], m.match_mm, hint[j]) {
                     Some((k, _)) => {
-                        cp[j] = h.surf.p[k];
+                        hint[j] = Some(k);
+                        cp_[j] = h.surf.p[k];
                         nrm[j] = h.surf.n[k];
                         let facing = if s.in_zone[i] { m.eye_facing } else { 0.5 };
                         w[j] = if dot(vn[i], nrm[j]) > facing { if h.surf.fill[k] { m.fill_w } else { 1.0 } } else { 0.0 };
@@ -443,28 +814,36 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
             if it == 0 && clash == 0 {
                 let (mut sg, mut sw) = (0.0, 0.0);
                 for (j, &i) in idx.iter().enumerate() {
-                    let g = dot(nrm[j], sub(x_today[i], cp[j]));
+                    let g = dot(nrm[j], sub(x_today[i], cp_[j]));
                     sg += w[j] * g * g;
                     sw += w[j];
                 }
                 today_gap = (sg / sw.max(1.0)).sqrt();
             }
             let wsum: f64 = w.iter().sum::<f64>().max(1.0);
-            let mut r = DMatrix::<f64>::zeros(idx.len(), c);
-            let mut rhs = DVector::<f64>::zeros(idx.len());
+            // the rows of the matched vertices, grouped as nalgebra's dot product sums them: by the row's place modulo 8, and the rows
+            // after the last full 8 on their own
+            let tail = idx.len() - idx.len() % 8;
+            for g in groups.iter_mut() {
+                g.0.clear();
+                g.1.clear();
+            }
             for (j, &i) in idx.iter().enumerate() {
                 if w[j] == 0.0 {
                     continue;
                 }
                 let sw = (w[j] / wsum).sqrt();
-                for k in 0..c {
+                let (rows, rhs) = &mut groups[if j < tail { j % 8 } else { 8 }];
+                for &k in &act {
                     let a = [s.a[(3 * i) * c + k], s.a[(3 * i + 1) * c + k], s.a[(3 * i + 2) * c + k]];
-                    r[(j, k)] = dot(nrm[j], a) * sw;
+                    rows.push(dot(nrm[j], a) * sw);
                 }
-                rhs[j] = -dot(nrm[j], sub(p0[i], cp[j])) * sw;
+                rows.resize(rows.len() + cp - act.len(), 0.0);
+                rhs.push(-dot(nrm[j], sub(p0[i], cp_[j])) * sw);
             }
-            let mut hm = r.tr_mul(&r) + &s.hold;
-            let mut b = r.tr_mul(&rhs);
+            let (gram, gb) = normal_eq(&groups, &act, c, cp, &mut gbuf);
+            let mut hm = gram + &s.hold;
+            let mut b = gb;
             if m.clear_w > 0.0 && !s.clear_near.is_empty() {
                 let mut balls = Vec::new();
                 for ring in &s.clear_rings {
@@ -482,42 +861,36 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
                 }
                 if !clear.is_empty() {
                     let sw = (m.clear_w / clear.len() as f64).sqrt();
-                    let mut rc = DMatrix::<f64>::zeros(clear.len(), c);
-                    let mut bc = DVector::<f64>::zeros(clear.len());
+                    let tail = clear.len() - clear.len() % 8;
+                    for g in groups.iter_mut() {
+                        g.0.clear();
+                        g.1.clear();
+                    }
                     for (j, &(i, e)) in clear.iter().enumerate() {
+                        let (rows, rhs) = &mut groups[if j < tail { j % 8 } else { 8 }];
                         let (bc_, r) = balls[e];
                         let ring = &s.clear_rings[e];
                         let d = sub(p[i], bc_);
                         let u = [d[0] / norm(d), d[1] / norm(d), d[2] / norm(d)];
                         let c0 = ring.iter().fold([0.0; 3], |a, &v| [a[0] + p0[v][0] / 8.0, a[1] + p0[v][1] / 8.0, a[2] + p0[v][2] / 8.0]);
-                        for k in 0..c {
+                        for &k in &act {
                             let mut a = [0.0; 3];
                             for ax in 0..3 {
                                 a[ax] = s.a[(3 * i + ax) * c + k] - ring.iter().map(|&v| s.a[(3 * v + ax) * c + k]).sum::<f64>() / ring.len() as f64;
                             }
-                            rc[(j, k)] = dot(u, a) * sw;
+                            rows.push(dot(u, a) * sw);
                         }
-                        bc[j] = (r + 2.0 * m.clear_mm - dot(u, sub(p0[i], c0))) * sw;
+                        rows.resize(rows.len() + cp - act.len(), 0.0);
+                        rhs.push((r + 2.0 * m.clear_mm - dot(u, sub(p0[i], c0))) * sw);
                     }
-                    hm += rc.tr_mul(&rc);
-                    b += rc.tr_mul(&bc);
+                    let (hc, bc) = normal_eq(&groups, &act, c, cp, &mut gbuf);
+                    hm += hc;
+                    b += bc;
                 }
             }
-            if !h.lm.is_empty() {
-                let wl: f64 = h.lm.iter().map(|t| t.2).sum::<f64>().max(1e-9);
-                let mut rl = DMatrix::<f64>::zeros(3 * h.lm.len(), c);
-                let mut bl = DVector::<f64>::zeros(3 * h.lm.len());
-                for (j, &(i, t, wt)) in h.lm.iter().enumerate() {
-                    let sw = (m.lm_w * wt / wl).sqrt();
-                    for ax in 0..3 {
-                        for k in 0..c {
-                            rl[(3 * j + ax, k)] = s.a[(3 * i + ax) * c + k] * sw;
-                        }
-                        bl[3 * j + ax] = (t[ax] - p0[i][ax]) * sw;
-                    }
-                }
-                hm += rl.tr_mul(&rl);
-                b += rl.tr_mul(&bl);
+            if let Some((lh, lb)) = &lm_eq {
+                hm += lh;
+                b += lb;
             }
             for (kk, kx0) in crumple.iter().chain(&broad) {
                 hm += kk;
@@ -562,7 +935,7 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
     let mut left = vec![[0.0; 3]; n0];
     let mut wt = vec![0.0; n0];
     for (j, &i) in idx.iter().enumerate() {
-        let g = dot(nrm[j], sub(p[i], cp[j]));
+        let g = dot(nrm[j], sub(p[i], cp_[j]));
         sg += w[j] * g * g;
         sw += w[j];
         if w[j] > 0.0 {
@@ -722,7 +1095,7 @@ fn main() {
                 }
                 let hm = &shared.meta.heads[h];
                 let (ov, ot) = offs[h];
-                let surf = Surface::new(&kvs[3 * ov..3 * (ov + hm.kv)], &kts[3 * ot..3 * (ot + hm.kt)], &kfs[ov..ov + hm.kv], shared.meta.step, shared.meta.match_mm);
+                let surf = Surface::new(&kvs[3 * ov..3 * (ov + hm.kv)], &kts[3 * ot..3 * (ot + hm.kt)], &kfs[ov..ov + hm.kv], shared.meta.step);
                 *heads[h].lock().unwrap() = Some(Head {
                     x0: x0s[h * c..(h + 1) * c].to_vec(),
                     x_today: xs[h * 3 * n0..(h + 1) * 3 * n0].to_vec(),
