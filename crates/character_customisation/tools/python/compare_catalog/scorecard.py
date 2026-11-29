@@ -5,8 +5,10 @@ Usage: python -I scorecard.py <name> [page URL] [--set <solved set>] [--raw] [--
 - Without a page URL, the builds are made from the solved set's own files (mhonly/sets/<set>; --set, else <name> when it is a set, else
   the set viewer 2 shows) by the Rust command scorecard_builds, byte for byte as viewer 2 builds them, and reading 119 reads the iris with
   r119_iris_read, with no browser. --raw builds the heads as the solve wrote them, without the page's filled ear flaps, as full.py did.
-  Readings 117, 127 and 118 still draw in a page (the live paint's lip colour and the rig's lip-sync shapes). The scorecard serves a copy
-  of viewer 2's folder showing the set on a port of its own and stops it at the end, so no server has to be running.
+  Readings 117, 127 and 118 still draw in a page (the live paint's lip colour and the rig's lip-sync shapes). page_reads.mjs reads both
+  in one pass, with several Chromes that each load the page once and switch heads inside it, and it starts before the other readings.
+  The scorecard serves a copy of viewer 2's folder showing the set on a port of its own and stops it at the end, so no server has to be
+  running.
 - With a page URL, read57.mjs reads that page's builds into <catalog>/_scorecard/<name>/ (resumable; a head already read is not read
   again), and every page read runs on that page.
 - Each reading runs from the worktree that holds it, read-only, on those builds. The reference (viewer 2's own scorecard set, by default
@@ -85,6 +87,8 @@ def readings(b, ref, tmp, url, base=None, sexbase=None, offline_set=None):
 
 
 def readings_list(b, ref, tmp, url, base, sexbase, j, lab):
+    # readings 117, 127 and 118 share one page read: page_reads.mjs reads the lip cover and the lip-sync shapes of every head in one pass
+    PAGE_READS = ["node", os.path.join(HERE, "page_reads.mjs"), url, j("../lipcover"), j("../lipsync")]
     return [
         dict(n=105, name="Side outline and the face's place", zone="whole face", see="Seen from the side, our face sits lower, higher, further back or further forward than KOTOR's, or a part of the outline has another shape.",
              script="compare_catalog/gaps/side_outline.py", mark="off: 3 mm for the place, and per part the gap to the nearest other KOTOR head; broken: 5 mm for the place, and per part KOTOR's 90th percentile of that gap",
@@ -144,16 +148,16 @@ def readings_list(b, ref, tmp, url, base, sexbase, j, lab):
              script="makehuman_test/skin_rough.py (skin-smooth-2)", mark="the broad size (7 mm): 1.3 times KOTOR's 75th percentile in the zone; the fine size is reported, not flagged, because the shared base alone reads over its mark",
              cwd=SKIN, cmd=["skin_rough.py", j("skin_rough.json"), *lab], env={"KOTOR_FROM": SKIN_KOTOR}, parse="skinrough"),
         dict(n=117, name="Lip colour on the upper lip", zone="mouth", see="A band the colour of bare skin runs along the upper lip under the painted border.",
-             script="upper_lip_11/scripts/upper_cover.py (mh-mouth-11), page read lipread.mjs", mark="under 85% of the band from the slit to the lip's top edge",
-             pre=["node", os.path.join(LIPS11, "lipread.mjs"), j("../lipcover"), url, *HEADS], pre_done=j("../lipcover"), pre_env={"SHOOT_GPU": "1"},
+             script="upper_lip_11/scripts/upper_cover.py (mh-mouth-11), page read page_reads.mjs (as lipread.mjs)", mark="under 85% of the band from the slit to the lip's top edge",
+             pre=PAGE_READS, pre_done=j("../lipcover"), pre_env={"SHOOT_GPU": "1"},
              cwd=LIPS11, cmd=["upper_cover.py", j("cover.json"), f"set={j('../lipcover')}:{b}"], env={}, parse="cover"),
         dict(n=127, name="Lip colour on the lower lip", zone="mouth", see="The lip colour stops short of the lower lip's bottom edge, so the lower part of a full lower lip looks like bare skin.",
-             script="compare_catalog/gaps/lower_cover.py, page read lipread.mjs (as reading 117)", mark="under 85% of the band from the slit to the lower lip's bottom edge",
-             pre=["node", os.path.join(LIPS11, "lipread.mjs"), j("../lipcover"), url, *HEADS], pre_done=j("../lipcover"), pre_env={"SHOOT_GPU": "1"},
+             script="compare_catalog/gaps/lower_cover.py, page read page_reads.mjs (as reading 117)", mark="under 85% of the band from the slit to the lower lip's bottom edge",
+             pre=PAGE_READS, pre_done=j("../lipcover"), pre_env={"SHOOT_GPU": "1"},
              cwd=os.path.join(HERE, "gaps"), cmd=["lower_cover.py", j("lower_cover.json"), f"set={j('../lipcover')}:{b}"], env={}, parse="lower_cover"),
         dict(n=118, name="Lips shut in B M P", zone="mouth", see="In lip sync, the lips stay apart in B M P, where they should close.",
-             script="makehuman_test/mouth_open.py (mh-mouth), page read mouth_open_read.mjs at rest and in shapes 3 and 11", mark="over 1 mm open in the middle of the mouth in B M P",
-             pre=["node", os.path.join(MOUTH, "mouth_open_read.mjs"), url + ("&" if "?" in url else "?") + "hair=none", j("../lipsync")], pre_done=j("../lipsync"), pre_env={"SHAPES": "rest,shape:3,shape:11", "SHOOT_GPU": "1"},
+             script="makehuman_test/mouth_open.py (mh-mouth), page read page_reads.mjs (as mouth_open_read.mjs) at rest and in shapes 3 and 11", mark="over 1 mm open in the middle of the mouth in B M P",
+             pre=PAGE_READS, pre_done=j("../lipcover"), pre_env={"SHAPES": "rest,shape:3,shape:11", "SHOOT_GPU": "1"},
              cwd=MOUTH, cmd=["mouth_open.py", j("../lipsync"), f"set={j('../lipsync')}"], env={"OUT": j("open.json")}, parse="bmp"),
         dict(n=119, name="Iris in its opening", zone="eyes", see="Seen from the front, the iris sits off the middle of its eye opening where KOTOR's sits in the middle of its own: the head looks cross-eyed or wall-eyed.",
              script="makehuman_test/iris_read.mjs and iris_table.py (eyes-iris-centre), page read with the live paint and with the eye texture",
@@ -496,8 +500,12 @@ def main():
         return row
 
     try:
-        with ThreadPoolExecutor(int(os.environ.get("SCORE_JOBS", "6"))) as pool:
-            for r, row in zip(todo, pool.map(run, todo)):
+        # a reading that waits for another's page read holds a thread while it waits, so each one gets a thread more
+        waiting = len([r for r in todo if r.get("pre_done")]) - len(locks)
+        with ThreadPoolExecutor(int(os.environ.get("SCORE_JOBS", "6")) + waiting) as pool:
+            # the page reads take longest, so they start first
+            futures = {id(r): pool.submit(run, r) for r in sorted(todo, key=lambda r: not r.get("pre"))}
+            for r, row in ((r, futures[id(r)].result()) for r in todo):
                 card["readings"].append(row)
                 ok, flags = row["ran"], row["flags"]
                 print(f"{r['n']:4d} {r['name']:48s} " + (f"{len(flags)} heads flagged" + (f", {len(row['broken'])} broken" if "broken" in row else "") if ok else "did not run, see " + os.path.join(logs, f"{r['n']}.txt")), flush=True)
