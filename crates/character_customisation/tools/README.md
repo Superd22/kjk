@@ -36,7 +36,7 @@ the page. To see an older set, check out an older commit of `viewer2/`.
 Every head is made from scratch. It is the base for its sex plus the
 movement of each slider at the value solved for that head, and nothing
 else. The sliders are MakeHuman's own, and the few that `head_sliders`'
-`base_build` adds, such as "Nose tip roundness". The slider panel moves
+`base_build` adds, such as "Nose tip roundness" and the eyeball sizes. The slider panel moves
 those same sliders, and "Set to zero" gives the base for the head's sex.
 
 The sets live in `~/.claude/tools/likeness-fit-data/mhonly/sets/`, which
@@ -47,6 +47,9 @@ shows:
   holds `values.json`, which gives each head's sex and slider values and
   names the bases it was solved on (`"start"`), and one `<head>.bin` per
   head, the solved head.
+  It may also hold `gaze.json`, each head's iris direction for the live eye
+  paint, written by `head_paint`'s `set_gaze` on the set's own eyeballs. The
+  paint reads it, and falls back to `eyes/gaze_top23h.json` without it.
 - The bases, written by `base_build`. They hold `base.bin`, `start_m.bin`,
   `start_f.bin`, and in `sliders/` the slider files that `base_build`
   changed. Every other slider file comes from the shared slider folder,
