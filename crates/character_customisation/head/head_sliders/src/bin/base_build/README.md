@@ -24,6 +24,8 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
 - `base.bin` is the shared base mesh with its mouth corners cleaned. It holds 4,750 positions as float64 x, y, z, in metres.
 - `start_m.bin` and `start_f.bin` are the male and female KOTOR-average bases. Each holds 4,750 positions as float32, in metres. The
   solve (`mhonly/scratch.py`) starts from them.
+- `sliders/` holds the slider files that the command changed or made: the mouth's changed movements, the nose file with "Nose tip
+  roundness", and `eyes/sliders_eyeball.json` with the eyeball size sliders. The solve and viewer 2 read them from there.
 - `mhonly.json` holds each head's sex, which the solve and the test page read.
 - `sliders/` holds the slider files that step 8 changed, and the nose's file with the new slider of step 9.
 - `_gate/` holds the two builds that the gates read, and each reading's output. `_gate/shared` has every head as the cleaned shared
@@ -188,6 +190,7 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
 | `eyes.corrections` | empty | The corrections of the edge's targets from the last round (that round's `eye_corrections.json`, absolute path). They add up from round to round. |
 | `eyes.correct_from` | empty | Reading 136's outline dumps of the heads solved on the last round's bases (absolute path and label). Each edge target moves by how far KOTOR's outline lies from our visible white at that vertex, seen from the front. |
 | `eyes.inside` | 0 | How far from the eyeball's centre, seen from the front, an edge target may lie, as a share of the eyeball's radius. 0 sets no limit. The corrections push the corners sideways, and a corner past the eyeball's outline lets the eyeball poke through the skin beyond it (reading 138). The final set uses 0.95. |
+| `eyes.size` | low 0.35, high 0.7, fall 1.2 and 2.5, ridge 3 | The eyeball size sliders, one per eye, written to `sliders/eyes/sliders_eyeball.json`. No MakeHuman slider sizes the eyeball, and KOTOR's eyeballs run from 0.78 to 1.64 times ours. At +1 each vertex moves away from the eyeball's centre by its own offset, fully out to 1.2 times the eyeball's radius and fading smoothly to nothing at 2.5 times, so the socket grows with the eyeball. The slider runs from -0.35 (35% smaller) to +0.7 (70% larger). The solve holds it toward 0 with a ridge of 3. Without `eyes.size`, no file is written. |
 | `separate.radius_mm` | 20 | How far from the opening's middle step 3 and its gate look for skin edges that cross the skin. |
 | `separate.step_mm` | 0.02 | The steps in which step 3's move grows. |
 | `separate.max_mm` | 1.5 | The largest move step 3 tries. |
