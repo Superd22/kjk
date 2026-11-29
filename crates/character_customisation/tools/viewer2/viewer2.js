@@ -226,6 +226,7 @@
       out[3 * v] = ox / ws; out[3 * v + 1] = oy / ws; out[3 * v + 2] = oz / ws;
     }
     keepOutOfEyes(base, out, n, h.sliderEyes ? h.sliderBalls : h.eyes.userData.balls, mats[common.headBone]);
+    if (n >= 5852) keepLipsApart(base, out, mats[common.headBone]);
     const E = topo.edges;
     for (let k = 0; k < E.length / 2; k++) {
       const a = E[2 * k], b = E[2 * k + 1], o = 3 * (n + k);
@@ -282,6 +283,46 @@
         const floor = Math.min(reach, Math.hypot(rest[3 * v] - c[0], rest[3 * v + 1] - c[1], rest[3 * v + 2] - c[2]));
         if (d >= floor) continue;
         out[3 * v] = cx + dx * floor / d; out[3 * v + 1] = cy + dy * floor / d; out[3 * v + 2] = cz + dz * floor / d;
+      }
+    }
+  }
+  // The rig closes the lips with fixed bone movements, so full lips can pass through each other, as in
+  // "B M P". After the skinning, where the lip paint's upper opening point sinks under its lower partner further than at rest (in the head
+  // bone's frame), both lips are pushed apart by half the depth each, spread over each lip from the opening's edge, so they stop where they
+  // touch (mouth/lips_apart.json, makehuman_test/mouth_lips_apart.py).
+  let lipsApart = null;
+  fetch("/nose/data/mouth/lips_apart.json", { cache: "no-cache" }).then((r) => r.json()).then((k) => { lipsApart = k; if (lastPose) posed(lastPose); });
+  function keepLipsApart(base, out, head) {
+    const K = lipsApart;
+    if (!K) return;
+    const cx = head[4], cy = head[5], cz = head[6], c2 = cx * cx + cy * cy + cz * cz;
+    const up = (a, v) => (cx * (a[3 * v] - head[12]) + cy * (a[3 * v + 1] - head[13]) + cz * (a[3 * v + 2] - head[14])) / c2;
+    const at = (list, a, posedY) => list.reduce((s, [v, w]) => s + w * (posedY ? up(a, v) : a[3 * v + 1]), 0);
+    const rest = K.upper.map((u, i) => Math.min(at(u, base, false) - at(K.lower[i], base, false), 0));
+    const N = 43, p = new Float64Array(N), J = K.J;
+    // each round finds the pushes p >= 0 (one per point, spread by hat functions) that open the points where the upper edge sank under the
+    // lower one by that depth, by least squares (Gauss-Seidel on the normal equations, a little damped), and applies them
+    for (let round = 0; round < 4; round++) {
+      const D = K.upper.map((u, i) => K.active[i] ? Math.max(0, rest[i] - (at(u, out, true) - at(K.lower[i], out, true))) * K.taper[i] : 0);
+      if (!D.some((d) => d > 1e-5)) return;
+      const rows = D.map((d, i) => i).filter((i) => D[i] > 0);
+      const A = new Float64Array(N * N), b = new Float64Array(N);
+      for (const i of rows) for (let j = 0; j < N; j++) {
+        const x = J[i * N + j]; if (!x) continue;
+        b[j] += x * D[i];
+        for (let k = 0; k < N; k++) A[j * N + k] += x * J[i * N + k];
+      }
+      p.fill(0);
+      for (let sweep = 0; sweep < 40; sweep++) for (let j = 0; j < N; j++) {
+        const ajj = A[j * N + j] + 1e-3; if (ajj <= 1e-3) continue;
+        let r = b[j]; for (let k = 0; k < N; k++) if (k !== j) r -= A[j * N + k] * p[k];
+        p[j] = Math.max(0, r / ajj);
+      }
+      for (const [v, g] of K.pushed) {
+        let dy = 0;
+        for (const [j, x] of g) dy += x * p[j];
+        if (!dy) continue;
+        out[3 * v] += cx * dy; out[3 * v + 1] += cy * dy; out[3 * v + 2] += cz * dy;
       }
     }
   }
@@ -438,7 +479,7 @@
   function liveRigKit() {
     return liveKitP || (liveKitP = (async () => {
       const [L, w, r, l] = await Promise.all([import("/wasm/load.js?v=22"), ...["weights_model", "regressor", "lips"].map((f) => fetch(DATA + "calibration/" + f + ".json", { cache: "no-cache" }).then((x) => { if (!x.ok) throw new Error(f + ".json: " + x.status); return x.text(); }))]);
-      const m = await L.loadCrate("head_rig", "/wasm", "2");
+      const m = await L.loadCrate("head_rig", "/wasm", "3");
       liveKit = new m.RigMaker(JSON.stringify(common.bones.map((b) => ({ name: b.name, parent: b.parent }))), w, r, l);
       return liveKit;
     })().catch((e) => { console.error("the live rig", e); toast("The rig could not be computed from the sliders, so the rig from the file is used: " + e.message); return null; }));
@@ -911,7 +952,7 @@
   function sliderEyes(h) {
     if (!h.slider || !slider.eyeKit || !slider.world || h.name !== slider.head) return;
     if (h.sliderEyes) { h.group.remove(h.sliderEyes); window.HeadSliders.dispose(h.sliderEyes); h.sliderEyes = null; }
-    const r = window.HeadSliders.eyes(slider.eyeKit, slider.world, { closed: slider.lid === "closed", map: (window.HeadPaint && window.HeadPaint.lidMap(h, skin)) || h.mat.map, eyeMap: h.eyeMap, clay: skin === "none" });
+    const r = window.HeadSliders.eyes(slider.eyeKit, slider.world, { head: skin === "live" ? null : slider.head, closed: slider.lid === "closed", map: (window.HeadPaint && window.HeadPaint.lidMap(h, skin)) || h.mat.map, eyeMap: h.eyeMap, clay: skin === "none" });
     if (h.headMat) r.root.matrix.fromArray(h.headMat);
     h.group.add(r.root);
     h.sliderEyes = r.root;
@@ -993,6 +1034,10 @@
       front: { c: ours.headCentre, d: 1.0, yaw: 0, lift: 0.02 },
       three: { c: ours.headCentre, d: 1.0, yaw: 35, lift: 0.04 },
       side: { c: ours.headCentre, d: 1.0, yaw: 90, lift: 0.02 },
+      // the back, the back three-quarter and the top, for the skull's wrap
+      back: { c: ours.headCentre, d: 1.0, yaw: 180, lift: 0.02 },
+      backthree: { c: ours.headCentre, d: 1.0, yaw: 135, lift: 0.04 },
+      top: { c: ours.headCentre, d: 0.02, yaw: 0, lift: 1.0 },
       eyes: { c: ours.eyeCentre.clone().add(new THREE.Vector3(0, 0, 0.01)), d: 0.42, yaw: 0, lift: 0.0 },
       mouth: { c: ours.mouth.clone().add(new THREE.Vector3(0, -0.006, 0)), d: 0.4, yaw: 0, lift: 0.0 },
       neck: { c: ours.mouth.clone().add(new THREE.Vector3(0, -0.13, 0)), d: 0.55, yaw: 35, lift: 0.03 },
@@ -1655,6 +1700,26 @@
     controls.update();
     requestRender();
   }
+  // offsetCloseUp(d, yaw, pitch, dx, dy, dz) puts the camera d metres from a point offset from the mouth, turned yaw degrees and raised pitch degrees, for close pictures of the jaw and the throat.
+  function offsetCloseUp(d, yaw, pitch, dx, dy, dz) {
+    if (!ours) return;
+    const c = ours.mouth.clone().add(new THREE.Vector3(dx || 0, dy || 0, dz || 0)), a = (yaw || 0) * Math.PI / 180, b = (pitch || 0) * Math.PI / 180;
+    target.copy(c);
+    camera.position.set(c.x + d * Math.sin(a) * Math.cos(b), c.y + d * Math.sin(b), c.z + d * Math.cos(a) * Math.cos(b));
+    camera.lookAt(target);
+    controls.update();
+    requestRender();
+  }
+  // noseCloseUp(d, yaw, pitch, up) puts the camera d metres from a point up metres above the mouth, turned yaw degrees and raised pitch degrees, for close pictures of the lower nose.
+  function noseCloseUp(d, yaw, pitch, up) {
+    if (!ours) return;
+    const c = ours.mouth.clone().add(new THREE.Vector3(0, up === undefined ? 0.024 : up, 0.004)), a = (yaw || 0) * Math.PI / 180, b = (pitch || 0) * Math.PI / 180;
+    target.copy(c);
+    camera.position.set(c.x + d * Math.sin(a) * Math.cos(b), c.y + d * Math.sin(b), c.z + d * Math.cos(a) * Math.cos(b));
+    camera.lookAt(target);
+    controls.update();
+    requestRender();
+  }
   // setSlider(name, value) moves one slider by its name, as a person would, for tests and pictures.
   function setSlider(name, value) {
     const k = slider.kit ? slider.kit.meta.findIndex((s) => s.name === name) : -1;
@@ -1664,5 +1729,5 @@
     sliderChanged(true);
     return true;
   }
-  window.headViewer2 = { get camera() { return camera; }, get scene() { return sceneO; }, get slider() { return slider; }, setSlider, setShape, get ours() { return ours; }, get kotor() { return kotor; }, setPreset, setCompare, setBody, bodyMeshes: () => (bodyGroups[0] ? bodyGroups[0].children.map((m) => m.geometry.attributes.position.array) : []), selectHead, hold, closeUp, eyeCloseUp, get state() { return { current, skin, withHair, hairChoice, hairPaint, compare, anim, playing, lighting, shape, rig, preset }; } };
+  window.headViewer2 = { get camera() { return camera; }, get scene() { return sceneO; }, get sceneK() { return sceneK; }, get kotorGroup() { return kotorGroup; }, get slider() { return slider; }, setSlider, setShape, get ours() { return ours; }, get kotor() { return kotor; }, setPreset, setCompare, setBody, bodyMeshes: () => (bodyGroups[0] ? bodyGroups[0].children.map((m) => m.geometry.attributes.position.array) : []), selectHead, hold, closeUp, eyeCloseUp, noseCloseUp, offsetCloseUp, get state() { return { current, skin, withHair, hairChoice, hairPaint, compare, anim, playing, lighting, shape, rig, preset }; } };
 })();

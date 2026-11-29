@@ -25,23 +25,29 @@ window.HeadSliders = (function () {
   const FEATURES = [
     // the nose of decision 85: MakeHuman's 21 nose sliders, a fixed base and six local sliders made from what MakeHuman misses, solved
     // from the shared base (head-notes/kjk-makehuman-slider-test-2026-11-25.md). Each head's values are in nose/values_mhlocal.json.
-    { key: "nose", title: "Nose", sliders: "nose/sliders_mhlocal.json", page: "nose/page_mhlocal.json", values: "nose/values_mhlocal.json" },
+    { key: "nose", title: "Nose", sliders: "nose/sliders_nb2.json", page: "nose/page_mhlocal.json", values: "nose/values_mhlocal.json" },
     { key: "jaw", title: "Jaw and chin", sliders: "jaw/sliders.json", page: "jaw/page_throat.json" },
     { key: "brow", title: "Brow and forehead", sliders: "brow/sliders.json", page: "brow/page_nbf.json" },
     { key: "eyes", title: "Eyes", sliders: "eyes/sliders_curve.json", page: "eyes/page_curve.json" },
-    { key: "lips", title: "Lip shape", sliders: "lips/sliders_r2.json", page: "lips/page_r2.json" },
+    { key: "lips", title: "Lip shape", sliders: "lips/sliders_r2.json", page: "lips/page_r2.json", only: ["Mouth opening"] },
     // Since 2026-11-26 the skull and the cheeks are sk15, on the shared base (head-notes/kjk-makehuman-slider-test-2026-11-25.md, "The
     // skull, the cheeks and the back of the head"): a fixed base and four local sliders (skull/<kind>_sk15.json), with MakeHuman's head shape
     // and cheek sliders (mh/) inside the same tab, and each head's preset values of all of them from skull/values_sk15.json. They replace the
     // tabs "Cheekbones and cheeks" and "Throat and skull".
-    { key: "skull", title: "Skull and cheeks", sliders: "skull/sliders_sk15.json", page: "skull/page_sk15.json", values: "skull/values_sk15.json" },
+    // Since 2026-11-27 the skull is wr8 (same note, "The wrap reached and the dome brought down"): sk15's sliders with the ears half
+    // turned, a second fixed base and four "Skull wrap" sliders, and each head's preset values from skull/values_wr8.json. wr8 is wr7 with
+    // the wrap sliders' movement faired over the dome, so the top of the head no longer comes to a point (wrap_dome_fair.py)
+    { key: "skull", title: "Skull and cheeks", sliders: "skull/sliders_wr8.json", page: "skull/page_sk15.json", values: "skull/values_wr8.json" },
   ];
   // Since 2026-11-26 the jaw is jc9, the jaw on the shared base (head-notes/kjk-makehuman-slider-test-2026-11-25.md, "The jaw, second
   // session"): version 4's sliders, local sliders and fixed bases, its finer triangles under the chin (split) and the steps after the build
   // (round) are jaw/<kind>_jc9.json. MakeHuman's chin, neck and three jaw asymmetry sliders (mh/) show inside the jaw's tab, and each head's
   // preset values of all of them come from jaw/values_jc9.json. jaw/neck_pin_jc9.json holds the neck's lower edge where KOTOR's body meets it.
   // MakeHuman's "Jaw drop" is hidden: our "Jaw line height" does its job, and jc9 keeps it at 0 on every head
-  const JAW_SET = "jc9";
+  // Since 2026-11-27 the jaw is jc9r20: jc9 with each slider's movement filled again over the ears and the skin round their roots, so the
+  // ears ride on the skin and no crease forms under them (same note, "The mouth from the side, the face's height and the crease under the ear")
+  const JAW_SET = "jnp4";
+  // Since 2026-11-27 the jaw is jnp4: jc9r20 without its 44 unnamed "pattern" sliders, a new fixed base that fades out near the mouth, and the 36 named sliders solved per head (jaw/values_jnp4g.json, branch jaw-no-patterns, round 2). Before it, jaw_solve.py had left every jaw slider at 0.
   Object.assign(FEATURES.find((f) => f.key === "jaw"), { sliders: `jaw/sliders_${JAW_SET}.json`, page: `jaw/page_${JAW_SET}.json`, values: `jaw/values_${JAW_SET}.json` });
   FEATURES.push({ key: "mh_chin", title: "MakeHuman chin and jaw", sliders: "mh/sliders_mh_chin.json", page: "mh/page_mh_chin.json", tab: "jaw", hide: ["Jaw drop"] });
   FEATURES.push({ key: "mh_neck", title: "MakeHuman neck", sliders: "mh/sliders_mh_neck.json", page: "mh/page_mh_neck.json", tab: "jaw" });
@@ -63,7 +69,17 @@ window.HeadSliders = (function () {
   FEATURES.push({ key: "mh_eyes", title: "MakeHuman eyes", sliders: "mh/sliders_mh_eyes.json", page: "mh/page_mh_eyes.json", tab: "eyes", hide: MH_EYES_UNUSED.flatMap((n) => [`${n} (left)`, `${n} (right)`]) });
   FEATURES.push({ key: "mh_head", title: "MakeHuman head shape", sliders: "mh/sliders_mh_head.json", page: "mh/page_mh_head.json", tab: "skull" });
   FEATURES.push({ key: "mh_cheeks", title: "MakeHuman cheeks", sliders: "mh/sliders_mh_cheeks.json", page: "mh/page_mh_cheeks.json", tab: "skull" });
+  // MakeHuman's ear sliders inside the skull tab, which place and turn the ears on the head (skull2_ears.py)
+  FEATURES.push({ key: "mh_ears", title: "MakeHuman ears", sliders: "mh/sliders_mh_ears.json", page: "mh/page_mh_ears.json", tab: "skull" });
   const SPLITS = [["jaw", JAW_SET], ["brow", BROW_SET]];
+  // Since 2026-11-27 the mouth is ma35, ma33 plus "Lower lip tuck" and head_rig holding the lower lip bones behind the slit (mh-mouth-13). Before that ma33: ma32's sliders (ma31i plus "Lower lip fullness", mh-mouth-12) with mh-mouth-13's values (pfhc02 and pfha05 at KOTOR's mouth width, the lower lip's reach capped). Before that it was ma31i (same note, "The lips in "B M P" and the set ma31i"): MakeHuman's mouth tab (mouth/sliders_mhnfi.json)
+  // and the mouth's fixed base and local sliders (mouth/sliders_ma31i.json). Of the old "Lip shape" tab only "Mouth opening" shows, and
+  // its other sliders rest. Each head's preset values come from mouth/values_*.json, read in this order after the features' own files:
+  // the nose and the jaw (np3j7), the mouth (ma31m_guard), the face's height on the neck with the ears (wr7face) and the lips at rest
+  FEATURES.push({ key: "mh_mouth", title: "MakeHuman mouth", sliders: "mouth/sliders_mhnfi.json", page: "mouth/page_mh_mouth.json" });
+  FEATURES.push({ key: "mouth_add", title: "Mouth and lips", sliders: "mouth/sliders_ma35.json", page: "mouth/page_ma35.json" });
+  const EXTRA_VALUES = ["values_np3j7.json", "../nose/values_nose_nb2s.json", "values_ma35_guard.json", "values_wr7face.json", "values_lips_rest.json", "../jaw/values_jnp4g.json"].map((f) => "mouth/" + f);
+  // Since 2026-11-27 the nose takes nose/sliders_nb2.json, with the edges of "Greek" and "Tip shape" faired, and every head's nose values solved again (nose/values_nose_nb2s.json, branch nose-bumps).
   // ?ears=<name>, temporary until David judges it: a step after the build replaces the crumpled ears with a simple ear, an oval plate
   // attached at its front edge with a rim, a bowl and a lobe, raised from the skull under the old ear (ears/ears_<name>.json, written
   // by the ear session's package.py). Its four sliders (ears/sliders_<name>.json) have no moves of their own: the step reads them.
@@ -252,12 +268,20 @@ window.HeadSliders = (function () {
   // link 8 (eye_texture.py). Link 8 put each eyeball at KOTOR's eye centre with a new radius, so the eyeballs read their texture
   // at the old radius (eyes/oldballs_<name>.json: the old centre and radius in metres). The painted iris then lies where KOTOR's does, at
   // KOTOR's size, and does not look up or down. The live paint paints its iris for the new eyeballs, so it is left as it is.
-  const oldBalls = fetch(D + `eyes/oldballs_${TOP_SET}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((j) => (j ? j.heads : null)).catch(() => null);
-  let OLD_BALLS = null;
-  oldBalls.then((j) => (OLD_BALLS = j));
+  // Each head may also move its texture's iris sideways ("shift_in_mm", toward the nose in mm, solved with makehuman_test/iris_read.mjs), so that
+  // the iris sits in our opening as KOTOR's sits in its own.
+  const oldBalls = fetch(D + `eyes/oldballs_${TOP_SET}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  let OLD_BALLS = null, OLD_SHIFT = null;
+  oldBalls.then((j) => { OLD_BALLS = j && j.heads; OLD_SHIFT = j && j.shift_in_mm; });
   const fileVer = (f) => (/_curve\.json$/.test(f) ? VER + "c" + EYE_CURVE_VER : VER);
   const GROUPS = [["makehuman", "MakeHuman"], ["local", "Local"], ["root", "Root"], ["bridge", "Bridge"], ["tip", "Tip"], ["wings", "Wings"], ["base", "Base"], ["jaw", "Jaw"], ["chin", "Chin"], ["brow", "Brow"], ["forehead", "Forehead"], ["temples", "Temples"], ["cheekbones", "Cheekbones"], ["cheeks", "Cheeks"], ["whole", "Whole eye"], ["size", "Size"], ["lids", "Lids"], ["corners", "Corners"], ["caruncle", "Caruncle"], ["throat", "Throat"], ["skull", "Skull"], ["lips", "Lips"]];
   if (EARS_SET) GROUPS.push(["ear", "Ear"]);
+  GROUPS.push(["skin", "Skin"]);
+  // skin-smooth-2: the "Skin" tab with "Skin smoothness" (skin/sliders_skin2.json), a step after the build that smooths the head's total
+  // movement away from the shared base (skin/smooth2.bin, makehuman_test/skin2_smooth.py), each head's value from skin/values_skin2.json;
+  // ?smooth=<0..500> sets it on every head and ?skinvalues=0 leaves the values file out
+  const SQ = new URLSearchParams(location.search);
+  FEATURES.push({ key: "skin", title: "Skin", sliders: "skin/sliders_skin2.json", page: "skin/page_skin2.json", ...(SQ.get("skinvalues") !== "0" ? { values: "skin/values_skin2.json" } : {}) });
   const fetchOk = async (u) => { const r = await fetch(u, { cache: "no-cache" }); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r; };
   const getJSON = async (u) => (await fetchOk(u)).json();
   const getText = async (u) => (await fetchOk(u)).text();
@@ -421,7 +445,8 @@ window.HeadSliders = (function () {
       const index = Object.fromEntries(heads.map((h, i) => [h.name, i]));
       // the values solved for a head with the most sliders, ranges set from all heads ("full"), as the slider page's "Load this head's solved values"
       let solved = function (name) {
-        const out = new Float64Array(meta.length);
+        // a slider no page solved for this head rests at its rest value (a curve handle's middle), not at 0
+        const out = Float64Array.from(meta, (m) => m.zero || 0);
         let any = false;
         for (const p of parts) {
           const h = p.byName[name], s = h && h.solved && (h.solved.full || h.solved.held_out);
@@ -434,7 +459,7 @@ window.HeadSliders = (function () {
       }
       // a feature with a values file ({ head: { "feature:slider": value } }) takes each head's preset values from it, and the feature's
       // other sliders rest
-      const overrides = await Promise.all(parts.filter((p) => p.values).map((p) => getJSON(D + p.values + VER)));
+      const overrides = await Promise.all(parts.filter((p) => p.values).map((p) => p.values).concat(EXTRA_VALUES).map((f) => getJSON(D + f + VER)));
       if (overrides.length) {
         const at = Object.fromEntries(meta.map((m, k) => [m.feature + ":" + m.name, k]));
         const solved0 = solved;
@@ -449,22 +474,75 @@ window.HeadSliders = (function () {
           return out;
         };
       }
+      const skinPart = parts.find((p) => p.key === "skin");
+      if (skinPart && SQ.get("smooth") !== null) {
+        const solved1 = solved;
+        solved = (name) => { const out = solved1(name) || Float64Array.from(meta, (m) => m.zero || 0); out[skinPart.first] = +SQ.get("smooth"); return out; };
+      }
+      // the smoothing of the total movement: the merged vertices' movement from the start D is replaced by D + t (S D - D), and every copy of a
+      // merged vertex and every new vertex of the finer triangles (by its parents' weights) moves with it
+      const skinOp = skinPart ? await fetch(D + "skin/smooth2.bin" + VER, { cache: "no-cache" }).then((r) => r.arrayBuffer()).then((buf) => {
+        const [n, nnz] = new Uint32Array(buf, 0, 2);
+        return { n, ptr: new Uint32Array(buf, 8, n + 1), col: new Uint32Array(buf, 8 + 4 * (n + 1), nnz), w: new Float32Array(buf, 8 + 4 * (n + 1) + 4 * nnz, nnz) };
+      }) : null;
+      // a value over 100% runs the smoothing again on its own result: 150% is one full pass and half of a second
+      const skinStep = (out, start, t) => {
+        const { n, ptr, col, w } = skinOp, d = new Float64Array(3 * n), move = new Float64Array(3 * n);
+        for (let g = 0; g < n; g++) { const i = 3 * first[g]; for (let c = 0; c < 3; c++) d[3 * g + c] = out[i + c] - start[i + c]; }
+        const d0 = Float64Array.from(d);
+        for (let left = t; left > 1e-6; left -= 1) {
+          const f = Math.min(1, left), next = new Float64Array(3 * n);
+          for (let g = 0; g < n; g++) {
+            let x = 0, y = 0, z = 0;
+            for (let k = ptr[g]; k < ptr[g + 1]; k++) { const j = 3 * col[k], q = w[k]; x += q * d[j]; y += q * d[j + 1]; z += q * d[j + 2]; }
+            next[3 * g] = d[3 * g] + f * (x - d[3 * g]); next[3 * g + 1] = d[3 * g + 1] + f * (y - d[3 * g + 1]); next[3 * g + 2] = d[3 * g + 2] + f * (z - d[3 * g + 2]);
+          }
+          d.set(next);
+        }
+        for (let k = 0; k < 3 * n; k++) move[k] = d[k] - d0[k];
+        for (let i = 0; i < group.length; i++) { const g = 3 * group[i]; for (let c = 0; c < 3; c++) out[3 * i + c] += move[g + c]; }
+        if (refine && lastExtra) {
+          const m = Math.min(refine.parents.length / 3, lastExtra.length / 3);
+          for (let j = 0; j < m; j++) for (let k = 0; k < 3; k++) {
+            const p = refine.parents[3 * j + k], wt = refine.weights[3 * j + k];
+            if (!wt) continue;
+            const g = 3 * group[p];
+            for (let c = 0; c < 3; c++) lastExtra[3 * j + c] += wt * move[g + c];
+          }
+        }
+      };
       let lastValues = null;
       let lastName = null;
       // a fixed movement (the jaw's base) is part of the head, not a slider: it is always applied at 1 and the panel does not list it
-      const fixedAt = meta.map((s, k) => (s.fixed ? k : -1)).filter((k) => k >= 0);
+      // skin-smooth-2 stack only: ?fixedoff=<feature,...> (or "all") leaves those features' fixed movements out, to measure each source of
+      // the skin's roughness on its own
+      const FIXED_OFF = new Set((new URLSearchParams(location.search).get("fixedoff") || "").split(",").filter(Boolean));
+      const isOff = (s) => FIXED_OFF.has(s.feature) || FIXED_OFF.has("all");
+      const fixedAt = meta.map((s, k) => (s.fixed && !isOff(s) ? k : -1)).filter((k) => k >= 0);
+      const fixedOffAt = meta.map((s, k) => (s.fixed && isOff(s) ? k : -1)).filter((k) => k >= 0);
       const earKit = EARS_SET ? await getJSON(D + `ears/ears_${EARS_SET}.json` + VER) : null;
       const earsPart = parts.find((p) => p.key === "ears");
       // The neck's lower edge stays where KOTOR's body meets it, on every head (jaw/neck_pin_<set>.json): every slider's movement of a vertex
       // there is scaled by its weight (0 on and below the edge, 1 from 40 mm above it), and a fixed movement, the same for every head, puts
       // the edge on the median of KOTOR's necks
       const neckPin = await getJSON(D + `jaw/neck_pin_${JAW_SET}.json` + VER);
+      // the build's last step fairs the line between the lips (mouth/fair_kernel2.json, makehuman_test/mouth_fair_kernel.py): the movement of
+      // the opening's two edges from the head's start is moved up or down by dy = K y so that it runs smoothly, whatever the sliders did,
+      // and the shared base's own curve of the lips (the tubercle, the bow) is kept
+      const fair = await getJSON(D + "mouth/fair_kernel2.json" + VER);
+      const fairStep = (out, start) => {
+        const vs = fair.vertices, n = vs.length, y = vs.map((v) => out[3 * v + 1] - start[3 * v + 1]), dy = new Float64Array(n);
+        for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < n; j++) s += fair.K[i * n + j] * y[j]; dy[i] = s; }
+        for (const [v, js] of fair.neighbours) { let s = 0; for (const j of js) s += dy[j]; out[3 * v + 1] += 0.5 * s / js.length; }
+        vs.forEach((v, i) => { out[3 * v + 1] += dy[i]; });
+      };
       const build = (name, values) => {
-        if (fixedAt.length) { values = Float64Array.from(values); for (const k of fixedAt) values[k] = 1; }
+        if (fixedAt.length || fixedOffAt.length) { values = Float64Array.from(values); for (const k of fixedAt) values[k] = 1; for (const k of fixedOffAt) values[k] = 0; }
         const i = index[name]; lastValues = values; lastName = name;
         const start = starts.subarray(i * VC * 3, (i + 1) * VC * 3);
         const out = builder.build(start, values);
         neckPin.vertices.forEach((v, j) => { for (let c = 0; c < 3; c++) out[3 * v + c] = start[3 * v + c] + neckPin.weights[j] * (out[3 * v + c] - start[3 * v + c]) + neckPin.moves[3 * j + c]; });
+        fairStep(out, start);
         if (jawRound) roundPeaks(out);
         if (earKit) earStep(earKit, out, name, Array.from(values).slice(earsPart.first, earsPart.first + earsPart.count));
         lastExtra = refine ? builder.refine_extra() : null;
@@ -484,6 +562,7 @@ window.HeadSliders = (function () {
           const x = earKit.kind === "float" ? earFloat(earKit, out, s) : earStitch(earKit, out, s);
           const w = new Float32Array(lastExtra.length + x.length); w.set(lastExtra); w.set(x, lastExtra.length); lastExtra = w;
         }
+        if (skinOp && values[skinPart.first]) skinStep(out, start, values[skinPart.first] / 100);
         return out;
       };
       // the stitched ear's new vertices follow every other new vertex; its triangles replace our ear's in viewer 2's mesh (refinedTopo)
@@ -738,6 +817,7 @@ window.HeadSliders = (function () {
   // eye textures expect: a point made from the unit point (x, y, z) reads (x / 4 + 0.25 + half, y / 2 + 0.5).
   function eyeballMesh(edges, world, map, clay, head) {
     const old = OLD_BALLS && head && OLD_BALLS[head];
+    const cs = ["L", "R"].map((key) => eyeCentreOf(edges, world, key)), shift = old && OLD_SHIFT && OLD_SHIFT[head] ? OLD_SHIFT[head] / 1000 : 0;
     const R = 20, per = (R + 1) * 2 * R;
     const P = new Float32Array(3 * 2 * per), UV = new Float32Array(2 * 2 * per), idx = [];
     ["L", "R"].forEach((key, e) => {
@@ -750,7 +830,7 @@ window.HeadSliders = (function () {
         let t = u;
         if (old && old[key]) {
           // the point seen from the front at the old radius; points beyond the texture's outline take its rim
-          const o = old[key], x = u[0] * r / o[3], y = u[1] * r / o[3], q = Math.hypot(x, y);
+          const o = old[key], inward = cs[e][0] > cs[1 - e][0] ? -1 : 1, x = (u[0] * r - inward * shift) / o[3], y = u[1] * r / o[3], q = Math.hypot(x, y);
           t = q > 0.999 ? [0.999 * x / q, 0.999 * y / q] : [x, y];
         }
         UV[2 * i] = t[0] / 4 + 0.25 + 0.5 * e; UV[2 * i + 1] = t[1] / 2 + 0.5;
@@ -1194,7 +1274,7 @@ window.HeadSliders = (function () {
     };
     const syncRow = (k) => { const r = rows[k]; if (r && cur) { r.input.value = cur[k]; r.val.textContent = fmtVal(cur[k], r.s, true); } };
     const showRight = (k) => { const r = rows[k], j = sharedOf[k]; if (!r || !cur) return; const v = cur[j] + cur[k]; r.input.value = v; r.val.textContent = fmtVal(v, r.s, true); };
-    const shown = (q) => K.meta.map((s, k) => [s, k]).filter(([s]) => s.feature === q.key && !s.fixed && !(q.hide || []).includes(s.name));
+    const shown = (q) => K.meta.map((s, k) => [s, k]).filter(([s]) => s.feature === q.key && !s.fixed && !(q.hide || []).includes(s.name) && (!q.only || q.only.includes(s.name)));
     for (const p of K.parts) {
       if (p.tab && K.parts.some((q) => q.key === p.tab)) continue;
       const guests = K.parts.filter((q) => q.tab === p.key);

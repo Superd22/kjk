@@ -88,12 +88,42 @@ window.HeadPaint = (function () {
     if (!ctx.THUMBS) buildPanel();
   }
 
+  // --- the skin texture ---
+  // The baked skins of "Texture detail" (/paint/skins/<name>_detail.png), in the order of head_paint's skin::TEXTURES. The module's
+  // skin_texture_of names the one a head paints with: the slider "Texture", or at 0 the pick from the head's melanin and age. Each picture
+  // is loaded once and given to the painter whenever the texture changes.
+  const skins = { names: null, loaded: 0, cache: new Map() };
+  async function skinPixels(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(`${url}: ${r.status}`);
+    const bmp = await createImageBitmap(await r.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    const g = c.getContext("2d", { colorSpace: "srgb" });
+    g.drawImage(bmp, 0, 0);
+    return { size: bmp.width, data: new Uint8Array(g.getImageData(0, 0, bmp.width, bmp.height).data.buffer) };
+  }
+  async function skinTexture(vals) {
+    const k = list.findIndex((c) => c.id === "skin_texture_detail");
+    if (k < 0 || vals[k] === 0) return;
+    if (!skins.names) skins.names = JSON.parse(mod.skin_textures_json());
+    const pick = mod.skin_texture_of(vals);
+    if (pick === skins.loaded) return;
+    const name = skins.names[pick - 1][0];
+    let px = skins.cache.get(name);
+    if (!px) {
+      px = await skinPixels(`/paint/skins/${name}_detail.png`);
+      skins.cache.set(name, px);
+    }
+    painter.set_skin_texture(px.data, px.size);
+    skins.loaded = pick;
+  }
+
   // --- painting ---
-  // With ?top=<name>, the eyes are link 8's and the eyeballs sit at KOTOR's eye centres, so each head's gaze is set again
-  // (/nose/data/eyes/gaze_<name>.json, values by control id) to put the iris where KOTOR's is.
-  const TOP_SET = new URLSearchParams(location.search).get("top");
+  // The eyes are link 8's and the eyeballs sit at KOTOR's eye centres, so each head's gaze is set again
+  // (/nose/data/eyes/gaze_<set>.json, values by control id) to put the iris where KOTOR's is.
+  const TOP_SET = new URLSearchParams(location.search).get("top") || "top23h";
   let topGaze = null;
-  const topGazeP = TOP_SET ? fetch(`/nose/data/eyes/gaze_${TOP_SET}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((j) => (topGaze = j && j.heads)).catch(() => null) : null;
+  const topGazeP = fetch(`/nose/data/eyes/gaze_${TOP_SET}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((j) => (topGaze = j && j.heads)).catch(() => null);
   function fittedOf(name) {
     const own = Object.assign({}, recipes[name] || {}, (topGaze && topGaze[name]) || {});
     return list.map((c) => (own[c.id] !== undefined ? own[c.id] : c.default));
@@ -124,6 +154,7 @@ window.HeadPaint = (function () {
           last.from = pos.from;
           last.headMs = performance.now() - t0;
         }
+        await skinTexture(job.values);
         const t1 = performance.now();
         painter.paint(FULL, job.values, job.switches);
         const rgba = await painter.read(FULL);
