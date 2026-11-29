@@ -43,9 +43,6 @@ RANGE = float(os.environ.get("RANGE", "1"))
 EYE_RANGE = float(os.environ.get("EYE_RANGE", str(RANGE)))
 # the eyeball size slider's range, as the shares it may shrink and grow each eyeball by ("0.35,0.7"), or empty for no such slider
 EYEBALL = [float(v) for v in os.environ["EYEBALL"].split(",")] if os.environ.get("EYEBALL") else None
-# skin kept outside the eyeball: (margin mm, weight, extra passes[, how far behind the eyeball's centre the skin counts, as a share of
-# its radius]), or empty for none
-OUTSIDE = [float(v) for v in os.environ["OUTSIDE"].split(",")] if os.environ.get("OUTSIDE") else None
 EYEBALL_FALL = [float(v) for v in os.environ.get("EYEBALL_FALL", "1.1,1.8").split(",")]
 SLIDERS = os.environ.get("SLIDER_DATA", os.path.join(DATA, "sliders/web"))
 FILES = ["mh/sliders_mh_brow.json", "mh/sliders_mh_cheeks.json", "mh/sliders_mh_chin.json", "mh/sliders_mh_neck.json", "mh/sliders_mh_asym.json",
@@ -203,26 +200,6 @@ def bag_zone():
     return zone
 
 
-def outside_targets(p, outer):
-    """Point targets that push the skin found inside an eyeball back out to it, on head p (4,750 positions, the kit's frame): (merged
-    vertex, target in the head frame, mm). `outer` marks the vertices that count: every vertex but the openings' edges, their copies and
-    the eyeballs' own vertices. The hidden fold of the upper lid counts too: on a large eyeball it lies inside it, and reading 136 then
-    reads the eyeball over the lid. Only the skin in front of the eyeball's centre counts, where the eyeball would show, or from
-    OUTSIDE[3] times the radius behind it, so the eyeball does not show past the corners from the side."""
-    q = LOCAL(p[first])
-    lids = json.load(open(need(os.path.join(DATA, "lids/lid_edges.json"))))["eyes"]
-    out = []
-    for ed in lids.values():
-        ring = LOCAL(p[np.array(ed["eyeball_centre_vertices"])])
-        c = ring.mean(0)
-        r = 12.3 / 6.907 * np.sqrt(((ring - c) ** 2).sum(1).mean()) + OUTSIDE[0]
-        d = q - c
-        n = np.linalg.norm(d, axis=1)
-        for v in np.nonzero(outer & (n < r) & (d[:, 2] > -(OUTSIDE[3] if len(OUTSIDE) > 3 else 0) * r))[0]:
-            out.append((v, c + d[v] * r / n[v]))
-    return out
-
-
 def eye_targets(sets, start_set, h):
     """The eye's point targets of head h: (vertex of the 4,750, target point in the kit's frame in metres). head_sliders' base_build
     writes them for every head into the start set (eye_targets.json), with the eye step that uses them."""
@@ -283,10 +260,7 @@ if __name__ == "__main__":
     lms = {h: eye_targets(sets, start_set, h) for h in names}
     x = {h: np.zeros(c) for h in names}
     log = []
-    outer = np.ones(N0, bool)
-    for ed in json.load(open(need(os.path.join(DATA, "lids/lid_edges.json"))))["eyes"].values():
-        outer[group[np.array(ed["edge"] + sum(ed["edge_copies"], []) + ed["eyeball_centre_vertices"])]] = False
-    for pas, match in enumerate((20.0, 12.0) + ((12.0,) * int(OUTSIDE[2]) if OUTSIDE else ())):
+    for pas, match in enumerate((20.0, 12.0)):
         B = os.path.join(work, f"bundle{pas}")
         os.makedirs(B, exist_ok=True)
         put = lambda name, a, t: np.ascontiguousarray(a, dtype=t).tofile(os.path.join(B, name))
@@ -308,10 +282,7 @@ if __name__ == "__main__":
             kvs.append(v); kts.append(t_); kfs.append(fl if fl is not None else np.zeros(len(v), bool))
             for vtx, p in lms[h]:
                 lm.append([group[vtx], *LOCAL(p[None])[0], 1.0])
-            push = outside_targets(start[sex[h]] + M @ x[h], outer) if OUTSIDE and pas > 0 else []
-            for v, q in push:
-                lm.append([v, *q, OUTSIDE[1]])
-            lmn.append(len(lms[h]) + len(push))
+            lmn.append(len(lms[h]))
         put("x0.f64", np.concatenate(x0s), "<f8"); put("today.f64", np.concatenate(xs), "<f8")
         put("sexmove.f64", np.zeros((len(names) * N0, 3)), "<f8"); put("eyes.f64", np.zeros((2 * len(names), 3)), "<f8")
         put("kv.f64", np.concatenate(kvs), "<f8"); put("kt.u32", np.concatenate(kts), "<u4"); put("kfill.u8", np.concatenate(kfs), "u1")
