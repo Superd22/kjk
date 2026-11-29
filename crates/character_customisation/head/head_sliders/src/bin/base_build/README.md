@@ -182,15 +182,16 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
 | `eyes.openings` | `top_face_v4_inputs/link8/targets_c` | The outlines of KOTOR's painted eye openings, cleaned of their low-poly points (link 8), one file per head, each with an upper and a lower arch from the inner corner to the outer corner. |
 | `eyes.balls` | `top_face_v4_inputs/link8/kballs_rim` | KOTOR's eyeballs as link 8 sized them, one file per head: each eye's centre in metres, and its radius as a scale of our 12.3 mm. |
 | `eyes.lids` | `lids/lid_edges.json` | Our opening's edge vertices, each one's lid and share of the way from the inner corner, and the eyeball's vertices. |
-| `eyes.reach_mm` | 22 | How far from an eyeball's centre the eye step moves the skin. |
-| `eyes.fair` | 0 | The weight of the base's own bending on the skin below each lower lid. Off: it did not lower the bags. |
+| `eyes.reach_mm` | 30 | How far from an eyeball's centre the eye step moves the skin. At 22 mm, the step's change fell off too steeply under the lower lid, and the skin there came forward as a rounded ridge with a groove under it (reading 141 read 0.56 mm on the bare female base, against 0.20 mm now). |
+| `eyes.fair` | 30 | The weight of the base's own bending on the skin below each lower lid. It flattens the ridge that the step leaves under the lower lid. At 0, reading 141 read 0.40 mm on the bare female base with `reach_mm` 30. |
 | `eyes.fair_mm` | 1.5, 10 | The skin that `eyes.fair` counts on, as distances from the nearest vertex of the lower lid. |
 | `eyes.bend` | 30 | The weight of the change's bending against the squared distances of the edge to its targets. Larger is smoother and misses the targets by more. |
 | `eyes.stand_off` | 1 | How far the opening's edge stands off the eyeball, as a share of its stand-off on the shared base. At 0 the edge lies on the eyeball. The final set uses 0.3. |
 | `eyes.corrections` | empty | The corrections of the edge's targets from the last round (that round's `eye_corrections.json`, absolute path). They add up from round to round. |
 | `eyes.correct_from` | empty | Reading 136's outline dumps of the heads solved on the last round's bases (absolute path and label). Each edge target moves by how far KOTOR's outline lies from our visible white at that vertex, seen from the front. |
-| `eyes.inside` | 0 | How far from the eyeball's centre, seen from the front, an edge target may lie, as a share of the eyeball's radius. 0 sets no limit. The corrections push the corners sideways, and a corner past the eyeball's outline lets the eyeball poke through the skin beyond it (reading 138). The final set uses 0.95. |
-| `eyes.size` | low 0.35, high 0.7, fall 1.2 and 2.5, ridge 3 | The eyeball size sliders, one per eye, written to `sliders/eyes/sliders_eyeball.json`. No MakeHuman slider sizes the eyeball, and KOTOR's eyeballs run from 0.78 to 1.64 times ours. At +1 each vertex moves away from the eyeball's centre by its own offset, fully out to 1.2 times the eyeball's radius and fading smoothly to nothing at 2.5 times, so the socket grows with the eyeball. The slider runs from -0.35 (35% smaller) to +0.7 (70% larger). The solve holds it toward 0 with a ridge of 3. Without `eyes.size`, no file is written. |
+| `eyes.inside` | 0 | How far from the eyeball's centre, seen from the front, an edge target may lie, as a share of the eyeball's radius. 0 sets no limit. The corrections push the corners sideways, and a corner past the eyeball's outline lets the eyeball poke through the skin beyond it (reading 138). The final set uses 0.95. This limit also stops the outer corner about 72 degrees round the eyeball, where KOTOR's painted corner reaches 84 degrees on a typical head (reading 142). |
+| `eyes.clear` | none | `margin_mm`, `w`, `rounds`. After the step solves, each free skin vertex inside the eyeball plus `margin_mm` gets a target `2 * margin_mm` outside it, along the line from the eyeball's centre, weighted `w`, and the step solves again, up to `rounds` times. It is meant for openings without `inside`, whose outer corner reaches round the eyeball. It is off in the final set: without `inside`, reading 138 still flags 32 bare heads with it. |
+| `eyes.size` | low 0.35, high 0.7, fall 1.2 and 4, ridge 3 | The eyeball size sliders, one per eye, written to `sliders/eyes/sliders_eyeball.json`. No MakeHuman slider sizes the eyeball, and KOTOR's eyeballs run from 0.78 to 1.64 times ours. At +1 each vertex moves away from the eyeball's centre by its own offset, fully out to 1.2 times the eyeball's radius and fading smoothly to nothing at 4 times, so the socket grows with the eyeball. With a fade to 2.5 times, the skin under the lower lid bunched up as the slider pushed it out, and made a ridge with soft rings round it (reading 141). The slider runs from -0.35 (35% smaller) to +0.7 (70% larger). The solve holds it toward 0 with a ridge of 3. Without `eyes.size`, no file is written. |
 | `separate.radius_mm` | 20 | How far from the opening's middle step 3 and its gate look for skin edges that cross the skin. |
 | `separate.step_mm` | 0.02 | The steps in which step 3's move grows. |
 | `separate.max_mm` | 1.5 | The largest move step 3 tries. |
@@ -247,3 +248,19 @@ target/release/eyeball_lift ~/.claude/tools/likeness-fit-data/mhonly/sets/zb23s
 Reading 140 (`head_readings`) measures the gap that this step closes. Readings 136, 138 and 140 read the pushed eyeball when the set's
 dir is followed by its push dir (`label=<set dir>:<set dir>/eyeballs`). Two runs give byte-identical files. The step takes about a
 minute per set.
+
+## The wide hold under the lower lids in the solve
+
+The solve (`mhonly/scratch.py`, `sex_base_solve`) holds the skin under each lower lid with `BROAD_W` (1000 by default) at the width of
+`BROAD_MM` (5 mm). Each vertex of the zone under the lower lid (`bag_zone`, 1.5 to `BAG_MM` mm under the lid's edge) counts how far its
+change moves it in or out of the skin beyond the mean change of the skin within 5 mm of it. The eye targets pull each opening to KOTOR's
+painted outline with a weight of 3 times the whole skin's mean gap, and the sliders that move the opening also bring the skin under the lid
+forward. The solve's crumple hold reads each vertex against its own neighbours, about 2 mm away, so it does not see a ridge 5 to 10 mm
+wide. With `BROAD_W` 0, reading 141 flags 4 heads on `zb24`; with 1000, 2. On `zb23`'s bases the same hold flags 11, so it only helps with this base's eye step.
+
+## The set zb24
+
+`zb24` was built with `mhonly/sets/zb24_inputs/params.json`: these parameters, with the eye corrections of three rounds on these
+parameters (`eye_corrections.json`, and reading 136's outline dumps of the third round, `dumps/c3_`). `zb24s` is `scratch.py`'s solve of
+it with its defaults, then `eyeball_lift`, then `head_paint`'s `set_gaze` with the old gaze `sliders/web/eyes/gaze_top23h.json`, keeping
+Kreia's. Two runs give byte-identical files.

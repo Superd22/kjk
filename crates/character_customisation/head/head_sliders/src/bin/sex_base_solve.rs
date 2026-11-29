@@ -17,6 +17,12 @@
 //! point, with the head's mean of weight times squared distance counted `lm_w` against the mean squared gap. The MakeHuman-only test
 //! uses them for the eyes, whose opening KOTOR paints instead of modelling.
 //!
+//! A bundle may also hold `broad.u32`, a list of merged vertices, each written as the vertex, the number of vertices round it and those
+//! vertices. When `broad_w` is over 0, each head's total change counts `broad_w` times the mean over the list of how far each vertex's
+//! change moves it in or out of the skin beyond the mean change of the vertices round it. It is the crumple below, read over a wider
+//! patch than the vertex's own neighbours, so it holds back a bulge a few mm wide that the crumple does not see. The MakeHuman-only test
+//! uses it under the lower lids (reading 141).
+//!
 //! A bundle may also hold `crumple.u8`, a mask of the merged vertices round the eyes. When `crumple_w` is over 0, each head's total
 //! change counts `crumple_w` times the mean over the mask of its crumple squared (mm^2): how far each masked vertex's change moves it in
 //! or out of the skin, along the head's normal, beyond the mean change of its neighbours. That is reading 137, so a solve that chases the
@@ -48,6 +54,8 @@ struct Meta {
     bend_w: f64,
     #[serde(default)]
     crumple_w: f64,
+    #[serde(default)]
+    broad_w: f64,
     /// The least cosine between our normal and KOTOR's for a match on the vertices of `crumple.u8`; elsewhere it is 0.5.
     #[serde(default = "half")]
     eye_facing: f64,
@@ -305,6 +313,8 @@ struct Shared {
     /// The masked vertices of `crumple.u8`, each one's neighbours, and its weight (the mask's value).
     crumple: Vec<(usize, Vec<usize>, f64)>,
     in_zone: Vec<bool>,
+    /// The vertices of `broad.u32`, each with the vertices round it, and a weight of 1.
+    broad: Vec<(usize, Vec<usize>, f64)>,
 }
 
 struct Head {
@@ -358,10 +368,12 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
     }).collect();
     let lo2: Vec<f64> = (0..c).map(|k| s.lo[k] - h.x0[k]).collect();
     let hi2: Vec<f64> = (0..c).map(|k| s.hi[k] - h.x0[k]).collect();
-    let crumple = if m.crumple_w > 0.0 && !s.crumple.is_empty() {
+    // the cost of each masked vertex's change in or out of the skin beyond the mean change of its own neighbours, as a matrix over the
+    // columns, and its product with the head's starting values
+    let held_in = |list: &[(usize, Vec<usize>, f64)], weight: f64| {
         let vn = vertex_normals(&p0, &s.tris);
-        let mut k = DMatrix::<f64>::zeros(s.crumple.len(), c);
-        for (r, (i, nb, g)) in s.crumple.iter().enumerate() {
+        let mut k = DMatrix::<f64>::zeros(list.len(), c);
+        for (r, (i, nb, g)) in list.iter().enumerate() {
             let w = 1.0 / nb.len() as f64;
             let g = g.sqrt();
             for col in 0..c {
@@ -372,9 +384,13 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
                 k[(r, col)] = g * dot(vn[*i], l);
             }
         }
-        let kk = k.tr_mul(&k) * (m.crumple_w / s.crumple.len() as f64);
+        let kk = k.tr_mul(&k) * (weight / list.len() as f64);
         let kx0 = &kk * DVector::from_column_slice(&h.x0);
-        Some((kk, kx0))
+        (kk, kx0)
+    };
+    let broad = (m.broad_w > 0.0 && !s.broad.is_empty()).then(|| held_in(&s.broad, m.broad_w));
+    let crumple = if m.crumple_w > 0.0 && !s.crumple.is_empty() {
+        Some(held_in(&s.crumple, m.crumple_w))
     } else {
         None
     };
@@ -449,7 +465,7 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
                 hm += rl.tr_mul(&rl);
                 b += rl.tr_mul(&bl);
             }
-            if let Some((kk, kx0)) = &crumple {
+            for (kk, kx0) in crumple.iter().chain(&broad) {
                 hm += kk;
                 b -= kx0;
             }
@@ -584,6 +600,19 @@ fn main() {
                 }
             }
             (0..n0).filter(|&i| mask[i] != 0 && nb[i].len() >= 3).map(|i| (i, nb[i].clone(), mask[i] as f64)).collect()
+        } else {
+            Vec::new()
+        },
+        broad: if dir.join("broad.u32").exists() {
+            let raw = u32s(&dir, "broad.u32");
+            let mut out = Vec::new();
+            let mut at = 0;
+            while at < raw.len() {
+                let (i, n) = (raw[at] as usize, raw[at + 1] as usize);
+                out.push((i, raw[at + 2..at + 2 + n].iter().map(|&j| j as usize).collect(), 1.0));
+                at += 2 + n;
+            }
+            out
         } else {
             Vec::new()
         },

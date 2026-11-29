@@ -38,6 +38,9 @@ CRUMPLE_MM = float(os.environ.get("CRUMPLE_MM", "28"))
 BAG_W = int(os.environ.get("BAG_W", "1"))
 BAG_MM = (1.5, float(os.environ.get("BAG_MM", "14")))
 EYE_FACING = float(os.environ.get("EYE_FACING", "0.5"))
+# the hold on a bulge a few mm wide under the lower lids (reading 141): each vertex of bag_zone against the skin within BROAD_MM of it
+BROAD_W = float(os.environ.get("BROAD_W", "1000"))
+BROAD_MM = float(os.environ.get("BROAD_MM", "5"))
 ITER = int(os.environ.get("ITER", "6"))
 RANGE = float(os.environ.get("RANGE", "1"))
 EYE_RANGE = float(os.environ.get("EYE_RANGE", "1.5"))
@@ -257,6 +260,16 @@ if __name__ == "__main__":
             m = (crumple_mask() & skin).astype(np.uint8)
             m[(m > 0) & bag_zone()] = BAG_W
             put("crumple.u8", m, "u1")
+        if BROAD_W > 0:
+            q = LOCAL(base())[first]
+            zone = np.where(bag_zone() & skin)[0]
+            out = []
+            for i in zone:
+                near = np.where(skin & (np.linalg.norm(q - q[i], axis=1) < BROAD_MM))[0]
+                near = near[near != i]
+                if len(near) >= 3:
+                    out += [i, len(near), *near]
+            put("broad.u32", out, "<u4")
         put("owner.u32", owner, "<u4"); put("side.i32", side, "<i4")
         put("skin.u8", skin, "u1"); put("tris.u32", T, "<u4"); put("fadepin.f64", np.zeros(N0), "<f8")
         put("nb_ptr.u32", np.zeros(N0 + 1), "<u4"); put("nb.u32", np.zeros(0), "<u4")
@@ -276,7 +289,7 @@ if __name__ == "__main__":
         put("lm.f64", np.array(lm), "<f8"); put("lm_n.u32", lmn, "<u4")
         # eye_mm 0: the skin round the eyes is fitted like the rest, and no part of the head is left to a construction
         json.dump({"n0": N0, "cols": c, "rounds": 1, "iter": ITER, "fill_w": FILL_W, "match_mm": match, "eye_mm": -1.0, "lm_w": LM_W, "bend_w": BEND_W,
-                   "crumple_w": CRUMPLE_W, "eye_facing": EYE_FACING, "smooth": 0, "hold_w": HOLD_W, "step": 0.7, "heads": hm}, open(os.path.join(B, "meta.json"), "w"))
+                   "crumple_w": CRUMPLE_W, "broad_w": BROAD_W, "eye_facing": EYE_FACING, "smooth": 0, "hold_w": HOLD_W, "step": 0.7, "heads": hm}, open(os.path.join(B, "meta.json"), "w"))
         REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../../.."))
         subprocess.run([need(os.environ.get("SOLVER") or os.path.join(REPO, "target/release/sex_base_solve")), B], check=True)
         dx = np.fromfile(os.path.join(B, "dx.f64"), "<f8").reshape(len(names), c)
@@ -288,16 +301,22 @@ if __name__ == "__main__":
     os.makedirs(out, exist_ok=True)
     vals, bound = {}, 0
     for h in names:
-        p = start[sex[h]] + M @ x[h]
-        p.astype(np.float32).tofile(os.path.join(out, f"{h}.bin"))
         v = {}
         for k, (i, sd) in enumerate(zip(owner, side)):
             key = sl[i]["key"]
             v[key] = v.get(key, 0.0) + (x[h][k] if sd == 0 else sd * x[h][k])
             bound += abs(x[h][k] - (hi[k] if x[h][k] > 0 else lo[k])) < 1e-6 and abs(x[h][k]) > 1e-6
+        # the head is built from the values it is written with, as viewer 2 builds it: a slider with two sides whose two columns both
+        # kept a value gives only their sum, on the side of its sign
+        xv = np.zeros(c)
+        for k, (i, sd) in enumerate(zip(owner, side)):
+            val = v[sl[i]["key"]]
+            xv[k] = val if sd == 0 else (abs(val) if sd * val > 0 else 0.0)
+        p = start[sex[h]] + M @ xv
+        p.astype(np.float32).tofile(os.path.join(out, f"{h}.bin"))
         vals[h] = v
     json.dump({"start": start_set, "sex": {h: sex[h] for h in names}, "values": vals,
-               "solve": {"ridge": RIDGE, "eye_ridge": EYE_RIDGE, "hold_w": HOLD_W, "lm_w": LM_W, "bend_w": BEND_W, "crumple_w": CRUMPLE_W, "crumple_mm": CRUMPLE_MM, "bag_w": BAG_W, "bag_mm": BAG_MM, "eye_facing": EYE_FACING, "eye_range": EYE_RANGE, "iter": ITER}}, open(os.path.join(out, "values.json"), "w"))
+               "solve": {"ridge": RIDGE, "eye_ridge": EYE_RIDGE, "hold_w": HOLD_W, "lm_w": LM_W, "bend_w": BEND_W, "crumple_w": CRUMPLE_W, "crumple_mm": CRUMPLE_MM, "bag_w": BAG_W, "bag_mm": BAG_MM, "broad_w": BROAD_W, "broad_mm": BROAD_MM, "eye_facing": EYE_FACING, "eye_range": EYE_RANGE, "iter": ITER}}, open(os.path.join(out, "values.json"), "w"))
     json.dump(log, open(os.path.join(out, "log.json"), "w"))
     last = log[-1][-1]
     json.dump({"heads": [{"head": h, "gap_mm": last["gap"][h], "eye_mm": last["lm"][h]} for h in names]}, open(os.path.join(out, "report.json"), "w"), indent=0)

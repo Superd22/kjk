@@ -55,6 +55,22 @@ pub struct Params {
     /// The eyeball size sliders, one per eye, or none.
     #[serde(default)]
     pub size: Option<Size>,
+    /// The skin kept outside the eyeball, or none.
+    #[serde(default)]
+    pub clear: Option<Clear>,
+}
+
+/// With the opening's corners on KOTOR's painted outline, which reaches round the eyeball past its outline seen from the front, the
+/// skin past the outer corner ends up inside the eyeball, and the eyeball shows through it (reading 138). `inside` kept the corners in
+/// front instead, and so the outer corner fell short of KOTOR's (reading 142).
+#[derive(Deserialize)]
+pub struct Clear {
+    /// How far outside the eyeball the skin must stay, in head-frame mm. A vertex inside that is moved out to twice this.
+    pub margin_mm: f64,
+    /// The weight of each such target against the edge's squared distances to its targets.
+    pub w: f64,
+    /// The most rounds of solving again.
+    pub rounds: usize,
 }
 
 /// No MakeHuman slider sizes the eyeball: its 8 vertices keep their spread. KOTOR's eyeballs run from 0.78 to 1.64 times ours (link 8),
@@ -351,15 +367,60 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
             }
         }
     }
-    let d = a.cholesky().expect("the eye step's system").solve(&b);
-    let d = nalgebra::DMatrix::from_fn(n, 3, |i, ax| d[3 * i + ax]);
+    // the skin round the eyeball must stay outside it: past a corner that reaches round the eyeball, the plain change leaves the skin
+    // inside the eyeball, which then shows through it (reading 138). Each round, every free skin vertex inside the eyeball, plus the
+    // margin, gets a target out along the line from the eyeball's centre, and the system is solved again.
+    let rings: Vec<Vec<usize>> = ["L", "R"].iter().map(|k| usizes(&lids["eyes"][*k]["eyeball_centre_vertices"]).into_iter().map(|v| m.group[v]).collect()).collect();
+    let mut clear: Vec<(usize, P3)> = Vec::new();
     let mut moved = local.clone();
-    for (i, q) in moved.iter_mut().enumerate() {
-        let dv = match known[i] {
-            Some(k) => k,
-            None => [d[(col[i], 0)], d[(col[i], 1)], d[(col[i], 2)]],
-        };
-        *q = add(*q, dv);
+    let rounds = p.clear.as_ref().map_or(0, |c| c.rounds);
+    for round in 0..=rounds {
+        let (mut a2, mut b2) = (a.clone(), b.clone());
+        if let Some(cl) = &p.clear {
+            for &(i, t) in &clear {
+                let c = col[i];
+                for ax in 0..3 {
+                    a2[(3 * c + ax, 3 * c + ax)] += cl.w;
+                    b2[3 * c + ax] += cl.w * (t[ax] - local[i][ax]);
+                }
+            }
+        }
+        let d = a2.cholesky().expect("the eye step's system").solve(&b2);
+        let d = nalgebra::DMatrix::from_fn(n, 3, |i, ax| d[3 * i + ax]);
+        for (i, q) in moved.iter_mut().enumerate() {
+            let dv = match known[i] {
+                Some(k) => k,
+                None => [d[(col[i], 0)], d[(col[i], 1)], d[(col[i], 2)]],
+            };
+            *q = add(local[i], dv);
+        }
+        let Some(cl) = &p.clear else { break };
+        if round == rounds {
+            break;
+        }
+        let mut added = 0;
+        for ring in &rings {
+            let c = scale(ring.iter().fold([0.0; 3], |s, &g| add(s, moved[g])), 1.0 / ring.len() as f64);
+            let radius = 12.3 / 6.907 * (ring.iter().map(|&g| norm(sub(moved[g], c)).powi(2)).sum::<f64>() / ring.len() as f64).sqrt();
+            for i in 0..n0 {
+                if col[i] == usize::MAX || want[i].is_some() || !m.skin[m.first[i]] || m.hidden[i] || moved[i][2] < c[2] {
+                    continue;
+                }
+                let r = sub(moved[i], c);
+                let dist = norm(r);
+                if dist < radius + cl.margin_mm {
+                    let t = add(c, scale(r, (radius + 2.0 * cl.margin_mm) / dist));
+                    match clear.iter_mut().find(|e| e.0 == i) {
+                        Some(e) => e.1 = add(e.1, sub(t, moved[i])),
+                        None => clear.push((i, t)),
+                    }
+                    added += 1;
+                }
+            }
+        }
+        if added == 0 {
+            break;
+        }
     }
     let rms = |pts: &[P3]| (sum.iter().map(|&(v, t)| norm(sub(pts[m.group[v]], t)).powi(2)).sum::<f64>() / sum.len() as f64).sqrt();
     let (before, after) = (rms(&local), rms(&moved));

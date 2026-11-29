@@ -51,16 +51,16 @@
     "openings": "top_face_v4_inputs/link8/targets_c",
     "balls": "top_face_v4_inputs/link8/kballs_rim",
     "lids": "lids/lid_edges.json",
-    "reach_mm": 22.0,
+    "reach_mm": 30.0,
     "bend": 30.0,
-    "fair": 0.0,
+    "fair": 30.0,
     "fair_mm": [1.5, 10.0],
     "stand_off": 0.3,
     "inside": 0.95,
     "size": {
       "low": 0.35,
       "high": 0.7,
-      "fall": [1.2, 2.5],
+      "fall": [1.2, 4.0],
       "ridge": 3.0
     }
   },
