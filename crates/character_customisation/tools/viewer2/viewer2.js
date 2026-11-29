@@ -5,8 +5,8 @@
   const params = new URLSearchParams(location.search);
   const THUMBS = params.has("thumbs");
   const MUTE = params.has("mute");
-  // The shape variants file. ?shapes=<address> points at another one, for testing.
-  const SHAPES_URL = params.get("shapes") || DATA + "shapes.json";
+  // The solved sets of heads, served from ~/.claude/tools/likeness-fit-data/mhonly/sets. sliders.js names the one shown.
+  const SETS = "/sets/";
   const SHAPES = ["Rest", "IH IY", "EH ER EY", "AA AE AH", "OW OY", "UH UW W", "D DH S Y Z", "CH JH SH ZH", "F V", "G HH K NG", "T TH", "B M P", "L N", "R", "AW AY", "AO"];
   const CLIPS = [["pause1", "Idle"], ["tlknorm", "Talk"], ["tlklaugh", "Laugh"], ["tlksad", "Sad"], ["tlkplead", "Plead"], ["tlkforce", "Persuade"]];
   const CLAY = new THREE.Color(0.72, 0.64, 0.58);
@@ -61,12 +61,12 @@
   }
 
   // --- state ---
-  let common = null, oursPaints = [], shapeVariants = [], fit = null, heads = [], eyeTex = null;
+  let common = null, oursPaints = [], heads = [], eyeTex = null;
   let current = null, kotor = null, kotorGroup = null, ours = null;
   // Which layers of a layered paint are on, by layer id. ?layers=101 sets them in the paint's order, for testing.
   const layerOn = {};
-  let skin = null, withHair = true, compare = "ours", peek = false, split = 0.5, shape = new URLSearchParams(location.search).get("shape") || (THUMBS || !window.HeadSliders ? "fit" : "sliders");
-  const cache = {}, hairCache = {}, skinCache = {}, shapeCache = {};
+  let skin = null, withHair = true, compare = "ours", peek = false, split = 0.5;
+  const cache = {}, hairCache = {}, skinCache = {};
   // The face rig of our head, made by head_rig's mouth_rig tool from the animation calibration (head_rig's calibrate tool) and listed in
   // rigs.json. calibration.json holds the fingerprint of each head's fitted positions that the calibration learned from.
   let rigVariants = [], rig = null, calibration = null;
@@ -84,9 +84,9 @@
   const HAIRS = ["kotor", "ours", "none"];
   let hairChoice = HAIRS.includes(params.get("hair")) ? params.get("hair") : "ours", hairPaint = params.get("hairpaint") !== "0", ourHairList = {};
   const ourHairCache = {};
-  // The head made by the sliders (sliders.js) is the shape "sliders": the head's start shape plus the values of every slider, rebuilt
-  // live. Choosing a head loads its preset, the values solved for it. Its eyeballs and upper lid pieces are head_eyes', as on the
-  // slider page, and they replace our own eyeballs for this shape only.
+  // Our head is made by the sliders (sliders.js): the base for its sex plus the values of every slider, rebuilt live. Choosing a head
+  // loads its preset, the values solved for it. Its eyeballs and upper lid pieces are head_eyes', as on the slider page, and they replace
+  // the eyeballs of the head's older fit.
   const slider = { kit: null, eyeKit: null, values: null, preset: null, head: null, world: null, lid: "open", panel: null, pending: false, cut: null };
 
   // --- skinning, as rig_preview.Rig does it (copied from viewer.js) ---
@@ -414,9 +414,6 @@
     if (!THUMBS && window.HeadPaint && window.HeadPaint.failure()) toast(window.HeadPaint.failure());
     const startLayers = params.get("layers");
     if (best && best.layers && startLayers) best.layers.forEach((l, i) => { layerOn[l.id] = startLayers[i] !== "0"; });
-    // Other versions of our head's shape, when an agent has written them. Without the file the Shape choice stays hidden.
-    const s = await getJSON(SHAPES_URL);
-    shapeVariants = s && s.variants ? s.variants : [];
     const oh = await getJSON(DATA + "ourhair.json");
     ourHairList = oh && oh.heads ? oh.heads : {};
     // Our eyeballs' textures (eye_texture.py). Without the file the eyeballs keep their colour per vertex.
@@ -426,7 +423,6 @@
     rigVariants = rj && rj.variants ? rj.variants : [];
     rig = rigVariants.length ? rigVariants[0].id : null;
     calibration = await getJSON(DATA + "calibration.json");
-    fit = await getJSON("fit.json");
     heads = c.heads.map((h) => {
       const i = (window.HEAD_INFO || {})[h.name] || {};
       return { name: h.name, label: i.label || h.title || h.name, group: i.group || "character", sex: i.sex || "", number: h.number };
@@ -439,14 +435,6 @@
     if (!(name in ourHairCache)) ourHairCache[name] = ourHairList[name] ? await getJSON(DATA + ourHairList[name].file) : null;
     if (!(name in skinCache)) skinCache[name] = await getJSON(DATA + "kskin/" + name + ".json");
     return cache[name];
-  }
-  async function shapeData(name) {
-    if (shape === "fit") return null;
-    const v = shapeVariants.find((x) => x.id === shape);
-    if (!v) return null;
-    const key = shape + "/" + name;
-    if (!(key in shapeCache)) shapeCache[key] = await getJSON(new URL(v.dir.replace(/\/?$/, "/") + name + ".json", new URL(SHAPES_URL, location.href)).href);
-    return shapeCache[key];
   }
   // A rig variant gives each head its bones, key scale and teeth, and replaces the skin weights of some vertices of common.json.
   async function rigData(name, topo) {
@@ -482,7 +470,7 @@
       const m = await L.loadCrate("head_rig", "/wasm", "3");
       liveKit = new m.RigMaker(JSON.stringify(common.bones.map((b) => ({ name: b.name, parent: b.parent }))), w, r, l);
       return liveKit;
-    })().catch((e) => { console.error("the live rig", e); toast("The rig could not be computed from the sliders, so the rig from the file is used: " + e.message); return null; }));
+    })().catch((e) => { console.error("the live rig", e); fatal("The rig could not load", "The bones and skin weights of our head are computed from its shape, and that failed: " + e.message); return null; }));
   }
   // The bones of the head's fit, which the regressor moves: the bones it does not place keep their world places.
   function liveBase(name) {
@@ -614,22 +602,51 @@
   }
 
   let loadToken = 0;
+  // A failure that would leave the page showing another head than the one asked for covers the whole page, so nobody judges a head that
+  // is not the one asked for.
+  function fatal(title, text) {
+    let el = document.getElementById("fatal");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "fatal";
+      el.style.cssText = "position:fixed;inset:0;z-index:99999;background:#7a0d0d;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;text-align:center;font:600 20px/1.4 system-ui,sans-serif";
+      document.body.appendChild(el);
+    }
+    el.innerHTML = "";
+    const h = document.createElement("div"); h.style.cssText = "font-size:34px;margin-bottom:16px"; h.textContent = title;
+    const p = document.createElement("div"); p.style.cssText = "max-width:720px;font-weight:400"; p.textContent = text;
+    el.append(h, p);
+  }
+  // The outer flaps of our ears are filled in (sliders.js), so KOTOR's ears are not drawn either: its ear triangles are listed per head
+  // and per material (ears/<head>.json in the sets) and drawn as nothing.
+  async function earMasks(name) {
+    const r = await fetch(`${SETS}ears/${name}.json`, { cache: "no-cache" });
+    if (!r.ok) throw new Error(`KOTOR's ear mask did not load: ${SETS}ears/${name}.json (${r.status})`);
+    return (await r.json()).kotor;
+  }
   async function loadHead(name) {
     const token = ++loadToken;
     document.body.classList.add("loading");
     const d = await headData(name);
-    const sd = await shapeData(name);
-    const slk = shape === "sliders" ? await sliderKit() : null;
-    // a slider head with the finer triangles below the lower lids has its own mesh (sliders.js refinedTopo)
-    const topo = slk && slk.has(name) && slider.rtopo ? slider.rtopo : common;
+    const slk = await sliderKit();
+    if (!slk) return;
+    if (!slk.has(name)) { fatal("This head is not in the set", `The set ${slk.set} has no values for ${name}, so there is no head of ours to show.`); return; }
+    try { await slk.check(name); } catch (e) { fatal("The head does not match its solve", e.message); return; }
+    const topo = common;
     let rd = await rigData(name, topo);
-    if (token !== loadToken || !d) return;
+    if (token !== loadToken) return;
+    if (!d) { fatal("The head could not load", `${DATA}heads/${name}.json did not load.`); return; }
     // KOTOR's head, with its own skin weights when kskin/<name>.json has them
     const kg = new THREE.Group();
     const ktex = [];
-    for (const m of d.kotor.materials) {
+    let kears = null;
+    try { kears = await earMasks(name); } catch (e) { fatal("The ear masks could not load", e.message); return; }
+    if (token !== loadToken) return;
+    for (const [mi, m] of d.kotor.materials.entries()) {
       const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(f32(m.pos), 3));
+      const kp = f32(m.pos).slice();
+      for (const tr of (kears && kears[mi]) || []) for (let c = 3; c < 9; c++) kp[9 * tr + c] = kp[9 * tr + (c % 3)];
+      g.setAttribute("position", new THREE.BufferAttribute(kp, 3));
       g.setAttribute("uv", new THREE.BufferAttribute(f32(m.uv), 2));
       g.setAttribute("normal", new THREE.BufferAttribute(smoothNormals(g.attributes.position.array), 3));
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
@@ -673,13 +690,11 @@
     }
     // ours
     const o = d.ours;
-    const pos = slk && slk.has(name) ? sliderPos(slk, name) : sd && sd.pos ? f32(sd.pos).slice() : f32(o.pos).slice();
-    let live = false;
-    if (slk && slk.has(name)) {
-      const lr = await liveRigData(name, pos, rd, topo);
-      if (token !== loadToken) return;
-      if (lr) { rd = lr; live = true; }
-    }
+    const pos = sliderPos(slk, name);
+    const lr = await liveRigData(name, pos, rd, topo);
+    if (token !== loadToken) return;
+    if (!lr) return;
+    rd = lr;
     // A rig variant may open the lip line: small moves added to whichever shape is shown.
     if (rd && rd.posDelta) {
       const vs = u16(rd.posDelta.vertices), dl = f32(rd.posDelta.delta);
@@ -765,7 +780,7 @@
       group.add(ourHair);
       if (ohd.paintLayer) htex.push(loadTex(DATA + "tex/" + ohd.paintLayer).then((t) => { hairLayer = t ? t.image : null; }));
     }
-    const h = { name, paints: {}, pos, geo, mat, emat, eyes, group, hair, hairData: hd, ourHair, ourHairData: ohd, get hairLayer() { return hairLayer; }, bones: (sd && sd.bones) || o.bones, keyScale: (sd && sd.keyScale) || o.keyScale, topo };
+    const h = { name, paints: {}, pos, geo, mat, emat, eyes, group, hair, hairData: hd, ourHair, ourHairData: ohd, get hairLayer() { return hairLayer; }, bones: o.bones, keyScale: o.keyScale, topo };
     if (rd) {
       h.bones = rd.bones; h.keyScale = rd.keyScale;
       if (rd.skin) { h.skinIndex = rd.skin.idx; h.skinWeight = rd.skin.w; }
@@ -805,8 +820,10 @@
       }
     }
     h.restInv = worlds(h, {}).map((m) => new THREE.Matrix4().copy(m).invert());
-    h.liveRig = live;
-    if (slk && slk.has(name)) { h.slider = true; h.posDelta = rd && rd.posDelta ? rd.posDelta : null; eyes.visible = false; }
+    h.liveRig = true;
+    h.slider = true;
+    h.posDelta = rd.posDelta || null;
+    eyes.visible = false;
     const L = common.lipLine;
     h.mouth = new THREE.Vector3(pos[3 * L], pos[3 * L + 1], pos[3 * L + 2]);
     h.headCentre = new THREE.Vector3(0, h.mouth.y + 0.07, h.mouth.z - 0.07);
@@ -848,8 +865,9 @@
     h.mat.color = bare || !tex ? CLAY.clone() : new THREE.Color(1, 1, 1);
     h.mat.needsUpdate = true;
     // With no paint the eyes are clay too, so that only the shape shows.
-    if (window.HeadPaint) window.HeadPaint.eyes(h, skin);
-    if (window.HeadPaint && window.HeadPaint.material) window.HeadPaint.material(h, skin);
+    // the thumbnails never start the live paint, so they do not ask it for anything
+    if (window.HeadPaint && !THUMBS) window.HeadPaint.eyes(h, skin);
+    if (window.HeadPaint && window.HeadPaint.material && !THUMBS) window.HeadPaint.material(h, skin);
     h.emat.vertexColors = !bare && !h.eyeMap;
     h.emat.map = bare ? null : h.eyeMap || null;
     h.emat.color = bare ? CLAY.clone() : new THREE.Color(1, 1, 1);
@@ -900,19 +918,18 @@
   // --- the head made by the sliders (sliders.js) ---
   let sliderKitP = null;
   function sliderKit() {
-    if (!window.HeadSliders) return Promise.resolve(null);
+    if (!window.HeadSliders) { fatal("The sliders could not load", "sliders.js did not load, so the page has no heads of ours to show."); return Promise.resolve(null); }
     return sliderKitP || (sliderKitP = window.HeadSliders.kit().then((kit) => {
       slider.kit = kit;
       // the paint's texture coordinates for our 4,750 vertices, read from viewer 2's own, so the lid pieces take the colour of the paint
       const vm = kit.vmap, uv = new Float32Array(2 * kit.VC);
       for (let i = vm.length - 1; i >= 0; i--) { uv[2 * vm[i]] = common.uv[2 * i]; uv[2 * vm[i] + 1] = common.uv[2 * i + 1]; }
       slider.cut = window.HeadSliders.skinCutter(common, vm, kit);
-      if (kit.refine) { slider.rtopo = window.HeadSliders.refinedTopo({ ...common, trisFull: u16(common.trisFull) }, kit); slider.cut = slider.rtopo.cutter; }
       window.HeadSliders.eyeKit(uv).then((k) => { slider.eyeKit = k; if (ours && ours.slider) { sliderEyes(ours); posed(lastPose); } })
-        .catch((e) => { console.error("the eye pieces", e); toast("The eyeballs and lid pieces of the sliders could not load: " + e.message); });
+        .catch((e) => { console.error("the eye pieces", e); fatal("The eyes could not load", "The eyeballs and lid pieces of our head could not be made: " + e.message); });
       if (!THUMBS) buildSliderPanel();
       return kit;
-    }).catch((e) => { console.error(e); toast("The sliders could not load, so the smoothed head is shown: " + e.message); return null; }));
+    }).catch((e) => { console.error(e); fatal("The sliders could not load", "The page has no heads of ours to show. " + e.message); return null; }));
   }
   // the values belong to one head; a new head starts from its preset, the values solved for it
   function sliderEnsure(name) {
@@ -925,10 +942,7 @@
   function sliderPos(kit, name) {
     sliderEnsure(name);
     slider.world = kit.build(name, slider.values);
-    if (!slider.rtopo) return window.HeadSliders.toViewer(slider.world, kit.vmap);
-    const x = kit.extra(), w = new Float32Array(slider.world.length + x.length);
-    w.set(slider.world); w.set(x, slider.world.length);
-    return window.HeadSliders.toViewer(w, slider.rtopo.vmap);
+    return window.HeadSliders.toViewer(slider.world, kit.vmap);
   }
   function sliderRebuild() {
     if (slider.pending) return;
@@ -957,6 +971,7 @@
     h.group.add(r.root);
     h.sliderEyes = r.root;
     h.sliderBalls = r.balls;
+    h.eyeCentre = new THREE.Vector3(...[0, 1, 2].map((k) => (r.balls[0].c[k] + r.balls[1].c[k]) / 2));
     h.sliderHidden = r.hidden;
     h.geo.setIndex(slider.cut(r.hidden));
     applyEyeParts();
@@ -992,7 +1007,6 @@
   function forFeature(f, fn) { slider.kit.meta.forEach((s, k) => { if (!f || [].concat(f).includes(s.feature)) fn(k); }); }
   function sliderChanged(sync) {
     if (sync) syncSliderPanel();
-    if (shape !== "sliders") { setShape("sliders"); return; }
     sliderRebuild();
   }
   function buildSliderPanel() {
@@ -1003,7 +1017,6 @@
       onInput: (k, v) => { sliderEnsure(current); slider.values[k] = v; sliderChanged(false); },
       onPreset: (f) => { sliderEnsure(current); forFeature(f, (k) => { slider.values[k] = slider.preset ? slider.preset[k] : slider.kit.meta[k].zero || 0; }); sliderChanged(true); },
       onZero: (f) => { sliderEnsure(current); forFeature(f, (k) => { slider.values[k] = slider.kit.meta[k].zero || 0; }); sliderChanged(true); },
-      onProposed: (vals) => { sliderEnsure(current); slider.kit.meta.forEach((s, k) => { if (s.feature === "eyes" && s.name in vals) slider.values[k] = vals[s.name]; }); sliderChanged(true); },
       onLid: (state) => { slider.lid = state; if (ours && ours.slider) sliderEyes(ours); },
     });
     if (current) sliderEnsure(current);
@@ -1013,15 +1026,8 @@
     if (!slider.panel) return;
     if (slider.values) slider.panel.sync(slider.values, slider.preset);
     const h = heads.find((x) => x.name === slider.head);
-    slider.panel.note(shape !== "sliders" ? "The head shown now has another shape, chosen under Shape in the tab Look. Moving a slider shows the head made by the sliders instead."
-      : !h ? "" : slider.preset ? `${h.label}'s preset is loaded. The preset is the set of values solved for this head. Moving a slider changes the head at once.`
+    slider.panel.note(!h ? "" : slider.preset ? `${h.label}'s preset is loaded. The preset is the set of values solved for this head. Moving a slider changes the head at once.`
       : `${h.label} has no solved values, so every slider starts at 0.`);
-  }
-  function setShape(id) {
-    shape = id;
-    for (const x of $("shape-options").children) x.setAttribute("aria-pressed", x.dataset.shape === shape ? "true" : "false");
-    syncSliderPanel();
-    loadHead(current);
   }
 
   // --- camera ---
@@ -1235,7 +1241,7 @@
     const sel = document.querySelector(`.portrait[data-head="${name}"]`);
     if (sel && scroll) reveal(sel, false);
     const u = new URL(location.href); u.searchParams.set("head", name); history.replaceState(null, "", u);
-    loadHead(name).catch((e) => toast("This head could not load: " + e.message));
+    loadHead(name).catch((e) => fatal("This head could not load", e.message));
   }
   // Scrolls the portrait list only, never the page, so a narrow window keeps the head in view.
   function reveal(el, centre) {
@@ -1258,26 +1264,6 @@
     $("head-name").textContent = h.label;
     $("head-meta").textContent = `${GROUPS[h.group]} · ${h.name}`;
     document.title = `${h.label} · Head creator preview`;
-    const f = fit && fit.heads[current];
-    const box = $("fit-facts");
-    box.textContent = "";
-    if (f && shape === "fit") {
-      const worst = Object.entries(f.zones).sort((a, b) => b[1] - a[1])[0];
-      const pass = f.face <= 0.5 && worst[1] <= 0.75;
-      const dl = document.createElement("dl");
-      dl.className = "facts";
-      dl.innerHTML = `<dt>Whole face, average</dt><dd>${f.face.toFixed(2)} mm</dd><dt>Worst zone, ${worst[0]}</dt><dd>${worst[1].toFixed(2)} mm</dd>` +
-        `<dt>Mark of 0.5 mm and 0.75 mm</dt><dd><span class="verdict ${pass ? "pass" : "fail"}">${pass ? "Passes" : "Misses"}</span></dd>`;
-      const p = document.createElement("p");
-      p.className = "hint";
-      p.style.minHeight = "0";
-      p.textContent = "Each number is the average distance from our face to the KOTOR face. A head passes when the whole face is within 0.5 mm and every zone is within 0.75 mm.";
-      box.append(dl, p);
-    } else if (shape !== "fit") {
-      const p = document.createElement("p");
-      p.textContent = "The fit numbers belong to the default smoothed head, so they are hidden while another shape is shown.";
-      box.append(p);
-    }
     updateSkinUI();
     updateHairUI();
     if (slider.kit) sliderEnsure(current);
@@ -1315,19 +1301,9 @@
   }
 
   function updateShapeNote() {
-    if (!$("shape-note")) return;
-    const v = shapeVariants.find((x) => x.id === shape);
-    const pv = skinVariant();
-    const paintNote = v && pv && pv.layers ? " Our paint's shading and sheen were computed on the default smoothed head, not on this shape." : "";
-    if (shape === "sliders") {
-      const made = ours && ours.slider;
-      setHint("shape-note", made ? "Our head built live from a start shape and the values of the sliders in the tabs Nose, Jaw and chin, Brow and forehead, Eyes, Lip shape, and Skull and cheeks. The start shape is this head's earlier fit with the first five features taken out. Choosing a head loads its preset, the slider values solved for it. The paint was baked for the smoothed head, and it follows this shape through the same texture coordinates."
-        : "The sliders are not loaded, so the smoothed head is shown.", !made);
-      return;
-    }
-    if (!v) { setHint("shape-note", "Our head as fitted to the KOTOR head and then smoothed, as the last step of building it." + (window.HeadSliders ? "" : " This is the default shape.")); return; }
-    const has = shapeCache[shape + "/" + current];
-    setHint("shape-note", (has ? (v.note || `This head is shown with the shape "${v.label}".`) : `The shape "${v.label}" has no file for this head, so the default smoothed head is shown.`) + paintNote, !has);
+    const k = slider.kit;
+    if (!$("shape-note") || !k) return;
+    setHint("shape-note", `Our head is made from scratch. It is the base for the head's sex plus MakeHuman's own sliders and our own sliders, at the values solved for this head, and nothing else. Choosing a head loads those values, and the slider tabs change them. The heads are the set ${k.set}, solved on the bases ${k.bases}. The solve does not fit the ears yet. So the outer flap of each of our ears is filled in with smooth skin, and KOTOR's ears are hidden.`);
   }
   function cleanLabel(l) { const s = l.replace(/^Our paint,\s*/i, ""); return s.charAt(0).toUpperCase() + s.slice(1); }
   const SKIN_NOTES = {
@@ -1457,51 +1433,18 @@
     const pt = $("hair-paint-toggle");
     if (pt) pt.setAttribute("aria-pressed", hairPaint ? "true" : "false");
   }
-  function buildShapeOptions() {
-    const sec = $("shape-section");
-    const made = window.HeadSliders ? [{ id: "sliders", label: "Made by the sliders (default)", note: "Our head built live from a start shape and the values of every slider. Choosing a head loads its preset." }] : [];
-    sec.hidden = !shapeVariants.length && !made.length;
-    if (sec.hidden) return;
-    const box = $("shape-options");
-    box.textContent = "";
-    for (const v of [...made, { id: "fit", label: made.length ? "Smoothed" : "Smoothed (default)", note: "Our head as fitted to the KOTOR head and then smoothed, as the last step of building it." + (made.length ? "" : " This is the default shape.") }, ...shapeVariants]) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "row";
-      b.dataset.shape = v.id;
-      b.dataset.note = v.note || v.label;
-      b.innerHTML = `<span class="radio"></span><span class="opt-label"></span>`;
-      b.querySelector(".opt-label").textContent = v.label;
-      b.setAttribute("aria-pressed", v.id === shape ? "true" : "false");
-      b.addEventListener("click", () => setShape(v.id));
-      box.appendChild(b);
-    }
-  }
 
-  // FNV-1a over the bytes of a head's fitted positions, as head_rig's calibrate tool computes it.
-  function fingerprint(b64) {
-    const bytes = atob(b64);
-    let h = 0xcbf29ce484222325n;
-    for (let i = 0; i < bytes.length; i++) h = ((h ^ BigInt(bytes.charCodeAt(i))) * 0x100000001b3n) & 0xffffffffffffffffn;
-    return h.toString(16).padStart(16, "0");
-  }
-
-  // The rig always follows the animation calibration. A head fitted again after the calibration still animates, with weights learned
-  // from its older fit, and the section says so until the calibration is run again.
+  // The rig follows the animation calibration, which was learned from each head's older fit, not from the heads shown now, and the
+  // section says so until the calibration is run again on them.
   function showRigStatus() {
     const sec = $("rig-section");
     if (!sec) return;
     sec.hidden = !rigVariants.length;
     const d = cache[current], h = heads.find((x) => x.name === current);
     if (!rigVariants.length || !d || !h) return;
-    const live = ours && ours.name === current && ours.liveRig;
     const print = calibration && calibration.heads ? calibration.heads[current] : null;
-    if (live) {
-      const old = print && fingerprint(d.ours.pos) !== print ? ` The weights rule was learned from an older fit of ${h.label}, so run head_rig's calibrate tool to update it.` : "";
-      setHint("rig-note", `The bones, the skin weights, the teeth and the lips of this head are computed from the shape the sliders make, each time a slider moves.` + old, !!old);
-    } else if (!print) setHint("rig-note", `The animation calibration has no record of ${h.label}. Run head_rig's calibrate tool, then mouth_rig, to rig this head.`, true);
-    else if (fingerprint(d.ours.pos) !== print) setHint("rig-note", `${h.label} was fitted again after the animation calibration. The face still animates, with weights learned from the older fit. Run head_rig's calibrate tool, then mouth_rig, to update the rig.`, true);
-    else setHint("rig-note", `The mouth, brows and cheeks follow the animation calibration, which was learned from this fit of ${h.label}.`);
+    const old = print ? ` The weights rule was learned from the older fit of ${h.label}, not from this head, so run head_rig's calibrate tool to update it.` : "";
+    setHint("rig-note", `The bones, the skin weights, the teeth and the lips of this head are computed from the shape the sliders make, each time a slider moves.` + old, !!old);
   }
 
   function buildPerf() {
@@ -1660,17 +1603,16 @@
     if (THUMBS) { await renderThumbs(); return; }
     thumbs = await getJSON("thumbs/thumbs.json");
     buildSkinOptions();
-    buildShapeOptions();
     buildPerf();
     buildPicker();
     wire();
-    setCompare("ours");
+    setCompare(["ours", "wipe", "side", "original"].includes(params.get("compare")) ? params.get("compare") : "ours");
     const first = params.get("head");
     await loadHead(heads.some((h) => h.name === first) ? first : "p_bastilah");
     const sel = document.querySelector(`.portrait[data-head="${current}"]`);
     if (sel) { sel.setAttribute("aria-pressed", "true"); reveal(sel, true); }
     updatePerfUI();
-  }).catch((e) => toast("The viewer could not load its data: " + e.message));
+  }).catch((e) => fatal("The viewer could not load its data", e.message));
 
   // hold(value, t) stops playback and shows the pose of an animation choice ("shape:4", "clip:tlklaugh", "line") at t seconds, so that
   // pictures can be taken at the same moment on every head.
@@ -1688,11 +1630,10 @@
   // eyeCloseUp(d, yaw, pitch, side) puts the camera d metres from one eyeball's centre ("L", "R", or both eyes when side is omitted),
   // turned yaw degrees and raised pitch degrees, for close pictures of the eyes.
   function eyeCloseUp(d, yaw, pitch, side) {
-    if (!ours) return;
-    const p = ours.eyes.geometry.attributes.position.array, half = p.length / 6, c = new THREE.Vector3();
-    const from = side === "R" ? half : 0, to = side === "L" ? half : 2 * half;
-    for (let i = from; i < to; i++) { c.x += p[3 * i]; c.y += p[3 * i + 1]; c.z += p[3 * i + 2]; }
-    c.multiplyScalar(1 / (to - from)).add(new THREE.Vector3(0, 0, 0.012));
+    if (!ours || !ours.sliderBalls) return;
+    const balls = side === "L" ? [ours.sliderBalls[0]] : side === "R" ? [ours.sliderBalls[1]] : ours.sliderBalls, c = new THREE.Vector3();
+    for (const b of balls) c.add(new THREE.Vector3(...b.c).multiplyScalar(1 / balls.length));
+    c.add(new THREE.Vector3(0, 0, 0.012));
     const a = (yaw || 0) * Math.PI / 180, b = (pitch || 0) * Math.PI / 180;
     target.copy(c);
     camera.position.set(c.x + d * Math.sin(a) * Math.cos(b), c.y + d * Math.sin(b), c.z + d * Math.cos(a) * Math.cos(b));
@@ -1729,5 +1670,5 @@
     sliderChanged(true);
     return true;
   }
-  window.headViewer2 = { get camera() { return camera; }, get scene() { return sceneO; }, get sceneK() { return sceneK; }, get kotorGroup() { return kotorGroup; }, get slider() { return slider; }, setSlider, setShape, get ours() { return ours; }, get kotor() { return kotor; }, setPreset, setCompare, setBody, bodyMeshes: () => (bodyGroups[0] ? bodyGroups[0].children.map((m) => m.geometry.attributes.position.array) : []), selectHead, hold, closeUp, eyeCloseUp, noseCloseUp, offsetCloseUp, get state() { return { current, skin, withHair, hairChoice, hairPaint, compare, anim, playing, lighting, shape, rig, preset }; } };
+  window.headViewer2 = { get camera() { return camera; }, get scene() { return sceneO; }, get sceneK() { return sceneK; }, get kotorGroup() { return kotorGroup; }, get slider() { return slider; }, setSlider, get ours() { return ours; }, get kotor() { return kotor; }, setPreset, setCompare, setBody, bodyMeshes: () => (bodyGroups[0] ? bodyGroups[0].children.map((m) => m.geometry.attributes.position.array) : []), selectHead, hold, closeUp, eyeCloseUp, noseCloseUp, offsetCloseUp, get state() { return { current, skin, withHair, hairChoice, hairPaint, compare, anim, playing, lighting, rig, preset }; } };
 })();

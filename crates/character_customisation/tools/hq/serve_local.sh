@@ -17,7 +17,9 @@ ln -s $DATA $SERVED/viewer/data
 sed "s/{{build}}/$(date +%s)/" $HQ/viewer/standalone.html > $SERVED/viewer/index.html
 # Head viewer 2 (the character creator preview). Its scripts, fit numbers and portraits are symlinks, so edits show on a reload.
 mkdir -p $SERVED/viewer2
-for f in viewer2.js heads.js fit.json thumbs sliders.js viewer_map.bin paint_live.js; do ln -s $HQ/viewer2/$f $SERVED/viewer2/$f; done
+for f in viewer2.js heads.js thumbs sliders.js viewer_map.bin paint_live.js kotor_eye_tris.json; do ln -s $HQ/viewer2/$f $SERVED/viewer2/$f; done
 ln -s $DATA $SERVED/viewer2/data
+# the solved sets of heads, and the ear lists, that sliders.js and viewer2.js read
+ln -s $HOME/.claude/tools/likeness-fit-data/mhonly/sets $SERVED/sets
 sed "s/{{build}}/$(date +%s)/g" $HQ/viewer2/index.html > $SERVED/viewer2/index.html
 echo "served folder refreshed: http://127.0.0.1:8765/"

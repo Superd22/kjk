@@ -28,6 +28,46 @@ data first.
   decision 53 say that anything that ships, and anything heavy to compute,
   is written in Rust. These scripts stay until they are ported.
 
+## The heads in viewer 2
+
+Viewer 2 shows one set of heads, the newest. There is no choice of sets on
+the page. To see an older set, check out an older commit of `viewer2/`.
+
+Every head is made from scratch. It is the base for its sex plus the
+movement of each slider at the value solved for that head, and nothing
+else. The sliders are MakeHuman's own, and the few that `head_sliders`'
+`base_build` adds, such as "Nose tip roundness". The slider panel moves
+those same sliders, and "Set to zero" gives the base for the head's sex.
+
+The sets live in `~/.claude/tools/likeness-fit-data/mhonly/sets/`, which
+the served folder links as `sets/`. Two folders make up what viewer 2
+shows:
+
+- The solved set, written by `python/makehuman_test/mhonly/scratch.py`. It
+  holds `values.json`, which gives each head's sex and slider values and
+  names the bases it was solved on (`"start"`), and one `<head>.bin` per
+  head, the solved head.
+- The bases, written by `base_build`. They hold `base.bin`, `start_m.bin`,
+  `start_f.bin`, and in `sliders/` the slider files that `base_build`
+  changed. Every other slider file comes from the shared slider folder,
+  `~/.claude/tools/likeness-fit-data/sliders/web/`.
+
+To load a newer set, write its name in `SET` at the top of
+`viewer2/sliders.js`, reload the page, and commit. That is the only step.
+
+The page checks every head it shows. It builds the head from the sliders
+at its solved values and compares it with the head the solve wrote. If they
+differ by more than 0.01 mm, or a value names a slider that no slider file
+has, the page covers itself with a red panel that says why. It never falls
+back to an older head. A new set that reads a slider file `sliders.js`
+does not list must also add that file to `FEATURES` in `sliders.js`.
+
+The served `viewer2/index.html`, `viewer2.js` and `sliders.js` in
+`~/.claude/tools/likeness-fit/hq/viewer2/` are symlinks to this folder in
+the worktree `.claude/worktrees/head-paint` (branch
+`character-customisation`), so what is committed is what is served. After a
+change to `index.html`, run `viewer2/restage.sh`.
+
 ## The viewer's reference data
 
 `viewer-data/` holds the 829 MB of KOTOR meshes, textures, eye textures and
