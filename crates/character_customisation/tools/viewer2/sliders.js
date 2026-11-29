@@ -39,6 +39,15 @@ window.HeadSliders = (function () {
   const oldBalls = fetch(D + "eyes/oldballs_top23h.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   let OLD_BALLS = null, OLD_SHIFT = null;
   oldBalls.then((j) => { OLD_BALLS = j && j.heads; OLD_SHIFT = j && j.shift_in_mm; });
+  // Each head's eyeballs are pushed out to meet its lids (head_sliders' eyeball_lift with head_eyes' ball.rs), because the lids stand off
+  // the plain eyeball. <set>/eyeballs/<head>.bin holds, for each eye, how far every point of the eyeball's front rings moves, as uint16
+  // values in units of 1/10,000 of the eyeball's radius. On the front a point moves straight forward, so the paint, read by each point's
+  // place seen from the front, stays where it was seen from the front. Toward the outline seen from the front, the way a point moves turns
+  // to straight out from the centre, between the angles in `turn`. BALL is ball.rs's grid and must match it: rings round the forward axis
+  // from the front pole, ringDeg apart, then the back rings at the given angles, each with cols points. The push is used only while the
+  // head has its solved values.
+  const PUSHES = "eyeballs";
+  const BALL = { ringDeg: 0.75, front: 147, back: [120, 130, 140, 150, 160, 170, 180], cols: 240, unit: 1e-4, turn: [72, 86] };
   const GROUPS = { makehuman: "MakeHuman", base: "Our own" };
   const fetchOk = async (u) => { const r = await fetch(u, { cache: "no-cache" }); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r; };
   const getJSON = async (u) => (await fetchOk(u)).json();
@@ -172,8 +181,11 @@ window.HeadSliders = (function () {
       };
       // The head built here at its solved values must be the head the solve wrote (<set>/<head>.bin). A shared slider file changed since
       // the solve, or a values file that does not match its bases, makes them differ, and the page stops instead of showing another head.
-      const checked = {};
+      const checked = {}, pushes = {};
       const check = (name) => checked[name] || (checked[name] = (async () => {
+        const push = await typed(SETS + SET + "/" + PUSHES + "/" + name + ".bin", Uint16Array);
+        if (push.length !== 2 * BALL.front * BALL.cols) throw new Error(`${SET}/${PUSHES}/${name}.bin holds ${push.length} pushes, not ${2 * BALL.front * BALL.cols}`);
+        pushes[name] = push;
         const want = await typed(SETS + SET + "/" + name + ".bin", Float32Array);
         const got = raw(name, solved(name));
         if (want.length !== got.length) throw new Error(`${SET}/${name}.bin holds ${want.length / 3} vertices, the bases ${got.length / 3}`);
@@ -181,7 +193,12 @@ window.HeadSliders = (function () {
         for (let i = 0; i < got.length; i++) far = Math.max(far, Math.abs(got[i] - want[i]));
         if (far > 1e-5) throw new Error(`${name} built from the sliders lies up to ${(far * 1000).toFixed(3)} mm from the head the solve wrote (${SET}/${name}.bin). A slider file changed since the set was solved.`);
       })());
-      return { set: SET, bases, meta, parts, solved, build, check, names: Object.keys(set.values), current: () => ({ name: lastName, values: lastValues }), has: (name) => name in set.values, base, tris, VC, vmap, loadMs: performance.now() - t0 };
+      // the head's eyeball pushes while it has its solved values, else none
+      const push = (name, values) => {
+        const want = solved(name);
+        return pushes[name] && want && values && values.length === want.length && values.every((v, k) => v === want[k]) ? pushes[name] : null;
+      };
+      return { set: SET, bases, meta, parts, solved, build, check, push, names: Object.keys(set.values), current: () => ({ name: lastName, values: lastValues }), has: (name) => name in set.values, base, tris, VC, vmap, loadMs: performance.now() - t0 };
     })());
   }
 
@@ -239,20 +256,25 @@ window.HeadSliders = (function () {
     for (const v of ids) for (let k = 0; k < 3; k++) s += (world[3 * v + k] - c[k]) ** 2;
     return 0.0123 * Math.sqrt(s / ids.length) / 0.006907;
   }
-  // the two eyeballs, spheres round the eyeball-centre vertices at each eye's own radius, as one mesh. Their texture coordinates are laid out as viewer 2's
-  // eye textures expect: a point made from the unit point (x, y, z) reads (x / 4 + 0.25 + half, y / 2 + 0.5).
-  function eyeballMesh(edges, world, map, clay, head) {
+  // the two eyeballs round the eyeball-centre vertices at each eye's own radius, as one mesh, on ball.rs's grid, each point moved by its
+  // push when `push` is given. Their texture coordinates are laid out as viewer 2's eye textures expect: a point made from the unit point
+  // (x, y, z) reads (x / 4 + 0.25 + half, y / 2 + 0.5). Each point keeps the plain sphere's normal, so the pushed eyeball is lit as the
+  // plain one. The mesh keeps its points without the push (userData.sphere), so the blink can take the push away as the lid closes.
+  function eyeballMesh(edges, world, map, clay, head, push) {
     const old = OLD_BALLS && head && OLD_BALLS[head];
     const cs = ["L", "R"].map((key) => eyeCentreOf(edges, world, key)), shift = old && OLD_SHIFT && OLD_SHIFT[head] ? OLD_SHIFT[head] / 1000 : 0;
-    const R = 20, per = (R + 1) * 2 * R;
-    const P = new Float32Array(3 * 2 * per), UV = new Float32Array(2 * 2 * per), idx = [];
+    const rings = BALL.front + BALL.back.length, C = BALL.cols, per = rings * C, ringDeg = (i) => (i < BALL.front ? i * BALL.ringDeg : BALL.back[i - BALL.front]);
+    const P = new Float32Array(3 * 2 * per), S = new Float32Array(3 * 2 * per), UV = new Float32Array(2 * 2 * per), idx = [];
     ["L", "R"].forEach((key, e) => {
       const c = eyeCentreOf(edges, world, key), r = eyeRadiusOf(edges, world, key);
       for (let j = 0; j < per; j++) {
-        const a = Math.floor(j / (2 * R)) * Math.PI / R, b = (j % (2 * R)) * Math.PI / R;
+        const ring = Math.floor(j / C), a = ringDeg(ring) * Math.PI / 180, b = (j % C) * 2 * Math.PI / C;
         const u = [Math.sin(a) * Math.cos(b), Math.sin(a) * Math.sin(b), Math.cos(a)];
-        const i = e * per + j;
-        for (let k = 0; k < 3; k++) P[3 * i + k] = c[k] + r * u[k];
+        const i = e * per + j, f = push && ring < BALL.front ? push[e * BALL.front * C + j] * BALL.unit : 0;
+        // the way a point moves: straight forward on the front, turning to straight out from the centre toward the outline (ball.rs's way)
+        const tw = Math.min(1, Math.max(0, (ringDeg(ring) - BALL.turn[0]) / (BALL.turn[1] - BALL.turn[0]))), w = tw * tw * (3 - 2 * tw);
+        const v = [w * u[0], w * u[1], 1 - w + w * u[2]], l = Math.hypot(v[0], v[1], v[2]);
+        for (let k = 0; k < 3; k++) { S[3 * i + k] = c[k] + r * u[k]; P[3 * i + k] = S[3 * i + k] + r * f * v[k] / l; }
         let t = u;
         if (old && old[key]) {
           // the point seen from the front at the old radius; points beyond the texture's outline take its rim
@@ -261,16 +283,22 @@ window.HeadSliders = (function () {
         }
         UV[2 * i] = t[0] / 4 + 0.25 + 0.5 * e; UV[2 * i + 1] = t[1] / 2 + 0.5;
       }
-      for (let ra = 0; ra < R; ra++) for (let b = 0; b < 2 * R; b++) {
-        const i0 = e * per + ra * 2 * R + b, i1 = e * per + ra * 2 * R + ((b + 1) % (2 * R));
-        idx.push(i0, i1 + 2 * R, i1, i0, i0 + 2 * R, i1 + 2 * R);
+      for (let ra = 0; ra < rings - 1; ra++) for (let b = 0; b < C; b++) {
+        const i0 = e * per + ra * C + b, i1 = e * per + ra * C + ((b + 1) % C);
+        idx.push(i0, i0 + C, i1 + C, i0, i1 + C, i1);
       }
     });
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(P, 3));
     g.setAttribute("uv", new THREE.BufferAttribute(UV, 2));
     g.setIndex(idx);
-    g.computeVertexNormals();
+    const N = new Float32Array(P.length);
+    for (let i = 0; i < N.length / 3; i++) {
+      const e = i < per ? 0 : 1, c = cs[e], l = Math.hypot(S[3 * i] - c[0], S[3 * i + 1] - c[1], S[3 * i + 2] - c[2]) || 1;
+      for (let k = 0; k < 3; k++) N[3 * i + k] = (S[3 * i + k] - c[k]) / l;
+    }
+    g.setAttribute("normal", new THREE.BufferAttribute(N, 3));
+    if (push) g.userData.sphere = S;
     const mat = clay ? new THREE.MeshStandardMaterial({ color: new THREE.Color(0.72, 0.64, 0.58), roughness: 0.75, metalness: 0 })
       : new THREE.MeshStandardMaterial({ color: 0xffffff, map: map || drawnEyeMap(), roughness: 0.4, metalness: 0 });
     const mesh = new THREE.Mesh(g, mat);
@@ -357,7 +385,8 @@ window.HeadSliders = (function () {
     const hidden = [...kit.maker.hidden_faces(0), ...kit.maker.hidden_faces(1)];
     const root = new THREE.Group();
     root.matrixAutoUpdate = false;
-    root.add(eyeballMesh(kit.edges, world, o.eyeMap, o.clay, o.head));
+    const now = kit.kit.current();
+    root.add(eyeballMesh(kit.edges, world, o.eyeMap, o.clay, o.head, o.closed ? null : kit.kit.push(now.name, now.values)));
     for (const e of [0, 1]) root.add(pieceGroup(kit, e, o.clay ? null : o.map, o.closed));
     const balls = ["L", "R"].map((key) => ({ c: eyeCentreOf(kit.edges, world, key), r: eyeRadiusOf(kit.edges, world, key) }));
     return { root, hidden, balls };

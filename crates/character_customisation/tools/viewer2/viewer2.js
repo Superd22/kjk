@@ -335,34 +335,41 @@
     if (!(name in boneAt)) boneAt[name] = common.bones.findIndex((b) => b.name === name);
     return boneAt[name];
   }
+  // The slider head's eyeballs are pushed out to meet the lids (sliders.js); the push goes as the lid closes, so the closing lid piece,
+  // made for the plain eyeball, always passes over it. They keep the plain sphere's normals, turned with the eye.
   function turnEyes(h, mats, pose) {
     const balls = h.sliderEyes ? h.sliderBalls : h.eyes.userData.balls;
     const geo = h.sliderEyes ? h.sliderEyes.children[0].geometry : h.eyes.geometry;
     if (!balls || !geo) return;
     const p = geo.attributes.position.array, rest = geo.userData.rest || (geo.userData.rest = p.slice()), half = rest.length / 6;
+    const n = geo.attributes.normal.array, nrest = geo.userData.nrest || (geo.userData.nrest = n.slice()), sphere = geo.userData.sphere;
     const headInv = new THREE.Matrix4().fromArray(mats[common.headBone]).invert();
     EYE_BONES.forEach(([eye, lid], e) => {
-      const m = new THREE.Matrix4().multiplyMatrices(headInv, new THREE.Matrix4().fromArray(mats[boneIndex(eye)])).elements, c = balls[e].c;
-      for (let i = e * half; i < (e + 1) * half; i++) {
-        const x = rest[3 * i] - c[0], y = rest[3 * i + 1] - c[1], z = rest[3 * i + 2] - c[2];
-        p[3 * i] = c[0] + m[0] * x + m[4] * y + m[8] * z;
-        p[3 * i + 1] = c[1] + m[1] * x + m[5] * y + m[9] * z;
-        p[3 * i + 2] = c[2] + m[2] * x + m[6] * y + m[10] * z;
-      }
-      const piece = h.sliderEyes && h.sliderEyes.children[1 + e];
-      if (!piece || piece.userData.closedAngle === undefined) return;
-      const q = pose[lid] && pose[lid].r;
+      const piece = h.sliderEyes && h.sliderEyes.children[1 + e], q = pose[lid] && pose[lid].r;
       let shut = 0;
-      if (q) {
+      if (piece && piece.userData.closedAngle !== undefined && q) {
         const rel = quat(h.bones[boneIndex(lid)].rot).invert().multiply(quat(q));
         if (rel.w < 0) rel.set(-rel.x, -rel.y, -rel.z, -rel.w);
         shut = Math.min(1, Math.max(0, (-2 * Math.atan2(rel.x, rel.w) * 180) / Math.PI / LID_CLOSED_DEG));
       }
+      const keep = 1 - (piece && piece.userData.closed ? 1 : shut);
+      const m = new THREE.Matrix4().multiplyMatrices(headInv, new THREE.Matrix4().fromArray(mats[boneIndex(eye)])).elements, c = balls[e].c;
+      for (let i = e * half; i < (e + 1) * half; i++) {
+        const at = (k) => (sphere ? sphere[3 * i + k] + keep * (rest[3 * i + k] - sphere[3 * i + k]) : rest[3 * i + k]) - c[k];
+        const x = at(0), y = at(1), z = at(2), a = nrest[3 * i], b = nrest[3 * i + 1], d = nrest[3 * i + 2];
+        p[3 * i] = c[0] + m[0] * x + m[4] * y + m[8] * z;
+        p[3 * i + 1] = c[1] + m[1] * x + m[5] * y + m[9] * z;
+        p[3 * i + 2] = c[2] + m[2] * x + m[6] * y + m[10] * z;
+        n[3 * i] = m[0] * a + m[4] * b + m[8] * d;
+        n[3 * i + 1] = m[1] * a + m[5] * b + m[9] * d;
+        n[3 * i + 2] = m[2] * a + m[6] * b + m[10] * d;
+      }
+      if (!piece || piece.userData.closedAngle === undefined) return;
       const turn = (piece.userData.closedAngle * Math.PI / 180) * (piece.userData.closed ? 1 : shut);
       piece.quaternion.setFromAxisAngle(piece.userData.axis, turn);
     });
     geo.attributes.position.needsUpdate = true;
-    geo.computeVertexNormals();
+    geo.attributes.normal.needsUpdate = true;
   }
   // The viewer mesh splits vertices on both layouts' seams, so several vertices share one place. computeVertexNormals() gives each copy only
   // its own side's normal, which shows as facets. Each group of copies, found once from the rest positions, gets the mean of its normals.

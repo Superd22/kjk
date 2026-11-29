@@ -50,6 +50,10 @@ shows:
   It may also hold `gaze.json`, each head's iris direction for the live eye
   paint, written by `head_paint`'s `set_gaze` on the set's own eyeballs. The
   paint reads it, and falls back to `eyes/gaze_top23h.json` without it.
+- The eyeball pushes, `eyeballs/<head>.bin` in the solved set, written by
+  `head_sliders`' `eyeball_lift`. They move each eyeball out to meet its
+  lids, which stand off the plain eyeball. The page needs them for every
+  head and uses them while the head has its solved values.
 - The bases, written by `base_build`. They hold `base.bin`, `start_m.bin`,
   `start_f.bin`, and in `sliders/` the slider files that `base_build`
   changed. Every other slider file comes from the shared slider folder,
