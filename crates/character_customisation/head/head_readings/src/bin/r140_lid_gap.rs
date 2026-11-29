@@ -3,7 +3,7 @@
 //!
 //! The reading draws each eye as viewer 2 draws it: the skin without the faces that the upper lid piece hides, the upper lid piece
 //! (`head_eyes::piece`, with the viewer's settings, without its lash strip) and the eyeball. The eyeball is a sphere, or the pushed
-//! eyeball of `head_eyes::ball` when the build has a folder of lifts. Each eye is a depth map with pixels of PX (0.05 mm), seen from
+//! eyeball of `head_eyes::ball` when the build has a folder of pushes. Each eye is a depth map with pixels of PX (0.05 mm), seen from
 //! the front and from 35 degrees to each side, turned about the eyeball's centre. The visible white is the largest patch of pixels
 //! where the eyeball is the front-most surface. The lid margin is every pixel next to that patch where the lid is front-most. The
 //! lid is skin or piece whose corners lie within LID_MM (6 mm) of the eyeball's surface, so a nose or a brow in front of the eye is
@@ -172,7 +172,7 @@ fn read(ey: &Eyes, rig: &LidRig, fr: &Frame, p: &[P3], lift: &Option<[Vec<u16>; 
         let c = ed.centre.iter().fold([0.0; 3], |s, &v| { let x = q[v as usize]; [s[0] + x[0] / k, s[1] + x[1] / k, s[2] + x[2] / k] });
         let spread = (ed.centre.iter().map(|&v| len(sub(q[v as usize], c)).powi(2)).sum::<f64>() / k).sqrt();
         let r = BALL_MM * spread / RING_MM;
-        // the lifted eyeball, made in metres round the eyeball as the viewer makes it, then taken to the head frame
+        // the pushed eyeball, made in metres round the eyeball as the viewer makes it, then taken to the head frame
         let ball_pts: Option<Vec<P3>> = lift.as_ref().map(|l| {
             let cm = ed.centre.iter().fold([0.0; 3], |s, &v| { let x = p[v as usize]; [s[0] + x[0] / k, s[1] + x[1] / k, s[2] + x[2] / k] });
             let rm = head_eyes::piece::eyeball_radius(p, &ed.centre) / 1000.0;
