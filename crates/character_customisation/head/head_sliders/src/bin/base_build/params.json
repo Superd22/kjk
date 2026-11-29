@@ -48,12 +48,11 @@
     "link_slit": true
   },
   "eyes": {
-    "openings": "top_face_v4_inputs/link8/targets",
-    "kotor_eyes": "sliders/eyes/kotor_eyes.json",
+    "openings": "top_face_v4_inputs/link8/targets_c",
+    "balls": "top_face_v4_inputs/link8/kballs_rim",
     "lids": "lids/lid_edges.json",
     "reach_mm": 22.0,
     "bend": 30.0,
-    "inset_mm": 0.0,
     "fair": 0.0,
     "fair_mm": [1.5, 10.0]
   },

@@ -62,10 +62,11 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
    and the bases keep MakeHuman's own opening. It is about 3 mm too wide and 2.5 mm too tall against KOTOR's, and its outer corner
    sits too far out and too far forward. MakeHuman's eye sliders cannot fix the outer corner: the ones that move it in also move it
    forward as far. The step gives each sex's base the opening of that sex's average KOTOR head. It averages the eye targets of
-   `mhonly/scratch.py` over the sex's heads: the eyeball goes to KOTOR's eyeball, with its front on the front of KOTOR's, and each
-   vertex of the opening's edge goes to KOTOR's painted outline. KOTOR's eyeball is larger than ours, so a point of that outline can
-   lie inside our eyeball. Such a target moves straight forward, along the head frame's z, until it is as far from our eyeball's
-   centre as its vertex is on the shared base. Seen from the front, it does not move. Each eyeball moves as one piece. The skin within 22 mm of an eyeball's
+   every head's eye targets over the sex's heads. Each eyeball goes to KOTOR's eyeball as link 8 of the top of the face sized it: at
+   KOTOR's eyeball's centre, with the radius that takes it through KOTOR's painted opening (0.78 to 1.64 times ours). Each vertex of
+   the opening's edge goes to KOTOR's cleaned painted outline, moved toward the eyeball's centre until it stands off the eyeball as it
+   does on the shared base, so the lid cannot sink into the eyeball. The command also writes every head's targets to
+   `eye_targets.json`, which the solve reads. Each eyeball moves as one piece. The skin within 22 mm of an eyeball's
    centre moves freely and smoothly, so that the edge meets its targets while the change bends as little as possible. The bending also
    counts on the first ring of still vertices beyond 22 mm, so the change fades out without a kink. The mean targets go from 4.5 mm
    (male) and 4.6 mm (female) away to 1.2 mm and 1.3 mm.
@@ -104,11 +105,12 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
 | `average.rounds` | 40 | How many rounds of Taubin smoothing the average's change gets near the mouth. |
 | `average.near_mm` | 15, 30 | Within the first distance from the line between the lips, the smoothed change is used. Beyond the second, the average's own change is used. In between, the share falls smoothly. |
 | `average.link_slit` | true | Whether the smoothing treats the slit's two edges as neighbours. |
-| `eyes.openings` | `top_face_v4_inputs/link8/targets` | The outlines of KOTOR's painted eye openings, one file per head, each with an upper and a lower arch from the inner corner to the outer corner. |
-| `eyes.kotor_eyes` | `sliders/eyes/kotor_eyes.json` | KOTOR's eyeballs: each one's centre and radius. |
+| `eyes.openings` | `top_face_v4_inputs/link8/targets_c` | The outlines of KOTOR's painted eye openings, cleaned of their low-poly points (link 8), one file per head, each with an upper and a lower arch from the inner corner to the outer corner. |
+| `eyes.balls` | `top_face_v4_inputs/link8/kballs_rim` | KOTOR's eyeballs as link 8 sized them, one file per head: each eye's centre in metres, and its radius as a scale of our 12.3 mm. |
 | `eyes.lids` | `lids/lid_edges.json` | Our opening's edge vertices, each one's lid and share of the way from the inner corner, and the eyeball's vertices. |
-| `eyes.ball_mm` | 12.3 | Our eyeball's radius. Our eyeball's front goes on the front of KOTOR's, which has a larger radius. |
 | `eyes.reach_mm` | 22 | How far from an eyeball's centre the eye step moves the skin. |
+| `eyes.fair` | 0 | The weight of the base's own bending on the skin below each lower lid. Off: it did not lower the bags. |
+| `eyes.fair_mm` | 1.5, 10 | The skin that `eyes.fair` counts on, as distances from the nearest vertex of the lower lid. |
 | `eyes.bend` | 30 | The weight of the change's bending against the squared distances of the edge to its targets. Larger is smoother and misses the targets by more. |
 | `gate.reference` | `catalog/_scorecard/viewer2-2026-11-26/builds` | The reference build that reading 52 compares the slit against. |
 | `sex` | 57 heads | Each head's sex, which decides which base it averages into. |
