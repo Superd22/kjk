@@ -4,7 +4,7 @@
 //! modelling them. Their outlines are the upper and lower arches of `top_face_v4_inputs/link8/targets_c/<head>.json` (KOTOR's painted
 //! outline, cleaned of its low-poly points, link 8 of the top of the face), which run from the inner corner to the outer corner. KOTOR's
 //! 3D eyelid piece is left out. Ours is where our skin stops hiding our eyeball, seen from the front: the reading draws each eye as a
-//! depth map of every triangle within 22 mm of the eyeball's centre and of the eyeball, the sphere the viewer draws round its 8 ring
+//! depth map, 22 mm to each side of the eyeball's centre, of every triangle in front of that centre and of the eyeball, the sphere the viewer draws round its 8 ring
 //! vertices, with pixels of 0.1 mm. The eyeball shows where its front lies more than 0.05 mm in front of all the skin. The largest such
 //! patch is the opening. Its corners are its furthest columns in and out, and its lids are the top and the bottom of each column, at
 //! the eyeball's front. MakeHuman's fold of skin round the eye can stand off the eyeball, so the ring of edge vertices
@@ -164,7 +164,10 @@ fn visible(p: &[P3], tris: &[[usize; 3]], ring: &[usize]) -> Option<Opening> {
     let mut zb = vec![f64::NEG_INFINITY; n * n];
     for t in tris {
         let [a, b, cc] = t.map(|v| [p[v][0] - c[0], p[v][1] - c[1], p[v][2] - c[2]]);
-        if [a, b, cc].iter().any(|q| q[0].hypot(q[1]).hypot(q[2]) > HALF) {
+        // a triangle counts when it overlaps the window seen from the front and lies partly in front of the eyeball's centre: the
+        // brow's large triangles reach far up the forehead, and leaving them out would show a large eyeball through the brow
+        let off = |k: usize| [a, b, cc].iter().all(|q| q[k] > HALF) || [a, b, cc].iter().all(|q| q[k] < -HALF);
+        if off(0) || off(1) || [a, b, cc].iter().all(|q| q[2] < 0.0) {
             continue;
         }
         let den = (b[1] - cc[1]) * (a[0] - cc[0]) + (cc[0] - b[0]) * (a[1] - cc[1]);
