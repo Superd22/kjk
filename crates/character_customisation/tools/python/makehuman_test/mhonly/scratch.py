@@ -40,15 +40,13 @@ BAG_MM = (1.5, float(os.environ.get("BAG_MM", "14")))
 EYE_FACING = float(os.environ.get("EYE_FACING", "0.5"))
 ITER = int(os.environ.get("ITER", "6"))
 RANGE = float(os.environ.get("RANGE", "1"))
-EYE_RANGE = float(os.environ.get("EYE_RANGE", str(RANGE)))
-# the eyeball size slider's range, as the shares it may shrink and grow each eyeball by ("0.35,0.7"), or empty for no such slider
-EYEBALL = [float(v) for v in os.environ["EYEBALL"].split(",")] if os.environ.get("EYEBALL") else None
-EYEBALL_FALL = [float(v) for v in os.environ.get("EYEBALL_FALL", "1.1,1.8").split(",")]
+EYE_RANGE = float(os.environ.get("EYE_RANGE", "1.5"))
 SLIDERS = os.environ.get("SLIDER_DATA", os.path.join(DATA, "sliders/web"))
 FILES = ["mh/sliders_mh_brow.json", "mh/sliders_mh_cheeks.json", "mh/sliders_mh_chin.json", "mh/sliders_mh_neck.json", "mh/sliders_mh_asym.json",
-         "mh/sliders_mh_eyes.json", "mh/sliders_mh_head.json", "mouth/sliders_mhnfi.json", "nose/sliders_nb2.json"]
+         "mh/sliders_mh_eyes.json", "mh/sliders_mh_head.json", "mouth/sliders_mhnfi.json", "nose/sliders_nb2.json",
+         "eyes/sliders_eyeball.json"]
 KEYS = {"mh/sliders_mh_brow.json": "mh_brow", "mh/sliders_mh_cheeks.json": "mh_cheeks", "mh/sliders_mh_chin.json": "mh_chin",
-        "mh/sliders_mh_neck.json": "mh_neck", "mh/sliders_mh_asym.json": "mh_asym", "mh/sliders_mh_eyes.json": "mh_eyes",
+        "mh/sliders_mh_neck.json": "mh_neck", "mh/sliders_mh_asym.json": "mh_asym", "mh/sliders_mh_eyes.json": "mh_eyes", "eyes/sliders_eyeball.json": "eyeball",
         "mh/sliders_mh_head.json": "mh_head", "mouth/sliders_mhnfi.json": "mh_mouth", "nose/sliders_nb2.json": "nose"}
 LIDS = os.path.join(DATA, "lids/lid_edges.json")
 LIPS_KOTOR = os.path.join(DATA, "makehuman_test/mouth/values/lips_kotor.json")
@@ -213,23 +211,12 @@ if __name__ == "__main__":
     sex = sexes()
     start = {k: f32(os.path.join(sets, start_set, f"start_{k}.bin")).astype(np.float64) for k in "mf"}
     sl = sliders(SLIDERS, os.path.join(sets, start_set, "sliders"))
-    if EYEBALL:
-        # no MakeHuman slider sizes the eyeball (its 8 vertices keep their spread), and KOTOR's eyeballs run from 0.78 to 1.64 times ours.
-        # The socket grows with it: every vertex is scaled about the eyeball's centre, fully out to EYEBALL_FALL[0] times the eyeball's
-        # radius and fading out smoothly by EYEBALL_FALL[1] times it, so the eyeball does not poke through the skin round it.
-        mean = (start["m"] + start["f"]) / 2
-        for key, name in (("L", "left"), ("R", "right")):
-            ring = np.array(json.load(open(need(os.path.join(DATA, "lids/lid_edges.json"))))["eyes"][key]["eyeball_centre_vertices"])
-            c = mean[ring].mean(0)
-            radius = 12.3 / 6.907 * np.sqrt(((mean[ring] - c) ** 2).sum(1).mean())
-            t = np.clip((np.linalg.norm(mean - c, axis=1) / radius - EYEBALL_FALL[0]) / (EYEBALL_FALL[1] - EYEBALL_FALL[0]), 0, 1)
-            up = (mean - c) * (1 - t * t * (3 - 2 * t))[:, None]
-            sl.append({"key": f"eyeball:Size ({name})", "low": -EYEBALL[0], "high": EYEBALL[1], "up": up, "dn": -up, "ridge": RIDGE})
     # the columns: a slider whose two sides differ is two columns, of which only one may be non-zero
     cols, lo, hi, owner, side, ridge = [], [], [], [], [], []
     for i, s in enumerate(sl):
         up, dn = s["up"], s["dn"]
-        if dn is not None and np.abs(up + dn).max() <= 0.02 * max(np.abs(up).max(), 1e-12):
+        # only an exact mirror shares one column: viewer 2 builds a negative value from the real downward movement
+        if dn is not None and np.array_equal(up, -dn):
             dn = None
         if dn is None:
             cols.append(up); lo.append(s["low"]); hi.append(s["high"]); owner.append(i); side.append(0); ridge.append(s["ridge"])
@@ -310,7 +297,7 @@ if __name__ == "__main__":
             bound += abs(x[h][k] - (hi[k] if x[h][k] > 0 else lo[k])) < 1e-6 and abs(x[h][k]) > 1e-6
         vals[h] = v
     json.dump({"start": start_set, "sex": {h: sex[h] for h in names}, "values": vals,
-               "solve": {"ridge": RIDGE, "eye_ridge": EYE_RIDGE, "hold_w": HOLD_W, "lm_w": LM_W, "bend_w": BEND_W, "crumple_w": CRUMPLE_W, "crumple_mm": CRUMPLE_MM, "bag_w": BAG_W, "bag_mm": BAG_MM, "eye_facing": EYE_FACING, "iter": ITER}}, open(os.path.join(out, "values.json"), "w"))
+               "solve": {"ridge": RIDGE, "eye_ridge": EYE_RIDGE, "hold_w": HOLD_W, "lm_w": LM_W, "bend_w": BEND_W, "crumple_w": CRUMPLE_W, "crumple_mm": CRUMPLE_MM, "bag_w": BAG_W, "bag_mm": BAG_MM, "eye_facing": EYE_FACING, "eye_range": EYE_RANGE, "iter": ITER}}, open(os.path.join(out, "values.json"), "w"))
     json.dump(log, open(os.path.join(out, "log.json"), "w"))
     last = log[-1][-1]
     json.dump({"heads": [{"head": h, "gap_mm": last["gap"][h], "eye_mm": last["lm"][h]} for h in names]}, open(os.path.join(out, "report.json"), "w"), indent=0)

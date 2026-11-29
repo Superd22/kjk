@@ -52,6 +52,23 @@ pub struct Params {
     /// Each edge target then moves further by how far our visible white falls short of KOTOR's outline at that vertex.
     #[serde(default)]
     pub correct_from: String,
+    /// The eyeball size sliders, one per eye, or none.
+    #[serde(default)]
+    pub size: Option<Size>,
+}
+
+/// No MakeHuman slider sizes the eyeball: its 8 vertices keep their spread. KOTOR's eyeballs run from 0.78 to 1.64 times ours (link 8),
+/// so each eye gets a slider that scales the eyeball and its socket about the eyeball's centre.
+#[derive(Deserialize)]
+pub struct Size {
+    /// The slider's range: how much it shrinks the eyeball at its low end and grows it at its high end, as shares of its size.
+    pub low: f64,
+    pub high: f64,
+    /// The movement is full out to the first share of the eyeball's radius from its centre and falls smoothly to nothing at the second,
+    /// so the skin round the eyeball grows with it and the eyeball does not poke through.
+    pub fall: [f64; 2],
+    /// The solve's hold on the slider.
+    pub ridge: f64,
 }
 
 /// A point at a share of an arch's length, seen from the front (x and y only).
@@ -101,6 +118,36 @@ pub fn corrections<'a>(data: &Path, heads: impl Iterator<Item = &'a String>, p: 
             })
             .collect(),
     )
+}
+
+/// The slider file of the eyeball size sliders, "Size (left)" and "Size (right)", made on the mean of the two sex bases (full mesh,
+/// metres). At +1 every vertex moves by its offset from the eyeball's centre, times the share given by `Size::fall`.
+pub fn size_sliders(lids: &Value, m: &[P3], f: &[P3], p: &Size) -> Value {
+    let mean: Vec<P3> = m.iter().zip(f).map(|(a, b)| scale(add(*a, *b), 0.5)).collect();
+    let sliders: Vec<Value> = [("L", "left"), ("R", "right")]
+        .iter()
+        .map(|&(key, side)| {
+            let ring = usizes(&lids["eyes"][key]["eyeball_centre_vertices"]);
+            let c = scale(ring.iter().fold([0.0; 3], |s, &v| add(s, mean[v])), 1.0 / ring.len() as f64);
+            let radius = 12.3 / 6.907 * (ring.iter().map(|&v| norm(sub(mean[v], c)).powi(2)).sum::<f64>() / ring.len() as f64).sqrt();
+            let mut vertices = Vec::new();
+            let mut moves = Vec::new();
+            for (v, q) in mean.iter().enumerate() {
+                let t = ((norm(sub(*q, c)) / radius - p.fall[0]) / (p.fall[1] - p.fall[0])).clamp(0.0, 1.0);
+                let w = 1.0 - t * t * (3.0 - 2.0 * t);
+                if w > 0.0 {
+                    vertices.push(v);
+                    moves.extend(scale(sub(*q, c), w));
+                }
+            }
+            serde_json::json!({
+                "name": format!("Size ({side})"), "kind": "shape", "zone": "eyes", "unit": "", "low": -p.low, "high": p.high, "ridge": p.ridge,
+                "hint": "Larger at +1, smaller at -1. Scales the eyeball and its socket. Made by base_build.",
+                "keys": [], "vertices": vertices, "moves": moves,
+            })
+        })
+        .collect();
+    serde_json::json!({ "vertex_count": m.len(), "fields": {}, "sliders": sliders })
 }
 
 pub fn json(path: &Path) -> Value {

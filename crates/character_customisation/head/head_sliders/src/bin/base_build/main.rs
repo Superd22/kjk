@@ -145,6 +145,14 @@ fn main() {
         before_eyes.insert(k, as_f32(&pre));
         bases.insert(k, b);
     }
+    if let Some(size) = &params.eyes.size {
+        let file = "eyes/sliders_eyeball.json";
+        let path = out.join("sliders").join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).expect("sliders dir");
+        let lids = eyes::json(&d.join(&params.eyes.lids));
+        std::fs::write(&path, serde_json::to_string(&eyes::size_sliders(&lids, &bases["m"], &bases["f"], size)).unwrap()).expect("slider file");
+        println!("{file}: the eyeball size sliders");
+    }
     let note = "the cleaned shared base (base.bin), and each sex's KOTOR-average base on it with its eye step (head_sliders base_build, params.json next to its code)";
     let meta = serde_json::json!({ "note": note, "sex": params.sex, "values": {} });
     std::fs::write(out.join("mhonly.json"), serde_json::to_string(&meta).unwrap()).expect("mhonly.json");
