@@ -5,7 +5,7 @@
 // our 4,750 it is a copy of (prep_nose.py writes it).
 //
 // SET names the solved set in ~/.claude/tools/likeness-fit-data/mhonly/sets, served at /sets/. Its values.json names the set of bases it
-// was solved on ("start"). Loading a newer set is changing SET and committing (README.md, "The heads"). Going back is checking out an
+// was solved on ("start"). Loading a newer set is changing SET and committing (../README.md, "The heads in viewer 2"). Going back is checking out an
 // older commit of this file.
 window.HeadSliders = (function () {
   const SET = "zx5s3";
