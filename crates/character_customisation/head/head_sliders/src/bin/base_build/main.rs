@@ -8,6 +8,11 @@ mod gate;
 mod kbase;
 mod mesh;
 mod mouth;
+mod moves;
+mod nose;
+#[allow(dead_code)]
+mod sliders;
+mod slit;
 
 use mesh::*;
 use serde::Deserialize;
@@ -17,6 +22,8 @@ use std::path::{Path, PathBuf};
 #[derive(Deserialize)]
 struct Gate {
     reference: String,
+    sliders: Vec<String>,
+    split_mm: f64,
 }
 
 #[derive(Deserialize)]
@@ -25,6 +32,11 @@ struct Params {
     free_fits: String,
     corner: mouth::Params,
     average: kbase::Params,
+    sliders: String,
+    moves: moves::Params,
+    nose: nose::Params,
+    slit: slit::Params,
+    separate: slit::Separate,
     eyes: eyes::Params,
     gate: Gate,
     sex: BTreeMap<String, String>,
@@ -62,10 +74,46 @@ fn main() {
     let m = Mesh::load(&d.join(&params.input));
     std::fs::create_dir_all(&out).expect("out dir");
 
+    // The later steps read the cleaned shared base before its lips are moved apart: the average's change and the sliders' weights at
+    // the mouth are taken from it. Only the written base has its lips apart.
     let shared = mouth::clean(&m, &m.base, &params.corner);
-    write_f64(&out.join("base.bin"), &shared);
-    let moved = m.base.iter().zip(&shared).filter(|(a, b)| a != b).count();
-    println!("shared base: {moved} of {} vertices moved by the clean-up of the mouth corners", m.base.len());
+    let (written, apart) = slit::separate(&m, &shared, &params.separate);
+    println!("shared base: the lips moved {apart:.2} mm apart inside the slit, so that they do not pass through each other");
+    write_f64(&out.join("base.bin"), &written);
+    let moved = m.base.iter().zip(&written).filter(|(a, b)| a != b).count();
+    println!("shared base: {moved} of {} vertices moved by the clean-up of the mouth corners and the lips' separation", m.base.len());
+
+    let blend = moves::blend(&m, &shared, &params.moves);
+    for f in &params.moves.files {
+        let d_root = &d;
+        let (d, n) = moves::file(&m, &blend, sliders::read(&d_root.join(&params.sliders).join(f)), params.moves.rounds);
+        if n > 0 {
+            let path = out.join("sliders").join(f);
+            std::fs::create_dir_all(path.parent().unwrap()).expect("sliders dir");
+            std::fs::write(&path, serde_json::to_string(&d).unwrap()).expect("slider file");
+        }
+        println!("{f}: {n} movements changed at the mouth corners");
+        if std::env::var("DIAG").is_ok() {
+            let pr = moves::pairs(&m, &shared, &blend);
+            let old = sliders::load(&sliders::read(&d_root.join(&params.sliders).join(f)), &sliders::prefix(f));
+            let new = sliders::load(&d, &sliders::prefix(f));
+            for (a, b) in old.iter().zip(&new) {
+                let (s0, s1) = (moves::split(&m, &pr, &a.up), moves::split(&m, &pr, &b.up));
+                let (t0, t1) = a.dn.as_ref().zip(b.dn.as_ref()).map_or((0.0, 0.0), |(x, y)| (moves::split(&m, &pr, x), moves::split(&m, &pr, y)));
+                if s0.max(t0) > 0.05 {
+                    println!("  {} ({} pairs): split at +1 {s0:.2} -> {s1:.2} mm, at -1 {t0:.2} -> {t1:.2} mm", a.key, pr.len());
+                }
+            }
+        }
+    }
+
+    let nose_file = "nose/sliders_nb2.json";
+    let path = out.join("sliders").join(nose_file);
+    let mut d_nose = if path.exists() { serde_json::from_slice(&read_bytes(&path)).expect("nose sliders") } else { sliders::read(&d.join(&params.sliders).join(nose_file)) };
+    d_nose["sliders"].as_array_mut().expect("sliders").push(nose::roundness(&m, &shared, &params.nose));
+    std::fs::create_dir_all(path.parent().unwrap()).expect("sliders dir");
+    std::fs::write(&path, serde_json::to_string(&d_nose).unwrap()).expect("slider file");
+    println!("{nose_file}: \"{}\" added", params.nose.roundness.name);
 
     let fr = Frame::new(m.eyes);
     // the corrections of the edge's targets, and each head's eye targets, which the solve (mhonly/scratch.py) reads
@@ -79,7 +127,16 @@ fn main() {
         let names: Vec<&String> = params.sex.iter().filter(|(_, s)| s.as_str() == k).map(|(h, _)| h).collect();
         let fits: Vec<Vec<P3>> = names.iter().map(|h| f32s(&d.join(&params.free_fits).join(format!("{h}.bin"))).iter().map(|&v| v as f64).collect::<Vec<_>>().chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()).collect();
         let avg = kbase::base(&m, &shared, &fits, &params.average);
-        let pre = mouth::clean(&m, &avg, &params.corner);
+        let b = if params.slit.after_corners {
+            slit::restore(&m, &shared, &mouth::clean(&m, &avg, &params.corner), &params.slit)
+        } else {
+            mouth::clean(&m, &slit::restore(&m, &shared, &avg, &params.slit), &params.corner)
+        };
+        // the shared base's lift, then whatever more this base needs
+        let b: Vec<P3> = b.iter().zip(written.iter().zip(&shared)).map(|(p, (w, s))| add(*p, sub(*w, *s))).collect();
+        let (b, apart) = slit::separate(&m, &b, &params.separate);
+        println!("{k}: the shared base's separation, then the lips moved {apart:.2} mm more apart inside the slit");
+        let pre = nose::soften(&m, &b, &params.nose);
         println!("{k}: the average of {} fits", names.len());
         let (b, before, after) = eyes::step(&m, &fr, &d, &names, &pre, &params.eyes, &fix);
         println!("{k}: the eye step brings the opening and the eyeball to the sex's mean eye targets within {after:.2} mm (root mean square), from {before:.2} mm");
@@ -96,7 +153,7 @@ fn main() {
     for (set, pick) in [("shared", None), ("sex", Some(&bases))] {
         std::fs::create_dir_all(g.join(set)).expect("gate dir");
         for (h, s) in &params.sex {
-            let p = pick.map_or_else(|| as_f32(&shared), |b| b[s.as_str()].clone());
+            let p = pick.map_or_else(|| as_f32(&written), |b| b[s.as_str()].clone());
             write_f32(&g.join(set).join(format!("{h}.bin")), &p);
         }
     }
@@ -105,12 +162,20 @@ fn main() {
     }
     std::fs::write(g.join("sex").join("values.json"), serde_json::to_string(&serde_json::json!({ "sex": params.sex })).unwrap()).expect("values.json");
     let readings = std::env::var("READINGS").map(PathBuf::from).unwrap_or_else(|_| std::env::current_exe().unwrap().parent().unwrap().to_path_buf());
-    let failed = gate::check(&readings, &d.join(&params.gate.reference), &g, &out.join("base.bin"));
+    let mut failed = gate::check(&readings, &d.join(&params.gate.reference), &g, &out.join("base.bin"));
+    for (k, b) in [("shared", &as_f32(&written)), ("m", &bases["m"]), ("f", &bases["f"])] {
+        let n = slit::crossings(&m, b, params.separate.radius_mm).len();
+        if n > 0 {
+            failed.push(format!("the lips pass through each other on the {k} base: {n} skin edges cross the skin round the mouth"));
+        }
+    }
+    let pairs = moves::pairs(&m, &shared, &blend);
+    failed.extend(gate::sliders(&m, &pairs, &d.join(&params.sliders), &out, &params.gate.sliders, params.gate.split_mm));
     if !failed.is_empty() {
         for f in &failed {
             eprintln!("GATE FAILED: {f}");
         }
         std::process::exit(1);
     }
-    println!("gates passed: readings 134, 135, 52, 133, 137 and 138 flag no head on the bare bases");
+    println!("gates passed: readings 134, 135, 52, 133, 137 and 138 flag no head on the bare bases, the lips pass through each other on no base, and no slider at either end of its range moves the lips apart near the corners");
 }

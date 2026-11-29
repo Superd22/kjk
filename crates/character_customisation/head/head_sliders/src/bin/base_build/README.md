@@ -1,8 +1,10 @@
 # base_build
 
 `base_build` builds the bases of the MakeHuman-only heads in one step. It starts from the shared base mesh and the free fits, and it
-writes the shared base with clean mouth corners and the male and female KOTOR-average bases. Then it checks the bare bases with six
-readings of the scorecard and fails if any reading flags a head. It runs in about 3 seconds. Running it twice gives byte-identical files.
+writes the shared base with clean mouth corners and the male and female KOTOR-average bases. It also changes MakeHuman's slider
+movements at the mouth, it adds the "Nose tip roundness" slider, and it gives each sex's base KOTOR's eye openings and eyeballs. Then it
+checks the bare bases with six readings of the scorecard and the single sliders with one more test, and it fails if any of them flags
+something. It takes about a minute on a quiet machine. Running it twice gives byte-identical files.
 
 ## Running it
 
@@ -23,6 +25,7 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
 - `start_m.bin` and `start_f.bin` are the male and female KOTOR-average bases. Each holds 4,750 positions as float32, in metres. The
   solve (`mhonly/scratch.py`) starts from them.
 - `mhonly.json` holds each head's sex, which the solve and the test page read.
+- `sliders/` holds the slider files that step 8 changed, and the nose's file with the new slider of step 9.
 - `_gate/` holds the two builds that the gates read, and each reading's output. `_gate/shared` has every head as the cleaned shared
   base. `_gate/sex` has every head as its sex's base. `_gate/start_m.bin` and `_gate/start_f.bin` are the sex bases before the eye
   step, which reading 137 reads against.
@@ -51,28 +54,97 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
      ledge at the corner.
 
    On today's shared base, steps 1 and 2 move 103 of the 4,750 vertices. They all lie within 5 mm of a mouth corner.
-3. **The KOTOR-average bases** (`kbase.rs`). The male base is the average of the 32 male heads' free fits, and the female base the
+3. **The lips apart** (`slit.rs`, `separate`). On MakeHuman's own mesh the two lips pass through each other inside the slit. In the
+   middle of the mouth, the upper lip's underside hangs down to 0.5 mm below the lower lip's top face, 0.5 mm behind it, so the two
+   surfaces cut through each other. On the cleaned shared base, 24 skin edges cross the skin there, from 11 mm left of the middle to
+   12 mm right of it, 1 to 2.5 mm behind the front of the lips. Seen from outside it hides in the slit's shadow, and every head
+   inherited it: on `zb2s3`, 56 of the 57 heads have up to 26 crossings.
+
+   The step moves the upper lip's underside up. It tries distances in steps of `separate.step_mm` until no skin edge crosses the skin
+   round the mouth, and then adds `separate.margin_mm`, so that the sliders do not bring the lips back through each other. A vertex
+   takes a share of the move: the share is its normal's downward part over 0.5, held between 0 and 1. Only skin behind the front of
+   the lips moves: the share is nothing up to `separate.behind_mm[0]` behind the furthest-forward skin at that place and full from
+   `separate.behind_mm[1]`, so the lips' visible edges stay where they are. The move falls smoothly to nothing `separate.band_mm` above
+   and below the crossings and `separate.band_mm` beyond their ends along the lip.
+
+   The step moves the written shared base (`base.bin`) 1.05 mm. The later steps still read the shared base before this step: the
+   KOTOR average's change is taken from it, and so are the sliders' weights at the mouth. When the average's change was taken from the
+   separated base, its smoothing spread the lift toward the corners, and reading 134 flagged 27 solved heads instead of 14. Each sex's
+   base gets the shared base's move as it is, after step 6, and then the step runs again on it for whatever crossings are left. On
+   today's data that adds nothing on the male base and 0.97 mm on the female base.
+
+   Moving the lower lip's top face down instead, or both lips, also separates them, but it moves skin that the lip paint's opening
+   edges sit on, and reading 52 then flags 44 to 53 heads. A margin of 0.3 mm or more makes the bare shared base's slit lopsided on
+   reading 52.
+4. **The KOTOR-average bases** (`kbase.rs`). The male base is the average of the 32 male heads' free fits, and the female base the
    average of the 25 female heads' free fits. Within 15 mm of the line between the lips, the average's change from the cleaned shared
    base is smoothed, so the base keeps the broad shape of KOTOR's average mouth but not the dents that the fits copied from KOTOR's
    coarse lips. Beyond 30 mm, a base is the average itself, exactly. The smoothing treats the two edges of the slit as neighbours, so
    both lips get the same change and do not pass through each other.
-4. **The corners again.** The average's change folds the left corner again (reading 134 reads 7 to 11 mm on the bases without this
-   step), so steps 1 and 2 run once more on each sex's base.
-5. **The eyes** (`eyes.rs`). KOTOR paints its eye openings instead of modelling them, so the free fits have nothing to follow there,
-   and the bases keep MakeHuman's own opening. It is about 3 mm too wide and 2.5 mm too tall against KOTOR's, and its outer corner
-   sits too far out and too far forward. MakeHuman's eye sliders cannot fix the outer corner: the ones that move it in also move it
-   forward as far. The step gives each sex's base the opening of that sex's average KOTOR head. It averages the eye targets of
-   every head's eye targets over the sex's heads. Each eyeball goes to KOTOR's eyeball as link 8 of the top of the face sized it: at
-   KOTOR's eyeball's centre, with the radius that takes it through KOTOR's painted opening (0.78 to 1.64 times ours). Each vertex of
-   the opening's edge goes to KOTOR's cleaned painted outline, moved toward the eyeball's centre until it stands off the eyeball as it
-   does on the shared base, so the lid cannot sink into the eyeball. The command also writes every head's targets to
-   `eye_targets.json`, which the solve reads. Each eyeball moves as one piece. The skin within 22 mm of an eyeball's
-   centre moves freely and smoothly, so that the edge meets its targets while the change bends as little as possible. The bending also
-   counts on the first ring of still vertices beyond 22 mm, so the change fades out without a kink. The mean targets go from 4.5 mm
-   (male) and 4.6 mm (female) away to 1.2 mm and 1.3 mm.
-6. **The gates** (`gate.rs`). Reading 134 (folded skin at the mouth corners), reading 135 (the pocket at the mouth corners) and
-   reading 52 (the slit at rest) run on both builds in `_gate`. Reading 133 (crumpled skin round the mouth) runs on the sex bases, as their change from the cleaned shared base. Reading 137 (crumpled skin round the eyes) runs on the sex bases, as their change from the bases before step 5, so it reads the eye step alone. Reading 138 (the eyeball through the skin) runs on the sex bases. If any of
-   them flags a head, the command prints what failed and exits with an error.
+5. **The slit on the KOTOR-average bases** (`slit.rs`, `restore`). The average's change closes the slit between the lips. On the
+   female base, the lip paint's upper opening edge ended up 0.22 mm under the lower one in the middle of the mouth, so the lips passed
+   through each other there. On the cleaned shared base the slit is 0.6 to 0.8 mm high in the middle. At each of the 43 points of the
+   opening, from corner to corner, the step lifts the slit to `slit.floor_mm` where it is lower, and never above the shared base's
+   height there. Half of the lift goes to each lip. Which lip a vertex belongs to is read on the cleaned shared base, where the slit is
+   open. The lift falls smoothly to nothing `slit.fall_mm` above and below the slit's middle.
+6. **The corners again.** The average's change folds the left corner again (reading 134 reads 7 to 11 mm on the bases without this
+   step), so steps 1 and 2 run once more on each sex's base, after step 5 (or before it, with `slit.after_corners`). Then step 3 runs
+   on it as described there.
+7. **The nose tip** (`nose.rs`, `soften`). The step smooths the skin the way reading 128 does (`nose.rounds` steps, each moving every
+   vertex half way to the mean of its neighbours) and keeps only `nose.keep` of each vertex's relief over the smoothed skin near the
+   tip. It is off (`nose.keep` 1). With `nose.keep` 0.6, reading 128 flagged only 4 heads as broken, but the side of the nose, by the
+   wings, got small lumps and dents in close-up on Male A4, Female A5 and Female B4. The "Nose tip roundness" slider of step 9 does
+   this job instead.
+8. **The sliders' movements at the mouth** (`moves.rs`). The bases close the slit near the corners, and many of MakeHuman's movements
+   open it again, because they move the upper and the lower lip by different amounts. The step changes the movements of every slider
+   file in `moves.files` and writes the changed files to `sliders/<file>`. The solve (`mhonly/scratch.py`) reads them from there.
+   - **Near the corners and along the slit,** each movement is replaced by its average over the space round each vertex, weighted by a
+     Gaussian of `moves.sigma_mm` on the distance between the vertices. The average does not know which lip a vertex belongs to, so
+     the two lips' edges, which lie close together, get almost the same movement. The share replaced is full within
+     `moves.reach_mm[0]` of a corner and within `moves.slit_mm[0]` of the opening's edges, and falls to nothing at `moves.reach_mm[1]`
+     and `moves.slit_mm[1]`.
+   - **The slit's height** (`slit.rs`, `link`). The average is not enough in the middle of the mouth. There, "Height" and
+     "Angle (in / out)" of the head lower the upper lip's edge up to 0.5 mm more than the lower lip's at full value, and the lips pass
+     through each other on the solved heads. At each of the opening's 43 points, the step reads how much a movement changes the height
+     between the two edges, and takes that change off, half from each lip, spread like the lift of step 5 (`moves.link_fall_mm`). So
+     no slider changes the slit's height, and every head keeps its base's slit.
+   Both changes are linear, so a mix of sliders at any values is the mix of the changed movements.
+9. **The "Nose tip roundness" slider** (`nose.rs`, `roundness`). MakeHuman's nose sliders have no control over how round or sharp the
+   tip is, and KOTOR's heads differ there both ways: on `zb2s3`, 10 of the heads flagged by reading 128 had a sharper tip than KOTOR's
+   and 6 a flatter one. The slider is made from the cleaned shared base's own relief at the tip: the difference between the skin
+   smoothed `nose.roundness.fine_rounds` times and the skin smoothed `nose.rounds` times. At +1, every skin vertex near the tip moves
+   by `nose.roundness.scale` times that difference, so the tip loses that share of its relief and is rounder. At -1, it moves the same
+   distance the other way, and the tip is sharper. The movement is full within `nose.roundness.reach_mm[0]` of the tip and falls
+   smoothly to nothing at `nose.roundness.reach_mm[1]`.
+   - Without the light smoothing, the movement carries the base's small dents and lumps, and the slider deepens them.
+   - With the full relief (`scale` 1), +1 digs a crater on top of the tip, because the tip stands about 5 mm out from the smoothed skin.
+   - With a wider reach (8 to 14 mm), the movement reaches the creases by the nose's wings and makes lumps there.
+
+   The slider is added to the nose's file as a slider without keys, in the group "base". It moves only the tip, so the solve's usual
+   hold on each slider (ridge 3) kept it near 0. It carries its own, smaller hold (`nose.roundness.ridge`), which the solve reads from
+   the slider.
+10. **The eyes** (`eyes.rs`). KOTOR paints its eye openings instead of modelling them, so the free fits have nothing to follow there,
+    and the bases keep MakeHuman's own opening. It is about 3 mm too wide and 2.5 mm too tall against KOTOR's, and its outer corner
+    sits too far out and too far forward. MakeHuman's eye sliders cannot fix the outer corner: the ones that move it in also move it
+    forward as far. The step gives each sex's base the opening of that sex's average KOTOR head. It averages the eye targets of
+    every head's eye targets over the sex's heads. Each eyeball goes to KOTOR's eyeball as link 8 of the top of the face sized it: at
+    KOTOR's eyeball's centre, with the radius that takes it through KOTOR's painted opening (0.78 to 1.64 times ours). Each vertex of
+    the opening's edge goes to KOTOR's cleaned painted outline, moved toward the eyeball's centre until it stands off the eyeball as it
+    does on the shared base, so the lid cannot sink into the eyeball. The command also writes every head's targets to
+    `eye_targets.json`, which the solve reads. Each eyeball moves as one piece. The skin within 22 mm of an eyeball's
+    centre moves freely and smoothly, so that the edge meets its targets while the change bends as little as possible. The bending also
+    counts on the first ring of still vertices beyond 22 mm, so the change fades out without a kink. The mean targets go from 4.5 mm
+    (male) and 4.6 mm (female) away to 1.2 mm and 1.3 mm.
+11. **The gates** (`gate.rs`). Reading 134 (folded skin at the mouth corners), reading 135 (the pocket at the mouth corners) and
+   reading 52 (the slit at rest) run on both builds in `_gate`. Reading 133 (crumpled skin round the mouth) runs on the sex bases, as
+   their change from the cleaned shared base. Reading 137 (crumpled skin round the eyes) runs on the sex bases, as their change from
+   the bases before step 10, so it reads the eye step alone. Reading 138 (the eyeball through the skin) runs on the sex bases. No skin edge may cross the skin round the mouth on the shared base or either sex's base
+   (step 3's test, within `separate.radius_mm` of the opening's middle). Then every slider of `gate.sliders`, at each end of its range, must move the two lips'
+   edges near the corners less than `gate.split_mm` apart. If any gate fails, the command prints what failed and exits with an error.
+
+   Readings 134 and 135 are not run on single sliders. At full value, a slider that juts the lower lip or the chin out hides the corner
+   from the reading's 35-degree view, and the narrow gap left there counts as a pocket or a fold. No change to the movements near the
+   corners changes those readings.
 
 ## The parameters (`params.json`)
 
@@ -112,5 +184,36 @@ The command looks for the reading binaries next to itself (`READINGS` overrides 
 | `eyes.fair` | 0 | The weight of the base's own bending on the skin below each lower lid. Off: it did not lower the bags. |
 | `eyes.fair_mm` | 1.5, 10 | The skin that `eyes.fair` counts on, as distances from the nearest vertex of the lower lid. |
 | `eyes.bend` | 30 | The weight of the change's bending against the squared distances of the edge to its targets. Larger is smoother and misses the targets by more. |
+| `eyes.stand_off` | 1 | How far the opening's edge stands off the eyeball, as a share of its stand-off on the shared base. At 0 the edge lies on the eyeball. The final set uses 0.3. |
+| `eyes.corrections` | empty | The corrections of the edge's targets from the last round (that round's `eye_corrections.json`, absolute path). They add up from round to round. |
+| `eyes.correct_from` | empty | Reading 136's outline dumps of the heads solved on the last round's bases (absolute path and label). Each edge target moves by how far KOTOR's outline lies from our visible white at that vertex, seen from the front. |
+| `eyes.inside` | 0 | How far from the eyeball's centre, seen from the front, an edge target may lie, as a share of the eyeball's radius. 0 sets no limit. The corrections push the corners sideways, and a corner past the eyeball's outline lets the eyeball poke through the skin beyond it (reading 138). The final set uses 0.95. |
+| `separate.radius_mm` | 20 | How far from the opening's middle step 3 and its gate look for skin edges that cross the skin. |
+| `separate.step_mm` | 0.02 | The steps in which step 3's move grows. |
+| `separate.max_mm` | 1.5 | The largest move step 3 tries. |
+| `separate.margin_mm` | 0.25 | How much more step 3 moves the lips apart once no edge crosses the skin. |
+| `separate.band_mm` | 1.5 | Step 3's move falls smoothly to nothing this far above and below the crossings and beyond their ends. |
+| `separate.behind_mm` | 0.5, 1.5 | Step 3 moves no skin less than the first distance behind the front of the lips, and the full share from the second. |
+| `separate.upper_share`, `separate.lower_share` | 1, 0 | The share of the move that the upper lip's underside and the lower lip's top face take. |
+| `slit.after_corners` | false | Whether step 5 runs after the corners' clean-up of step 6 instead of before it. |
+| `slit.floor_mm` | 0.15 | The height, in mm, that step 5 lifts the bases' slit to where it is lower. It is never lifted above the cleaned shared base's height. |
+| `slit.fall_mm` | 4 | Above and below the slit's middle, the lift of step 5 falls smoothly to nothing at this height. |
+| `nose.rounds` | 12 | How many smoothing steps make the heavily smoothed skin of steps 7 and 9. Reading 128 smooths the same way. |
+| `nose.keep` | 1 | The share of the tip's relief that step 7 keeps. At 1 the step does nothing. |
+| `nose.reach_mm` | 10, 15 | Step 7 is full within the first distance from the tip and falls smoothly to nothing at the second. |
+| `nose.roundness.name` | Nose tip roundness | The new slider's name. |
+| `nose.roundness.fine_rounds` | 2 | How many smoothing steps make the lightly smoothed skin of step 9. |
+| `nose.roundness.scale` | 0.5 | The share of the tip's relief that the slider takes off at +1 and adds at -1. |
+| `nose.roundness.reach_mm` | 5, 9 | The slider's movement is full within the first distance from the tip and falls smoothly to nothing at the second. |
+| `nose.roundness.ridge` | 0.075 | The solve's hold on the slider. The other sliders have 3. |
+| `sliders` | `sliders/web` | The folder of the slider files. |
+| `moves.sigma_mm` | 1 | The width of the Gaussian that averages each movement in step 8. |
+| `moves.reach_mm` | 4, 8 | Round each corner, the average replaces the movement fully within the first distance and not at all from the second. |
+| `moves.slit_mm` | 0.5, 2 | Along the slit, the same, measured from the opening's edges. |
+| `moves.rounds` | 3 | How many times the average is taken. |
+| `moves.link_fall_mm` | 4 | Above and below the slit's middle, the slit-height hold of step 8 falls smoothly to nothing at this height. |
+| `moves.files` | 8 files | The slider files whose movements step 8 changes. The eyes' file is left out. |
+| `gate.split_mm` | 0.3 | The most that a single slider at either end of its range may move the lips' edges apart near the corners. |
+| `gate.sliders` | 9 files | The slider files of the single-slider gate. |
 | `gate.reference` | `catalog/_scorecard/viewer2-2026-11-26/builds` | The reference build that reading 52 compares the slit against. |
 | `sex` | 57 heads | Each head's sex, which decides which base it averages into. |

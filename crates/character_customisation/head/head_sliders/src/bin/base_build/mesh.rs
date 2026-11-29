@@ -62,6 +62,8 @@ pub struct Mesh {
     pub skin: Vec<bool>,
     pub lip_line: Vec<bool>,
     pub mouth_bag: Vec<bool>,
+    /// the hidden merged vertices (the insides the solve leaves out)
+    pub hidden: Vec<bool>,
     pub eyes: [P3; 2],
 }
 
@@ -97,6 +99,7 @@ impl Mesh {
             skin: mask(input.join("skin.bin")),
             lip_line: mask(input.join("extra/lip_line.bin")),
             mouth_bag: mask(input.join("extra/mouth_bag.bin")),
+            hidden: mask(input.join("hidden.bin")),
             eyes: [[e[0], e[1], e[2]], [e[3], e[4], e[5]]],
         }
     }

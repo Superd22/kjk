@@ -49,3 +49,33 @@ pub fn check(readings: &Path, reference: &Path, dir: &Path, shared_base: &Path) 
     }
     failed
 }
+
+/// The gate on single sliders: every slider of `files` at each end of its range must move the two lips' edges near the mouth corners
+/// together, within `split_mm` of each other (`moves::split`, over the pairs of vertices that face each other across the slit). A file
+/// is read from `out/sliders/` when the command changed it, and from `sliders` otherwise. Returns one line per slider end that fails.
+///
+/// Readings 134 and 135 on single sliders are not the gate. At full value, a slider that juts the lower lip or the chin out hides the
+/// corner from the reading's 35-degree view, and the narrow gap left there counts as a pocket or a fold. No change to the movements
+/// near the corners moves those readings.
+pub fn sliders(m: &crate::mesh::Mesh, pairs: &[(usize, usize, f64)], sliders: &Path, out: &Path, files: &[String], split_mm: f64) -> Vec<String> {
+    let mut failed = Vec::new();
+    let (mut n, mut worst) = (0, 0.0f64);
+    for f in files {
+        let own = out.join("sliders").join(f);
+        for s in crate::sliders::load(&crate::sliders::read(&if own.exists() { own } else { sliders.join(f) }), &crate::sliders::prefix(f)) {
+            for (value, mv, k) in [(s.high, &s.up, s.high.abs()), (s.low, s.dn.as_ref().unwrap_or(&s.up), s.low.abs())] {
+                if value == 0.0 {
+                    continue;
+                }
+                n += 1;
+                let d = crate::moves::split(m, pairs, mv) * k;
+                worst = worst.max(d);
+                if d > split_mm {
+                    failed.push(format!("{} at {value:+}: the lips move {d:.2} mm apart near a corner", s.key));
+                }
+            }
+        }
+    }
+    println!("single sliders: {n} slider ends; the lips move at most {worst:.2} mm apart near the corners");
+    failed
+}

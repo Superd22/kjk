@@ -57,8 +57,80 @@
     "fair_mm": [1.5, 10.0],
     "stand_off": 1.0
   },
+  "sliders": "sliders/web",
+  "moves": {
+    "link_fall_mm": 4.0,
+    "sigma_mm": 1.0,
+    "reach_mm": [
+      4.0,
+      8.0
+    ],
+    "rounds": 3,
+    "slit_mm": [
+      0.5,
+      2.0
+    ],
+    "files": [
+      "mh/sliders_mh_brow.json",
+      "mh/sliders_mh_cheeks.json",
+      "mh/sliders_mh_chin.json",
+      "mh/sliders_mh_neck.json",
+      "mh/sliders_mh_asym.json",
+      "mh/sliders_mh_head.json",
+      "mouth/sliders_mhnfi.json",
+      "nose/sliders_nb2.json"
+    ]
+  },
+  "nose": {
+    "rounds": 12,
+    "keep": 1.0,
+    "reach_mm": [
+      10.0,
+      15.0
+    ],
+    "roundness": {
+      "name": "Nose tip roundness",
+      "ridge": 0.075,
+      "fine_rounds": 2,
+      "scale": 0.5,
+      "reach_mm": [
+        5.0,
+        9.0
+      ]
+    }
+  },
+  "separate": {
+    "radius_mm": 20.0,
+    "band_mm": 1.5,
+    "step_mm": 0.02,
+    "max_mm": 1.5,
+    "margin_mm": 0.25,
+    "upper_share": 1.0,
+    "lower_share": 0.0,
+    "behind_mm": [
+      0.5,
+      1.5
+    ]
+  },
+  "slit": {
+    "fall_mm": 4.0,
+    "floor_mm": 0.15,
+    "after_corners": false
+  },
   "gate": {
-    "reference": "catalog/_scorecard/viewer2-2026-11-26/builds"
+    "split_mm": 0.3,
+    "reference": "catalog/_scorecard/viewer2-2026-11-26/builds",
+    "sliders": [
+      "mh/sliders_mh_brow.json",
+      "mh/sliders_mh_cheeks.json",
+      "mh/sliders_mh_chin.json",
+      "mh/sliders_mh_neck.json",
+      "mh/sliders_mh_asym.json",
+      "mh/sliders_mh_eyes.json",
+      "mh/sliders_mh_head.json",
+      "mouth/sliders_mhnfi.json",
+      "nose/sliders_nb2.json"
+    ]
   },
   "sex": {
     "comm_a_f": "f",
