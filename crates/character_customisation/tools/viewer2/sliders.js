@@ -8,7 +8,7 @@
 // was solved on ("start"). Loading a newer set is changing SET and committing (../README.md, "The heads in viewer 2"). Going back is checking out an
 // older commit of this file.
 window.HeadSliders = (function () {
-  const SET = "zx5s3";
+  const SET = "zb23s";
   const SETS = "/sets/";
   // the shared slider files, which a set of bases overrides with its own copy in <bases>/sliders/ when base_build changed them
   const D = "/nose/data/";
@@ -30,6 +30,7 @@ window.HeadSliders = (function () {
     { key: "mh_head", title: "Skull and cheeks", file: "mh/sliders_mh_head.json" },
     { key: "mh_mouth", title: "Mouth", file: "mouth/sliders_mhnfi.json" },
     { key: "nose", title: "Nose", file: "nose/sliders_nb2.json", groups: ["makehuman", "base"] },
+    { key: "eyeball", title: "Eyeball size", file: "eyes/sliders_eyeball.json", tab: "mh_eyes" },
   ];
   // Each head's eye texture is KOTOR's eye seen from the front round KOTOR's eye centre, at the scale of the head's eyeball radius before
   // link 8 (eye_texture.py). The eyeballs read their texture at that radius (eyes/oldballs_top23h.json: the old centre and radius in
@@ -572,5 +573,5 @@ window.HeadSliders = (function () {
     };
   }
 
-  return { kit, eyeKit, toViewer, eyes, dispose, skinCutter, panel };
+  return { kit, eyeKit, toViewer, eyes, dispose, skinCutter, panel, set: SET };
 })();

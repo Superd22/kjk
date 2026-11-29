@@ -119,11 +119,12 @@ window.HeadPaint = (function () {
   }
 
   // --- painting ---
-  // The eyes are link 8's and the eyeballs sit at KOTOR's eye centres, so each head's gaze is set again
-  // (/nose/data/eyes/gaze_<set>.json, values by control id) to put the iris where KOTOR's is.
-  const TOP_SET = new URLSearchParams(location.search).get("top") || "top23h";
+  // Each head's gaze puts the iris where KOTOR's is (values by control id). The solved set carries its own (gaze.json, head_paint's
+  // set_gaze), made on its eyeballs; without one, or with ?top=, the old file for link 8's eyeballs is read (/nose/data/eyes/gaze_<top>.json).
+  const TOP_SET = new URLSearchParams(location.search).get("top");
+  const gazeUrl = !TOP_SET && window.HeadSliders && HeadSliders.set ? `/sets/${HeadSliders.set}/gaze.json` : `/nose/data/eyes/gaze_${TOP_SET || "top23h"}.json`;
   let topGaze = null;
-  const topGazeP = fetch(`/nose/data/eyes/gaze_${TOP_SET}.json`, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((j) => (topGaze = j && j.heads)).catch(() => null);
+  const topGazeP = fetch(gazeUrl, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((j) => (topGaze = j && j.heads)).catch(() => null);
   function fittedOf(name) {
     const own = Object.assign({}, recipes[name] || {}, (topGaze && topGaze[name]) || {});
     return list.map((c) => (own[c.id] !== undefined ? own[c.id] : c.default));
