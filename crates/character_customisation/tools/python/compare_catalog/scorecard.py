@@ -27,7 +27,8 @@ RUST = {"side_outline.py": "r105_side_outline", "turn34.py": "r106_turn34", "bac
         "skull_report.py": "r78_skull_report", "eyes_check.py": "r8_eyes_check", "skull2_measure.py": "r83_skull2_measure",
         "skull2_report.py": "r83_skull2_report", "mouth_jawear.py": "r90_jaw_ear_crease", "upper_cover.py": "r117_upper_lip_cover",
         "lower_cover.py": "r127_lower_lip_cover", "mouth_open.py": "r118_lips_shut_bmp", "eye_height": "r131_eye_height", "lowlip_sunk": "r132_lowlip_sunk",
-        "lip_crumple": "r133_lip_crumple", "corner_fold": "r134_corner_fold"}
+        "lip_crumple": "r133_lip_crumple", "corner_fold": "r134_corner_fold", "corner_pocket": "r135_corner_pocket",
+        "eye_likeness": "r136_eye_likeness", "eye_crumple": "r137_eye_crumple", "eye_inside": "r138_eye_inside"}
 REPO = os.path.abspath(os.path.join(HERE, "../../../../.."))
 WT = os.environ.get("WORKTREES") or os.path.join(REPO.split("/.claude/worktrees/")[0], ".claude", "worktrees")
 MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/python/makehuman_test")
@@ -60,7 +61,7 @@ def flagged_line(text):
 
 
 # Each reading: its registry number, name, zone, what a person sees when it fails, its script, its mark, how to run it, and how to read its flags.
-def readings(b, ref, tmp, url, base=None):
+def readings(b, ref, tmp, url, base=None, sexbase=None):
     j = lambda n: os.path.join(tmp, n)
     lab = [f"set={b}"]
     return [
@@ -173,6 +174,18 @@ def readings(b, ref, tmp, url, base=None):
         dict(n=134, name="Folded skin at the mouth corners", zone="mouth", see="A small dark notch at a corner of the mouth, or a faint fold on the lower lip beside it.",
              script="head_readings r134_corner_fold", mark="the length of skin edges within 4 mm of a corner where the skin turns away from the camera and back, seen from the front and from 35 degrees to each side, 0.5 mm",
              cwd=HERE, cmd=["corner_fold", f"set={b}"], env={"OUT": j("corner_fold.json")}, parse="line", out="corner_fold.json"),
+        dict(n=135, name="Pocket at the mouth corners", zone="mouth", see="Seen at three quarters, a corner of the mouth ends in a small dark pocket with a white tip.",
+             script="head_readings r135_corner_pocket", mark="the area within 2.5 mm of a corner that lies more than 0.75 mm below the depth map closed with a square of half-width 0.75 mm, seen from the front and from 35 degrees to each side, 0.5 mm²",
+             cwd=HERE, cmd=["corner_pocket", f"set={b}"], env={"OUT": j("corner_pocket.json")}, parse="line", out="corner_pocket.json"),
+        dict(n=136, name="Eye openings against KOTOR's", zone="eyes", see="An eye opening is placed, sized, tilted or shaped unlike KOTOR's painted opening, seen from the front.",
+             script="head_readings r136_eye_likeness", mark="off: the mean distance between our lid lines and KOTOR's painted ones, seen from the front, over 1 mm; broken: over 2 mm",
+             cwd=HERE, cmd=["eye_likeness", f"set={b}"], env={"OUT": j("eye_likeness.json")}, parse="eyelike", out="eye_likeness.json"),
+        dict(n=137, name="Crumpled skin round the eyes", zone="eyes", see="Small dents, creases and lumps on the lids and under the eye show as dark lines a few millimetres long, and the eye can look like a slit.",
+             script="head_readings r137_eye_crumple", mark="the part of the head's change from its base that moves the skin in or out beyond its neighbours, 0.2 mm (root mean square within 18 mm of the eyeballs)",
+             cwd=HERE, cmd=["eye_crumple", f"set={b}"], env={"OUT": j("eye_crumple.json"), **({"SEXBASE": sexbase} if sexbase else {"BASE": base} if base else {})}, parse="line", out="eye_crumple.json"),
+        dict(n=138, name="Eyeball through the skin", zone="eyes", see="The white of the eyeball pokes out through the skin, as a tail beside the outer corner or a bulge through the lower lid.",
+             script="head_readings r138_eye_inside", mark="the area where the eyeball lies more than 0.1 mm in front of the outer skin, outside the opening, seen from the front and from 35 degrees to each side, 0.5 mm²",
+             cwd=HERE, cmd=["eye_inside", f"set={b}"], env={"OUT": j("eye_inside.json")}, parse="line", out="eye_inside.json"),
         dict(n=83, name="Skull silhouettes", zone="skull", see="The skull's outline differs from KOTOR's from the front, the side, behind or above.",
              script="makehuman_test/skull2_measure.py and skull2_report.py", mark="the gap to the nearest other KOTOR head; the top's height by skull2_report.py's proportion mark", cwd=SKULL,
              cmd=["skull2_measure.py", b, j("q_set.json")], then=["skull2_report.py", os.path.join(R2, "q_kotor3.json"), f"set={j('q_set.json')}"],
@@ -222,6 +235,9 @@ def parse(r, text, tmp, ref_is_set):
     if p == "eyeh":
         d = j("eye_height.json")["set"]
         return {h: f"eyes {abs(v):.1f} mm {'higher' if v > 0 else 'lower'} than KOTOR's" for h, v in d.items() if abs(v) > 2.0}
+    if p == "eyelike":
+        d = j("eye_likeness.json")["set"]
+        return {h: f"lid lines {v['gap']:.2f} mm from KOTOR's" for h, v in d.items() if v["gap"] > 1.0}
     if p == "bend":
         return {h: ", ".join(w) for h, w in j("cheek_bend.json")["set/flags"].items()}
     if p == "female":
@@ -306,6 +322,9 @@ def main():
     ap.add_argument("name"); ap.add_argument("url"); ap.add_argument("--reference", default="viewer2-2026-11-26")
     # the shared base the set's heads are built on, when it is not sliders/input/base.bin (reading 133 reads each head's change from it)
     ap.add_argument("--base")
+    # the folder of the sex bases the set's heads are built on (start_m.bin, start_f.bin and mhonly.json; reading 137 reads each head's
+    # change from its own sex's base)
+    ap.add_argument("--sexbase")
     ap.add_argument("--only", default="", help="registry numbers to run, comma separated; the others keep their saved results")
     a = ap.parse_args()
     base = os.path.join(CAT, "_scorecard", a.name)
@@ -323,7 +342,7 @@ def main():
         saved = {r["n"]: r for r in json.load(open(os.path.join(out_dir, "scorecard.json")))["readings"]}
     only = {int(x) for x in a.only.split(",") if x}
     todo = []
-    for r in readings(b, ref, tmp, a.url, a.base):
+    for r in readings(b, ref, tmp, a.url, a.base, a.sexbase):
         if only and r["n"] not in only:
             if r["n"] in saved:
                 card["readings"].append(saved[r["n"]])
@@ -382,6 +401,9 @@ def main():
             row["parts"] = d["set/summary"]
         if ok and r["n"] in BROKEN_FLAGS:
             row["broken"] = dict(flags)
+        if ok and r["n"] == 136:
+            d = json.load(open(os.path.join(tmp, "eye_likeness.json")))["set"]
+            row["broken"] = {h: w for h, w in flags.items() if d[h]["gap"] > 2.0}
         if ok and r["n"] == 132:
             d = json.load(open(os.path.join(tmp, "lowlip_sunk.json")))["set"]
             row["broken"] = {h: w for h, w in flags.items() if d[h]["gap"] > 5.0}
