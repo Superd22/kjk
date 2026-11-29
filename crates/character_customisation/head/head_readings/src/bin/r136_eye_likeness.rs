@@ -4,7 +4,7 @@
 //! `head_eyes::ball` that viewer 2 draws, read from `<push dir>/<head>.bin`.
 //!
 //! An eye's opening is the white of the eye that shows, and nothing else. KOTOR paints its eye openings on its eyeball instead of
-//! modelling them. Their outlines are the upper and lower arches of `top_face_v4_inputs/link8/targets_c/<head>.json` (KOTOR's painted
+//! modelling them. Their outlines are the upper and lower arches of `top_face_v4_inputs/link8/targets_w/<head>.json` (KOTOR's painted
 //! outline, cleaned of its low-poly points, link 8 of the top of the face), which run from the inner corner to the outer corner. KOTOR's
 //! 3D eyelid piece is left out. Ours is where our skin stops hiding our eyeball, seen from the front: the reading draws each eye as a
 //! depth map, 22 mm to each side of the eyeball's centre, of every triangle in front of that centre and of the eyeball, the sphere the viewer draws round its 8 ring
@@ -327,7 +327,7 @@ fn main() {
     let kotor: Vec<[Opening; 2]> = heads
         .iter()
         .map(|h| {
-            let o = io::json(&data_dir().join(format!("{}/{h}.json", std::env::var("KOTOR_OUTLINES").unwrap_or_else(|_| "top_face_v4_inputs/link8/targets_c".into()))));
+            let o = io::json(&data_dir().join(format!("{}/{h}.json", std::env::var("KOTOR_OUTLINES").unwrap_or_else(|_| "top_face_v4_inputs/link8/targets_w".into()))));
             let side = |s: &str| -> Opening {
                 let arch = |l: &str| -> Vec<P3> { o[s][l].as_array().unwrap().iter().map(&pt).collect() };
                 Opening { upper: arch("upper"), lower: arch("lower") }

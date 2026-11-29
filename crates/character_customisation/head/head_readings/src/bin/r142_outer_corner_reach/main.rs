@@ -1,8 +1,8 @@
 //! Reading 142, how far back round the eyeball the outer corner of each eye's opening reaches, against KOTOR's.
 //!
 //! Seen from the side, KOTOR's opening runs further back round the eyeball at the outer corner than ours. KOTOR paints its opening on
-//! its eyeball, so its outer corner is the outer end of its cleaned painted outline (`top_face_v4_inputs/link8/targets_c`), a point on
-//! KOTOR's eyeball (`link8/kballs_rim`). KOTOR's 3D eyelid piece is left out. On our heads the opening is the part of the eyeball that
+//! its eyeball, so its outer corner is the outer end of its outline as `kotor_white` traces it from the white of its eyeball
+//! (`top_face_v4_inputs/link8/targets_w`, `KOTOR_OUTLINES` overrides it), a point on KOTOR's eyeball (`link8/kballs_rim`). KOTOR's 3D eyelid piece is left out. On our heads the opening is the part of the eyeball that
 //! no skin covers: a point of the eyeball is open when the line from it straight out from the eyeball's centre meets no skin within
 //! REACH (15 mm; at 6 mm the line can pass under the brow, which stands further off), and the open points that join the front of the eyeball through open points make the opening. The eyeball is the one
 //! viewer 2 draws, pushed when the set's push dir is given, read on its front rings (out to 110 degrees from the front). Our outer corner
@@ -131,7 +131,7 @@ fn main() {
         let h = &heads[hi];
         let mut r = Vec::new();
         let bp = data_dir().join(format!("top_face_v4_inputs/link8/kballs_rim/{h}.json"));
-        let op = data_dir().join(format!("top_face_v4_inputs/link8/targets_c/{h}.json"));
+        let op = data_dir().join(std::env::var("KOTOR_OUTLINES").unwrap_or_else(|_| "top_face_v4_inputs/link8/targets_w".into())).join(format!("{h}.json"));
         if !bp.exists() || !op.exists() {
             return vec![[None, None]; srcs.len() + 1];
         }

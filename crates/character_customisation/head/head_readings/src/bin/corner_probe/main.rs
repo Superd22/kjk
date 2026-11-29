@@ -153,7 +153,7 @@ fn main() {
     let rows: Vec<String> = par_map(heads.len(), |hi| {
         let h = &heads[hi];
         let bp = data_dir().join(format!("top_face_v4_inputs/link8/kballs_rim/{h}.json"));
-        let op = data_dir().join(format!("top_face_v4_inputs/link8/targets_c/{h}.json"));
+        let op = data_dir().join(std::env::var("KOTOR_OUTLINES").unwrap_or_else(|_| "top_face_v4_inputs/link8/targets_w".into())).join(format!("{h}.json"));
         if !bp.exists() || !op.exists() {
             return format!("\"{h}\": null");
         }

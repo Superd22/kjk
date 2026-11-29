@@ -352,7 +352,8 @@ def parse(r, text, tmp, ref_is_set):
 
 
 SETS = os.path.join(DATA, "mhonly", "sets")
-VIEWER = "/private/tmp/claude-501/-Users-david-perso-kjk/10035d93-2b63-4fbe-8d90-9e81fd5ef380/scratchpad/viewer-local"
+# a copy of the served folder can stand in for it (VIEWER_ROOT), for a set whose slider files the served page does not list yet
+VIEWER = os.environ.get("VIEWER_ROOT", "/private/tmp/claude-501/-Users-david-perso-kjk/10035d93-2b63-4fbe-8d90-9e81fd5ef380/scratchpad/viewer-local")
 
 
 def own_page(set_name, tmp):
@@ -404,7 +405,7 @@ def main():
     if offline:
         served_set = re.search(r'const SET = "([^"]*)";', open(os.path.join(VIEWER, "viewer2", "sliders.js")).read()).group(1)
         set_name = a.set or (a.name if os.path.isdir(os.path.join(SETS, a.name)) else served_set)
-        subprocess.run([os.path.join(RUST_BIN, "scorecard_builds"), base, set_name, *(["--raw"] if a.raw else [])], check=True)
+        subprocess.run([os.path.join(RUST_BIN, "scorecard_builds"), base, set_name, "--root", VIEWER, *(["--raw"] if a.raw else [])], check=True)
         a.url, server = own_page(set_name, base)
         print(f"builds of the set {set_name} written with no browser; readings 117, 127 and 118 read the scorecard's own page {a.url}")
     else:

@@ -11,7 +11,7 @@
 //! each slice, the profile is the front-most point of the skin every 0.5 mm. The lid's edge is the top of the profile under the opening.
 //! On our heads it is the last row of skin, going up from the cheek, before the eyeball shows in front of the skin (as reading 136
 //! reads the white, the pushed eyeball when the set's push dir is given). On KOTOR's heads, which paint their eyes, it is the row of the
-//! painted lower arch (`top_face_v4_inputs/link8/targets_c`). The cheek is
+//! lower arch as `kotor_white` traces it from KOTOR's eyeball (`top_face_v4_inputs/link8/targets_w`, `KOTOR_OUTLINES` overrides it). The cheek is
 //! the profile REACH (12 mm) under the edge. The slice's bulge is the most that the profile stands forward of the straight line between
 //! the two, in mm, and 0 when it stays behind it. A head's value is the mean over its slices.
 //!
@@ -140,7 +140,7 @@ fn our_arches(v: &[P3], lids: &serde_json::Value) -> Arch {
 }
 
 fn kotor_arches(h: &str, frame: &Frame) -> Option<Arch> {
-    let path = data_dir().join("top_face_v4_inputs/link8/targets_c").join(format!("{h}.json"));
+    let path = data_dir().join(std::env::var("KOTOR_OUTLINES").unwrap_or_else(|_| "top_face_v4_inputs/link8/targets_w".into())).join(format!("{h}.json"));
     if !path.exists() {
         return None;
     }
