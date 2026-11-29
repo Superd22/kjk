@@ -35,7 +35,7 @@ RUST = {"side_outline.py": "r105_side_outline", "turn34.py": "r106_turn34", "bac
         "lower_cover.py": "r127_lower_lip_cover", "mouth_open.py": "r118_lips_shut_bmp", "eye_height": "r131_eye_height", "lowlip_sunk": "r132_lowlip_sunk",
         "lip_crumple": "r133_lip_crumple", "corner_fold": "r134_corner_fold", "corner_pocket": "r135_corner_pocket",
         "eye_likeness": "r136_eye_likeness", "eye_crumple": "r137_eye_crumple", "eye_inside": "r138_eye_inside",
-        "bags_below_lid": "r139_bags_below_lid"}
+        "bags_below_lid": "r139_bags_below_lid", "bulge_below_lid": "r141_bulge_below_lid", "outer_corner_reach": "r142_outer_corner_reach"}
 REPO = os.path.abspath(os.path.join(HERE, "../../../../.."))
 WT = os.environ.get("WORKTREES") or os.path.join(REPO.split("/.claude/worktrees/")[0], ".claude", "worktrees")
 MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/python/makehuman_test")
@@ -210,6 +210,12 @@ def readings_list(b, ref, tmp, url, base, sexbase, j, lab):
         dict(n=139, name="Bags under the eyes, below the lower lid", zone="eyes", see="A bag or a fold under the eye, seen in profile.",
              script="head_readings r139_bags_below_lid", mark="the median over 26 slices of the deepest trough in the profile from 1.5 mm under the lower lid down to 28 mm under the eyes' line, deeper than KOTOR's by 0.5 mm",
              cwd=HERE, cmd=["bags_below_lid", j("bags_below_lid.json"), f"set={b}"], env={}, parse="line"),
+        dict(n=141, name="Bulge under the lower lid", zone="eyes", see="A rounded ridge under the lower lid with a soft groove and rings of shading under it, like a bag.",
+             script="head_readings r141_bulge_below_lid", mark="the mean over the slices under the middle 60% of each opening of how far the skin stands forward of the straight line from the lid's edge to the cheek 12 mm under it, larger than KOTOR's by 0.3 mm",
+             cwd=HERE, cmd=["bulge_below_lid", j("bulge_below_lid.json"), f"set={b}"], env={}, parse="line"),
+        dict(n=142, name="Outer corner's reach round the eyeball", zone="eyes", see="Seen from the side, the white of the eye stops short of KOTOR's at the outer corner.",
+             script="head_readings r142_outer_corner_reach", mark="the angle round the eyeball's centre, seen from above, that the opening's outer corner reaches back toward the temple, short of KOTOR's painted corner by 10 degrees",
+             cwd=HERE, cmd=["outer_corner_reach", j("outer_corner_reach.json"), f"set={b}"], env={}, parse="line"),
         dict(n=83, name="Skull silhouettes", zone="skull", see="The skull's outline differs from KOTOR's from the front, the side, behind or above.",
              script="makehuman_test/skull2_measure.py and skull2_report.py", mark="the gap to the nearest other KOTOR head; the top's height by skull2_report.py's proportion mark", cwd=SKULL,
              cmd=["skull2_measure.py", b, j("q_set.json")], then=["skull2_report.py", os.path.join(R2, "q_kotor3.json"), f"set={j('q_set.json')}"],
