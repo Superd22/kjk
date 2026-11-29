@@ -49,6 +49,7 @@
   },
   "sliders": "sliders/web",
   "moves": {
+    "link_fall_mm": 4.0,
     "sigma_mm": 1.0,
     "reach_mm": [
       4.0,
@@ -76,9 +77,36 @@
     "reach_mm": [
       10.0,
       15.0
+    ],
+    "roundness": {
+      "name": "Nose tip roundness",
+      "ridge": 0.3,
+      "reach_mm": [
+        8.0,
+        14.0
+      ]
+    }
+  },
+  "separate": {
+    "radius_mm": 20.0,
+    "band_mm": 1.5,
+    "step_mm": 0.02,
+    "max_mm": 1.5,
+    "margin_mm": 0.25,
+    "upper_share": 1.0,
+    "lower_share": 0.0,
+    "behind_mm": [
+      0.5,
+      1.5
     ]
   },
+  "slit": {
+    "fall_mm": 4.0,
+    "floor_mm": 0.15,
+    "after_corners": false
+  },
   "gate": {
+    "split_mm": 0.3,
     "reference": "catalog/_scorecard/viewer2-2026-11-26/builds",
     "sliders": [
       "mh/sliders_mh_brow.json",

@@ -25,6 +25,7 @@ pub struct Params {
     pub reach_mm: [f64; 2],
     pub rounds: usize,
     pub slit_mm: [f64; 2],
+    pub link_fall_mm: f64,
     pub files: Vec<String>,
 }
 
@@ -37,6 +38,8 @@ fn smooth(t: f64) -> f64 {
 /// with their normalised Gaussian weights.
 pub struct Blend {
     share: Vec<f64>,
+    corner: Vec<f64>,
+    link: crate::slit::Link,
     near: Vec<Vec<(usize, f64)>>,
 }
 
@@ -54,12 +57,16 @@ pub fn blend(m: &Mesh, shared: &[P3], p: &Params) -> Blend {
         let far = line.iter().map(|a| ll.iter().map(|q| norm(sub(*a, *q))).fold(f64::INFINITY, f64::min)).fold(0.0, f64::max);
         println!("the opening's points lie up to {far:.2} mm from the lip line mask");
     }
+    let corner: Vec<f64> = x
+        .iter()
+        .map(|v| k.iter().map(|c| 1.0 - smooth((norm(sub(*v, *c)) - p.reach_mm[0]) / (p.reach_mm[1] - p.reach_mm[0]))).fold(0.0, f64::max))
+        .collect();
     let share: Vec<f64> = x
         .iter()
-        .map(|v| {
-            let corner = k.iter().map(|c| 1.0 - smooth((norm(sub(*v, *c)) - p.reach_mm[0]) / (p.reach_mm[1] - p.reach_mm[0]))).fold(0.0, f64::max);
+        .zip(&corner)
+        .map(|(v, c)| {
             let d = line.iter().map(|q| norm(sub(*v, *q))).fold(f64::INFINITY, f64::min);
-            corner.max(1.0 - smooth((d - p.slit_mm[0]) / (p.slit_mm[1] - p.slit_mm[0])))
+            c.max(1.0 - smooth((d - p.slit_mm[0]) / (p.slit_mm[1] - p.slit_mm[0])))
         })
         .collect();
     let cut = 3.0 * p.sigma_mm;
@@ -78,7 +85,7 @@ pub fn blend(m: &Mesh, shared: &[P3], p: &Params) -> Blend {
             w.into_iter().map(|(j, a)| (j, a / s)).collect()
         })
         .collect();
-    Blend { share, near }
+    Blend { share, corner, link: crate::slit::link_weights(m, shared, p.link_fall_mm), near }
 }
 
 /// One movement over the merged vertices, with its share near the corners replaced by the average, `rounds` times.
@@ -105,7 +112,7 @@ fn change(m: &Mesh, b: &Blend, o: &mut Value, rounds: usize) -> bool {
         full[v] = [mvs[3 * i], mvs[3 * i + 1], mvs[3 * i + 2]];
     }
     let merged = m.merged(&full);
-    let new = apply(b, &merged, rounds);
+    let new = crate::slit::link(m, &b.link, &apply(b, &merged, rounds));
     if new == merged {
         return false;
     }
@@ -113,7 +120,7 @@ fn change(m: &Mesh, b: &Blend, o: &mut Value, rounds: usize) -> bool {
     let mut moves = Vec::new();
     for v in 0..full.len() {
         let g = m.group[v];
-        let q = if b.share[g] > 0.0 { new[g] } else { full[v] };
+        let q = if new[g] != merged[g] { new[g] } else { full[v] };
         if q != [0.0; 3] {
             vertices.push(Value::from(v as u64));
             moves.extend(q.iter().map(|&c| Value::from(c)));
@@ -151,7 +158,7 @@ pub fn pairs(m: &Mesh, shared: &[P3], b: &Blend) -> Vec<(usize, usize, f64)> {
     let skin = |v: usize| m.skin[m.first[v]];
     let mut out = Vec::new();
     for u in 0..x.len() {
-        if b.share[u] < 1.0 || !skin(u) || n[u][1] > -0.5 {
+        if b.corner[u] < 1.0 || !skin(u) || n[u][1] > -0.5 {
             continue;
         }
         let below = (0..x.len())
@@ -159,7 +166,7 @@ pub fn pairs(m: &Mesh, shared: &[P3], b: &Blend) -> Vec<(usize, usize, f64)> {
             .filter(|&l| (x[l][0] - x[u][0]).abs() < 0.5 && (x[l][2] - x[u][2]).abs() < 0.5)
             .min_by(|&a, &c| (x[u][1] - x[a][1]).total_cmp(&(x[u][1] - x[c][1])));
         if let Some(l) = below {
-            out.push((u, l, b.share[u]));
+            out.push((u, l, b.corner[u]));
         }
     }
     out

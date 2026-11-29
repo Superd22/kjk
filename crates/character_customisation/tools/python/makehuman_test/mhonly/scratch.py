@@ -6,7 +6,9 @@ between the lips and the rounding of the chin. It also kept today's eye values. 
 file (the mix of the set's fields at +1 and at -1), so a head is exactly start + sum of value times movement. Nothing runs after it.
 
 The sliders are every MakeHuman slider viewer 2 loads (the features whose name starts with "mh_", the mouth's mhnfi set and the nose's 21
-sliders of group "makehuman"), including the 20 eye sliders viewer 2 hides. The ears' sliders and "Jaw drop" are left out.
+sliders of group "makehuman"), including the 20 eye sliders viewer 2 hides. The ears' sliders and "Jaw drop" are left out. The nose's
+file may also hold sliders of group "base", which head_sliders' base_build adds to its copy of the file ("Nose tip roundness"). A slider
+that names its own "ridge" is held toward 0 by that ridge instead of RIDGE.
 
 The target is KOTOR's surface (skull_measure.kotor_surface), point to plane, on all the skin but the ears' flaps and the hidden insides,
 solved by head_sliders' sex_base_solve. KOTOR paints its eye openings instead of modelling them, so the eyes get point targets too:
@@ -152,12 +154,13 @@ def sliders(data, own=None):
         path = os.path.join(own, f) if own and os.path.exists(os.path.join(own, f)) else os.path.join(data, f)
         d = json.load(open(need(path)))
         for s in d["sliders"]:
-            if f.startswith("nose/") and s.get("group") != "makehuman":
+            if f.startswith("nose/") and s.get("group") not in ("makehuman", "base"):
                 continue
             if s.get("fixed") or s["kind"] != "shape" or (KEYS[f] == "mh_chin" and s["name"] == "Jaw drop"):
                 continue
             up, dn = movement(d, s, 1.0), movement(d, s, -1.0)
-            out.append({"key": f"{KEYS[f]}:{s['name']}", "low": RANGE * s["low"], "high": RANGE * s["high"], "up": up, "dn": dn})
+            out.append({"key": f"{KEYS[f]}:{s['name']}", "low": RANGE * s["low"], "high": RANGE * s["high"], "up": up, "dn": dn,
+                        "ridge": s.get("ridge", RIDGE)})
     return out
 
 
@@ -196,16 +199,17 @@ if __name__ == "__main__":
     start = {k: f32(os.path.join(sets, start_set, f"start_{k}.bin")).astype(np.float64) for k in "mf"}
     sl = sliders(SLIDERS, os.path.join(sets, start_set, "sliders"))
     # the columns: a slider whose two sides differ is two columns, of which only one may be non-zero
-    cols, lo, hi, owner, side = [], [], [], [], []
+    cols, lo, hi, owner, side, ridge = [], [], [], [], [], []
     for i, s in enumerate(sl):
         up, dn = s["up"], s["dn"]
         if dn is not None and np.abs(up + dn).max() <= 0.02 * max(np.abs(up).max(), 1e-12):
             dn = None
         if dn is None:
-            cols.append(up); lo.append(s["low"]); hi.append(s["high"]); owner.append(i); side.append(0)
+            cols.append(up); lo.append(s["low"]); hi.append(s["high"]); owner.append(i); side.append(0); ridge.append(s["ridge"])
         else:
             cols.append(up); lo.append(0.0); hi.append(max(s["high"], 0.0)); owner.append(i); side.append(1)
             cols.append(dn); lo.append(0.0); hi.append(max(-s["low"], 0.0)); owner.append(i); side.append(-1)
+            ridge += [s["ridge"], s["ridge"]]
     M = np.stack(cols, -1)  # (4750, 3, c), metres in the kit's frame
     c = M.shape[-1]
     A = np.einsum("nac,ba->nbc", M[first], FR) * FSC  # the movements of the merged vertices in the head frame (mm)
@@ -234,7 +238,7 @@ if __name__ == "__main__":
         os.makedirs(B, exist_ok=True)
         put = lambda name, a, t: np.ascontiguousarray(a, dtype=t).tofile(os.path.join(B, name))
         put("A.f64", A.reshape(-1, c), "<f8")
-        put("lo.f64", lo, "<f8"); put("hi.f64", hi, "<f8"); put("ridge.f64", np.full(c, RIDGE), "<f8")
+        put("lo.f64", lo, "<f8"); put("hi.f64", hi, "<f8"); put("ridge.f64", ridge, "<f8")
         put("owner.u32", owner, "<u4"); put("side.i32", side, "<i4")
         put("skin.u8", skin, "u1"); put("tris.u32", T, "<u4"); put("fadepin.f64", np.zeros(N0), "<f8")
         put("nb_ptr.u32", np.zeros(N0 + 1), "<u4"); put("nb.u32", np.zeros(0), "<u4")

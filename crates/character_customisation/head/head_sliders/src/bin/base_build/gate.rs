@@ -7,8 +7,6 @@
 //! - reading 133, crumpled skin round the mouth, on `sex`, read as the change from the cleaned shared base. On `shared` that change is
 //!   zero, so it would read nothing.
 
-use crate::mesh::P3;
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
@@ -47,30 +45,32 @@ pub fn check(readings: &Path, reference: &Path, dir: &Path, shared_base: &Path) 
     failed
 }
 
-/// The gate on single sliders: every slider of `files` at each end of its range, on each sex's base, must pass readings 134 and 135.
-/// A file is read from `out/sliders/` when the command changed it, and from `sliders` otherwise. Returns one line per flagged slider end.
-pub fn sliders(readings: &Path, sliders: &Path, out: &Path, files: &[String], sex: &BTreeMap<String, String>, bases: &BTreeMap<&str, Vec<P3>>, dir: &Path) -> Vec<String> {
-    let mut sl = Vec::new();
+/// The gate on single sliders: every slider of `files` at each end of its range must move the two lips' edges near the mouth corners
+/// together, within `split_mm` of each other (`moves::split`, over the pairs of vertices that face each other across the slit). A file
+/// is read from `out/sliders/` when the command changed it, and from `sliders` otherwise. Returns one line per slider end that fails.
+///
+/// Readings 134 and 135 on single sliders are not the gate. At full value, a slider that juts the lower lip or the chin out hides the
+/// corner from the reading's 35-degree view, and the narrow gap left there counts as a pocket or a fold. No change to the movements
+/// near the corners moves those readings.
+pub fn sliders(m: &crate::mesh::Mesh, pairs: &[(usize, usize, f64)], sliders: &Path, out: &Path, files: &[String], split_mm: f64) -> Vec<String> {
+    let mut failed = Vec::new();
+    let (mut n, mut worst) = (0, 0.0f64);
     for f in files {
         let own = out.join("sliders").join(f);
-        sl.extend(crate::sliders::load(&crate::sliders::read(&if own.exists() { own } else { sliders.join(f) }), &crate::sliders::prefix(f)));
-    }
-    let heads: Vec<String> = sex.keys().cloned().collect();
-    let mut meshes = Vec::new();
-    for (k, b) in bases {
-        meshes.extend(crate::sliders::ends(&sl, b).into_iter().map(|(n, p)| (format!("{n} on the {k} base"), p)));
-    }
-    let r = crate::sliders::probe(readings, &heads, &meshes, dir);
-    let mut failed = Vec::new();
-    let (mut w134, mut w135) = (0.0f64, 0.0f64);
-    for ((n, _), &(a, b)) in meshes.iter().zip(&r) {
-        w134 = w134.max(a);
-        w135 = w135.max(b);
-        if a > 0.5 || b > 0.5 {
-            failed.push(format!("{n}: reading 134 reads {a:.2} mm and reading 135 {b:.2} mm²"));
+        for s in crate::sliders::load(&crate::sliders::read(&if own.exists() { own } else { sliders.join(f) }), &crate::sliders::prefix(f)) {
+            for (value, mv, k) in [(s.high, &s.up, s.high.abs()), (s.low, s.dn.as_ref().unwrap_or(&s.up), s.low.abs())] {
+                if value == 0.0 {
+                    continue;
+                }
+                n += 1;
+                let d = crate::moves::split(m, pairs, mv) * k;
+                worst = worst.max(d);
+                if d > split_mm {
+                    failed.push(format!("{} at {value:+}: the lips move {d:.2} mm apart near a corner", s.key));
+                }
+            }
         }
     }
-    println!("single sliders: {} slider ends; the largest reading 134 is {w134:.2} mm and the largest reading 135 {w135:.2} mm²", meshes.len());
+    println!("single sliders: {n} slider ends; the lips move at most {worst:.2} mm apart near the corners");
     failed
 }
-

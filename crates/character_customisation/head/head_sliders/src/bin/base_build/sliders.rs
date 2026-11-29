@@ -42,14 +42,14 @@ fn movement(d: &Value, s: &Value, value: f64, n: usize) -> Option<Vec<P3>> {
     Some(out)
 }
 
-/// The sliders of one file that the solve uses: of the nose's file only the group "makehuman", and no fixed slider, no slider that is
+/// The sliders of one file that the solve uses: of the nose's file only the groups "makehuman" and "base" (the sliders base_build adds), and no fixed slider, no slider that is
 /// not a shape, and not the chin's "Jaw drop".
 pub fn load(d: &Value, prefix: &str) -> Vec<Slider> {
     let n = d["vertex_count"].as_u64().expect("vertex_count") as usize;
     let mut out = Vec::new();
     for s in d["sliders"].as_array().expect("sliders") {
         let name = s["name"].as_str().unwrap();
-        if (prefix == "nose" && s["group"].as_str() != Some("makehuman"))
+        if (prefix == "nose" && !matches!(s["group"].as_str(), Some("makehuman" | "base")))
             || s["fixed"].as_bool() == Some(true)
             || s["kind"].as_str() != Some("shape")
             || (prefix == "mh_chin" && name == "Jaw drop")
