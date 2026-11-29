@@ -32,10 +32,15 @@ from sexbase_prep import sexes
 RIDGE = float(os.environ.get("RIDGE", "3"))
 HOLD_W = float(os.environ.get("HOLD_W", "0.005"))
 FILL_W = float(os.environ.get("FILL_W", "0.2"))
-LM_W = float(os.environ.get("LM_W", "0.3"))
+LM_W = float(os.environ.get("LM_W", "3"))
 BEND_W = float(os.environ.get("BEND_W", "0"))
+EYE_RIDGE = float(os.environ.get("EYE_RIDGE", "0.01"))
+CRUMPLE_W = float(os.environ.get("CRUMPLE_W", "300"))
+CRUMPLE_MM = float(os.environ.get("CRUMPLE_MM", "28"))
+EYE_FACING = float(os.environ.get("EYE_FACING", "0.5"))
 ITER = int(os.environ.get("ITER", "6"))
 RANGE = float(os.environ.get("RANGE", "1"))
+EYE_RANGE = float(os.environ.get("EYE_RANGE", str(RANGE)))
 SLIDERS = os.environ.get("SLIDER_DATA", os.path.join(DATA, "sliders/web"))
 FILES = ["mh/sliders_mh_brow.json", "mh/sliders_mh_cheeks.json", "mh/sliders_mh_chin.json", "mh/sliders_mh_neck.json", "mh/sliders_mh_asym.json",
          "mh/sliders_mh_eyes.json", "mh/sliders_mh_head.json", "mouth/sliders_mhnfi.json", "nose/sliders_nb2.json"]
@@ -154,8 +159,23 @@ def sliders(data):
             if s.get("fixed") or s["kind"] != "shape" or (KEYS[f] == "mh_chin" and s["name"] == "Jaw drop"):
                 continue
             up, dn = movement(d, s, 1.0), movement(d, s, -1.0)
-            out.append({"key": f"{KEYS[f]}:{s['name']}", "low": RANGE * s["low"], "high": RANGE * s["high"], "up": up, "dn": dn})
+            r = EYE_RANGE if KEYS[f] == "mh_eyes" else RANGE
+            out.append({"key": f"{KEYS[f]}:{s['name']}", "low": r * s["low"], "high": r * s["high"], "up": up, "dn": dn})
     return out
+
+
+def crumple_mask():
+    """The merged skin vertices within CRUMPLE_MM of either eyeball's centre on the shared base, less the openings' own edges: the zone
+    where the solve counts the crumple of each head's change (sex_base_solve's `crumple.u8`, reading 137's zone)."""
+    lids = json.load(open(need(LIDS)))["eyes"]
+    b = LOCAL(base())
+    mask = np.zeros(N0, bool)
+    for ed in lids.values():
+        c = b[np.array(ed["eyeball_centre_vertices"])].mean(0)
+        mask |= np.linalg.norm(b[first] - c, axis=1) < CRUMPLE_MM
+    for ed in lids.values():
+        mask[group[np.array(ed["edge"])]] = False
+    return mask
 
 
 def eye_targets(h):
@@ -231,7 +251,10 @@ if __name__ == "__main__":
         os.makedirs(B, exist_ok=True)
         put = lambda name, a, t: np.ascontiguousarray(a, dtype=t).tofile(os.path.join(B, name))
         put("A.f64", A.reshape(-1, c), "<f8")
-        put("lo.f64", lo, "<f8"); put("hi.f64", hi, "<f8"); put("ridge.f64", np.full(c, RIDGE), "<f8")
+        put("lo.f64", lo, "<f8"); put("hi.f64", hi, "<f8")
+        put("ridge.f64", [EYE_RIDGE if sl[i]["key"].startswith("mh_eyes:") else RIDGE for i in owner], "<f8")
+        if CRUMPLE_W > 0:
+            put("crumple.u8", crumple_mask() & skin, "u1")
         put("owner.u32", owner, "<u4"); put("side.i32", side, "<i4")
         put("skin.u8", skin, "u1"); put("tris.u32", T, "<u4"); put("fadepin.f64", np.zeros(N0), "<f8")
         put("nb_ptr.u32", np.zeros(N0 + 1), "<u4"); put("nb.u32", np.zeros(0), "<u4")
@@ -251,7 +274,7 @@ if __name__ == "__main__":
         put("lm.f64", np.array(lm), "<f8"); put("lm_n.u32", lmn, "<u4")
         # eye_mm 0: the skin round the eyes is fitted like the rest, and no part of the head is left to a construction
         json.dump({"n0": N0, "cols": c, "rounds": 1, "iter": ITER, "fill_w": FILL_W, "match_mm": match, "eye_mm": -1.0, "lm_w": LM_W, "bend_w": BEND_W,
-                   "smooth": 0, "hold_w": HOLD_W, "step": 0.7, "heads": hm}, open(os.path.join(B, "meta.json"), "w"))
+                   "crumple_w": CRUMPLE_W, "eye_facing": EYE_FACING, "smooth": 0, "hold_w": HOLD_W, "step": 0.7, "heads": hm}, open(os.path.join(B, "meta.json"), "w"))
         REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../../.."))
         subprocess.run([need(os.environ.get("SOLVER") or os.path.join(REPO, "target/release/sex_base_solve")), B], check=True)
         dx = np.fromfile(os.path.join(B, "dx.f64"), "<f8").reshape(len(names), c)
@@ -272,7 +295,7 @@ if __name__ == "__main__":
             bound += abs(x[h][k] - (hi[k] if x[h][k] > 0 else lo[k])) < 1e-6 and abs(x[h][k]) > 1e-6
         vals[h] = v
     json.dump({"start": start_set, "sex": {h: sex[h] for h in names}, "values": vals,
-               "solve": {"ridge": RIDGE, "hold_w": HOLD_W, "lm_w": LM_W, "bend_w": BEND_W, "iter": ITER}}, open(os.path.join(out, "values.json"), "w"))
+               "solve": {"ridge": RIDGE, "eye_ridge": EYE_RIDGE, "hold_w": HOLD_W, "lm_w": LM_W, "bend_w": BEND_W, "crumple_w": CRUMPLE_W, "crumple_mm": CRUMPLE_MM, "eye_facing": EYE_FACING, "iter": ITER}}, open(os.path.join(out, "values.json"), "w"))
     json.dump(log, open(os.path.join(out, "log.json"), "w"))
     last = log[-1][-1]
     json.dump({"heads": [{"head": h, "gap_mm": last["gap"][h], "eye_mm": last["lm"][h]} for h in names]}, open(os.path.join(out, "report.json"), "w"), indent=0)

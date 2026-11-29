@@ -16,6 +16,11 @@
 //! in mm and its weight; `lm_n.u32`, how many targets each head has, in the order of `meta.json`). Each target pulls its vertex to the
 //! point, with the head's mean of weight times squared distance counted `lm_w` against the mean squared gap. The MakeHuman-only test
 //! uses them for the eyes, whose opening KOTOR paints instead of modelling.
+//!
+//! A bundle may also hold `crumple.u8`, a mask of the merged vertices round the eyes. When `crumple_w` is over 0, each head's total
+//! change counts `crumple_w` times the mean over the mask of its crumple squared (mm^2): how far each masked vertex's change moves it in
+//! or out of the skin, along the head's normal, beyond the mean change of its neighbours. That is reading 137, so a solve that chases the
+//! eye targets with many sliders at once is held back from crumpling the lids, while each slider can still move far.
 
 use nalgebra::{DMatrix, DVector};
 use serde::Deserialize;
@@ -39,7 +44,16 @@ struct Meta {
     lm_w: f64,
     #[serde(default)]
     bend_w: f64,
+    #[serde(default)]
+    crumple_w: f64,
+    /// The least cosine between our normal and KOTOR's for a match on the vertices of `crumple.u8`; elsewhere it is 0.5.
+    #[serde(default = "half")]
+    eye_facing: f64,
     heads: Vec<HeadMeta>,
+}
+
+fn half() -> f64 {
+    0.5
 }
 
 #[derive(Deserialize)]
@@ -286,6 +300,9 @@ struct Shared {
     skin: Vec<bool>,
     tris: Vec<u32>,
     hold: DMatrix<f64>,
+    /// The masked vertices of `crumple.u8` and each one's neighbours.
+    crumple: Vec<(usize, Vec<usize>)>,
+    in_zone: Vec<bool>,
 }
 
 struct Head {
@@ -339,6 +356,25 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
     }).collect();
     let lo2: Vec<f64> = (0..c).map(|k| s.lo[k] - h.x0[k]).collect();
     let hi2: Vec<f64> = (0..c).map(|k| s.hi[k] - h.x0[k]).collect();
+    let crumple = if m.crumple_w > 0.0 && !s.crumple.is_empty() {
+        let vn = vertex_normals(&p0, &s.tris);
+        let mut k = DMatrix::<f64>::zeros(s.crumple.len(), c);
+        for (r, (i, nb)) in s.crumple.iter().enumerate() {
+            let w = 1.0 / nb.len() as f64;
+            for col in 0..c {
+                let mut l = [0.0; 3];
+                for (ax, la) in l.iter_mut().enumerate() {
+                    *la = s.a[(3 * i + ax) * c + col] - nb.iter().map(|&j| s.a[(3 * j + ax) * c + col]).sum::<f64>() * w;
+                }
+                k[(r, col)] = dot(vn[*i], l);
+            }
+        }
+        let kk = k.tr_mul(&k) * (m.crumple_w / s.crumple.len() as f64);
+        let kx0 = &kk * DVector::from_column_slice(&h.x0);
+        Some((kk, kx0))
+    } else {
+        None
+    };
     let mut dx = vec![0.0; c];
     let mv = |dx: &[f64], i: usize| -> V {
         let mut r = [0.0; 3];
@@ -363,7 +399,8 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
                     Some((k, _)) => {
                         cp[j] = h.surf.p[k];
                         nrm[j] = h.surf.n[k];
-                        w[j] = if dot(vn[i], nrm[j]) > 0.5 { if h.surf.fill[k] { m.fill_w } else { 1.0 } } else { 0.0 };
+                        let facing = if s.in_zone[i] { m.eye_facing } else { 0.5 };
+                        w[j] = if dot(vn[i], nrm[j]) > facing { if h.surf.fill[k] { m.fill_w } else { 1.0 } } else { 0.0 };
                     }
                     None => w[j] = 0.0,
                 }
@@ -408,6 +445,10 @@ fn solve_head(s: &Shared, h: &Head, df: &[V]) -> Out {
                 }
                 hm += rl.tr_mul(&rl);
                 b += rl.tr_mul(&bl);
+            }
+            if let Some((kk, kx0)) = &crumple {
+                hm += kk;
+                b -= kx0;
             }
             for k in 0..c {
                 hm[(k, k)] += s.ridge[k];
@@ -525,6 +566,25 @@ fn main() {
         owner: u32s(&dir, "owner.u32"),
         side: i32s(&dir, "side.i32"),
         skin: bytes(&dir, "skin.u8").iter().map(|&b| b != 0).collect(),
+        crumple: if dir.join("crumple.u8").exists() {
+            let mask = bytes(&dir, "crumple.u8");
+            let mut nb: Vec<Vec<usize>> = vec![Vec::new(); n0];
+            for t in u32s(&dir, "tris.u32").chunks_exact(3) {
+                for k in 0..3 {
+                    let (i, j) = (t[k] as usize, t[(k + 1) % 3] as usize);
+                    if !nb[i].contains(&j) {
+                        nb[i].push(j);
+                    }
+                    if !nb[j].contains(&i) {
+                        nb[j].push(i);
+                    }
+                }
+            }
+            (0..n0).filter(|&i| mask[i] != 0 && nb[i].len() >= 3).map(|i| (i, nb[i].clone())).collect()
+        } else {
+            Vec::new()
+        },
+        in_zone: if dir.join("crumple.u8").exists() { bytes(&dir, "crumple.u8").iter().map(|&b| b != 0).collect() } else { vec![false; n0] },
         tris: u32s(&dir, "tris.u32"),
         a,
         hold,

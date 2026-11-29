@@ -6,6 +6,8 @@
 //! - reading 52, the slit at rest, on both builds, against the reference build (viewer 2's own scorecard set);
 //! - reading 133, crumpled skin round the mouth, on `sex`, read as the change from the cleaned shared base. On `shared` that change is
 //!   zero, so it would read nothing.
+//! - reading 137, crumpled skin round the eyes, on `sex`, read as the change from each sex's base before the eye step (`start_m.bin`
+//!   and `start_f.bin` in the gate folder), so it reads the eye step alone.
 
 use std::path::Path;
 use std::process::Command;
@@ -29,11 +31,12 @@ fn run(bin: &Path, args: &[String], envs: &[(&str, &Path)], out: &Path) -> Vec<(
 pub fn check(readings: &Path, reference: &Path, dir: &Path, shared_base: &Path) -> Vec<String> {
     let lab = |n: &str| format!("{n}={}", dir.join(n).display());
     let mut failed = Vec::new();
-    let runs: [(&str, &str, Vec<String>, Vec<(&str, &Path)>); 4] = [
+    let runs: [(&str, &str, Vec<String>, Vec<(&str, &Path)>); 5] = [
         ("134", "r134_corner_fold", vec![lab("shared"), lab("sex")], vec![]),
         ("135", "r135_corner_pocket", vec![lab("shared"), lab("sex")], vec![]),
         ("52", "r52_mouth_slit", vec![reference.display().to_string(), lab("shared"), lab("sex")], vec![]),
         ("133", "r133_lip_crumple", vec![lab("sex")], vec![("BASE", shared_base)]),
+        ("137", "r137_eye_crumple", vec![lab("sex")], vec![("SEXBASE", dir)]),
     ];
     for (n, bin, args, envs) in runs {
         for (set, heads) in run(&readings.join(bin), &args, &envs, &dir.join(format!("r{n}.json"))) {
