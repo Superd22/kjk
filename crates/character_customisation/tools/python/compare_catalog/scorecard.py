@@ -28,7 +28,8 @@ RUST = {"side_outline.py": "r105_side_outline", "turn34.py": "r106_turn34", "bac
         "skull2_report.py": "r83_skull2_report", "mouth_jawear.py": "r90_jaw_ear_crease", "upper_cover.py": "r117_upper_lip_cover",
         "lower_cover.py": "r127_lower_lip_cover", "mouth_open.py": "r118_lips_shut_bmp", "eye_height": "r131_eye_height", "lowlip_sunk": "r132_lowlip_sunk",
         "lip_crumple": "r133_lip_crumple", "corner_fold": "r134_corner_fold", "corner_pocket": "r135_corner_pocket",
-        "eye_likeness": "r136_eye_likeness", "eye_crumple": "r137_eye_crumple", "eye_inside": "r138_eye_inside"}
+        "eye_likeness": "r136_eye_likeness", "eye_crumple": "r137_eye_crumple", "eye_inside": "r138_eye_inside",
+        "bags_below_lid": "r139_bags_below_lid"}
 REPO = os.path.abspath(os.path.join(HERE, "../../../../.."))
 WT = os.environ.get("WORKTREES") or os.path.join(REPO.split("/.claude/worktrees/")[0], ".claude", "worktrees")
 MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/python/makehuman_test")
@@ -186,6 +187,9 @@ def readings(b, ref, tmp, url, base=None, sexbase=None):
         dict(n=138, name="Eyeball through the skin", zone="eyes", see="The white of the eyeball pokes out through the skin, as a tail beside the outer corner or a bulge through the lower lid.",
              script="head_readings r138_eye_inside", mark="the area where the eyeball lies more than 0.1 mm in front of the outer skin, outside the opening, seen from the front and from 35 degrees to each side, 0.5 mm²",
              cwd=HERE, cmd=["eye_inside", f"set={b}"], env={"OUT": j("eye_inside.json")}, parse="line", out="eye_inside.json"),
+        dict(n=139, name="Bags under the eyes, below the lower lid", zone="eyes", see="A bag or a fold under the eye, seen in profile.",
+             script="head_readings r139_bags_below_lid", mark="the median over 26 slices of the deepest trough in the profile from 1.5 mm under the lower lid down to 28 mm under the eyes' line, deeper than KOTOR's by 0.5 mm",
+             cwd=HERE, cmd=["bags_below_lid", j("bags_below_lid.json"), f"set={b}"], env={}, parse="line"),
         dict(n=83, name="Skull silhouettes", zone="skull", see="The skull's outline differs from KOTOR's from the front, the side, behind or above.",
              script="makehuman_test/skull2_measure.py and skull2_report.py", mark="the gap to the nearest other KOTOR head; the top's height by skull2_report.py's proportion mark", cwd=SKULL,
              cmd=["skull2_measure.py", b, j("q_set.json")], then=["skull2_report.py", os.path.join(R2, "q_kotor3.json"), f"set={j('q_set.json')}"],
