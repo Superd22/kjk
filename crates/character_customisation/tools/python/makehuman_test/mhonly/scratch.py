@@ -212,9 +212,10 @@ def bag_zone():
 
 
 def eye_targets(sets, start_set, h):
-    """The eye's point targets of head h: (vertex of the 4,750, target point in the kit's frame in metres). head_sliders' base_build
-    writes them for every head into the start set (eye_targets.json), with the eye step that uses them."""
-    return [(int(v), np.array([x, y, z])) for v, x, y, z in json.load(open(need(os.path.join(sets, start_set, "eye_targets.json"))))[h]]
+    """The eye's point targets of head h: (vertex of the 4,750, target point in the kit's frame in metres, weight). head_sliders'
+    base_build writes them for every head into the start set (eye_targets.json), with the eye step that uses them. The targets of the
+    skin round the outer corners carry their weight as a fifth number; the others weigh 1."""
+    return [(int(e[0]), np.array(e[1:4]), e[4] if len(e) > 4 else 1.0) for e in json.load(open(need(os.path.join(sets, start_set, "eye_targets.json"))))[h]]
 
 
 if __name__ == "__main__":
@@ -258,6 +259,9 @@ if __name__ == "__main__":
             if fl is None:
                 kv_all[h] = (*smoothed(v, t_, SMOOTH_TARGET), None)
     lms = {h: eye_targets(sets, start_set, h) for h in names}
+    # the solve shares lm_w among a head's targets by weight, so the corner's targets would take some of the edge's pull: lm_w grows
+    # by the corner's share, which is the same on every head
+    lm_w = LM_W * max(sum(w for _, _, w in lms[h]) / sum(1 for *_, w in lms[h] if w == 1.0) for h in names) if names else LM_W
     x = {h: np.zeros(c) for h in names}
     if START:
         sv = json.load(open(need(os.path.join(sets, START, "values.json"))))["values"]
@@ -296,7 +300,7 @@ if __name__ == "__main__":
             lids = json.load(open(need(LIDS)))["eyes"]
             q = LOCAL(base())[first]
             rings = [group[np.array(lids[k]["eyeball_centre_vertices"])] for k in ("L", "R")]
-            held = {group[v] for h in names for v, _ in lms[h]}
+            held = {group[v] for h in names for v, _, _ in lms[h]}
             near = [i for i in np.where(skin)[0] if i not in held and min(np.linalg.norm(q[i] - q[r].mean(0)) for r in rings) < 22]
             put("clear.u32", [*rings[0], *rings[1], *near], "<u4")
         put("owner.u32", owner, "<u4"); put("side.i32", side, "<i4")
@@ -309,15 +313,15 @@ if __name__ == "__main__":
             x0s.append(x[h])
             xs.append(LOCAL(start[sex[h]][first]) + A @ x[h])
             kvs.append(v); kts.append(t_); kfs.append(fl if fl is not None else np.zeros(len(v), bool))
-            for vtx, p in lms[h]:
-                lm.append([group[vtx], *LOCAL(p[None])[0], 1.0])
+            for vtx, p, w in lms[h]:
+                lm.append([group[vtx], *LOCAL(p[None])[0], w])
             lmn.append(len(lms[h]))
         put("x0.f64", np.concatenate(x0s), "<f8"); put("today.f64", np.concatenate(xs), "<f8")
         put("sexmove.f64", np.zeros((len(names) * N0, 3)), "<f8"); put("eyes.f64", np.zeros((2 * len(names), 3)), "<f8")
         put("kv.f64", np.concatenate(kvs), "<f8"); put("kt.u32", np.concatenate(kts), "<u4"); put("kfill.u8", np.concatenate(kfs), "u1")
         put("lm.f64", np.array(lm), "<f8"); put("lm_n.u32", lmn, "<u4")
         # eye_mm 0: the skin round the eyes is fitted like the rest, and no part of the head is left to a construction
-        json.dump({"n0": N0, "cols": c, "rounds": 1, "iter": ITER, "fill_w": FILL_W, "match_mm": match, "eye_mm": -1.0, "lm_w": LM_W, "bend_w": BEND_W,
+        json.dump({"n0": N0, "cols": c, "rounds": 1, "iter": ITER, "fill_w": FILL_W, "match_mm": match, "eye_mm": -1.0, "lm_w": lm_w, "bend_w": BEND_W,
                    "crumple_w": CRUMPLE_W, "broad_w": BROAD_W, "clear_w": CLEAR_W, "clear_mm": CLEAR_MM, "eye_facing": EYE_FACING, "smooth": 0, "hold_w": HOLD_W, "step": 0.7, "heads": hm}, open(os.path.join(B, "meta.json"), "w"))
         REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../../.."))
         subprocess.run([need(os.environ.get("SOLVER") or os.path.join(REPO, "target/release/sex_base_solve")), B], check=True)

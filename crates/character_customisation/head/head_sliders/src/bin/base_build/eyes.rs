@@ -62,6 +62,32 @@ pub struct Params {
     /// The skin kept outside the eyeball, or none.
     #[serde(default)]
     pub clear: Option<Clear>,
+    /// The skin round the outer corner kept back to the corner's depth, or none.
+    #[serde(default)]
+    pub corner: Option<Corner>,
+}
+
+/// MakeHuman's lids are thick at the outer corner. When the step pulls the corner back onto KOTOR's painted outline, round the side of
+/// the eyeball, the skin next to it stays out at the face's surface: seen from above, it stands 4 to 7 mm in front of the corner as a
+/// wall, and the white of the eye seen from the side ends 10 to 15 degrees short of the corner (reading 142). KOTOR's skin runs from its
+/// painted corner toward the temple at about the corner's depth. So each skin vertex near the outer corner, seen from the front, and in
+/// front of it on the shared base, gets a target at the corner's depth plus `slope` times its distance from the corner seen from the
+/// front, and at least `margin_mm` in front of the eyeball. It keeps its place seen from the front, relative to the corner.
+#[derive(Deserialize)]
+pub struct Corner {
+    /// Seen from the front, the target's weight is `w` within the first distance (head-frame mm) of the outer corner and falls
+    /// smoothly to nothing at the second.
+    pub reach_mm: [f64; 2],
+    /// How much deeper the skin may stand in front of the corner per mm away from it, seen from the front.
+    pub slope: f64,
+    /// How far in front of the eyeball the skin must stay, in head-frame mm.
+    pub margin_mm: f64,
+    /// The weight of each target against an edge target's.
+    pub w: f64,
+    /// Above the corner, seen from the front, the weight is full up to the first height (head-frame mm) and falls smoothly to nothing
+    /// at the second, so the upper lid above the corner keeps its shape. None for no fade.
+    #[serde(default)]
+    pub above_mm: Option<[f64; 2]>,
 }
 
 /// With the opening's corners on KOTOR's painted outline, which reaches round the eyeball past its outline seen from the front, the
@@ -89,6 +115,14 @@ pub struct Size {
     pub fall: [f64; 2],
     /// The solve's hold on the slider.
     pub ridge: f64,
+    /// Whether the slider moves the skin round the eyeball as `fall` says. Without it, the slider moves the eyeball's own vertices
+    /// only: the eyeball is sized to the skin, and the skin never to the eyeball.
+    #[serde(default = "yes")]
+    pub skin: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// A point at a share of an arch's length, seen from the front (x and y only).
@@ -142,7 +176,7 @@ pub fn corrections<'a>(data: &Path, heads: impl Iterator<Item = &'a String>, p: 
 
 /// The slider file of the eyeball size sliders, "Size (left)" and "Size (right)", made on the mean of the two sex bases (full mesh,
 /// metres). At +1 every vertex moves by its offset from the eyeball's centre, times the share given by `Size::fall`.
-pub fn size_sliders(lids: &Value, m: &[P3], f: &[P3], p: &Size) -> Value {
+pub fn size_sliders(lids: &Value, m: &[P3], f: &[P3], p: &Size, fr: &Frame) -> Value {
     let mean: Vec<P3> = m.iter().zip(f).map(|(a, b)| scale(add(*a, *b), 0.5)).collect();
     let sliders: Vec<Value> = [("L", "left"), ("R", "right")]
         .iter()
@@ -154,7 +188,7 @@ pub fn size_sliders(lids: &Value, m: &[P3], f: &[P3], p: &Size) -> Value {
             let mut moves = Vec::new();
             for (v, q) in mean.iter().enumerate() {
                 let t = ((norm(sub(*q, c)) / radius - p.fall[0]) / (p.fall[1] - p.fall[0])).clamp(0.0, 1.0);
-                let w = 1.0 - t * t * (3.0 - 2.0 * t);
+                let w = if p.skin { 1.0 - t * t * (3.0 - 2.0 * t) } else if ring.contains(&v) { 1.0 } else { 0.0 };
                 if w > 0.0 {
                     vertices.push(v);
                     moves.extend(scale(sub(*q, c), w));
@@ -162,11 +196,26 @@ pub fn size_sliders(lids: &Value, m: &[P3], f: &[P3], p: &Size) -> Value {
             }
             serde_json::json!({
                 "name": format!("Size ({side})"), "kind": "shape", "zone": "eyes", "unit": "", "low": -p.low, "high": p.high, "ridge": p.ridge,
-                "hint": "Larger at +1, smaller at -1. Scales the eyeball and its socket. Made by base_build.",
+                "hint": if p.skin { "Larger at +1, smaller at -1. Scales the eyeball and its socket. Made by base_build." } else { "Larger at +1, smaller at -1. Scales the eyeball only. Made by base_build." },
                 "keys": [], "vertices": vertices, "moves": moves,
             })
         })
         .collect();
+    let mut sliders = sliders;
+    // with the eyeball sized to the skin, each eyeball also gets its place in depth, which eyeball_fit sets: at +1 its vertices move
+    // 1 mm forward
+    if !p.skin {
+        let fwd = sub(fr.world([0.0, 0.0, 1.0]), fr.world([0.0; 3]));
+        for (key, side) in [("L", "left"), ("R", "right")] {
+            let ring = usizes(&lids["eyes"][key]["eyeball_centre_vertices"]);
+            let moves: Vec<f64> = ring.iter().flat_map(|_| fwd).collect();
+            sliders.push(serde_json::json!({
+                "name": format!("Depth ({side})"), "kind": "shape", "zone": "eyes", "unit": "mm", "low": -15.0, "high": 5.0, "ridge": p.ridge,
+                "hint": "Forward at +, back at -, in mm. Moves the eyeball only. Made by base_build.",
+                "keys": [], "vertices": ring, "moves": moves,
+            }));
+        }
+    }
     serde_json::json!({ "vertex_count": m.len(), "fields": {}, "sliders": sliders })
 }
 
@@ -251,14 +300,61 @@ pub fn targets(base: &[P3], fr: &Frame, lids: &Value, ball: &Value, opening: &Va
     out
 }
 
-/// Every head's eye targets, as { head: [[vertex, x, y, z], ...] } in metres in the kit's frame, for the solve.
+/// One head's targets of the skin round each outer corner (`Corner`): (vertex of the full mesh, target point in metres in the kit's
+/// frame, weight). `edge` holds the head's targets from `targets`. The vertices are chosen on the shared base, so every head has the same.
+pub fn corner_targets(m: &Mesh, fr: &Frame, lids: &Value, ball: &Value, p: &Params, edge: &[(usize, P3)]) -> Vec<(usize, P3, f64)> {
+    let Some(cp) = &p.corner else { return Vec::new() };
+    let mut out = Vec::new();
+    for key in ["L", "R"] {
+        let ed = &lids["eyes"][key];
+        let ring = usizes(&ed["eyeball_centre_vertices"]);
+        let (c, _, centre, size) = place(&m.base, ed, ball);
+        let radius = 12.3 / 6.907 * (ring.iter().map(|&v| norm(sub(m.base[v], c)).powi(2)).sum::<f64>() / ring.len() as f64).sqrt();
+        let oc = ed["outer_corner"].as_u64().unwrap() as usize;
+        let (_, qo) = *edge.iter().find(|(v, _)| *v == oc).expect("the outer corner's target");
+        let (bo, lo) = (fr.local(m.base[oc]), fr.local(qo));
+        let lc = fr.local(centre);
+        let rb = norm(sub(fr.local(add(centre, [size * radius, 0.0, 0.0])), lc)) + cp.margin_mm;
+        let skip: Vec<usize> = usizes(&ed["edge"]).into_iter().chain(ring.iter().copied()).map(|v| m.group[v]).collect();
+        for (g, &v) in m.first.iter().enumerate() {
+            if m.hidden[g] || !m.skin[v] || skip.contains(&g) {
+                continue;
+            }
+            let b = fr.local(m.base[v]);
+            let d = (b[0] - bo[0]).hypot(b[1] - bo[1]);
+            if d >= cp.reach_mm[1] || b[2] <= bo[2] || norm(sub(b, bo)) > 12.0 {
+                continue;
+            }
+            let (x, y) = (lo[0] + b[0] - bo[0], lo[1] + b[1] - bo[1]);
+            let flat = lo[2] + cp.slope * d;
+            let off = (x - lc[0]).hypot(y - lc[1]);
+            let z = if off < rb { flat.max(lc[2] + (rb * rb - off * off).sqrt()) } else { flat };
+            let t = ((d - cp.reach_mm[0]) / (cp.reach_mm[1] - cp.reach_mm[0])).clamp(0.0, 1.0);
+            let up = cp.above_mm.map_or(1.0, |a| {
+                let u = ((b[1] - bo[1] - a[0]) / (a[1] - a[0])).clamp(0.0, 1.0);
+                1.0 - u * u * (3.0 - 2.0 * u)
+            });
+            if up > 0.0 {
+                out.push((v, fr.world([x, y, z]), cp.w * up * (1.0 - t * t * (3.0 - 2.0 * t))));
+            }
+        }
+    }
+    out
+}
+
+/// Every head's eye targets, as { head: [[vertex, x, y, z], ...] } in metres in the kit's frame, for the solve. The targets of the
+/// skin round the outer corners carry their weight as a fifth number.
 pub fn all_targets<'a>(m: &Mesh, fr: &Frame, data: &Path, heads: impl Iterator<Item = &'a String>, p: &Params, fix: &Value) -> Value {
     let lids = json(&data.join(&p.lids));
     Value::Object(
         heads
             .map(|h| {
-                let t = targets(&m.base, fr, &lids, &json(&data.join(&p.balls).join(format!("{h}.json"))), &json(&data.join(&p.openings).join(format!("{h}.json"))), p, &fix[h.as_str()]);
-                (h.clone(), Value::from(t.into_iter().map(|(v, q)| serde_json::json!([v, q[0], q[1], q[2]])).collect::<Vec<_>>()))
+                let ball = json(&data.join(&p.balls).join(format!("{h}.json")));
+                let t = targets(&m.base, fr, &lids, &ball, &json(&data.join(&p.openings).join(format!("{h}.json"))), p, &fix[h.as_str()]);
+                let ct = corner_targets(m, fr, &lids, &ball, p, &t);
+                let mut all: Vec<Value> = t.into_iter().map(|(v, q)| serde_json::json!([v, q[0], q[1], q[2]])).collect();
+                all.extend(ct.into_iter().map(|(v, q, w)| serde_json::json!([v, q[0], q[1], q[2], w])));
+                (h.clone(), Value::from(all))
             })
             .collect(),
     )
@@ -270,12 +366,20 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
     let lids = json(&data.join(&p.lids));
     // the mean target of each targeted vertex over the sex's heads, in head-frame mm
     let mut sum: Vec<(usize, P3)> = Vec::new();
+    let mut csum: Vec<(usize, P3, f64)> = Vec::new();
     for h in heads {
-        let t = targets(&m.base, fr, &lids, &json(&data.join(&p.balls).join(format!("{h}.json"))), &json(&data.join(&p.openings).join(format!("{h}.json"))), p, &fix[h.as_str()]);
+        let ball = json(&data.join(&p.balls).join(format!("{h}.json")));
+        let t = targets(&m.base, fr, &lids, &ball, &json(&data.join(&p.openings).join(format!("{h}.json"))), p, &fix[h.as_str()]);
+        let ct = corner_targets(m, fr, &lids, &ball, p, &t);
         if sum.is_empty() {
             sum = t.iter().map(|&(v, _)| (v, [0.0; 3])).collect();
+            csum = ct.iter().map(|&(v, _, w)| (v, [0.0; 3], w)).collect();
         }
         for (s, (v, q)) in sum.iter_mut().zip(t) {
+            assert_eq!(s.0, v);
+            s.1 = add(s.1, scale(fr.local(q), 1.0 / heads.len() as f64));
+        }
+        for (s, (v, q, _)) in csum.iter_mut().zip(ct) {
             assert_eq!(s.0, v);
             s.1 = add(s.1, scale(fr.local(q), 1.0 / heads.len() as f64));
         }
@@ -285,6 +389,7 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
     // the known moves: each eyeball as one piece, and nothing beyond reach_mm
     let mut known: Vec<Option<P3>> = vec![None; n0];
     let mut want: Vec<Option<P3>> = vec![None; n0];
+    let mut want_w = vec![1.0; n0];
     let mut centres = Vec::new();
     for key in ["L", "R"] {
         let ring: Vec<usize> = usizes(&lids["eyes"][key]["eyeball_centre_vertices"]).into_iter().map(|v| m.group[v]).collect();
@@ -300,6 +405,13 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
         for v in usizes(&lids["eyes"][key]["edge"]) {
             let (_, t) = sum.iter().find(|(u, _)| *u == v).expect("an edge target");
             want[m.group[v]] = Some(sub(*t, local[m.group[v]]));
+        }
+    }
+    for &(v, t, w) in &csum {
+        let g = m.group[v];
+        if known[g].is_none() && want[g].is_none() {
+            want[g] = Some(sub(t, local[g]));
+            want_w[g] = w;
         }
     }
     // the skin below the lower lids, on the shared base
@@ -366,8 +478,8 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
         if let (Some(t), c) = (wv, col[i]) {
             if c != usize::MAX {
                 for ax in 0..3 {
-                    a[(3 * c + ax, 3 * c + ax)] += 1.0;
-                    b[3 * c + ax] += t[ax];
+                    a[(3 * c + ax, 3 * c + ax)] += want_w[i];
+                    b[3 * c + ax] += want_w[i] * t[ax];
                 }
             }
         }

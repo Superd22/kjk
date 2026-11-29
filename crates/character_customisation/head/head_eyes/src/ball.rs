@@ -331,6 +331,54 @@ fn turn(q: V3, yaw: f64) -> V3 {
 /// `Push::views`, outside the opening's edge grown by `Push::edge`, as reading 138 looks. In mm of the 12.3 mm eyeball. A point of the
 /// plain eyeball that already shows through the skin does not move, nor do the points round it (`Push::stuck_rings`).
 fn side_caps(e: &Eye, s: &Push) -> Vec<f64> {
+    side_look(e, s, true).0
+}
+
+/// How many points of the plain eyeball's front rings show more than `Push::clear` in front of the outer skin outside the opening,
+/// seen from one of `Push::views`, as reading 138 looks. Every `step`th ring and column is read.
+pub fn shows(e: &Eye, s: &Push, step: usize) -> usize {
+    side_look_step(e, s, false, step).1
+}
+
+fn side_look(e: &Eye, s: &Push, march: bool) -> (Vec<f64>, usize) {
+    side_look_step(e, s, march, 1)
+}
+
+fn side_look_step(e: &Eye, s: &Push, march: bool, step: usize) -> (Vec<f64>, usize) {
+    let mut shown = 0;
+    // reading 138 counts a point only under the skin: the line from the eyeball's centre through it meets outer skin more than
+    // `Push::clear` further out
+    let near: Vec<[V3; 3]> = e
+        .lids
+        .iter()
+        .zip(e.outer)
+        .filter(|(t, o)| **o && t.iter().any(|q| (0..3).map(|k| (q[k] - e.centre[k]).powi(2)).sum::<f64>().sqrt() < 0.03))
+        .map(|(t, _)| *t)
+        .collect();
+    let under = |u: V3| -> bool {
+        let d = [0, 1, 2].map(|k| u[0] * e.axes[0][k] + u[1] * e.axes[1][k] + u[2] * e.axes[2][k]);
+        let o = e.centre;
+        near.iter().any(|t| {
+            let (e1, e2) = ([0, 1, 2].map(|k| t[1][k] - t[0][k]), [0, 1, 2].map(|k| t[2][k] - t[0][k]));
+            let p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+            let det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+            if det.abs() < 1e-15 {
+                return false;
+            }
+            let sv = [0, 1, 2].map(|k| o[k] - t[0][k]);
+            let uu = (sv[0] * p[0] + sv[1] * p[1] + sv[2] * p[2]) / det;
+            if !(0.0..=1.0).contains(&uu) {
+                return false;
+            }
+            let q = [sv[1] * e1[2] - sv[2] * e1[1], sv[2] * e1[0] - sv[0] * e1[2], sv[0] * e1[1] - sv[1] * e1[0]];
+            let vv = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
+            if vv < 0.0 || uu + vv > 1.0 {
+                return false;
+            }
+            let k = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
+            k > e.radius + s.clear / 1000.0
+        })
+    };
     const PX: f64 = 0.05;
     const NEAR: f64 = 22.0;
     let r = e.radius * 1000.0;
@@ -419,6 +467,13 @@ fn side_caps(e: &Eye, s: &Push) -> Vec<f64> {
         };
         for (k, cap) in caps.iter_mut().enumerate() {
             let (i, j) = (k / COLUMNS, k % COLUMNS);
+            if !march {
+                let q = turn(axes(direction(i, j)).map(|x| x * r), yaw);
+                if i % step == 0 && j % step == 0 && !free([q[0], q[1], q[2] - 2.0 * s.clear]) && under(direction(i, j)) {
+                    shown += 1;
+                }
+                continue;
+            }
             let u = direction(i, j);
             let (w, ua) = (axes(way(i, u)), axes(u));
             // a point of the plain eyeball that already shows through the skin does not move
@@ -451,7 +506,7 @@ fn side_caps(e: &Eye, s: &Push) -> Vec<f64> {
             *cap = 0.0;
         }
     }
-    caps
+    (caps, shown)
 }
 
 /// One eye's pushes: the eyeball pushed to meet the lids. Returns the stored values (`PER_EYE`) and what the push did.
