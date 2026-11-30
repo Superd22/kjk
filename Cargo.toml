@@ -138,9 +138,15 @@ debug = false
 opt-level = 1
 
 # The character designer builds our head again each time a slider moves
-# (`head_live`). Unoptimized, one build took 120 ms, too slow to follow a
-# drag.
+# (`head_live`), and paints it again (`head_paint`, `head_paint_gpu`).
+# Unoptimized, one build took 120 ms and one paint 4 to 5 s.
 [profile.dev.package.head_live]
+opt-level = 3
+
+[profile.dev.package.head_paint]
+opt-level = 3
+
+[profile.dev.package.head_paint_gpu]
 opt-level = 3
 
 # Our crates rebuild incrementally in release too (cargo never does so for

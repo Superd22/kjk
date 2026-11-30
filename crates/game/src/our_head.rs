@@ -1,6 +1,6 @@
 //! Our head in place of a KOTOR head (roadmap A3 of
 //! docs/research/2026-11-19-head-roadmap.md). The tool `kjk_head` of the
-//! crate `head_paint_gpu` builds a head as the head viewer builds it, and
+//! crate `head_live` builds a head as the head viewer builds it, and
 //! writes it to `kjk-artifacts/designer-head` in the checkout: `head.json`
 //! with its skin and its eyeballs as meshes in a KOTOR head model's space,
 //! and their painted pictures. The character designer's view draws it in
@@ -12,11 +12,15 @@
 //! The folder also holds the head's kit (`head_live`). While the designer
 //! moves its sliders, `follow` builds the head again from the kit at the
 //! new values and moves the vertices of our meshes, which keep their bones
-//! and their paint.
+//! and their paint. A thread of its own then paints the head's skin and
+//! eyeballs again for the new shape (`head_live::paint`), on a GPU device
+//! of its own, and `repainted` puts the new pictures on our meshes. While
+//! the slider moves, the thread paints only the last shape asked for.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use asset_odyssey::model::{MeshIr, SkinIr, invert_rigid, multiply};
@@ -51,17 +55,7 @@ fn picture(path: &Path) -> Result<TextureIr, String> {
     let rgba = image::open(path)
         .map_err(|e| format!("{}: {e}", path.display()))?
         .to_rgba8();
-    Ok(TextureIr {
-        width: rgba.width(),
-        height: rgba.height(),
-        encoding: Encoding::Rgba8,
-        mips: vec![rgba.into_raw()],
-        cube: false,
-        frames: 1,
-        facts: TextureFacts::default(),
-        faces: Vec::new(),
-        frame_mips: Vec::new(),
-    })
+    Ok(texture(rgba.width(), rgba.height(), rgba.into_raw()))
 }
 
 /// The bones that move our head. The face bones stay where KOTOR's head
@@ -221,19 +215,87 @@ fn kit() -> Option<&'static head_live::Kit> {
     .as_ref()
 }
 
+/// A mesh of our head: its mesh, its material and which part it is.
+pub type Parts = (
+    &'static Mesh3d,
+    &'static MeshMaterial3d<crate::material::OdysseyMaterial>,
+    &'static mut OurHeadPart,
+);
+
+/// A paint done on the paint's thread: its pictures, and how long it took.
+struct Painted {
+    pictures: head_live::paint::Painted,
+    ms: f64,
+}
+
+/// The paint's thread: where to ask it for a paint, what it answers, and
+/// the values last asked for.
+#[derive(Resource)]
+pub struct Repaint {
+    ask: Sender<Vec<f32>>,
+    answers: Mutex<Receiver<Painted>>,
+    asked: Option<Vec<f32>>,
+}
+
+impl Default for Repaint {
+    fn default() -> Repaint {
+        let (ask, asks) = channel::<Vec<f32>>();
+        let (answer, answers) = channel();
+        std::thread::Builder::new()
+            .name("our head's paint".into())
+            .spawn(move || paint_thread(&asks, &answer))
+            .expect("the paint's thread");
+        Repaint {
+            ask,
+            answers: Mutex::new(answers),
+            asked: None,
+        }
+    }
+}
+
+/// Paints each shape asked for, the last of those waiting, until kjk ends.
+/// The painter is made at the first ask.
+fn paint_thread(asks: &Receiver<Vec<f32>>, answer: &Sender<Painted>) {
+    let mut painter = None;
+    while let Ok(mut values) = asks.recv() {
+        while let Ok(newer) = asks.try_recv() {
+            values = newer;
+        }
+        let Some(kit) = kit() else {
+            continue;
+        };
+        if painter.is_none() {
+            painter = head_live::paint::Painter::new(kit, &folder())
+                .inspect_err(|why| warn!(target: "ui", %why, "our head's paint is not made, so it keeps its first paint"))
+                .ok();
+        }
+        let Some(painter) = painter.as_mut() else {
+            continue;
+        };
+        let started = Instant::now();
+        let pictures = painter.paint(kit.world(&values));
+        let ms = started.elapsed().as_secs_f64() * 1000.0;
+        if answer.send(Painted { pictures, ms }).is_err() {
+            return;
+        }
+    }
+}
+
 /// Our head's meshes moved to the slider values `wanted` asks for, when
 /// they show others: the head built from the kit, its skin's vertices and
 /// normals and its eyeballs' vertices, and the bounds that the skin keeps.
+/// The paint's thread is asked to paint the new shape.
 pub fn follow(
     wanted: Option<&[f32]>,
-    parts: &mut Query<(&Mesh3d, &mut OurHeadPart)>,
+    parts: &mut Query<Parts>,
     meshes: &mut Assets<Mesh>,
+    repaint: &mut Repaint,
 ) {
     let (Some(wanted), Some(kit)) = (wanted, kit()) else {
         return;
     };
     let mut built = None;
-    for (mesh, mut part) in parts.iter_mut() {
+    for (mesh, _, mut part) in parts.iter_mut() {
         if part.shown.as_deref() == Some(wanted) {
             continue;
         }
@@ -266,5 +328,58 @@ pub fn follow(
         }
         let _ = mesh.generate_skinned_mesh_bounds();
         part.shown = Some(wanted.to_vec());
+    }
+    if built.is_some() && repaint.asked.as_deref() != Some(wanted) {
+        repaint.asked = Some(wanted.to_vec());
+        let _ = repaint.ask.send(wanted.to_vec());
+    }
+}
+
+/// An RGBA picture as a texture.
+fn texture(width: u32, height: u32, rgba: Vec<u8>) -> TextureIr {
+    TextureIr {
+        width,
+        height,
+        encoding: Encoding::Rgba8,
+        mips: vec![rgba],
+        cube: false,
+        frames: 1,
+        facts: TextureFacts::default(),
+        faces: Vec::new(),
+        frame_mips: Vec::new(),
+    }
+}
+
+/// The paint's thread's last answer put on our head's meshes: each mesh's
+/// picture replaced by the new skin or the new eyeballs.
+pub fn repainted(
+    repaint: &Repaint,
+    parts: &Query<Parts>,
+    materials: &Assets<crate::material::OdysseyMaterial>,
+    images: &mut Assets<Image>,
+) {
+    let Ok(answers) = repaint.answers.lock() else {
+        return;
+    };
+    let Some(painted) = answers.try_iter().last() else {
+        return;
+    };
+    debug!(target: "ui", ms = painted.ms, "our head painted again");
+    let size = head_live::paint::SIZE;
+    let n = painted.pictures.eye_size;
+    let skin = crate::scene::upload(&texture(size, size, painted.pictures.skin));
+    let eyes = crate::scene::upload(&texture(2 * n, n, painted.pictures.eyes));
+    for (_, material, part) in parts.iter() {
+        let Some(base) = materials.get(&material.0).and_then(|m| m.base.clone()) else {
+            continue;
+        };
+        let _ = images.insert(
+            &base,
+            if part.eyes {
+                eyes.clone()
+            } else {
+                skin.clone()
+            },
+        );
     }
 }

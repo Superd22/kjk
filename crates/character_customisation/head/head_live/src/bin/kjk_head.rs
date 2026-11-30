@@ -1,12 +1,11 @@
 //! Writes one of viewer 2's heads for kjk to draw (roadmap A3): the skin and the eyeballs as meshes in the space of a KOTOR head model,
 //! with the skin's paint and the eyeballs' paint as pictures.
 //!
-//! `kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>] [--size <texels>]`
+//! `kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>]`
 //!
 //! - The head is built as viewer 2 builds it from the set its sliders.js names (`head_readings::viewer2::Kit`): its sex's base, each
 //!   solved value times its slider's movement, and the ears' flaps filled in. Without a head, it is the head viewer 2 opens on, Bastila.
-//! - The skin is painted as viewer 2's live paint paints it (`paint_live.js`): the head's recipe with its gaze, the skin and lips
-//!   pictures the recipe picks, the head's hair groups, every layer on, the lid edges read from the eye curve's rim, at 2,048 texels.
+//! - The skin is painted as viewer 2's live paint paints it (`paint_live.js`, `head_live::paint`).
 //! - The skin is viewer 2's drawn mesh (`common.json` in its data): the head's vertices in the viewer's order, each triangle cut in four
 //!   at its edges' midpoints, the triangles below the neck's cut left out, with the viewer's texture coordinates and its weights on
 //!   KOTOR's 23 face bones. A midpoint takes the mean of its two ends' weights.
@@ -16,14 +15,14 @@
 //!   model's `toFit` in viewer 2's data and the turn of axes between them. That space has +Y forward, +Z up and the character's left at -X.
 //!
 //! It writes `head.json` (the bones by name, and the meshes, each with its positions, normals, texture coordinates, triangles, bone
-//! weights and picture), `skin.png` and `eyes.png`.
+//! weights and picture), the kit kjk builds and paints the head from live (`head_live::Kit`, with the paint's inputs), and the pictures
+//! `skin.png` and `eyes.png`, painted through the kit (`head_live::paint`).
+//!
+//! Run it as `cargo run --release -p head_live --features export --bin kjk_head kjk-artifacts/designer-head`.
 
 use base64::Engine;
-use head_paint::controls::{GROUPS, controls, layers_from, recipe_from};
+use head_paint::controls::{controls, recipe_from};
 use head_paint::live::Layout;
-use head_paint_gpu::eyeball::EyeballPainter;
-use head_paint_gpu::gpu::Gpu;
-use head_paint_gpu::painter::GpuPainter;
 use head_readings::viewer2::{Kit, ROOT, f64s, u32s};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -33,8 +32,6 @@ type V3 = [f64; 3];
 
 /// The head viewer 2 opens on (`viewer2.js`, its start).
 const FIRST_HEAD: &str = "p_bastilah";
-/// The live paint's size (`paint_live.js`'s FULL).
-const SIZE: u32 = 2048;
 /// The eyeballs keep every this many rings of the front and columns of `head_eyes::ball`'s grid.
 const BALL_STEP: usize = 4;
 
@@ -44,12 +41,6 @@ fn read(path: &Path) -> Vec<u8> {
 
 fn json_at(path: &Path) -> Value {
     serde_json::from_slice(&read(path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-}
-
-fn rgba_of(path: &Path) -> (Vec<u8>, u32) {
-    let picture = image::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display())).to_rgba8();
-    let size = picture.width();
-    (picture.into_raw(), size)
 }
 
 /// The head's paint values, as `paint_live.js`'s `fittedOf` makes them: its recipe, its gaze over it, and each control's default where
@@ -202,7 +193,14 @@ const ICONS: [(&str, &str); 6] =
 
 /// The kit kjk builds the head from live (`head_live`): the panel's tabs and sliders with the head's values, the sex's base, each
 /// slider's movement, the ears' fill, viewer 2's drawn mesh, the eyes, and the move into the KOTOR head model's space.
-fn live_kit(root: &Path, kit: &Kit, name: &str, common: &Value, viewer_map: &[u32], (eyes, first_eye): (Vec<[f32; 3]>, usize), to: &ToKotor) -> head_live::Kit {
+fn live_kit(
+    root: &Path,
+    kit: &Kit,
+    name: &str,
+    (common, viewer_map, layout, paint): (&Value, &[u32], &Layout, Vec<(String, f64)>),
+    (eyes, first_eye): (Vec<[f32; 3]>, usize),
+    to: &ToKotor,
+) -> head_live::Kit {
     let js = String::from_utf8(read(&root.join("viewer2/sliders.js"))).expect("sliders.js");
     let features = head_readings::viewer2::features(&js);
     let tab_of = |key: &str| features.iter().find(|f| f.key == key).and_then(|f| f.tab.clone()).unwrap_or(key.to_string());
@@ -247,7 +245,7 @@ fn live_kit(root: &Path, kit: &Kit, name: &str, common: &Value, viewer_map: &[u3
         .flat_map(|turn: &[f64; 3]| (0..3).map(move |c| (0..3).map(|k| turn[k] * inverse_t(k, c)).sum::<f64>() as f32))
         .collect();
     head_live::Kit {
-        meta: head_live::Meta { head: name.to_string(), set: kit.set.clone(), tabs, sliders },
+        meta: head_live::Meta { head: name.to_string(), set: kit.set.clone(), tabs, sliders, paint },
         start: kit.starts[usize::from(female)].clone(),
         movements,
         ear_first: kit.ear.iter().map(|g| kit.first[*g as usize]).collect(),
@@ -264,24 +262,27 @@ fn live_kit(root: &Path, kit: &Kit, name: &str, common: &Value, viewer_map: &[u3
         to_kotor: to_kotor.try_into().expect("12 numbers"),
         normal_to_kotor: normal_to_kotor.try_into().expect("9 numbers"),
         own_eyes: [([0.0; 3], 1.0); 2],
+        paint_uv: layout.uv.concat(),
+        paint_triangles: layout.triangles.iter().flat_map(|t| t.map(|v| v)).collect(),
+        paint_to_head: layout.layout_to_mesh.iter().map(|&v| v as u32).collect(),
+        head_triangles: layout.mesh_triangles.iter().flat_map(|t| t.map(|v| v)).collect(),
     }
 }
 
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut out: Option<PathBuf> = None;
-    let (mut name, mut root, mut kotor, mut size) = (FIRST_HEAD.to_string(), PathBuf::from(ROOT), None, SIZE);
+    let (mut name, mut root, mut kotor) = (FIRST_HEAD.to_string(), PathBuf::from(ROOT), None);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--root" => root = PathBuf::from(args.next().expect("--root takes a folder")),
             "--as" => kotor = Some(args.next().expect("--as takes a KOTOR head")),
-            "--size" => size = args.next().and_then(|s| s.parse().ok()).expect("--size takes a number of texels"),
             _ if out.is_none() => out = Some(PathBuf::from(a)),
             _ => name = a,
         }
     }
     let Some(out) = out else {
-        eprintln!("Usage: kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>] [--size <texels>]");
+        eprintln!("Usage: kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>]");
         std::process::exit(2);
     };
     std::fs::create_dir_all(&out).expect("out dir");
@@ -305,38 +306,29 @@ fn main() {
     let bones: Vec<String> = common["bones"].as_array().expect("common.json's bones").iter().map(|b| b["name"].as_str().or(b.as_str()).expect("a bone's name").to_string()).collect();
     let head_bone = bones.iter().position(|b| b == "head_g").expect("the bone head_g") as u8;
 
+    // The paint's inputs go into the kit: the head's recipe, the skin and lips pictures it picks, and its hair groups.
     let values = values_of(&root, &name);
-    let recipe = recipe_from(&values);
-    let gpu = Gpu::blocking().expect("a GPU");
-    let mut painter = GpuPainter::new(gpu.clone(), layout);
-    painter.set_head(world.clone());
-    painter.set_eye_edge(head_paint::eyes::LidEdge::Rim);
-    *painter.hair_groups_mut() = std::fs::read_to_string(root.join(format!("paint/live/groups/{name}.json")))
-        .ok()
-        .and_then(|t| head_paint::hair_groups::HairGroups::from_json(&t))
-        .unwrap_or(head_paint::hair_groups::HairGroups::default());
     let skins = root.join("paint/skins");
-    let pick = skin_pick(&values);
-    let own = head_paint::skin::TEXTURES[pick - 1].0;
-    if values[controls().iter().position(|c| c.id == "skin_texture_detail").expect("the control skin_texture_detail")] != 0.0 {
-        let (detail, n) = rgba_of(&skins.join(format!("{own}_detail.png")));
-        painter.set_skin_texture(&detail, n);
+    let own = head_paint::skin::TEXTURES[skin_pick(&values) - 1].0;
+    let copy = |from: PathBuf, to: &str| std::fs::copy(&from, out.join(to)).unwrap_or_else(|e| panic!("{}: {e}", from.display()));
+    let detail = out.join(head_live::paint::SKIN_DETAIL);
+    if detail.exists() {
+        std::fs::remove_file(&detail).expect("the old skin detail");
     }
-    let (lips, n) = rgba_of(&skins.join(format!("{}_lips.png", if own == "uni" { "ycf" } else { own })));
-    painter.set_lips_texture(&lips, n);
-    pollster::block_on(painter.prepare(size));
-    painter.paint(size, &recipe, &layers_from(&vec![true; GROUPS.len()]));
-    let rgba = pollster::block_on(painter.read_rgba(size));
-    image::RgbaImage::from_raw(size, size, rgba).expect("the skin's texels").save(out.join("skin.png")).expect("skin.png");
+    if values[controls().iter().position(|c| c.id == "skin_texture_detail").expect("the control skin_texture_detail")] != 0.0 {
+        copy(skins.join(format!("{own}_detail.png")), head_live::paint::SKIN_DETAIL);
+    }
+    copy(skins.join(format!("{}_lips.png", if own == "uni" { "ycf" } else { own })), head_live::paint::SKIN_LIPS);
+    let groups = root.join(format!("paint/live/groups/{name}.json"));
+    let groups_out = out.join(head_live::paint::HAIR_GROUPS);
+    if groups.exists() {
+        copy(groups, head_live::paint::HAIR_GROUPS);
+    } else if groups_out.exists() {
+        std::fs::remove_file(&groups_out).expect("the old hair groups");
+    }
 
-    // The eyeballs: their paint, and the fitted ellipsoids, each point reading the paint by its place seen from the front round its
-    // eye's 8 eyeball-centre vertices.
-    let balls = EyeballPainter::new(&gpu);
-    let edge = painter.eye_edge();
-    let centres = head_paint::eyeball::iris_centres_on(&world, &recipe.eyes.ball, edge);
-    balls.paint(&gpu, &recipe.eyes.ball, centres, head_paint::eyes::eyeball_radii(&world));
-    let n = balls.size();
-    image::RgbaImage::from_raw(2 * n, n, pollster::block_on(balls.read_rgba(&gpu))).expect("the eyeballs' texels").save(out.join("eyes.png")).expect("eyes.png");
+    // The eyeballs: the fitted ellipsoids, each point reading the paint by its place seen from the front round its eye's 8 eyeball-centre
+    // vertices.
     let ellipsoids = head_readings::eyeballs::ellipsoids(&world);
     let rings: Vec<usize> = (0..head_eyes::ball::FRONT_RINGS).step_by(BALL_STEP).chain(head_eyes::ball::FRONT_RINGS..head_eyes::ball::rings()).collect();
     let columns: Vec<usize> = (0..head_eyes::ball::COLUMNS).step_by(BALL_STEP).collect();
@@ -382,6 +374,15 @@ fn main() {
         "meshes": [skin.json(&normals(&skin.positions, &skin.triangles), &to), eyes],
     });
     std::fs::write(out.join("head.json"), head.to_string()).expect("head.json");
-    live_kit(&root, &kit, &name, &common, &viewer_map, (eyes_kotor, count / 2), &to).write(&out).expect("the kit");
+    let paint = controls().iter().zip(&values).map(|(c, v)| (c.id.to_string(), *v)).collect();
+    live_kit(&root, &kit, &name, (&common, &viewer_map, &layout, paint), (eyes_kotor, count / 2), &to).write(&out).expect("the kit");
+
+    // The paint, through the kit, as kjk paints the head when a slider moves.
+    let live = head_live::Kit::read(&out).unwrap_or_else(|e| panic!("{e}"));
+    let painted = head_live::paint::Painter::new(&live, &out).unwrap_or_else(|e| panic!("{e}")).paint(world.clone());
+    let size = head_live::paint::SIZE;
+    image::RgbaImage::from_raw(size, size, painted.skin).expect("the skin's texels").save(out.join("skin.png")).expect("skin.png");
+    let n = painted.eye_size;
+    image::RgbaImage::from_raw(2 * n, n, painted.eyes).expect("the eyeballs' texels").save(out.join("eyes.png")).expect("eyes.png");
     println!("{name} of set {}: {} skin vertices, {count} eyeball vertices, written to {}", kit.set, skin.positions.len(), out.display());
 }

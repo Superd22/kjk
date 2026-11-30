@@ -1150,7 +1150,7 @@ pub(crate) fn flipbook_frame(count: usize, fps: f32, seconds: f32) -> usize {
     (at.floor() as usize).min(count.saturating_sub(1))
 }
 
-fn upload(texture: &TextureIr) -> Image {
+pub(crate) fn upload(texture: &TextureIr) -> Image {
     // A texture read by name was fitted when it was read (`viewer::texture`);
     // this catches any other.
     if let Some(fitted) = fit_to_gpu(texture, None) {

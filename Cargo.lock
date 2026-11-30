@@ -3829,6 +3829,13 @@ dependencies = [
 name = "head_live"
 version = "0.0.0"
 dependencies = [
+ "base64",
+ "head_eyes",
+ "head_paint",
+ "head_paint_gpu",
+ "head_readings",
+ "image",
+ "pollster",
  "serde",
  "serde_json",
 ]
@@ -3849,12 +3856,8 @@ dependencies = [
 name = "head_paint_gpu"
 version = "0.0.0"
 dependencies = [
- "base64",
  "futures-channel",
- "head_eyes",
- "head_live",
  "head_paint",
- "head_readings",
  "image",
  "js-sys",
  "pollster",

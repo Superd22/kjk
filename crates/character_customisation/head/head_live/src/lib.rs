@@ -9,6 +9,12 @@
 //! `Kit::build` makes the head as viewer 2's `sliders.js` builds it: the base plus each value times its slider's movement, the ears'
 //! outer flaps filled in from the skin round them, and the drawn mesh with its edges' midpoints. The eyeballs keep the shape the tool fitted
 //! and follow their eye's centre vertices.
+//!
+//! With the feature `paint`, `paint::Painter` paints the head's skin and eyeballs as viewer 2's live paint does, from the paint's inputs
+//! the kit also holds: the paint's layout, the head's recipe, the skin and lips pictures and the head's hair groups.
+
+#[cfg(feature = "paint")]
+pub mod paint;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -54,6 +60,9 @@ pub struct Meta {
     pub set: String,
     pub tabs: Vec<Tab>,
     pub sliders: Vec<Slider>,
+    /// The head's paint recipe: each paint control's id and value (`head_paint::controls`).
+    #[serde(default)]
+    pub paint: Vec<(String, f64)>,
 }
 
 impl Meta {
@@ -77,6 +86,14 @@ pub struct Arrays(BTreeMap<String, Vec<u8>>);
 impl Arrays {
     pub fn put_f32(&mut self, name: &str, values: &[f32]) {
         self.0.insert(name.into(), values.iter().flat_map(|v| v.to_le_bytes()).collect());
+    }
+
+    pub fn put_f64(&mut self, name: &str, values: &[f64]) {
+        self.0.insert(name.into(), values.iter().flat_map(|v| v.to_le_bytes()).collect());
+    }
+
+    pub fn f64s(&self, name: &str) -> Result<Vec<f64>, String> {
+        Ok(self.bytes(name)?.as_chunks::<8>().0.iter().map(|c| f64::from_le_bytes(*c)).collect())
     }
 
     pub fn put_u32(&mut self, name: &str, values: &[u32]) {
@@ -163,6 +180,12 @@ pub struct Kit {
     pub normal_to_kotor: [f32; 9],
     /// Each eye's centre and radius at the head's own values (`eye`), which `build` moves the eyeballs from. Filled by `read`.
     pub own_eyes: [([f32; 3], f64); 2],
+    /// The paint's layout: each layout vertex's place on the picture, the layout's triangles, each layout vertex's head vertex, and the
+    /// head's triangles.
+    pub paint_uv: Vec<f64>,
+    pub paint_triangles: Vec<u32>,
+    pub paint_to_head: Vec<u32>,
+    pub head_triangles: Vec<u32>,
 }
 
 fn triples(v: Vec<f32>) -> Vec<[f32; 3]> {
@@ -220,6 +243,10 @@ impl Kit {
         a.put_u32("first_eye", &[self.first_eye as u32]);
         a.put_f32("to_kotor", &self.to_kotor);
         a.put_f32("normal_to_kotor", &self.normal_to_kotor);
+        a.put_f64("paint_uv", &self.paint_uv);
+        a.put_u32("paint_triangles", &self.paint_triangles);
+        a.put_u32("paint_to_head", &self.paint_to_head);
+        a.put_u32("head_triangles", &self.head_triangles);
         a.write(&folder.join("kit.bin"))
     }
 
@@ -260,6 +287,10 @@ impl Kit {
             to_kotor: to("to_kotor")?.try_into().map_err(|_| "to_kotor is not 12 numbers")?,
             normal_to_kotor: to("normal_to_kotor")?.try_into().map_err(|_| "normal_to_kotor is not 9 numbers")?,
             own_eyes: [([0.0; 3], 1.0); 2],
+            paint_uv: a.f64s("paint_uv")?,
+            paint_triangles: a.u32s("paint_triangles")?,
+            paint_to_head: a.u32s("paint_to_head")?,
+            head_triangles: a.u32s("head_triangles")?,
         };
         let own = kit.world(&kit.meta.values());
         kit.own_eyes = [kit.eye(&own, 0), kit.eye(&own, 1)];

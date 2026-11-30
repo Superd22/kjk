@@ -263,10 +263,11 @@ and the log says why. KOTOR 2 is read as installed, `override/` included
   - The view of the design shows our own head in place of the KOTOR
     head, as the head viewer builds it (roadmap item A3 of
     docs/research/2026-11-19-head-roadmap.md). The tool `kjk_head` of the
-    crate `head_paint_gpu` builds viewer 2's head, Bastila by default,
+    crate `head_live` builds viewer 2's head, Bastila by default,
     paints its skin and its eyeballs on the GPU, and writes them to
     `kjk-artifacts/designer-head` in the checkout. Run it as `cargo run
-    --release -p head_paint_gpu --bin kjk_head kjk-artifacts/designer-head`.
+    --release -p head_live --features export --bin kjk_head
+    kjk-artifacts/designer-head`.
     `kjk_game::our_head` puts the meshes on the head the body wears, so
     the head hangs on the body's head hook. Its vertices follow the
     body's neck and head bones by the head viewer's weights. The face
@@ -282,6 +283,17 @@ and the log says why. KOTOR 2 is read as installed, `override/` included
     vertices of our meshes in place. The values reach the view as
     `ControlState::design`, as the pose does. Without a kit, the panel
     lists MakeHuman's sliders, which move nothing.
+  - Each new shape is painted again as viewer 2's live paint paints it
+    (`head_live::paint`), from the paint's inputs the kit holds: the
+    layout, the head's recipe, the skin and lips pictures and the hair
+    groups. The painter runs on a thread of its own, with a GPU device of
+    its own, so the screen never waits for it. While a slider moves, it
+    paints only the last shape asked for. One paint takes about 0.3 to
+    0.5 s. `kjk_game::our_head::repainted` puts the new skin and
+    eyeballs on our meshes. `paint_check` in `head_live` paints the head
+    at a slider's two ends and writes where the skin changed. The tool
+    that writes the kit is now `cargo run --release -p head_live
+    --features export --bin kjk_head kjk-artifacts/designer-head`.
   - The head takes most of the left side. The player turns it by dragging
     it with the mouse, with the arrows under it, or with the triggers. The
     zoom button, the pad's X and the wheel over the head show the face, the

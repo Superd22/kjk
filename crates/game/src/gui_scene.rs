@@ -1808,13 +1808,22 @@ fn pose_views(
 }
 
 /// Our head's meshes moved to the slider values the designer asks for
-/// (`our_head::follow`).
+/// (`our_head::follow`), and painted again for them (`our_head::repainted`).
+/// The paint's thread starts with the first view of our head.
 fn design_views(
     scenes: Res<GuiScenes>,
-    mut parts: Query<(&Mesh3d, &mut crate::our_head::OurHeadPart)>,
+    mut parts: Query<crate::our_head::Parts>,
     mut meshes: ResMut<Assets<Mesh>>,
+    materials: Res<Assets<crate::material::OdysseyMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    mut repaint: Local<Option<crate::our_head::Repaint>>,
 ) {
-    crate::our_head::follow(scenes.design.as_deref(), &mut parts, &mut meshes);
+    let Some(design) = scenes.design.as_deref() else {
+        return;
+    };
+    let repaint = repaint.get_or_insert_with(crate::our_head::Repaint::default);
+    crate::our_head::follow(Some(design), &mut parts, &mut meshes, repaint);
+    crate::our_head::repainted(repaint, &parts, &materials, &mut images);
 }
 
 /// A view's root: its meshes go on this layer.
