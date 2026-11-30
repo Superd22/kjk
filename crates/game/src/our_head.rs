@@ -36,9 +36,13 @@ use serde_json::Value;
 
 use crate::viewer::Placed;
 
-/// The folder `kjk_head` writes to, in the checkout this was built from.
+/// The folder `kjk_head` writes to, in the checkout this was built from, or
+/// the one `KJK_DESIGNER_HEAD` names, so that several runs can show
+/// different heads at once.
 pub fn folder() -> PathBuf {
-    ui::catalogue::root().join("kjk-artifacts/designer-head")
+    std::env::var_os("KJK_DESIGNER_HEAD")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| ui::catalogue::root().join("kjk-artifacts/designer-head"))
 }
 
 /// The prefix of the names our head's pictures are drawn under, which no

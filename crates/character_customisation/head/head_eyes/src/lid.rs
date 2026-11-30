@@ -15,8 +15,8 @@
 //!    closes the section is hidden in the eyeball and under the brow.
 //! 3. Each point's place is a slider, given at three places along the lid: the inner part, the middle and the outer part (a fifth, a
 //!    half and four fifths of the way from the inner corner to the outer one). Between them the value follows the parabola through all
-//!    three. Past them it carries on along the nearest pair's line, and past the corners it is held, while the section shrinks to a
-//!    point over the slider Lid reach.
+//!    three. Past them it carries on along the nearest pair's line, and past the corners it is held, while the section shrinks toward
+//!    its lash tip over the sliders Lid reach, inner and Lid reach, outer, so that long lashes run on past a corner as KOTOR's do.
 //! 4. The piece turns about the line along x through the pivot, which the sliders Lid hinge height and Lid hinge depth place round the
 //!    eyeball's centre. The body clips turn it by `CLIP_TURN_DEG`.
 
@@ -62,8 +62,9 @@ pub struct Shape {
     /// How far the piece's hinge lies above and in front of the eyeball's centre.
     pub hinge_height: f64,
     pub hinge_depth: f64,
-    /// How far the piece runs past each corner of the opening.
+    /// How far the piece runs past the inner and the outer corner of the opening.
     pub reach: f64,
+    pub reach_outer: f64,
 }
 
 impl Default for Shape {
@@ -80,12 +81,13 @@ impl Default for Shape {
             hinge_height: 0.0,
             hinge_depth: 1.5,
             reach: 1.0,
+            reach_outer: 1.0,
         }
     }
 }
 
 /// The number of sliders.
-pub const COUNT: usize = 25;
+pub const COUNT: usize = 26;
 
 /// Each slider's name, its plain description and its range, in the order of `Shape::values`.
 pub const SLIDERS: [(&str, &str, f64, f64); COUNT] = [
@@ -113,7 +115,8 @@ pub const SLIDERS: [(&str, &str, f64, f64); COUNT] = [
     ("Lash thickness", "How thick the lashes are where they leave the lid, in mm.", 0.0, 4.0),
     ("Lid hinge height", "How far above the eyeball's centre the lid turns when it blinks, in mm.", -8.0, 8.0),
     ("Lid hinge depth", "How far in front of the eyeball's centre the lid turns when it blinks, in mm.", -8.0, 8.0),
-    ("Lid reach", "How far the upper lid runs past each corner of the eye, in mm.", 0.0, 4.0),
+    ("Lid reach, inner", "How far the upper lid runs past the inner corner of the eye, in mm.", 0.0, 4.0),
+    ("Lid reach, outer", "How far the upper lid and its lashes run past the outer corner of the eye, in mm.", 0.0, 10.0),
 ];
 
 impl Shape {
@@ -126,6 +129,7 @@ impl Shape {
         v[22] = self.hinge_height;
         v[23] = self.hinge_depth;
         v[24] = self.reach;
+        v[25] = self.reach_outer;
         v
     }
 
@@ -145,6 +149,7 @@ impl Shape {
             hinge_height: at(22),
             hinge_depth: at(23),
             reach: at(24),
+            reach_outer: at(25),
         }
     }
 }
@@ -341,7 +346,7 @@ pub fn build(op: &Opening, s: &Shape) -> Lid {
     }
     for k in 1..=END_COLUMNS {
         let u = k as f64 / END_COLUMNS as f64;
-        cols.push((x_out + s.reach * u, 1.0 - (1.0 - END_SIZE) * u));
+        cols.push((x_out + s.reach_outer * u, 1.0 - (1.0 - END_SIZE) * u));
     }
     let loops: Vec<[V3; POINTS]> = cols
         .iter()
@@ -349,8 +354,9 @@ pub fn build(op: &Opening, s: &Shape) -> Lid {
             let t = ((x - x_in) / (x_out - x_in)).clamp(0.0, 1.0);
             let a = [interp(&xs, &zs, x), interp(&xs, &ys, x)];
             let sec = section(s, t);
-            let mid = sec.iter().fold([0.0; 2], |m, p| [m[0] + p[0] / POINTS as f64, m[1] + p[1] / POINTS as f64]);
-            sec.map(|p| [x, a[1] + mid[1] + size * (p[1] - mid[1]), a[0] + mid[0] + size * (p[0] - mid[0])])
+            // past the corners the section shrinks toward its lash tip
+            let tip = sec[3];
+            sec.map(|p| [x, a[1] + tip[1] + size * (p[1] - tip[1]), a[0] + tip[0] + size * (p[0] - tip[0])])
         })
         .collect();
     let mut lid = Lid { pivot: [0.0, s.hinge_height, s.hinge_depth], closed_turn: CLIP_TURN_DEG, ..Lid::default() };

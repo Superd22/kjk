@@ -12,6 +12,8 @@
 //!   pushed into a cone seen from above, a piece floating 3 mm off the eye, and a piece that does not close.
 //! - `r148_lid_piece fit <values.json>`: each head's slider values (`head_eyes::lid::Shape`), solved to match KOTOR's piece. One set of
 //!   values serves both eyes.
+//! - `r148_lid_piece fit_reach <values.json> <out values.json>`: each head's two reaches past the corners, solved against the outlines
+//!   from the front and from above, with the other sliders kept.
 //! - `r148_lid_piece score <values.json> <out.json>`: every reading on every head with those values (or the default shape when a head has
 //!   none). Each outline's band is printed with, in brackets, the band of KOTOR's own piece put on our head: what our skin and eyeball
 //!   alone change, which no piece can remove.
@@ -198,6 +200,43 @@ fn main() {
                 out["heads"][h] = json!(s.values());
             }
             std::fs::write(&args[1], serde_json::to_vec_pretty(&out).unwrap()).unwrap();
+        }
+        Some("fit_reach") => {
+            // only the reaches past the corners, against the outlines from the front and from above; the section stays the cut's
+            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+            let mut out = read_values(&args[1]);
+            let fits = par_map(heads.len(), |i| {
+                let h = &heads[i];
+                if !out["heads"][h].is_array() {
+                    return None;
+                }
+                let head = Head::load(&kotor, &kit, h);
+                let cost = |s: &Shape| head.scores(s).iter().map(|(a, _)| a.front.band_mm + a.top.band_mm).sum::<f64>() / 2.0;
+                let mut best = shape_of(&out, h);
+                let mut best_cost = cost(&best);
+                for _ in 0..2 {
+                    for (k, top) in [(25usize, 10.0), (24, 4.0)] {
+                        for step in 0..=(top * 2.0) as usize {
+                            let mut v = best.values();
+                            v[k] = step as f64 * 0.5;
+                            let s = Shape::from_values(&v);
+                            let c = cost(&s);
+                            if c < best_cost - 1e-4 {
+                                (best, best_cost) = (s, c);
+                            }
+                        }
+                    }
+                }
+                eprintln!("{h:22} reach inner {:.1} outer {:.1}, cost {best_cost:.2}", best.reach, best.reach_outer);
+                Some(best)
+            });
+            for (h, f) in heads.iter().zip(&fits) {
+                if let Some(s) = f {
+                    out["heads"][h] = json!(s.values());
+                }
+            }
+            out["sliders"] = json!(SLIDERS.iter().map(|s| s.0).collect::<Vec<_>>());
+            std::fs::write(&args[2], serde_json::to_vec_pretty(&out).unwrap()).unwrap();
         }
         Some("score") => {
             let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
