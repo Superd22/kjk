@@ -6,7 +6,8 @@
 //! them to KOTOR's 57 painted outlines (within 0.08 mm on average):
 //! - "Inner corner height" and "Outer corner height" move a corner up, and the lids with it, less and less toward the other corner.
 //! - "Outer corner depth" moves the outer corner back round the eyeball, and the lids with it, less and less toward the inner corner.
-//! - "Eye width" moves both corners away from each other round the eyeball, half the value each.
+//! - "Eye width" moves both corners away from each other round the eyeball, half the value each, or straight sideways seen from the
+//!   front with `width_sideways`.
 //! - "Upper lid height" and "Lower lid height", each at the inner, middle and outer part, move that part of the lid up. Each is 1 at a
 //!   quarter, a half or three quarters of the way from the inner corner, as a smooth curve that is 0 at both corners.
 //! - "Inner corner roundness" and "Outer corner roundness" open both lids away from each other near the corner, as the square root of
@@ -57,6 +58,12 @@ pub struct Params {
     /// The share of the lid, from each corner, over which the lid depths fade in (0.25 when not given).
     #[serde(default)]
     pub depth_corner: Option<f64>,
+    /// When true, "Eye width" moves both corners straight away from each other seen from the front, along the head's left to right axis,
+    /// instead of round the eyeball. Round the eyeball, the outer corner moves mostly backward (0.14 mm sideways and 0.45 mm back per mm
+    /// on the left eye of the bases v9w5), so the opening hardly widens seen from the front. With the eyeball computed from the opening
+    /// (head_eyes' ellipsoid), nothing holds the corner on a sphere.
+    #[serde(default)]
+    pub width_sideways: bool,
 }
 
 #[derive(Deserialize)]
@@ -248,6 +255,9 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
             for k in 0..12 {
                 push[k][e] = mirror(scale(add(scale(d_th, da[k][0]), scale(d_ph, da[k][1])), rv));
             }
+            if p.width_sideways {
+                push[0][e] = mirror([t - 0.5, 0.0, 0.0]);
+            }
         }
         // the lid: the skin within reach of the edge along the skin, but the eyeball
         let (dist, src) = along(m, &q, &edge);
@@ -406,6 +416,7 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
         for (name, vertices, moves) in sl {
             let [lo, hi] = p.ranges.get(name).copied().unwrap_or([-3.0, 3.0]);
             let hint = HINTS[NAMES.iter().position(|n| *n == name).unwrap()].replace("{f0}", &p.fullness.mm[0].to_string()).replace("{f2}", &p.fullness.mm[2].to_string());
+            let hint = if p.width_sideways && name == "Eye width" { "Moves both corners away from each other, seen from the front, each by half the value. In mm.".to_string() } else { hint };
             out.push(json!({
                 "name": format!("{name} ({side})"), "kind": "shape", "zone": "eyes", "unit": "mm", "low": lo, "high": hi, "ridge": p.ridge,
                 "hint": hint, "keys": [], "vertices": vertices, "moves": moves,

@@ -64,6 +64,7 @@ KEYS = {"mh/sliders_mh_brow.json": "mh_brow", "mh/sliders_mh_cheeks.json": "mh_c
 # the eye opening's own sliders (head_sliders base_build, opening.rs). When the start set has them, they replace MakeHuman's lid-shaping
 # eye sliders, and of MakeHuman's eye sliders only the eye's place and size stay.
 OPENING = "eyes/sliders_eye_opening.json"
+EYEBALL = "eyes/sliders_eyeball.json"
 KEYS[OPENING] = "eye_open"
 MH_EYES_KEPT = ("Position (down / up)", "Position (in / out)", "Size (")
 LIDS = os.path.join(DATA, "lids/lid_edges.json")
@@ -170,7 +171,10 @@ def sliders(data, own=None):
     at the mouth corners) when it is there, and from `data` otherwise."""
     out = []
     opening = bool(own) and os.path.exists(os.path.join(own, OPENING))
-    for f in FILES + ([OPENING] if opening else []):
+    # the eyeball is computed from the opening (head_eyes' ellipsoid) on bases that have the opening's sliders but no eyeball file of
+    # their own, so the eyeball's sliders are not solved
+    ellipsoid = opening and not os.path.exists(os.path.join(own, EYEBALL))
+    for f in [f for f in FILES if not (ellipsoid and f == EYEBALL)] + ([OPENING] if opening else []):
         path = os.path.join(own, f) if own and os.path.exists(os.path.join(own, f)) else os.path.join(data, f)
         d = json.load(open(need(path)))
         for s in d["sliders"]:
