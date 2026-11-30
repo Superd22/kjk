@@ -1,5 +1,9 @@
 //! The head's skin and eyeballs painted from its kit, as viewer 2's live paint paints them (`paint_live.js`): the head's recipe, the
-//! skin and lips pictures the recipe picks, the head's hair groups, every layer on, and the lid edges read from the eye curve's rim.
+//! skin and lips pictures the recipe picks, the head's hair groups, every layer on but the light from maps, and the lid edges read from the
+//! eye curve's rim.
+//!
+//! The light from maps stays off because kjk does not read the maps yet. While they are on, each layer paints less of its own light into
+//! the colour and leaves the rest to the maps, so kjk would draw the head without that light.
 //!
 //! The painter has a GPU device of its own (`head_paint_gpu::gpu::Gpu`). Each paint blocks until its pictures are read back, so a
 //! caller that must not wait, such as kjk's frame, runs it on a thread of its own.
@@ -7,6 +11,7 @@
 use crate::Kit;
 use head_paint::controls::{GROUPS, controls, layers_from, recipe_from};
 use head_paint::live::Layout;
+use head_paint::paint::Layers;
 use head_paint_gpu::eyeball::EyeballPainter;
 use head_paint_gpu::gpu::Gpu;
 use head_paint_gpu::painter::GpuPainter;
@@ -82,7 +87,8 @@ impl Painter {
             pollster::block_on(self.painter.prepare(SIZE));
             self.prepared = true;
         }
-        self.painter.paint(SIZE, &recipe, &layers_from(&vec![true; GROUPS.len()]));
+        let layers = Layers { maps: false, ..layers_from(&vec![true; GROUPS.len()]) };
+        self.painter.paint(SIZE, &recipe, &layers);
         let skin = pollster::block_on(self.painter.read_rgba(SIZE));
         let centres = head_paint::eyeball::iris_centres_on(&world, &recipe.eyes.ball, self.painter.eye_edge());
         self.balls.paint(&self.gpu, &recipe.eyes.ball, centres, head_paint::eyes::eyeball_radii(&world));
