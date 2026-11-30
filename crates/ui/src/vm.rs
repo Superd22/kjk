@@ -312,7 +312,8 @@ pub struct Pose {
     /// unposed: 2 shows twice as much, the head half as large.
     pub span: f32,
     /// How far the view looks down from the head, as a share of the height
-    /// it shows unposed (the shoulders, when it shows more).
+    /// it shows unposed (the shoulders, when it shows more). Below 0 it
+    /// looks up, to the top of the skull.
     pub lower: f32,
 }
 

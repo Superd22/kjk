@@ -7,8 +7,7 @@
 //! - The head takes most of the left side. Dragging it with the mouse, the
 //!   arrows under it and the triggers turn it. The zoom button, the pad's X
 //!   and the wheel over it go from the face to the head and shoulders and
-//!   to the whole body. "Before and after" splits it into the KOTOR head
-//!   and the design.
+//!   to the whole body.
 //! - Under it, the KOTOR heads of the sex are presets, as portraits. The
 //!   design starts from the one chosen.
 //! - On the right, a row of icons names the groups of sliders. The bumpers
@@ -21,8 +20,8 @@
 //!   a slider moves both sides or one of them.
 //!
 //! The design is shown as our own head, when the tool `kjk_head` has
-//! written one (`kjk_game::our_head`), and "Before and after" puts the
-//! KOTOR head beside it. The sliders change nothing on the head yet.
+//! written one (`kjk_game::our_head`). The sliders change nothing on the
+//! head yet.
 
 mod sliders;
 
@@ -70,7 +69,7 @@ const TURN_PER_PIXEL: f32 = 1.2;
 /// The zooms, closest first: the words, whether the view is the head's,
 /// and its pose's span and lowering.
 const ZOOMS: [(&str, bool, f32, f32); 3] = [
-    ("Face", true, 1.0, 0.0),
+    ("Face", true, 1.2, -0.08),
     ("Head and shoulders", true, 1.7, 0.2),
     ("Whole body", false, 1.0, 0.0),
 ];
@@ -152,7 +151,6 @@ pub struct DesignerModern {
     moving: Option<(Line, Side)>,
     zoom: usize,
     turn: f32,
-    compare: bool,
     /// Where a drag on the head began: the pointer's x and the turn then.
     drag: Option<(f32, f32)>,
     /// The head's view and the rows' area as drawn (layout pixels).
@@ -186,7 +184,6 @@ impl DesignerModern {
             moving: None,
             zoom: 0,
             turn: 0.0,
-            compare: false,
             drag: None,
             head_rect: [0.0; 4],
             rows_rect: [0.0; 4],
@@ -524,9 +521,6 @@ impl DesignerModern {
             "BTN_ZOOM" => "Shows the face, the head and shoulders, or the whole body. The \
                            wheel over the head zooms too."
                 .into(),
-            "BTN_COMPARE" => {
-                "Shows the KOTOR head the design started from beside the design.".into()
-            }
             "BTN_PRE_L" | "BTN_PRE_R" => "Shows the other KOTOR heads.".into(),
             "BTN_UNDO" => "Takes back the last change.".into(),
             "BTN_REDO" => "Makes the last change that Undo took back again.".into(),
@@ -597,16 +591,16 @@ impl DesignerModern {
         }
     }
 
-    /// The head's 3D view: the design (`ours`), or the KOTOR head it
-    /// started from.
-    fn view(&self, vm: &ViewModel, ours: bool) -> Option<SceneView> {
+    /// The head's 3D view: our head, on the body of the KOTOR head the
+    /// design started from.
+    fn view(&self, vm: &ViewModel) -> Option<SceneView> {
         let portrait = self.portraits(vm).get(self.head).cloned()?;
         Some(SceneView::Made {
             portrait,
             class: 0,
             head: ZOOMS[self.zoom].1,
             centred: true,
-            ours,
+            ours: true,
         })
     }
 
@@ -619,12 +613,9 @@ impl DesignerModern {
         }
     }
 
-    fn head_view(&self, vm: &ViewModel, show: bool, ours: bool) -> ControlState {
-        if !show {
-            return hidden();
-        }
+    fn head_view(&self, vm: &ViewModel) -> ControlState {
         ControlState {
-            scene: self.view(vm, ours),
+            scene: self.view(vm),
             pose: Some(self.pose()),
             ..ControlState::default()
         }
@@ -690,19 +681,8 @@ impl Screen for DesignerModern {
         }
         let count = self.portraits(vm).len().max(1);
         match tag {
-            "LBL_HEAD" => self.head_view(vm, !self.compare, true),
-            "LBL_HEAD_A" => self.head_view(vm, self.compare, false),
-            "LBL_HEAD_B" => self.head_view(vm, self.compare, true),
-            "LBL_CAP_A" | "LBL_CAP_B" => shown(self.compare),
+            "LBL_HEAD" => self.head_view(vm),
             "BTN_ZOOM" => text(format!("Zoom: {}", ZOOMS[self.zoom].0)),
-            "BTN_COMPARE" => ControlState {
-                selected: self.compare,
-                ..text(if self.compare {
-                    "Before and after: on"
-                } else {
-                    "Before and after: off"
-                })
-            },
             "LBL_PRESETS" => text(format!(
                 "Start from a KOTOR head ({} of {count})",
                 self.head + 1
@@ -766,7 +746,6 @@ impl Screen for DesignerModern {
             "BTN_TURN_L" => self.turn_by(-TURN_STEP),
             "BTN_TURN_R" => self.turn_by(TURN_STEP),
             "BTN_ZOOM" => self.zoom = (self.zoom + 1) % ZOOMS.len(),
-            "BTN_COMPARE" => self.compare = !self.compare,
             "BTN_PRE_L" => self.first_preset = self.first_preset.saturating_sub(PRESETS.count),
             "BTN_PRE_R" => {
                 self.first_preset =

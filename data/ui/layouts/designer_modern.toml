@@ -26,7 +26,7 @@ top = 86
 tag = "LBL_BAR3"
 part = "optionsmain:LBL_BAR3"
 
-# The head, large, and the same head in two halves for the comparison.
+# The head, large.
 [[control]]
 tag = "LBL_HEAD"
 part = "portcust:LBL_HEAD"
@@ -35,41 +35,7 @@ top = 104
 width = 360
 height = 268
 
-[[control]]
-tag = "LBL_HEAD_A"
-part = "portcust:LBL_HEAD"
-left = 76
-top = 104
-width = 178
-height = 268
-
-[[control]]
-tag = "LBL_HEAD_B"
-part = "portcust:LBL_HEAD"
-left = 258
-top = 104
-width = 178
-height = 268
-
-[[control]]
-tag = "LBL_CAP_A"
-part = "optsound:LBL_MUSIC"
-left = 76
-top = 108
-width = 178
-align = "centre"
-text = "KOTOR head"
-
-[[control]]
-tag = "LBL_CAP_B"
-part = "optsound:LBL_MUSIC"
-left = 258
-top = 108
-width = 178
-align = "centre"
-text = "Your design"
-
-# The tools under the head: turn, zoom, turn, and the comparison.
+# The tools under the head: turn, zoom and turn.
 [[control]]
 tag = "BTN_TURN_L"
 part = "portcust:BTN_ARRL"
@@ -83,26 +49,17 @@ tag = "BTN_ZOOM"
 part = "optionsmain:BTN_GAMEPLAY"
 left = 98
 top = 378
-width = 150
+width = 316
 height = 28
 text = "Zoom: Face"
 
 [[control]]
 tag = "BTN_TURN_R"
 part = "portcust:BTN_ARRR"
-left = 252
+left = 418
 top = 378
 width = 18
 height = 28
-
-[[control]]
-tag = "BTN_COMPARE"
-part = "optionsmain:BTN_GAMEPLAY"
-left = 276
-top = 378
-width = 160
-height = 28
-text = "Before and after: off"
 
 # The KOTOR heads, as presets.
 [[control]]

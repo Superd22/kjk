@@ -32,19 +32,14 @@ screen = "designer_modern"
 steps = ["type height"]
 
 [[story]]
-name = "Before and after, turned"
+name = "Turned, head and shoulders"
 screen = "designer_modern"
-steps = ["press BTN_COMPARE", "press BTN_TURN_R", "press BTN_ZOOM"]
+steps = ["press BTN_TURN_R", "press BTN_ZOOM"]
 
 [[story]]
 name = "A woman, another KOTOR head"
 screen = "designer_modern:female"
 steps = ["press BTN_PRESET2"]
-
-[[story]]
-name = "A woman, before and after"
-screen = "designer_modern:female"
-steps = ["press BTN_PRESET2", "press BTN_COMPARE"]
 
 [[story]]
 name = "A woman, turned"

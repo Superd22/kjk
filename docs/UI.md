@@ -271,14 +271,12 @@ and the log says why. KOTOR 2 is read as installed, `override/` included
     the head hangs on the body's head hook. Its vertices follow the
     body's neck and head bones by the head viewer's weights. The face
     bones do not move it, because they stay where KOTOR's head has them.
-    Without that folder, the view shows the KOTOR head. "Before and after"
-    shows the KOTOR head on the left and ours on the right. The sliders
-    do not change our head yet.
+    Without that folder, the view shows the KOTOR head. The sliders do
+    not change our head yet.
   - The head takes most of the left side. The player turns it by dragging
     it with the mouse, with the arrows under it, or with the triggers. The
     zoom button, the pad's X and the wheel over the head show the face, the
-    head and shoulders, or the whole body. "Before and after" splits the
-    view into the KOTOR head and the design. The turn and the zoom are a
+    head and shoulders, or the whole body. The turn and the zoom are a
     pose of the 3D view (`ui::vm::Pose`, `ControlState::pose`). A change of
     pose turns the figure and zooms the camera without reading the model
     again (`game::gui_scene::pose_views`).
