@@ -251,6 +251,31 @@ fn zone_report(heads: &[Head], names: &[String], pictures: &[image::RgbImage]) {
         println!("zones {label:<14} {}", cells.join(" | "));
     };
     println!("zones {:<14} {}", "(dL da db)", ZONES[..4].join(" | "));
+    let spread = |head: &Head, picture: &image::RgbImage| {
+        let mut seen = vec![false; head.terms.len()];
+        let mut v: [Vec<f64>; 3] = Default::default();
+        for (l, uv) in head.uv.iter().enumerate() {
+            let m = head.layout_to_mesh[l];
+            if seen[m] || !head.skin[m] {
+                continue;
+            }
+            seen[m] = true;
+            if let Some(c) = sample(picture, *uv) {
+                for k in 0..3 {
+                    v[k].push(c[k]);
+                }
+            }
+        }
+        v.map(|x| {
+            let n = x.len() as f64;
+            let mean = x.iter().sum::<f64>() / n;
+            (x.iter().map(|y| (y - mean).powi(2)).sum::<f64>() / n).sqrt()
+        })
+    };
+    for (n, p) in names.iter().zip(pictures) {
+        let s = spread(&heads[0], p);
+        println!("spread KOTOR {n:<8} L* {:.1} a* {:.1} b* {:.1}", s[0], s[1], s[2]);
+    }
     let mut all: Vec<Vec<Option<[f64; 3]>>> = Vec::new();
     for (n, p) in names.iter().zip(pictures) {
         let c = contrast(&zone_means(&heads[0], p));
@@ -299,6 +324,8 @@ fn zone_report(heads: &[Head], names: &[String], pictures: &[image::RgbImage]) {
             picture.save(std::env::temp_dir().join(format!("ours_{}.png", h.name))).expect("a picture");
         }
         show(&format!("ours {}", h.name), &contrast(&zone_means(h, &picture)));
+        let sp = spread(h, &picture);
+        println!("spread ours {:<8} L* {:.1} a* {:.1} b* {:.1}", h.name, sp[0], sp[1], sp[2]);
         if let Ok(dir) = std::env::var("OURS_MAPS") {
             let mut lab: Vec<Option<[f64; 3]>> = vec![None; h.terms.len()];
             for (l, uv) in h.uv.iter().enumerate() {
