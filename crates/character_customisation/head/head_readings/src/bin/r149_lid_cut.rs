@@ -14,6 +14,9 @@
 //!   open and closed (`open.png`, `closed.png`).
 //! - `r149_lid_cut upper_fit <out dir> <head> ...`: the slider lid searched per head against what shows of KOTOR's, with a sheet per head
 //!   and the values in `values.json`.
+//! - `r149_lid_cut export_upper <values.json> <out.js>`: as `export`, for the slider lids in `upper_fit`'s values.json.
+//! - `r149_lid_cut edges <head> ...` and `parts <head> ...`: KOTOR's opening edges every 2 mm, and the connected parts of KOTOR's
+//!   eyeball and skin near the eye, to find a broken opening.
 //! - `r149_lid_cut cut <values.json> <out.json>`: the cut reading on every head (the module's description below), at `READ_AT`: the
 //!   stations the sliders are fitted at and one near each end.
 //!
@@ -764,6 +767,39 @@ fn main() {
             }
             w.hinge_height = 0.0;
         }
+        Some("edges") => {
+            // KOTOR's opening on each head named: the upper and lower edges every 2 mm across, and the line the lid is placed round
+            for h in &args[1..] {
+                let k = &kotor.eyes(h)[0];
+                let Some(op) = head_eyes::lid::opening(&k.skin, &k.ball) else { continue };
+                let line = head_eyes::lid::Line::new(&op);
+                println!("{h}: x, upper edge y z, lower edge y, line z y");
+                for (u, l) in op.upper.iter().zip(&op.lower).step_by(20) {
+                    let a = line.at(u[0]);
+                    println!("  {:6.1} | {:6.1} {:6.1} | {:6.1} | {:6.1} {:6.1}", u[0], u[1], u[2], l[1], a[0], a[1]);
+                }
+            }
+        }
+        Some("parts") => {
+            // the connected parts of KOTOR's eyeball and skin near the eye on each head named: triangles and extent (mm)
+            for h in &args[1..] {
+                let k = &kotor.eyes(h)[0];
+                for (name, tris) in [("ball", &k.ball), ("skin", &k.skin)] {
+                    let ids = pieces(tris);
+                    let n = ids.iter().copied().max().map_or(0, |m| m + 1);
+                    println!("{h} {name}: {} triangles", tris.len());
+                    for p in 0..n {
+                        let pts: Vec<P3> = tris.iter().zip(&ids).filter(|(_, i)| **i == p).flat_map(|(t, _)| *t).collect();
+                        if pts.is_empty() {
+                            continue;
+                        }
+                        let lo = [0, 1, 2].map(|c| pts.iter().map(|q| q[c]).fold(f64::MAX, f64::min));
+                        let hi = [0, 1, 2].map(|c| pts.iter().map(|q| q[c]).fold(f64::MIN, f64::max));
+                        println!("  part {p}: {} triangles, x {:.1}..{:.1} y {:.1}..{:.1} z {:.1}..{:.1}", pts.len() / 3, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
+                    }
+                }
+            }
+        }
         Some("dump") => {
             // KOTOR's piece on the eye on the character's left: its corners and faces, in the eye's frame (mm)
             for h in &args[1..] {
@@ -997,37 +1033,15 @@ fn main() {
         }
         Some("export") => {
             // each head's two pieces, open and closed, in viewer 2's frame (metres), for a test copy of viewer 2
-            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
             let values: serde_json::Value = serde_json::from_slice(&std::fs::read(&args[1]).unwrap()).unwrap();
             let heads: Vec<String> = if args.len() > 3 { args[3..].to_vec() } else { kotor.heads() };
-            let fr = kotor.frame;
-            let all = par_map(heads.len(), |i| {
-                let h = &heads[i];
-                let s = shape_of(&values, h);
-                let o = our_eyes(&kit, h, &fr);
-                let eyes: Vec<serde_json::Value> = o
-                    .iter()
-                    .filter_map(|e| {
-                        let lid = build(e.opening.as_ref()?, &s);
-                        let world = |p: P3| fr.world(e.frame.back(p));
-                        let flat = |ps: &[P3]| ps.iter().flat_map(|&p| world(p)).map(|x| (x * 1e6).round() / 1e6).collect::<Vec<f64>>();
-                        let tris: Vec<u32> = lid.triangles.iter().flat_map(|t| if e.frame.mx > 0.0 { [t[0], t[1], t[2]] } else { [t[0], t[2], t[1]] }).collect();
-                        // the blink axis in viewer 2's frame, turned so that a right-handed turn by the closing angle closes the piece
-                        let pivot = world(lid.pivot);
-                        let mut axis = sub(world(add(lid.pivot, [1.0, 0.0, 0.0])), pivot);
-                        axis = scale(axis, 1.0 / norm(axis));
-                        let front = lid.positions.iter().copied().fold([0.0, 0.0, f64::MIN], |a, p| if p[2] > a[2] { p } else { a });
-                        let want = world(head_eyes::lid::turn(front, lid.pivot, lid.closed_turn));
-                        if norm(sub(turn(world(front), pivot, axis, lid.closed_turn), want)) > norm(sub(turn(world(front), pivot, axis, -lid.closed_turn), want)) {
-                            axis = scale(axis, -1.0);
-                        }
-                        Some(json!({ "positions": flat(&lid.positions), "triangles": tris, "pivot": pivot, "axis": axis, "closed_deg": lid.closed_turn }))
-                    })
-                    .collect();
-                (h.clone(), json!(eyes))
-            });
-            let map: serde_json::Map<String, serde_json::Value> = all.into_iter().collect();
-            std::fs::write(&args[2], format!("window.WEDGE = {};\n", serde_json::Value::Object(map))).unwrap();
+            write_lids_js(&kotor, &heads, &|h, op| build(op, &shape_of(&values, h)), &args[2]);
+        }
+        Some("export_upper") => {
+            // the slider lid of each head in `upper_fit`'s values.json, the same way, for a test copy of viewer 2
+            let values: std::collections::BTreeMap<String, Vec<f64>> = serde_json::from_slice(&std::fs::read(&args[1]).unwrap()).unwrap();
+            let heads: Vec<String> = values.keys().cloned().collect();
+            write_lids_js(&kotor, &heads, &|h, op| head_eyes::lid::build_upper(op, &head_eyes::lid::Upper::from_values(&values[h])), &args[2]);
         }
         Some("noise") => {
             // KOTOR's left eye against its own right eye (both in their own frames, the right one mirrored)
@@ -1043,6 +1057,38 @@ fn main() {
         }
         _ => panic!("usage: r149_lid_cut look <out dir> <head> ... | cut <values.json> <out.json>"),
     }
+}
+
+/// Each head's two lids, built on our openings by `make`, in viewer 2's frame (metres), as a script that sets `window.WEDGE`.
+fn write_lids_js(kotor: &Kotor, heads: &[String], make: &(dyn Fn(&str, &head_eyes::lid::Opening) -> head_eyes::lid::Lid + Sync), out: &str) {
+    let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+    let fr = kotor.frame;
+    let all = par_map(heads.len(), |i| {
+        let h = &heads[i];
+        let o = our_eyes(&kit, h, &fr);
+        let eyes: Vec<serde_json::Value> = o
+            .iter()
+            .filter_map(|e| {
+                let lid = make(h, e.opening.as_ref()?);
+                let world = |p: P3| fr.world(e.frame.back(p));
+                let flat = |ps: &[P3]| ps.iter().flat_map(|&p| world(p)).map(|x| (x * 1e6).round() / 1e6).collect::<Vec<f64>>();
+                let tris: Vec<u32> = lid.triangles.iter().flat_map(|t| if e.frame.mx > 0.0 { [t[0], t[1], t[2]] } else { [t[0], t[2], t[1]] }).collect();
+                // the blink axis in viewer 2's frame, turned so that a right-handed turn by the closing angle closes the piece
+                let pivot = world(lid.pivot);
+                let mut axis = sub(world(add(lid.pivot, [1.0, 0.0, 0.0])), pivot);
+                axis = scale(axis, 1.0 / norm(axis));
+                let front = lid.positions.iter().copied().fold([0.0, 0.0, f64::MIN], |a, p| if p[2] > a[2] { p } else { a });
+                let want = world(head_eyes::lid::turn(front, lid.pivot, lid.closed_turn));
+                if norm(sub(turn(world(front), pivot, axis, lid.closed_turn), want)) > norm(sub(turn(world(front), pivot, axis, -lid.closed_turn), want)) {
+                    axis = scale(axis, -1.0);
+                }
+                Some(json!({ "positions": flat(&lid.positions), "triangles": tris, "pivot": pivot, "axis": axis, "closed_deg": lid.closed_turn }))
+            })
+            .collect();
+        (h.clone(), json!(eyes))
+    });
+    let map: serde_json::Map<String, serde_json::Value> = all.into_iter().collect();
+    std::fs::write(out, format!("window.WEDGE = {};\n", serde_json::Value::Object(map))).unwrap();
 }
 
 fn shape_of(values: &serde_json::Value, h: &str) -> Shape {
