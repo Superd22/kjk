@@ -40,11 +40,12 @@ window.HeadSliders = (function () {
   let OLD_BALLS = null, OLD_SHIFT = null;
   oldBalls.then((j) => { OLD_BALLS = j && j.heads; OLD_SHIFT = j && j.shift_in_mm; });
   // Each eyeball is an ellipsoid computed from the eye's opening every time the head's shape changes (head_eyes' ellipsoid.rs, through
-  // EyeballFitter): it spans the opening from corner to corner just behind the lids. It has no slider and no per-point push. Its points
+  // EyeballFitter): its centre is the socket's (the eye's 8 eyeball-centre vertices) and its axes are the head's, and only its radii
+  // are fitted, so it spans the opening from corner to corner just behind the lids while the eye never moves or turns with the opening. It has no slider and no per-point push. Its points
   // lie on ball.rs's grid, and BALL must match it: rings round the forward axis from the front pole, ringDeg apart, then the back rings
   // at the given angles, each with cols points.
   const BALL = { ringDeg: 0.75, front: 147, back: [120, 130, 140, 150, 160, 170, 180], cols: 240 };
-  const ELLIPSOID_MODULE = { root: "/wasm/ell", ver: "1" };
+  const ELLIPSOID_MODULE = { root: "/wasm/ell", ver: "2" };
   // the directions round the forward axis in which the fitter gives the cap's reach (ellipsoid.rs's SECTORS)
   const CAP_SECTORS = 24;
   const GROUPS = { makehuman: "MakeHuman", base: "Our own" };
@@ -215,7 +216,7 @@ window.HeadSliders = (function () {
       for (const key of ["L", "R"]) {
         const e = edges.eyes[key];
         maker.add_eye(new Uint32Array(e.edge), new Uint8Array(e.lid.map((l) => (l === "upper" ? 1 : 0))), e.inner_corner, e.outer_corner, new Uint32Array(e.eyeball_centre_vertices), e.temple_is_plus_x);
-        fitter.add_eye(new Uint32Array(e.edge), e.inner_corner, e.outer_corner);
+        fitter.add_eye(new Uint32Array(e.edge), new Uint32Array(e.eyeball_centre_vertices));
       }
       return { maker, fitter, edges, uv: uv4750, tris: k.tris, VC: k.VC, kit: k };
     })());
