@@ -293,7 +293,10 @@ pub fn run(options: RunOptions) -> AppExit {
         app.add_plugins(setup);
     }
     if let Some(catalogue) = catalogue {
-        app.add_plugins((crate::sound::SoundPlugin, catalogue));
+        // The catalogue's 3D views light their models as the options'
+        // Lighting asks, as play's do (`gui_scene::lighting_views`).
+        app.add_plugins((crate::sound::SoundPlugin, catalogue))
+            .insert_resource(crate::settings::Settings::load().lighting());
     }
     if let Some(setup) = sim {
         app.add_plugins((
