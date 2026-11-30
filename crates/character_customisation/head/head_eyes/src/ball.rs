@@ -15,8 +15,9 @@
 //! The eyeball is a grid of rings round the eye's forward axis (+z of the head's frame), from the front pole backward: `FRONT_RINGS`
 //! rings `RING_DEG` apart, then `BACK` rings to the back pole, each with `COLUMNS` points round it. Only the front rings move. A head's
 //! file holds, for the left eye and then the right eye, the push of every point of the front rings, ring after ring, `COLUMNS` values
-//! each, as little-endian i16 values in units of `PUSH_UNIT` of the radius. A negative push moves the point back (head_sliders'
-//! eyeball_lift with `DENT`). The files written before the pushes were signed held only pushes under 32,768, which read the same.
+//! each, as little-endian i16 values in units of `PUSH_UNIT` of the radius. A negative push moves the point back: under the skin, a
+//! point of the eyeball that would show through the skin gives way (`Push::dent`), so the eyeball keeps its size everywhere else. The
+//! files written before the pushes were signed held only pushes under 32,768, which read the same.
 
 use crate::piece::V3;
 
@@ -134,11 +135,34 @@ pub struct Push {
     pub spread: f64,
     /// How many rings of grid neighbours round a point of the plain eyeball that already shows through the skin also stay still.
     pub stuck_rings: usize,
+    /// How far back a point of the plain eyeball that shows in front of outer skin, seen from one of `Push::views` as reading 138 looks,
+    /// may move, until it lies behind that skin (a dent), in mm. A point behind the lids' lining stays in front of the lining, which
+    /// hides it. With 0 the eyeball never moves back, as before the pushes were signed.
+    pub dent: f64,
+    /// Whether the dent is on (with `dent` as its depth).
+    pub dent_views: bool,
+    /// The eyeball as a cap, as KOTOR's is: outside the opening's edge, seen round the centre, a point moves back by this many mm per mm
+    /// it lies outside the edge (along the sphere), up to `dent`. With 0 there is no cap.
+    pub cap: f64,
+    /// Whether a point that lies outside outer skin along its own line from the centre moves back behind that skin, by up to `dent`,
+    /// even inside the opening's edge. The opening's edge lies under the lids, so where the skin beside the outer corner or under the
+    /// lower lid lies inside the eyeball, the points there count as inside the opening and would otherwise show through the skin.
+    pub bury: bool,
+    /// The count of points that show through the skin (`shows`, which the eyeball fit reads) leaves out the points within this many
+    /// degrees, round the centre, of the opening's outer corner: there the skin beside the corner may lie inside the eyeball, and the
+    /// eyeball gives way there alone (`dent`, `cap`) instead of shrinking as a whole. 0 for none.
+    pub corner_free: f64,
+    /// The count of points that show through the skin also leaves out the points under the outer half of the lower lid, below the
+    /// opening's lower arch seen from the front: the skin under the lower lid follows KOTOR's skin, which lies inside KOTOR's eyeball,
+    /// so the eyeball gives way there alone (`dent`) instead of shrinking as a whole and leaving the lid's lining bare.
+    pub lower_free: bool,
+    /// With `lower_free`, the whole lower lid instead of its outer half.
+    pub lower_whole: bool,
 }
 
 impl Default for Push {
     fn default() -> Self {
-        Push { clear: 0.1, reach: 8.0, behind: 1.0, under: [2.0, 5.0], rim: [100.0, 109.0], rounds: 1500, smooth: 20, views: [0.0, 35.0, -35.0], edge: 0.3, spread: 0.5, stuck_rings: 4 }
+        Push { clear: 0.1, reach: 8.0, behind: 1.0, under: [2.0, 5.0], rim: [100.0, 109.0], rounds: 1500, smooth: 20, views: [0.0, 35.0, -35.0], edge: 0.3, spread: 0.5, stuck_rings: 4, dent: 0.0, dent_views: false, cap: 0.0, bury: false, corner_free: 0.0, lower_free: false, lower_whole: false }
     }
 }
 
@@ -152,6 +176,8 @@ fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
 pub struct PushInfo {
     /// The largest push.
     pub most: f64,
+    /// The deepest dent, as a negative push.
+    pub least: f64,
     /// The largest push in the opening, where the eyeball shows from the front.
     pub most_open: f64,
     /// The mean push in the opening.
@@ -332,6 +358,91 @@ fn turn(q: V3, yaw: f64) -> V3 {
 /// `Push::views`, outside the opening's edge grown by `Push::edge`, as reading 138 looks. In mm of the 12.3 mm eyeball. A point of the
 /// plain eyeball that already shows through the skin does not move, nor do the points round it (`Push::stuck_rings`).
 fn side_caps(e: &Eye, s: &Push) -> Vec<f64> {
+    side_look(e, s, true).0
+}
+
+/// How many points of the plain eyeball's front rings show more than `Push::clear` in front of the outer skin outside the opening,
+/// seen from one of `Push::views`, as reading 138 looks. Every `step`th ring and column is read.
+pub fn shows(e: &Eye, s: &Push, step: usize) -> usize {
+    side_look_step(e, s, false, step).1
+}
+
+fn side_look(e: &Eye, s: &Push, march: bool) -> (Vec<f64>, usize) {
+    side_look_step(e, s, march, 1)
+}
+
+fn side_look_step(e: &Eye, s: &Push, march: bool, step: usize) -> (Vec<f64>, usize) {
+    let mut shown = 0;
+    // the outer corner's direction from the centre, in the grid's frame: the opening's point furthest out toward the temple
+    let corner_dir: V3 = {
+        let out = e.centre[0].signum();
+        let p = e.opening.iter().max_by(|a, b| (out * (a[0] - e.centre[0])).total_cmp(&(out * (b[0] - e.centre[0])))).copied().unwrap_or(e.centre);
+        let d = [0, 1, 2].map(|k| p[k] - e.centre[k]);
+        let g = e.axes.map(|a| a[0] * d[0] + a[1] * d[1] + a[2] * d[2]);
+        let l = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt().max(1e-12);
+        g.map(|x| x / l)
+    };
+    // the opening's lower arch on its outer half, seen from the front in the grid's frame, as (x toward the temple, y) of unit directions
+    let lower_arch: Vec<[f64; 2]> = {
+        let out = if corner_dir[0] < 0.0 { -1.0 } else { 1.0 };
+        let g: Vec<V3> = e
+            .opening
+            .iter()
+            .map(|p| {
+                let d = [0, 1, 2].map(|k| p[k] - e.centre[k]);
+                let g = e.axes.map(|a| a[0] * d[0] + a[1] * d[1] + a[2] * d[2]);
+                let l = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt().max(1e-12);
+                [out * g[0] / l, g[1] / l, g[2] / l]
+            })
+            .collect();
+        let mid_y = g.iter().map(|q| q[1]).sum::<f64>() / g.len().max(1) as f64;
+        let mut low: Vec<[f64; 2]> = g.iter().filter(|q| q[1] < mid_y).map(|q| [q[0], q[1]]).collect();
+        low.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mid_x = if s.lower_whole { f64::NEG_INFINITY } else { 0.5 * (low.first().map_or(0.0, |q| q[0]) + low.last().map_or(0.0, |q| q[0])) };
+        low.into_iter().filter(|q| q[0] >= mid_x).collect()
+    };
+    let out_sign = if corner_dir[0] < 0.0 { -1.0 } else { 1.0 };
+    let below_lower = |u: V3| -> bool {
+        let x = out_sign * u[0];
+        if lower_arch.len() < 2 || x < lower_arch[0][0] || u[2] <= 0.0 {
+            return false;
+        }
+        let x = x.min(lower_arch[lower_arch.len() - 1][0]);
+        lower_arch.windows(2).any(|w| w[0][0] <= x && x <= w[1][0] && u[1] < w[0][1] + (x - w[0][0]) / (w[1][0] - w[0][0]).max(1e-12) * (w[1][1] - w[0][1]))
+    };
+    // reading 138 counts a point only under the skin: the line from the eyeball's centre through it meets outer skin more than
+    // `Push::clear` further out
+    let near: Vec<[V3; 3]> = e
+        .lids
+        .iter()
+        .zip(e.outer)
+        .filter(|(t, o)| **o && t.iter().any(|q| (0..3).map(|k| (q[k] - e.centre[k]).powi(2)).sum::<f64>().sqrt() < 0.03))
+        .map(|(t, _)| *t)
+        .collect();
+    let under = |u: V3| -> bool {
+        let d = [0, 1, 2].map(|k| u[0] * e.axes[0][k] + u[1] * e.axes[1][k] + u[2] * e.axes[2][k]);
+        let o = e.centre;
+        near.iter().any(|t| {
+            let (e1, e2) = ([0, 1, 2].map(|k| t[1][k] - t[0][k]), [0, 1, 2].map(|k| t[2][k] - t[0][k]));
+            let p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+            let det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+            if det.abs() < 1e-15 {
+                return false;
+            }
+            let sv = [0, 1, 2].map(|k| o[k] - t[0][k]);
+            let uu = (sv[0] * p[0] + sv[1] * p[1] + sv[2] * p[2]) / det;
+            if !(0.0..=1.0).contains(&uu) {
+                return false;
+            }
+            let q = [sv[1] * e1[2] - sv[2] * e1[1], sv[2] * e1[0] - sv[0] * e1[2], sv[0] * e1[1] - sv[1] * e1[0]];
+            let vv = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
+            if vv < 0.0 || uu + vv > 1.0 {
+                return false;
+            }
+            let k = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
+            k > e.radius + s.clear / 1000.0
+        })
+    };
     const PX: f64 = 0.05;
     const NEAR: f64 = 22.0;
     let r = e.radius * 1000.0;
@@ -342,6 +453,7 @@ fn side_caps(e: &Eye, s: &Push) -> Vec<f64> {
     let rel = |p: V3| axes([0, 1, 2].map(|k| (p[k] - e.centre[k]) * 1000.0));
     let mut caps = vec![f64::INFINITY; PER_EYE];
     let mut stuck = vec![false; PER_EYE];
+    let mut back = vec![0.0f64; PER_EYE];
     for &yaw in &s.views {
         let mut zs = vec![f64::NEG_INFINITY; n * n];
         let mut ok = vec![false; n * n];
@@ -420,12 +532,42 @@ fn side_caps(e: &Eye, s: &Push) -> Vec<f64> {
         };
         for (k, cap) in caps.iter_mut().enumerate() {
             let (i, j) = (k / COLUMNS, k % COLUMNS);
+            if !march {
+                if s.corner_free > 0.0 {
+                    let u = direction(i, j);
+                    if u[0] * corner_dir[0] + u[1] * corner_dir[1] + u[2] * corner_dir[2] > s.corner_free.to_radians().cos() {
+                        continue;
+                    }
+                }
+                if s.lower_free && below_lower(direction(i, j)) {
+                    continue;
+                }
+                let q = turn(axes(direction(i, j)).map(|x| x * r), yaw);
+                if i % step == 0 && j % step == 0 && !free([q[0], q[1], q[2] - 2.0 * s.clear]) && under(direction(i, j)) {
+                    shown += 1;
+                    if std::env::var("SHOW_DUMP").is_ok() {
+                        let u = direction(i, j);
+                        eprintln!("shows yaw {yaw} ring {i} col {j} x {:.2} y {:.2} z {:.2}", u[0] * corner_dir[0].signum(), u[1], u[2]);
+                    }
+                }
+                continue;
+            }
             let u = direction(i, j);
             let (w, ua) = (axes(way(i, u)), axes(u));
             // a point of the plain eyeball that already shows through the skin does not move
             let mut f = 0.0;
             if !free(turn(ua.map(|x| x * r), yaw)) {
                 stuck[k] = true;
+                // with a dent seen from the views, it moves back until it lies behind the skin seen from this view
+                if s.dent_views {
+                    while f > -s.dent * mm {
+                        f -= PX;
+                        if free(turn([0, 1, 2].map(|a| r * ua[a] + f * w[a]), yaw)) {
+                            break;
+                        }
+                    }
+                    back[k] = back[k].min(f / mm);
+                }
             } else {
                 while f < s.reach * mm {
                     let g = f + PX;
@@ -447,12 +589,33 @@ fn side_caps(e: &Eye, s: &Push) -> Vec<f64> {
             *st |= nb.iter().any(|&(a, b)| prev[a * COLUMNS + b]);
         }
     }
-    for (cap, &st) in caps.iter_mut().zip(&stuck) {
+    for ((cap, &st), &b) in caps.iter_mut().zip(&stuck).zip(&back) {
         if st {
-            *cap = 0.0;
+            *cap = b.min(0.0);
         }
     }
-    caps
+    (caps, shown)
+}
+
+/// The distance along unit `d` from `o` at which the ray meets the triangle, if it does.
+fn ray(o: V3, d: V3, t: &[V3; 3]) -> Option<f64> {
+    let (e1, e2) = ([0, 1, 2].map(|k| t[1][k] - t[0][k]), [0, 1, 2].map(|k| t[2][k] - t[0][k]));
+    let p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+    let det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+    if det.abs() < 1e-15 {
+        return None;
+    }
+    let sv = [0, 1, 2].map(|k| o[k] - t[0][k]);
+    let u = (sv[0] * p[0] + sv[1] * p[1] + sv[2] * p[2]) / det;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = [sv[1] * e1[2] - sv[2] * e1[1], sv[2] * e1[0] - sv[0] * e1[2], sv[0] * e1[1] - sv[1] * e1[0]];
+    let v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    Some((e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det)
 }
 
 /// One eye's pushes: the eyeball pushed to meet the lids. Returns the stored values (`PER_EYE`) and what the push did.
@@ -528,9 +691,47 @@ pub fn fit(eye: &Eye, s: &Push) -> (Vec<i16>, PushInfo) {
     // the most each point may move: under a lid its room; in the opening, under any lid over its patch; and never so far that it
     // shows in front of the outer skin seen from reading 138's views
     let side = side_caps(eye, s);
-    let lim: Vec<f64> = (0..PER_EYE)
+    let mut lim: Vec<f64> = (0..PER_EYE)
         .map(|c| (if covered[c] { room[c] } else if patch[c].is_finite() { (patch[c] - s.clear).max(0.0) } else { f64::INFINITY }).min(side[c]))
         .collect();
+    // The dent: where outer skin crosses the line from the centre inside the eyeball, the point moves back along its way until it lies
+    // `clear` behind the innermost such skin. Lining and the opening's margin are not outer skin, so the eyeball keeps its size under
+    // the margin and in the opening.
+    // the opening's edge round the centre, as polar angle times direction (radians) in the grid's own frame, and how far outside it
+    // each point lies (0 inside)
+    let outside: Vec<f64> = {
+        let flat = |d: V3| -> [f64; 2] {
+            let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            let th = (d[2] / l).clamp(-1.0, 1.0).acos();
+            let ph = d[1].atan2(d[0]);
+            [th * ph.cos(), th * ph.sin()]
+        };
+        let poly: Vec<[f64; 2]> = eye.opening.iter().map(|p| flat([p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]])).collect();
+        (0..PER_EYE)
+            .map(|c| {
+                let q = flat(direction(c / n_j, c % n_j));
+                let mut odd = false;
+                let mut near = f64::INFINITY;
+                for k in 0..poly.len() {
+                    let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
+                    if (a[1] > q[1]) != (b[1] > q[1]) && q[0] < a[0] + (q[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+                        odd = !odd;
+                    }
+                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                    let t = (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (dx * dx + dy * dy).max(1e-12)).clamp(0.0, 1.0);
+                    near = near.min((q[0] - a[0] - t * dx).hypot(q[1] - a[1] - t * dy));
+                }
+                if odd { 0.0 } else { near * r12 }
+            })
+            .collect()
+    };
+    if s.cap > 0.0 {
+        for c in 0..PER_EYE {
+            if outside[c] > 0.0 {
+                lim[c] = lim[c].min(-(s.cap * outside[c]).min(s.dent));
+            }
+        }
+    }
     // under the lids: the distance from the opening, along the sphere
     let mut from_open = vec![f64::INFINITY; PER_EYE];
     let mut heap = std::collections::BinaryHeap::new();
@@ -549,10 +750,44 @@ pub fn fit(eye: &Eye, s: &Push) -> (Vec<i16>, PushInfo) {
             }
         }
     }
+    // a point inside the opening's edge that shows from the front never moves back, so a dent never cuts into the white or the iris
+    // seen from the front
+    if s.dent_views {
+        for c in 0..PER_EYE {
+            if open[c] && outside[c] == 0.0 {
+                lim[c] = lim[c].max(0.0);
+            }
+        }
+    }
+    if s.bury {
+        let outer: Vec<[V3; 3]> = lids
+            .iter()
+            .zip(eye.outer)
+            .filter(|(t, o)| **o && t.iter().any(|q| (0..3).map(|k| (q[k] - centre[k]).powi(2)).sum::<f64>().sqrt() < 1.5 * radius))
+            .map(|(t, _)| *t)
+            .collect();
+        for (c, l) in lim.iter_mut().enumerate() {
+            let u = direction(c / n_j, c % n_j);
+            // the nearest outer skin along the line from the centre, past a third of the radius, as a share of the radius
+            let Some(k) = outer.iter().filter_map(|t| ray(centre, u, t)).map(|k| k / radius).filter(|&k| k > 0.33).min_by(f64::total_cmp) else { continue };
+            let want = k - s.clear / r12;
+            if want >= 1.0 {
+                continue;
+            }
+            // the push a along `way` that brings the point to `want` from the centre: |u + a w| = want
+            let w = way(c / n_j, u);
+            let uw = u[0] * w[0] + u[1] * w[1] + u[2] * w[2];
+            let a = -uw - (uw * uw - 1.0 + want * want).max(0.0).sqrt();
+            *l = l.min((a * r12).max(-s.dent));
+        }
+    }
     let rim: Vec<f64> = (0..PER_EYE).map(|c| 1.0 - smoothstep(s.rim[0], s.rim[1], ring_deg(c / n_j))).collect();
     // Under the lids the push is fixed. In the opening it starts from the mean push at the lid's margin and relaxes toward the mean
     // of its neighbours (Gauss-Seidel, over-relaxed), which gives the smoothest surface that meets the margin.
-    let mut h: Vec<f64> = (0..PER_EYE).map(|c| if covered[c] { lim[c] * (1.0 - smoothstep(s.under[0], s.under[1], from_open[c])) * rim[c] } else { 0.0 }).collect();
+    // a point that must move back (a dent) does so fully
+    let mut h: Vec<f64> = (0..PER_EYE)
+        .map(|c| if lim[c] < 0.0 { lim[c] } else if covered[c] { lim[c] * (1.0 - smoothstep(s.under[0], s.under[1], from_open[c])) * rim[c] } else { 0.0 })
+        .collect();
     let edge: Vec<usize> = (0..PER_EYE).filter(|&c| covered[c] && neighbours(c).iter().any(|(n, _)| open[*n])).collect();
     let start = if edge.is_empty() { 0.0 } else { edge.iter().map(|&c| h[c]).sum::<f64>() / edge.len() as f64 };
     let free: Vec<usize> = (0..PER_EYE).filter(|&c| open[c]).collect();
@@ -571,10 +806,12 @@ pub fn fit(eye: &Eye, s: &Push) -> (Vec<i16>, PushInfo) {
         }
     }
     for &c in &free {
-        h[c] = h[c].max(0.0).min(lim[c]) * rim[c];
+        h[c] = if lim[c] < 0.0 { lim[c] } else { h[c].max(0.0).min(lim[c]) * rim[c] };
     }
     // a last light smoothing of the front half, never above the lids
     let front: Vec<usize> = (0..PER_EYE).filter(|&c| open[c] || covered[c]).collect();
+    // under the skin, away from the opening's margin, the smoothing may carry a dent's move back to the points round it
+    let lowest: Vec<f64> = (0..PER_EYE).map(|c| if lim[c] < 0.0 || (covered[c] && from_open[c] >= s.under[0]) { f64::NEG_INFINITY } else { 0.0 }).collect();
     for _ in 0..s.smooth {
         let prev = h.clone();
         for &c in &front {
@@ -584,15 +821,16 @@ pub fn fit(eye: &Eye, s: &Push) -> (Vec<i16>, PushInfo) {
                 sum += k * prev[n];
                 ws += k;
             }
-            h[c] = (0.5 * prev[c] + 0.5 * sum / ws).min(lim[c]).max(0.0);
+            h[c] = (0.5 * prev[c] + 0.5 * sum / ws).min(lim[c]).max(lowest[c]);
         }
     }
     let open_h: Vec<f64> = free.iter().map(|&c| h[c]).collect();
     let info = PushInfo {
         most: h.iter().copied().fold(0.0, f64::max) * mm,
+        least: h.iter().copied().fold(0.0, f64::min) * mm,
         most_open: open_h.iter().copied().fold(0.0, f64::max) * mm,
         mean_open: open_h.iter().sum::<f64>() / open_h.len().max(1) as f64 * mm,
     };
-    let stored = h.iter().map(|&x| ((x / r12) / PUSH_UNIT).round().clamp(0.0, i16::MAX as f64) as i16).collect();
+    let stored = h.iter().map(|&x| ((x / r12) / PUSH_UNIT).round().clamp(i16::MIN as f64, i16::MAX as f64) as i16).collect();
     (stored, info)
 }
