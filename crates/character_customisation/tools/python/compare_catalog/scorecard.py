@@ -37,7 +37,8 @@ RUST = {"side_outline.py": "r105_side_outline", "turn34.py": "r106_turn34", "bac
         "lower_cover.py": "r127_lower_lip_cover", "mouth_open.py": "r118_lips_shut_bmp", "eye_height": "r131_eye_height", "lowlip_sunk": "r132_lowlip_sunk",
         "lip_crumple": "r133_lip_crumple", "corner_fold": "r134_corner_fold", "corner_pocket": "r135_corner_pocket",
         "eye_likeness": "r136_eye_likeness", "eye_crumple": "r137_eye_crumple", "eye_inside": "r138_eye_inside",
-        "bags_below_lid": "r139_bags_below_lid", "bulge_below_lid": "r141_bulge_below_lid", "outer_corner_reach": "r142_outer_corner_reach"}
+        "bags_below_lid": "r139_bags_below_lid", "bulge_below_lid": "r141_bulge_below_lid", "outer_corner_reach": "r142_outer_corner_reach",
+        "lid_piece_fit": "r144_lid_piece_fit"}
 REPO = os.path.abspath(os.path.join(HERE, "../../../../.."))
 WT = os.environ.get("WORKTREES") or os.path.join(REPO.split("/.claude/worktrees/")[0], ".claude", "worktrees")
 MOUTH = os.path.join(WT, "mh-mouth", "crates/character_customisation/tools/python/makehuman_test")
@@ -220,6 +221,9 @@ def readings_list(b, ref, tmp, url, base, sexbase, j, lab):
         dict(n=142, name="Outer corner's reach round the eyeball", zone="eyes", see="Seen from the side, the white of the eye stops short of KOTOR's at the outer corner.",
              script="head_readings r142_outer_corner_reach", mark="the angle round the eyeball's centre, seen from above, that the opening's outer corner reaches back toward the temple, short of KOTOR's painted corner by 10 degrees",
              cwd=HERE, cmd=["outer_corner_reach", j("outer_corner_reach.json"), f"set={b}{PUSH}"], env={}, parse="line"),
+        dict(n=144, name="Lid piece fit and the pocket behind the upper lid", zone="eyes", see="At three quarters, a dark band between the white and the upper lid, a black slit beside the white, or a flap of lid piece past the corner.",
+             script="head_readings r144_lid_piece_fit", mark="the opening's upper edge running more than 5.5 mm up the eyeball behind the lid's rim, or more than 3 mm² of hole (no skin, or the back of the skin) within 3 mm of the white, with viewer 2's lid pieces and lining rule",
+             cwd=HERE, cmd=["lid_piece_fit", f"set={b}{PUSH}"], env={"OUT": j("lid_piece_fit.json"), **({"SEXBASE": sexbase} if sexbase else {})}, parse="line", out="lid_piece_fit.json"),
         dict(n=83, name="Skull silhouettes", zone="skull", see="The skull's outline differs from KOTOR's from the front, the side, behind or above.",
              script="makehuman_test/skull2_measure.py and skull2_report.py", mark="the gap to the nearest other KOTOR head; the top's height by skull2_report.py's proportion mark", cwd=SKULL,
              cmd=["skull2_measure.py", b, j("q_set.json")], then=["skull2_report.py", os.path.join(R2, "q_kotor3.json"), f"set={j('q_set.json')}"],
@@ -352,7 +356,7 @@ def parse(r, text, tmp, ref_is_set):
 
 
 SETS = os.path.join(DATA, "mhonly", "sets")
-# with no browser, readings 136, 138, 141 and 142 read the pushed eyeballs viewer 2 draws, from the set's own push folder
+# with no browser, readings 136, 138, 141, 142 and 144 read the pushed eyeballs viewer 2 draws, from the set's own push folder
 PUSH = ""
 # a copy of the served folder can stand in for it (VIEWER_ROOT), for a set whose slider files the served page does not list yet
 VIEWER = os.environ.get("VIEWER_ROOT", "/private/tmp/claude-501/-Users-david-perso-kjk/10035d93-2b63-4fbe-8d90-9e81fd5ef380/scratchpad/viewer-local")
