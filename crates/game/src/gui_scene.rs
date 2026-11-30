@@ -1771,6 +1771,42 @@ fn spawn(
     }
 }
 
+/// How far `KJK_VIEW_TILT` tips each posed figure's top toward the camera,
+/// in degrees, so that a picture can look down on a head (0 when unset).
+fn view_tilt() -> f32 {
+    static TILT: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *TILT.get_or_init(|| {
+        std::env::var("KJK_VIEW_TILT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0)
+    })
+}
+
+/// How much `KJK_VIEW_SPAN` scales each view's frame, so that a picture can
+/// come close on the face (1 when unset).
+fn view_span() -> f32 {
+    static SPAN: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *SPAN.get_or_init(|| {
+        std::env::var("KJK_VIEW_SPAN")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1.0)
+    })
+}
+
+/// How far `KJK_VIEW_SHIFT` ("right,up") moves each view's camera, in shares
+/// of the view's unscaled height, so that a close picture can aim at the
+/// face (none when unset).
+fn view_shift() -> (f32, f32) {
+    static SHIFT: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
+    *SHIFT.get_or_init(|| {
+        let v = std::env::var("KJK_VIEW_SHIFT").unwrap_or_default();
+        let mut parts = v.split(',').map(|x| x.trim().parse().unwrap_or(0.0));
+        (parts.next().unwrap_or(0.0), parts.next().unwrap_or(0.0))
+    })
+}
+
 /// A view camera's place and lens, which `pose_views` changes.
 type ViewEye = (&'static mut Transform, &'static mut Projection);
 
@@ -1793,8 +1829,10 @@ fn pose_views(
             continue;
         };
         let pose = scenes.poses.get(id).copied().unwrap_or(unposed);
+        let right = posing.eye.x_axis.truncate().normalize_or_zero();
         let turned = Transform::from_matrix(
             Mat4::from_translation(posing.pivot)
+                * Mat4::from_axis_angle(right, view_tilt().to_radians())
                 * Mat4::from_rotation_z(pose.turn.to_radians())
                 * Mat4::from_translation(-posing.pivot),
         );
@@ -1807,13 +1845,16 @@ fn pose_views(
             continue;
         };
         let up = posing.eye.y_axis.truncate().normalize_or_zero();
+        let (shift_right, shift_up) = view_shift();
         let lowered = Transform::from_matrix(
-            Mat4::from_translation(-up * posing.half * 2.0 * pose.lower) * posing.eye,
+            Mat4::from_translation(
+                posing.half * 2.0 * (right * shift_right + up * (shift_up - pose.lower)),
+            ) * posing.eye,
         );
         if *eye != lowered {
             *eye = lowered;
         }
-        let height = posing.half * 2.0 * pose.span;
+        let height = posing.half * 2.0 * pose.span * view_span();
         if let Projection::Orthographic(lens) = &mut *projection
             && !matches!(lens.scaling_mode, ScalingMode::FixedVertical { viewport_height } if viewport_height == height)
         {
