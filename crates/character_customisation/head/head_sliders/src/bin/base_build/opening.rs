@@ -40,6 +40,10 @@ pub struct Params {
     /// in head-frame mm. The push fades out beyond it.
     #[serde(default)]
     pub carry_mm: f64,
+    /// The same distance for the upper lid, when it differs from `carry_mm`. The corner sliders move the upper edge round the eyeball,
+    /// and a short carry leaves the lid's rim behind, so the edge runs up the eyeball behind the rim (reading 144's pocket).
+    #[serde(default)]
+    pub carry_upper_mm: Option<f64>,
     /// The solve's hold on the sliders.
     pub ridge: f64,
     pub fullness: Fullness,
@@ -254,7 +258,7 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
         for g in 0..n0 {
             if let Some(e) = edge.iter().position(|&x| x == g) {
                 known[g] = Some(e);
-            } else if !ring.contains(&g) && dist[g] < p.carry_mm {
+            } else if !ring.contains(&g) && dist[g] < if is_upper(src[g]) { p.carry_upper_mm.unwrap_or(p.carry_mm) } else { p.carry_mm } {
                 known[g] = edge.iter().position(|&x| x == src[g]);
             } else if !ring.contains(&g) && dist[g] < p.reach_mm[if is_upper(src[g]) { 0 } else { 1 }] {
                 col[g] = free.len();
