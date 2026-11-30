@@ -17,3 +17,4 @@ serde_json.workspace = true
 head_eyes = { path = "../head_eyes" }
 head_paint = { path = "../head_paint" }
 image.workspace = true
+base64.workspace = true
