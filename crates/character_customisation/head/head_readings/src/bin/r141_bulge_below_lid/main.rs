@@ -190,15 +190,11 @@ fn slices(p: &[P3], ball: &[P3], arch: &Arch, kotor: bool, reach: f64) -> Vec<(f
 /// Points over both eyeballs as viewer 2 draws them, in the head frame: pushed by `<push dir>/<head>.bin` when given, else the plain
 /// sphere round each eye's 8 ring vertices.
 fn eyeballs(raw: &[P3], lids: &serde_json::Value, frame: &Frame, push: Option<PathBuf>) -> Vec<P3> {
-    let push = push.map(|f| head_eyes::ball::read(&std::fs::read(&f).unwrap_or_else(|e| panic!("{}: {e}", f.display()))));
+    let _ = lids;
     let bt = head_eyes::ball::triangles();
     let mut out = Vec::new();
-    for (key, e) in [("L", 0), ("R", 1)] {
-        let ring: Vec<u32> = lids["eyes"][key]["eyeball_centre_vertices"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
-        let k = ring.len() as f64;
-        let c = ring.iter().fold([0.0; 3], |s, &v| [0, 1, 2].map(|a| s[a] + raw[v as usize][a] / k));
-        let pu = push.as_ref().map_or(&[][..], |p| p[e].as_slice());
-        let pts: Vec<P3> = head_eyes::ball::points(c, head_eyes::piece::eyeball_radius(raw, &ring) / 1000.0, pu).iter().map(|q| frame.local(*q)).collect();
+    for pts in head_readings::eyeballs::points_for_file(raw, push.as_deref()) {
+        let pts: Vec<P3> = pts.iter().map(|q| frame.local(*q)).collect();
         out.extend(sample(&pts, &bt, 0.25));
     }
     out

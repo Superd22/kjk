@@ -5,8 +5,9 @@
 //!   set's bases carry is one that FEATURES lists;
 //! - each head built as its sex's base plus each value times its slider's movement lies within 0.01 mm of the head the solve wrote
 //!   (`<set>/<head>.bin`), as `check` in sliders.js computes it;
-//! - each head's eyeball pushes (`<set>/eyeballs/<head>.bin`) have the size sliders.js's BALL grid needs, and the gaze file the served live
-//!   paint reads gives every head its gaze.
+//! - each head's eyeball pushes (`<set>/eyeballs/<head>.bin`) have the size sliders.js's BALL grid needs, or, on a page that fits its
+//!   eyeballs to the openings (`EyeballFitter`), each eye's opening gives the fit a hole; and the gaze file the served live paint reads
+//!   gives every head its gaze.
 //!
 //! The set, FEATURES, BALL and the folders are read from the served sliders.js and paint_live.js, so the check follows the page.
 //!
@@ -82,6 +83,8 @@ fn main() {
     let sets = constant(&sliders_js, "SETS").unwrap_or("/sets/".into());
     let d = constant(&sliders_js, "D").unwrap_or("/nose/data/".into());
     let cd = constant(&sliders_js, "CD").unwrap_or("/wasm/head_eye_curve/data/".into());
+    // a page that fits its eyeballs to the openings has no pushes; each eye's opening must then show a hole for the fit
+    let fitted = sliders_js.contains("EyeballFitter");
     let pushes = constant(&sliders_js, "PUSHES").unwrap_or("eyeballs".into());
     let mod_root = constant(&sliders_js, "MOD_ROOT").unwrap_or("/wasm/curve".into());
     let ball_front = number_on(&sliders_js, "const BALL", "front").expect("sliders.js has no BALL front");
@@ -209,7 +212,8 @@ fn main() {
         for u in [format!("data/heads/{h}.json"), format!("{sets}ears/{h}.json")] {
             read(&root, &u, &mut r);
         }
-        if let Some(b) = read(&root, &format!("{sets}{set}/{pushes}/{h}.bin"), &mut r)
+        if !fitted
+            && let Some(b) = read(&root, &format!("{sets}{set}/{pushes}/{h}.bin"), &mut r)
             && b.len() / 2 != push_len
         {
             r.fail(format!("{set}/{pushes}/{h}.bin holds {} pushes, not {push_len}", b.len() / 2));
@@ -249,6 +253,14 @@ fn main() {
         if want.len() != got.len() {
             r.fail(format!("{set}/{h}.bin holds {} vertices, the bases {}", want.len() / 3, got.len() / 3));
             continue;
+        }
+        if fitted {
+            let raw: Vec<[f64; 3]> = want.chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
+            for (key, e) in head_readings::eyeballs::ellipsoids(&raw).iter().zip(["L", "R"]).map(|(e, k)| (k, e)) {
+                if e.cap.iter().all(|&c| c == 1.0) && e.radii[0] == e.radii[2] {
+                    r.fail(format!("{h}: the eye {key} shows no opening for the eyeball's fit, so the page draws the plain sphere"));
+                }
+            }
         }
         let far = got.iter().zip(&want).map(|(g, w)| (g - f64::from(*w)).abs()).fold(0.0, f64::max);
         if far > worst.0 {

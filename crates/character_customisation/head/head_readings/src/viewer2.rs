@@ -259,7 +259,8 @@ impl Kit {
         }
         let edges = json(root, "/lids/data/lid_edges.json");
         let centres = ["L", "R"].map(|k| edges["eyes"][k]["eyeball_centre_vertices"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect());
-        let pushes = constant(&js, "PUSHES").unwrap_or("eyeballs".into());
+        // a page that fits its eyeballs to the openings (head_eyes' ellipsoid) has no folder of pushes
+        let pushes = if js.contains("EyeballFitter") { "ellipsoid".into() } else { constant(&js, "PUSHES").unwrap_or("eyeballs".into()) };
         Kit { set, bases, sliders, values, starts, tris, first, ear, ear_nb, ear_members, centres, root: root.to_path_buf(), pushes }
     }
 
@@ -327,9 +328,14 @@ impl Kit {
         &self.tris
     }
 
-    /// Each eye's centre and radius in metres, from its 8 eyeball-centre vertices: the Eyeball size slider scales their ring (6.907 mm from
-    /// its mean at the radius of 12.3 mm) with the radius.
+    /// Each eye's centre and radius in metres. On a page that fits ellipsoids, the ellipsoid's centre and its smallest radius, as
+    /// sliders.js gives the rig. Else from its 8 eyeball-centre vertices: the Eyeball size slider scales their ring (6.907 mm from its
+    /// mean at the radius of 12.3 mm) with the radius.
     pub fn balls(&self, world: &[f32]) -> [([f64; 3], f64); 2] {
+        if self.pushes == "ellipsoid" {
+            let raw: Vec<[f64; 3]> = world.chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
+            return crate::eyeballs::ellipsoids(&raw).map(|e| (e.centre, e.radii.iter().copied().fold(f64::INFINITY, f64::min)));
+        }
         [0, 1].map(|e| {
             let ids = &self.centres[e];
             let mut c = [0.0; 3];
@@ -347,6 +353,10 @@ impl Kit {
     /// forward axis then columns. The push file is `<set>/<pushes>/<head>.bin`.
     pub fn eyeball_points(&self, name: &str, world: &[f32]) -> Vec<f32> {
         use head_eyes::ball::{BACK, COLUMNS, FRONT_RINGS, PUSH_UNIT, RING_DEG, TURN};
+        if self.pushes == "ellipsoid" {
+            let raw: Vec<[f64; 3]> = world.chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
+            return crate::eyeballs::ellipsoids(&raw).iter().flat_map(|e| e.points()).flat_map(|p| p.map(|x| x as f32)).collect();
+        }
         let sets = "/sets/";
         let push: Vec<i16> = read(&self.root, &format!("{sets}{}/{}/{name}.bin", self.set, self.pushes)).as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c)).collect();
         let rings = FRONT_RINGS + BACK.len();
