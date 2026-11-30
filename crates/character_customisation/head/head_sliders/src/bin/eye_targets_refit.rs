@@ -19,6 +19,9 @@
 //! (in place of `TUCK_UPPER`), each upper edge target but the corners goes instead onto the fitted eyeball straight behind the lid's
 //! rim, seen from the eyeball's centre: the rim is the lowest vertex, round the left to right axis, of the first 8 rings of the lid
 //! piece's path out from that edge vertex. The pocket behind the rim (reading 144) then closes without moving the rim.
+//! With `RIM_HOLD=<weight>` as well, each of those rim vertices gets a target of that weight at its place in the solved set, so the
+//! solve keeps the visible upper lid where it was while the edge moves behind it (the edge pulled the lid down, reading 136). With
+//! `TUCK` too, the outer skin neighbours of each tucked lower edge vertex (the lower lid's rim) are held the same way.
 //!
 //! Usage: `eye_targets_refit <bases dir> <solved set dir> <out eye_targets.json>`. Prints how far the edge targets moved.
 
@@ -54,6 +57,7 @@ fn main() {
     let tris: Vec<[usize; 3]> = read_bytes(&data.join("sliders/web/triangles.bin")).as_chunks::<12>().0.iter().map(|c| [0, 1, 2].map(|k| u32::from_le_bytes(c[4 * k..4 * k + 4].try_into().unwrap()) as usize)).collect();
     // with TUCK_RIM=1, each upper edge vertex's path out over the lid (the lid piece's rig, on the bases' own base head)
     let tuck_rim = std::env::var("TUCK_RIM").is_ok_and(|v| v == "1");
+    let rim_hold: Option<f64> = std::env::var("RIM_HOLD").ok().map(|v| v.parse().expect("RIM_HOLD"));
     let mut path_of: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
     if tuck_rim {
         let u = |v: &Value| v.as_u64().unwrap() as u32;
@@ -128,6 +132,7 @@ fn main() {
         }
         let raw: Vec<P3> = read_bytes(&f).as_chunks::<12>().0.iter().map(|c| [0, 1, 2].map(|k| f64::from(f32::from_le_bytes(c[4 * k..4 * k + 4].try_into().unwrap())))).collect();
         let list = list.as_array_mut().unwrap();
+        let mut held: Vec<Value> = Vec::new();
         let point = |t: &Value| -> P3 { [1, 2, 3].map(|k| t[k].as_f64().unwrap()) };
         for (ring, edge) in rings.iter().zip(&edges) {
             let mean = |pts: &[P3]| scale(pts.iter().fold([0.0; 3], |s, q| add(s, *q)), 1.0 / pts.len() as f64);
@@ -151,7 +156,11 @@ fn main() {
                     // the target goes onto the fitted eyeball straight behind it, seen from the centre
                     total += 1;
                     let beta = |q: P3| { let d = sub(fr.local(q), cfl); d[1].atan2(d[2]) };
-                    let r = path.iter().take(9).map(|&u| raw[u]).min_by(|a, b| beta(*a).total_cmp(&beta(*b))).unwrap();
+                    let ri = path.iter().take(9).copied().min_by(|a, b| beta(raw[*a]).total_cmp(&beta(raw[*b]))).unwrap();
+                    let r = raw[ri];
+                    if let Some(w) = rim_hold.filter(|_| !held.iter().any(|t| t[0].as_u64() == Some(ri as u64))) {
+                        held.push(serde_json::json!([ri, r[0], r[1], r[2], w]));
+                    }
                     let d = sub(fr.local(r), cfl);
                     let mut to = add(cfl, scale(d, (radius + stand.unwrap_or(0.3)) / norm(d)));
                     to = add(fr.local(p), scale(sub(to, fr.local(p)), tuck_share));
@@ -160,6 +169,13 @@ fn main() {
                 } else if let Some(nb) = rim.get(&v).filter(|_| edge.contains(&v)) {
                     total += 1;
                     let r = scale(nb.iter().fold([0.0; 3], |s, &u| add(s, fr.local(raw[u]))), 1.0 / nb.len() as f64);
+                    if let Some(w) = rim_hold.filter(|_| !upper_edge[&v]) {
+                        for &u in nb {
+                            if !held.iter().any(|t| t[0].as_u64() == Some(u as u64)) {
+                                held.push(serde_json::json!([u, raw[u][0], raw[u][1], raw[u][2], w]));
+                            }
+                        }
+                    }
                     let d = sub(r, cfl);
                     let mut to = add(cfl, scale(d, (radius + stand.unwrap_or(0.3)) / norm(d)));
                     if upper_edge[&v] {
@@ -191,6 +207,8 @@ fn main() {
                 }
             }
         }
+        list.retain(|t| !held.iter().any(|h| h[0] == t[0]));
+        list.extend(held);
     }
     moved.sort_by(f64::total_cmp);
     let pick = |s: f64| moved.get(((moved.len() as f64 - 1.0) * s) as usize).copied().unwrap_or(f64::NAN);
