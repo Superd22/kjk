@@ -41,6 +41,8 @@ pub struct Recipe {
     /// The skin's colour under light and its colour zones (`skin.rs`). Only the GPU painter paints them, and at their neutral values they
     /// change nothing.
     pub skin: crate::skin::SkinColour,
+    /// The colours under the skin (`zones.rs`). Only the GPU painter paints them, and while they are all off they change nothing.
+    pub zones: crate::zones::ColourZones,
 }
 
 /// Which layers of a recipe are painted. A layer that is off adds nothing to the texture.

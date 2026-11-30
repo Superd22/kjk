@@ -1,0 +1,35 @@
+{
+ "note": "The paint from scratch's own values per head, over the head's old recipe (head_live::paint). The base tones were fitted on 2026-11-30 so that each head's cheeks and nose, lit on the character designer's stage in Classic lighting, take the colour of the KOTOR head's.",
+ "heads": {
+  "pfha05": {
+   "melanin": 0.0394,
+   "haemoglobin": 0.0158,
+   "chroma_scale": 1.2708,
+   "undertone_degrees": -12.6209
+  },
+  "pfhc02": {
+   "melanin": 0.0223,
+   "haemoglobin": 0.1,
+   "chroma_scale": 1.0313,
+   "undertone_degrees": -8.479
+  },
+  "pfhb04": {
+   "melanin": 0.0868,
+   "haemoglobin": 0.1,
+   "chroma_scale": 0.9578,
+   "undertone_degrees": -7.4217
+  },
+  "pmha01": {
+   "melanin": 0.0312,
+   "haemoglobin": 0.0869,
+   "chroma_scale": 1.1067,
+   "undertone_degrees": -1.5
+  },
+  "pmhc04": {
+   "melanin": 0.0509,
+   "haemoglobin": 0.1,
+   "chroma_scale": 0.6727,
+   "undertone_degrees": -21.0156
+  }
+ }
+}

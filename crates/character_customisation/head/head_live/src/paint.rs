@@ -1,6 +1,7 @@
-//! The head's skin and eyeballs painted from its kit, as viewer 2's live paint paints them (`paint_live.js`): the head's recipe, the
-//! skin and lips pictures the recipe picks, the head's hair groups, every layer on but the light from maps, and the lid edges read from the
-//! eye curve's rim.
+//! The head's skin and eyeballs painted from its kit for kjk. The skin's paint starts again from scratch, in the order of the plan
+//! `docs/research/2026-11-30-skin-look-in-kjk-plan.md`, and only its finished steps are painted (`fresh`). Today these are the base tone,
+//! the skin picture's detail and the colours under the skin. The eyeballs are painted as viewer 2's live paint paints them
+//! (`paint_live.js`), from the head's recipe, with the lid edges read from the eye curve's rim.
 //!
 //! The light from maps stays off because kjk does not read the maps yet. While they are on, each layer paints less of its own light into
 //! the colour and leaves the rest to the maps, so kjk would draw the head without that light.
@@ -9,9 +10,11 @@
 //! caller that must not wait, such as kjk's frame, runs it on a thread of its own.
 
 use crate::Kit;
-use head_paint::controls::{GROUPS, controls, layers_from, recipe_from};
+use head_paint::controls::{Control, controls, recipe_from};
 use head_paint::live::Layout;
-use head_paint::paint::Layers;
+use head_paint::paint::{Layers, Recipe};
+use head_paint::skin::SkinColour;
+use head_paint::zones::ColourZones;
 use head_paint_gpu::eyeball::EyeballPainter;
 use head_paint_gpu::gpu::Gpu;
 use head_paint_gpu::painter::GpuPainter;
@@ -32,6 +35,25 @@ pub struct Painted {
     /// `eye_size` texels high and twice as wide, one eye in each half.
     pub eyes: Vec<u8>,
     pub eye_size: u32,
+}
+
+/// The layers of the paint from scratch. The base tone holds the tone, the skin picture's detail and the colours under the skin.
+const LAYERS: Layers =
+    Layers { base_tone: true, shading: false, sheen: false, wrinkles: false, pores: false, eyes: false, lips: false, brows: false, facial_hair: false, maps: false };
+
+/// The value a control takes when the kit gives none: the colours under the skin start at `ColourZones::START`, and every other control
+/// at its default.
+fn start(c: &Control) -> f64 {
+    let zones = ColourZones::START.values();
+    head_paint::zones::SLIDERS.iter().position(|s| s.id == c.id).map_or(c.default, |k| zones[k])
+}
+
+/// The paint from scratch of a head whose recipe is `own`: its base tone, its eyeballs and its colours under the skin, the skin picture's
+/// detail as its recipe sets it, and none of the old paint's light, colour zones or grain.
+pub fn fresh(own: &Recipe) -> Recipe {
+    let s = &own.skin;
+    let skin = SkinColour { texture_detail: s.texture_detail, texture_detail_colour: s.texture_detail_colour, texture_choice: s.texture_choice, ..SkinColour::NONE };
+    Recipe { skin, ..*own }
 }
 
 pub struct Painter {
@@ -74,21 +96,20 @@ impl Painter {
         let (lips, n) = rgba(&folder.join(SKIN_LIPS))?;
         painter.set_lips_texture(&lips, n);
         let own = |id: &str| kit.meta.paint.iter().find(|(k, _)| k == id).map(|(_, v)| *v);
-        let values = controls().iter().map(|c| own(&c.id).unwrap_or(c.default)).collect();
+        let values = controls().iter().map(|c| own(&c.id).unwrap_or_else(|| start(c))).collect();
         let balls = EyeballPainter::new(&gpu);
         Ok(Painter { gpu, painter, balls, values, prepared: false })
     }
 
     /// The skin and the eyeballs of the head whose vertices, in viewer 2's frame, are `world` (`Kit::world`).
     pub fn paint(&mut self, world: Vec<[f64; 3]>) -> Painted {
-        let recipe = recipe_from(&self.values);
+        let recipe = fresh(&recipe_from(&self.values));
         self.painter.set_head(world.clone());
         if !self.prepared {
             pollster::block_on(self.painter.prepare(SIZE));
             self.prepared = true;
         }
-        let layers = Layers { maps: false, ..layers_from(&vec![true; GROUPS.len()]) };
-        self.painter.paint(SIZE, &recipe, &layers);
+        self.painter.paint(SIZE, &recipe, &LAYERS);
         let skin = pollster::block_on(self.painter.read_rgba(SIZE));
         let centres = head_paint::eyeball::iris_centres_on(&world, &recipe.eyes.ball, self.painter.eye_edge());
         self.balls.paint(&self.gpu, &recipe.eyes.ball, centres, head_paint::eyes::eyeball_radii(&world));

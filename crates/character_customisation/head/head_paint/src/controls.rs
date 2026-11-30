@@ -179,6 +179,8 @@ pub enum Field {
     Map(usize),
     /// A slider of the skin's light and colour zones, by its place in `skin::SLIDERS`.
     Skin(usize),
+    /// A slider of the colours under the skin, by its place in `zones::SLIDERS`.
+    Zone(usize),
 }
 
 /// One control of the paint.
@@ -222,6 +224,7 @@ pub fn default_recipe() -> Recipe {
         eyes: EyePaint::DEFAULT,
         maps: crate::maps::LightMaps::DEFAULT,
         skin: crate::skin::SkinColour::NONE,
+        zones: crate::zones::ColourZones::NONE,
     }
 }
 
@@ -372,6 +375,10 @@ pub fn controls() -> Vec<Control> {
     for (k, (s, group, part)) in crate::skin::SLIDERS.iter().enumerate() {
         list.push(Control { gpu_only: true, ..row(Skin(k), s.id.to_string(), s.label.to_string(), *group, part.to_string(), s.min, s.max, s.step, s.unit, s.help) });
     }
+    // The colours under the skin come last, so that a page that leaves them out still sends every other control at its place.
+    for (k, s) in crate::zones::SLIDERS.iter().enumerate() {
+        list.push(Control { gpu_only: true, ..row(Zone(k), s.id.to_string(), s.label.to_string(), "base_tone", "Colours under the skin".to_string(), s.min, s.max, s.step, s.unit, s.help) });
+    }
     list
 }
 
@@ -478,6 +485,7 @@ pub fn get(r: &Recipe, field: Field) -> f64 {
         Brow(k) => r.brows.values()[k],
         Map(k) => r.maps.values()[k],
         Skin(k) => r.skin.values()[k],
+        Zone(k) => r.zones.values()[k],
     }
 }
 
@@ -579,6 +587,7 @@ pub fn set(r: &mut Recipe, field: Field, v: f64) {
         Brow(k) => *r.brows.field(k) = v,
         Map(k) => *r.maps.field(k) = v,
         Skin(k) => *r.skin.field(k) = v,
+        Zone(k) => *r.zones.field(k) = v,
     }
 }
 
@@ -615,7 +624,7 @@ mod tests {
     #[test]
     fn every_number_of_the_recipe_has_one_control_with_a_unique_id() {
         let list = controls();
-        assert_eq!(list.len(), 5 + 9 + 3 + 6 + 5 * SET_COUNT + 10 + 23 + 32 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len());
+        assert_eq!(list.len(), 5 + 9 + 3 + 6 + 5 * SET_COUNT + 10 + 23 + 32 + crate::eyeball::SLIDERS.len() + crate::lips::SLIDERS.len() + crate::brows::SLIDERS.len() + crate::maps::SLIDERS.len() + crate::skin::SLIDERS.len() + crate::zones::SLIDERS.len());
         let mut ids: Vec<&str> = list.iter().map(|c| c.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();

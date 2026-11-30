@@ -32,6 +32,8 @@ type V3 = [f64; 3];
 
 /// The head viewer 2 opens on (`viewer2.js`, its start).
 const FIRST_HEAD: &str = "p_bastilah";
+/// The paint from scratch's own values per head, which replace the head's old recipe where they are given.
+const FRESH: &str = include_str!("../../data/fresh_recipes.json");
 /// The eyeballs keep every this many rings of the front and columns of `head_eyes::ball`'s grid.
 const BALL_STEP: usize = 4;
 
@@ -322,7 +324,21 @@ fn main() {
     let eye_bones = ["eyela", "eyera"].map(|eye| bones.iter().position(|b| b == eye).unwrap_or_else(|| panic!("the bone {eye}")) as u8);
 
     // The paint's inputs go into the kit: the head's recipe, the skin and lips pictures it picks, and its hair groups.
-    let values = values_of(&root, &name);
+    let mut values = values_of(&root, &name);
+    // The colours under the skin start where kjk's paint from scratch starts them, with a blue-grey jaw on a man.
+    let mut zones = head_paint::zones::ColourZones::START;
+    if kit.values["sex"][name.as_str()].as_str() == Some("m") {
+        zones.jaw_blue = head_paint::zones::ColourZones::JAW_BLUE_MAN;
+    }
+    let fresh: Value = serde_json::from_str(FRESH).expect("fresh_recipes.json");
+    for (c, v) in controls().iter().zip(values.iter_mut()) {
+        if let Some(k) = head_paint::zones::SLIDERS.iter().position(|s| s.id == c.id) {
+            *v = zones.values()[k];
+        }
+        if let Some(x) = fresh["heads"][name.as_str()][&c.id].as_f64() {
+            *v = x;
+        }
+    }
     let skins = root.join("paint/skins");
     let own = head_paint::skin::TEXTURES[skin_pick(&values) - 1].0;
     let copy = |from: PathBuf, to: &str| std::fs::copy(&from, out.join(to)).unwrap_or_else(|e| panic!("{}: {e}", from.display()));

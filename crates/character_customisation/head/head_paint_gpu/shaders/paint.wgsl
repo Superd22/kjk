@@ -62,7 +62,7 @@ fn fs_main(v: VertexOut) -> PaintOut {
     }
     // The colour under every layer. While the skin's colour zones act it changes from place to place, so the light the layers paint is
     // read against it and not against the frame's single base colour.
-    var c = skin_texture_apply(skin_base(pt), v.clip.xy);
+    var c = skin_texture_apply(under_apply(skin_base(pt), pt), v.clip.xy);
     skin_tint = c;
     if (frame.on.x != 0u) {
         c = shading_apply(c, pt);

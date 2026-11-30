@@ -20,6 +20,12 @@ struct SkinParams {
     grain: vec4<f32>,
     // Whether the skin texture acts, its detail's strength, the detail's share that changes colour, and one unused number.
     texture: vec4<f32>,
+    // The colours under the skin: red cheeks, red nose, red ears, red chin and upper lip, then yellow over bone, blue under the eyes,
+    // blue-grey jaw and the zones' size.
+    under_a: vec4<f32>,
+    under_b: vec4<f32>,
+    // Whether the colours under the skin act, and three unused numbers.
+    under_on: vec4<u32>,
     points: array<vec4<f32>, 18>,
     table: array<vec4<f32>, 117>,
 }
@@ -204,4 +210,54 @@ fn skin_shift(c: vec3<f32>, delta_l: f32, whiteness: f32) -> vec3<f32> {
         out = vec3<f32>(y_out) + (out - vec3<f32>(y_out)) * pow(m, 0.6 * k.z);
     }
     return clamp(out, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+// The colours under the skin (`head_paint::zones`), over the colour `c` at a point: each zone multiplies the linear colour by its tint, as
+// a power of two per channel, times its slider and how far the point lies inside it.
+const UNDER_RED: vec3<f32> = vec3<f32>(0.06, -0.10, -0.10);
+const UNDER_YELLOW: vec3<f32> = vec3<f32>(0.03, 0.0, -0.17);
+const UNDER_BLUE: vec3<f32> = vec3<f32>(-0.10, -0.15, -0.02);
+const UNDER_BLUE_GREY: vec3<f32> = vec3<f32>(-0.10, -0.06, 0.0);
+
+fn under_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
+    if (skin_params.under_on.x == 0u) {
+        return c;
+    }
+    let p = pt.position_mm;
+    let a = skin_params.under_a;
+    let b = skin_params.under_b;
+    let s = b.w;
+    let across = skin_point(15u);
+    let up = skin_point(16u);
+    let forward = skin_point(17u);
+    let tip = skin_point(7u);
+    let root = skin_point(6u);
+    let chin = skin_point(4u);
+    let mouth = 0.5 * (skin_point(8u) + skin_point(9u));
+    // The cheeks, with the wings of the nose 13 mm to each side of its tip and 3 mm above it.
+    let wings = max(gauss(length(p - (tip + 13.0 * across + 3.0 * up)), 6.0 * s), gauss(length(p - (tip - 13.0 * across + 3.0 * up)), 6.0 * s));
+    let cheeks = max(max(gauss(length(p - skin_point(0u)), 15.0 * s), gauss(length(p - skin_point(1u)), 15.0 * s)), 0.8 * wings);
+    let nose = max(0.6 * gauss(distance_to_segment(p, root, tip), 4.0 * s), gauss(length(p - tip), 8.0 * s));
+    let ears = max(gauss(length(p - skin_point(2u)), 14.0 * s), gauss(length(p - skin_point(3u)), 14.0 * s));
+    let lip_top = mix(tip, mouth, 0.55);
+    let mouth_chin = max(gauss(length(p - chin), 12.0 * s), gauss(length(p - lip_top), 6.0 * s));
+    let bone = max(max(gauss(length(p - (skin_point(5u) + 12.0 * up)), 25.0 * s), 0.8 * gauss(length(p - root), 8.0 * s)), 0.5 * gauss(length(p - chin), 10.0 * s));
+    // Under each eye: a ring round the line from its inner to its outer corner, mostly below it, and a spot at its inner corner.
+    var eyes = 0.0;
+    for (var e = 0u; e < 2u; e++) {
+        let inner = skin_point(10u + 2u * e);
+        let outer = skin_point(11u + 2u * e);
+        let below = 1.0 - 0.7 * smooth_step(-2.0, 4.0, dot(p - 0.5 * (inner + outer), up));
+        eyes = max(eyes, max(below * skin_ring(distance_to_segment(p, inner, outer), 1.0, 6.0 * s), 0.7 * gauss(length(p - inner), 5.0 * s)));
+    }
+    // The beard's skin: from 4 mm below the nose's tip down to 15 mm below the chin, and from the ears forward.
+    let r = p - skin_point(14u);
+    let y = dot(r, up);
+    let z = dot(r, forward);
+    let tip_y = dot(tip - skin_point(14u), up);
+    let chin_y = dot(chin - skin_point(14u), up);
+    let jaw = (1.0 - smooth_step(tip_y - 14.0, tip_y - 4.0, y)) * smooth_step(chin_y - 30.0, chin_y - 15.0, y) * smooth_step(-80.0, -60.0, z);
+    let red = a.x * cheeks + a.y * nose + a.z * ears + a.w * mouth_chin;
+    let k = red * UNDER_RED + b.x * bone * UNDER_YELLOW + b.y * eyes * UNDER_BLUE + b.z * jaw * UNDER_BLUE_GREY;
+    return c * exp2(k);
 }
