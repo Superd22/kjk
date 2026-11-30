@@ -1,7 +1,7 @@
 //! Shows that the paint follows the head's shape: it paints the kit's head at its own values and with one slider at its lowest and
 //! highest value, and writes where the skin's picture changed. It prints how long each paint took.
 //!
-//! `paint_check <slider name> [<kit folder>]` writes `paint_low.png`, `paint_high.png` and `paint_change.png` (each texel's change,
+//! `paint_check <slider name> [<kit folder>]`, or `<tab>/<slider name>` for a name that more than one tab has, writes `paint_low.png`, `paint_high.png` and `paint_change.png` (each texel's change,
 //! eight times brighter) into the kit folder.
 
 use std::path::PathBuf;
@@ -12,7 +12,10 @@ fn main() {
     let name = args.next().expect("paint_check <slider name> [<kit folder>]");
     let folder = PathBuf::from(args.next().unwrap_or(head_live::FOLDER.into()));
     let kit = head_live::Kit::read(&folder).unwrap_or_else(|e| panic!("{e}"));
-    let at = kit.meta.sliders.iter().position(|s| s.name == name).unwrap_or_else(|| panic!("the kit has no slider {name}"));
+    let (tab, slider) = name.split_once('/').map_or((None, name.as_str()), |(t, n)| (Some(t), n));
+    let at = (kit.meta.sliders.iter())
+        .position(|s| s.name == slider && tab.is_none_or(|t| s.tab == t))
+        .unwrap_or_else(|| panic!("the kit has no slider {name}"));
     let mut painter = head_live::paint::Painter::new(&kit, &folder).unwrap_or_else(|e| panic!("{e}"));
     let size = head_live::paint::SIZE;
     let mut paint = |value: f32| {
