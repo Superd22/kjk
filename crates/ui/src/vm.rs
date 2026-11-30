@@ -275,11 +275,15 @@ pub enum SceneView {
     Class { portrait: String, class: u8 },
     /// The character being made: the body player portrait `portrait` (its
     /// texture) gives `class`, in plain clothes, whole (`head` false) or its
-    /// head close up (the portrait picker's).
+    /// head close up (the portrait picker's). A centred head sits in the
+    /// middle of the view (the character designer's). Otherwise it sits
+    /// where KOTOR 2's portrait picker shows it, right of the middle, beside
+    /// the portrait.
     Made {
         portrait: String,
         class: u8,
         head: bool,
+        centred: bool,
     },
     /// A model by name, looping its `default` clip (the galaxy map's
     /// planet, and its galaxy behind the planets).
@@ -293,6 +297,21 @@ pub enum SceneView {
         armour: Option<String>,
         good_evil: Option<u8>,
     },
+}
+
+/// How a 3D view of the character being made is turned and zoomed
+/// (`ControlState::pose`): the character turned about its upright axis
+/// through its head, and the view showing more or less around the head.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pose {
+    /// Degrees, the character's left side coming into view as it grows.
+    pub turn: f32,
+    /// The height the view shows, as a share of the height it shows
+    /// unposed: 2 shows twice as much, the head half as large.
+    pub span: f32,
+    /// How far the view looks down from the head, as a share of the height
+    /// it shows unposed (the shoulders, when it shows more).
+    pub lower: f32,
 }
 
 /// One running effect's icon on a portrait: its `effecticon.2da` row's

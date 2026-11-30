@@ -399,6 +399,9 @@ pub struct ControlState {
     /// which is what the same lens sees through a view of the control's
     /// shape.
     pub scene_size: Option<[f32; 2]>,
+    /// How the 3D view is turned and zoomed from how it is made. A change
+    /// of pose does not read the view's scene again.
+    pub pose: Option<crate::vm::Pose>,
     /// A colour in place of the layout's: its text's, its border's, a
     /// bar's fill.
     pub tint: Option<[f32; 3]>,
@@ -1227,6 +1230,9 @@ impl<'a> Painter<'a> {
             });
             if state.wide {
                 out.wide.push(texture);
+            }
+            if let Some(pose) = state.pose {
+                out.poses.push((texture, pose));
             }
         }
         match control.kind {

@@ -23,6 +23,7 @@ pub(super) fn rasters() -> Vec<Check> {
         fill: false,
         wide: Vec::new(),
         sized: Vec::new(),
+        poses: Vec::new(),
         marks: Vec::new(),
         quads: vec![white_quad([0.0, 0.0, 320.0, 240.0])],
     };
@@ -38,6 +39,7 @@ pub(super) fn rasters() -> Vec<Check> {
         fill: false,
         wide: Vec::new(),
         sized: Vec::new(),
+        poses: Vec::new(),
         marks: Vec::new(),
         quads: vec![Quad {
             texture: TextureId(1),
@@ -50,6 +52,7 @@ pub(super) fn rasters() -> Vec<Check> {
         fill: false,
         wide: Vec::new(),
         sized: Vec::new(),
+        poses: Vec::new(),
         marks: Vec::new(),
         quads: vec![Quad {
             clip: Some([0.0, 0.0, 100.0, 100.0]),
@@ -67,6 +70,7 @@ pub(super) fn rasters() -> Vec<Check> {
         fill: false,
         wide: Vec::new(),
         sized: Vec::new(),
+        poses: Vec::new(),
         marks: Vec::new(),
         quads: vec![Quad { clip, ..bar }],
     };

@@ -139,6 +139,12 @@ pub trait Screen: Send + Sync {
     fn tabs(&self) -> Vec<&'static str> {
         Vec::new()
     }
+    /// The pad's hints for what the screen does with buttons of its own,
+    /// after the stack's hints: the buttons by their names and the words
+    /// (the character designer's triggers turn the head).
+    fn more_hints(&self) -> Vec<(&'static [&'static str], &'static str)> {
+        Vec::new()
+    }
     /// Whether it is under the menu bar, whose tabs the bumpers step.
     fn tab_bar(&self, _vm: &ViewModel) -> bool {
         false
@@ -287,6 +293,8 @@ pub struct Pointer<'a> {
     pub press: bool,
     /// The main button is held down.
     pub held: bool,
+    /// The wheel's notches this frame, up positive.
+    pub wheel: f32,
 }
 
 /// How far a control has grown beyond its extent in the layout
@@ -1975,6 +1983,7 @@ impl Entry {
             moved: input.moved,
             press: input.click,
             held: input.held,
+            wheel: notches,
         };
         self.screen.pointer(pointer, vm, out);
         // A left click on a control is the control's, not a press to bind.
@@ -2906,6 +2915,9 @@ impl Entry {
                 &["LeftTrigger", "RightTrigger"]
             };
             hints.push(hint(pair, strings::bytes(strings::TABS)));
+        }
+        for (buttons, words) in self.screen.more_hints() {
+            hints.push(hint(buttons, strings::bytes(words)));
         }
         hints
     }

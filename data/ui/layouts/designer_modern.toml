@@ -1,0 +1,351 @@
+# The modern character designer, the screen that takes the place of
+# character creation's portrait picker. The screen
+# crates/ui/src/screens/designer_modern.rs names it as
+# "kjk:designer_modern". It keeps KOTOR 2's options frame, its parts and its
+# colours. The head takes most of the left side, with its zoom, its turn
+# and the KOTOR heads under it. The right side has a row of group icons, a
+# search box, the side buttons and ten compact rows, each a name, a slider
+# and its value. docs/UI-LAYOUTS.md, "Layout files", describes the format.
+layout = "designer_modern"
+frame = [800, 600]
+
+[root]
+like = "optionsmain"
+
+[[control]]
+tag = "LBL_TITLE"
+part = "optionsmain:LBL_TITLE"
+text = "Character Designer"
+
+[[control]]
+tag = "LBL_BAR1"
+part = "optionsmain:LBL_BAR1"
+top = 86
+
+[[control]]
+tag = "LBL_BAR3"
+part = "optionsmain:LBL_BAR3"
+
+# The head, large, and the same head in two halves for the comparison.
+[[control]]
+tag = "LBL_HEAD"
+part = "portcust:LBL_HEAD"
+left = 76
+top = 104
+width = 360
+height = 268
+
+[[control]]
+tag = "LBL_HEAD_A"
+part = "portcust:LBL_HEAD"
+left = 76
+top = 104
+width = 178
+height = 268
+
+[[control]]
+tag = "LBL_HEAD_B"
+part = "portcust:LBL_HEAD"
+left = 258
+top = 104
+width = 178
+height = 268
+
+[[control]]
+tag = "LBL_CAP_A"
+part = "optsound:LBL_MUSIC"
+left = 76
+top = 108
+width = 178
+align = "centre"
+text = "KOTOR head"
+
+[[control]]
+tag = "LBL_CAP_B"
+part = "optsound:LBL_MUSIC"
+left = 258
+top = 108
+width = 178
+align = "centre"
+text = "Your design"
+
+# The tools under the head: turn, zoom, turn, and the comparison.
+[[control]]
+tag = "BTN_TURN_L"
+part = "portcust:BTN_ARRL"
+left = 76
+top = 378
+width = 18
+height = 28
+
+[[control]]
+tag = "BTN_ZOOM"
+part = "optionsmain:BTN_GAMEPLAY"
+left = 98
+top = 378
+width = 150
+height = 28
+text = "Zoom: Face"
+
+[[control]]
+tag = "BTN_TURN_R"
+part = "portcust:BTN_ARRR"
+left = 252
+top = 378
+width = 18
+height = 28
+
+[[control]]
+tag = "BTN_COMPARE"
+part = "optionsmain:BTN_GAMEPLAY"
+left = 276
+top = 378
+width = 160
+height = 28
+text = "Before and after: off"
+
+# The KOTOR heads, as presets.
+[[control]]
+tag = "LBL_PRESETS"
+part = "optsound:LBL_MUSIC"
+left = 76
+top = 412
+width = 360
+text = "Start from a KOTOR head"
+
+[[control]]
+tag = "BTN_PRE_L"
+part = "portcust:BTN_ARRL"
+left = 76
+top = 438
+width = 16
+height = 50
+
+[[repeat]]
+count = 6
+step = [54, 0]
+
+[[repeat.control]]
+tag = "BTN_PRESET#"
+part = "optionsmain:BTN_GAMEPLAY"
+left = 96
+top = 438
+width = 50
+height = 50
+text = ""
+frames = { dimension = 6 }
+
+[[control]]
+tag = "BTN_PRE_R"
+part = "portcust:BTN_ARRR"
+left = 420
+top = 438
+width = 16
+height = 50
+
+# The group tabs, each an icon.
+[[repeat]]
+count = 11
+step = [26, 0]
+
+[[repeat.control]]
+tag = "BTN_TAB#"
+part = "optionsmain:BTN_GAMEPLAY"
+left = 448
+top = 104
+width = 24
+height = 30
+text = ""
+frames = { dimension = 6 }
+
+[[control]]
+tag = "LBL_GROUP"
+part = "optsound:LBL_MUSIC"
+left = 448
+top = 140
+width = 160
+font = "font.large"
+align = "left middle"
+
+[[control]]
+tag = "LBL_COUNT"
+part = "optsound:LBL_MUSIC"
+left = 612
+top = 140
+width = 124
+align = "right middle"
+
+# The search box, its glass and the hint shown while it is empty.
+[[control]]
+tag = "LBL_SEARCH_ICON"
+kind = "label"
+left = 448
+top = 166
+width = 22
+height = 22
+
+[[control]]
+tag = "EDIT_SEARCH"
+part = "name:NAME_BOX_EDIT"
+left = 474
+top = 164
+width = 262
+height = 26
+align = "left middle"
+
+[[control]]
+tag = "LBL_SEARCH_HINT"
+part = "optsound:LBL_MUSIC"
+left = 484
+top = 165
+width = 240
+align = "left middle"
+text = "Type to search"
+text_color = "color.tsl-layout.disabled"
+
+# Which side a slider of a paired group moves.
+[[control]]
+tag = "BTN_SIDE0"
+part = "optionsmain:BTN_GAMEPLAY"
+left = 448
+top = 194
+width = 110
+height = 24
+text = "Both sides"
+
+[[control]]
+tag = "BTN_SIDE1"
+part = "optionsmain:BTN_GAMEPLAY"
+left = 562
+top = 194
+width = 85
+height = 24
+text = "Left"
+
+[[control]]
+tag = "BTN_SIDE2"
+part = "optionsmain:BTN_GAMEPLAY"
+left = 651
+top = 194
+width = 85
+height = 24
+text = "Right"
+
+# The rows. Each has its name, its slider and its value, or a choice button.
+[[repeat]]
+count = 10
+step = [0, 22]
+
+[[repeat.control]]
+tag = "LBL_ROW#"
+part = "optsound:LBL_MUSIC"
+left = 448
+top = 222
+width = 136
+height = 22
+align = "left middle"
+
+[[repeat.control]]
+tag = "SLI_ROW#"
+part = "optsound:SLI_MUSIC"
+left = 588
+top = 222
+width = 96
+height = 21
+
+[[repeat.control]]
+tag = "LBL_VAL#"
+part = "optsound:LBL_MUSIC"
+left = 686
+top = 222
+width = 40
+height = 22
+align = "right middle"
+
+[[repeat.control]]
+tag = "BTN_ROW#"
+part = "optionsmain:BTN_GAMEPLAY"
+left = 588
+top = 222
+width = 138
+height = 22
+
+# The chosen colour of a colour choice, at the left end of its button.
+[[repeat.control]]
+tag = "SWATCH_ROW#"
+kind = "label"
+left = 591
+top = 225
+width = 14
+height = 14
+component = "swatch"
+
+# The track of the rows' scroll bar. The screen draws its thumb.
+[[control]]
+tag = "LBL_SCROLL"
+kind = "label"
+left = 730
+top = 222
+width = 6
+height = 219
+
+# What the focused control does: a frame, and the words over it in a label, which
+# wraps them and has no scroll bar.
+[[control]]
+tag = "LB_DESC"
+part = "optgameplay:LB_DESC"
+left = 448
+top = 446
+width = 288
+height = 56
+
+[[control]]
+tag = "LBL_DESC"
+part = "optsound:LBL_MUSIC"
+left = 456
+top = 449
+width = 272
+height = 50
+align = "left top"
+font = "font.sentences"
+
+[[control]]
+tag = "BTN_BACK"
+part = "portcust:BTN_BACK"
+left = 76
+width = 104
+
+[[control]]
+tag = "BTN_UNDO"
+part = "optionsmain:BTN_BACK"
+left = 186
+width = 104
+text = "Undo"
+
+[[control]]
+tag = "BTN_REDO"
+part = "optionsmain:BTN_BACK"
+left = 296
+width = 104
+text = "Redo"
+
+[[control]]
+tag = "BTN_RESET"
+part = "optionsmain:BTN_BACK"
+left = 406
+width = 104
+text = "Reset"
+
+[[control]]
+tag = "BTN_RANDOM"
+part = "optionsmain:BTN_BACK"
+left = 516
+width = 104
+text = "Random"
+
+[[control]]
+tag = "BTN_ACCEPT"
+part = "optionsmain:BTN_BACK"
+left = 626
+width = 104
+text = "Accept"

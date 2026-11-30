@@ -248,6 +248,49 @@ and the log says why. KOTOR 2 is read as installed, `override/` included
   creation's choices from its tables), takes the steps and draws its
   layers to one PNG (the 3D views stay blank): `kjk gui screen tsl
   chargen:solo --step "press BTN_SEL3" --step "press QUICK_CHAR_BTN"`.
+- The modern character designer (`ui::screens::designer_modern`) is the
+  screen that would replace the portrait picker, laid out as a character
+  creator of 2026 would be. It keeps KOTOR 2's frame, parts, colours,
+  fonts and sounds, and it is drawn from
+  `data/ui/layouts/designer_modern.toml`. The setting
+  `ui.character_designer` set to `modern` puts it in the portrait step of
+  character creation, and it is off by default. Its sliders are
+  MakeHuman's face sliders, in ten groups (head, forehead, eyebrows, eyes,
+  nose, mouth, cheeks, ears, chin and neck, 149 sliders in all), and a
+  last group holds the skin, eye and hair colours
+  (`designer_modern::sliders`). Accept keeps the KOTOR head the design
+  started from as the character's portrait.
+  - The head takes most of the left side. The player turns it by dragging
+    it with the mouse, with the arrows under it, or with the triggers. The
+    zoom button, the pad's X and the wheel over the head show the face, the
+    head and shoulders, or the whole body. "Before and after" splits the
+    view into the KOTOR head and the design. The turn and the zoom are a
+    pose of the 3D view (`ui::vm::Pose`, `ControlState::pose`). A change of
+    pose turns the figure and zooms the camera without reading the model
+    again (`game::gui_scene::pose_views`).
+  - Under the head, the sex's KOTOR heads are presets, six portraits at a
+    time, with arrows to page through them. Choosing one starts the design
+    again from that head.
+  - On the right, a row of icons names the groups. The icons are drawn by
+    kjk, because KOTOR has no pictures of the parts of a face
+    (`icons::face`, the textures `kjkface_<part>_<look>`). They are drawn in
+    KOTOR 2's colours, and in KOTOR 1's when the interface is recoloured.
+    The bumpers step through the groups.
+  - Typing anywhere on the screen searches the sliders of every group by
+    name. The rows then show what was found, each named with its group.
+    Back empties the search before it leaves the screen.
+  - Three buttons choose whether a slider of the eyes, the cheeks or the
+    ears moves both sides, the left side only or the right side only. They
+    are disabled in the other groups.
+  - Each row has the slider's name, a short slider and its value. The
+    focused row's name and value are drawn in the highlight colour. The
+    rows scroll past the first and the last row, with the wheel and the
+    right stick, and a thin bar at their right shows where they are. The
+    colour choices show a swatch of the colour chosen, which is kjk's
+    swatch component (docs/UI-COMPONENTS.md).
+  - Undo (the pad's Y), Redo, Reset and Random change the values. Reset
+    puts back the group's sliders, or the sliders a search found. The pad's
+    hint bar names the triggers' turn and X's zoom (`Screen::more_hints`).
 - TSL's character creation (the same screen, its own layouts and tables):
   Jedi Consular, Sentinel and Guardian (`classes.2da` rows 4, 5, 3), the
   men's then the women's mirrored, taglines 48031 to 48033. A portrait's

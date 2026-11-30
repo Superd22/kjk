@@ -14,6 +14,7 @@ pub mod console;
 pub mod container;
 pub mod credits;
 pub mod debug_character;
+pub mod designer_modern;
 pub mod dialog;
 pub mod feed;
 pub mod filter;
@@ -180,6 +181,10 @@ pub const SCREENS: &[Registered] = &[
     .stands_in(resolution::stand_in),
     screen("main_menu", |_| boxed(main_menu::MainMenu)),
     screen("layout_test", |_| boxed(layout_test::LayoutTest::new())),
+    worded("designer_modern", |then, _| {
+        boxed(designer_modern::DesignerModern::new(then.unwrap_or("")))
+    })
+    .stands_in(chargen::stand_in),
     screen("join", |_| boxed(join::Join::new())),
     screen("container", |_| boxed(container::Container::default())),
     screen("computer", |_| boxed(computer::Computer)),

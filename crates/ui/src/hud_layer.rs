@@ -463,6 +463,7 @@ impl Hud {
             quads,
             wide: kept.out.wide.clone(),
             sized: kept.out.sized.clone(),
+            poses: kept.out.poses.clone(),
             marks: kept.out.marks.clone(),
         };
         let mut block_at = None;

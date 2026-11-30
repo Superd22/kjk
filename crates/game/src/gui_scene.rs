@@ -118,6 +118,7 @@ impl Plugin for StagedViewsPlugin {
             .add_systems(
                 Update,
                 (
+                    pose_views,
                     layer,
                     view_samples,
                     crate::emitter_view::step,
@@ -137,6 +138,7 @@ impl Plugin for GuiScenePlugin {
                 Update,
                 (
                     want,
+                    pose_views,
                     hold_menu,
                     layer,
                     view_samples,
@@ -226,6 +228,9 @@ struct Ready {
     textures: BTreeMap<String, TextureIr>,
     frame: Frame,
     stage: Option<Stage>,
+    /// A point of the upright axis the figure turns about, when it can be
+    /// posed (`ui::vm::Pose`).
+    pivot: Option<Vec3>,
 }
 
 enum State {
@@ -245,6 +250,17 @@ enum State {
 struct Live {
     image: Handle<Image>,
     state: State,
+    /// Where a posed view turns and how tall its frame is unposed, once
+    /// shown.
+    posing: Option<Posing>,
+}
+
+/// What a shown view is posed from (`pose_views`).
+#[derive(Clone, Copy)]
+struct Posing {
+    pivot: Vec3,
+    eye: Mat4,
+    half: f32,
 }
 
 /// A preloaded main menu 3D scene for one campaign (`Kotor1` or `Kotor2`).
@@ -271,6 +287,8 @@ pub struct GuiScenes {
     /// and root are enabled so switching campaigns is instant.
     menus: BTreeMap<usize, MenuScene>,
     menu: MenuHold,
+    /// The poses the screens ask of their views this frame, by texture id.
+    poses: BTreeMap<u32, ui::vm::Pose>,
 }
 
 /// The main menu's first showing (`hold_menu`): since its view was first
@@ -316,6 +334,7 @@ impl GuiScenes {
             .or_insert_with(|| Live {
                 image: images.add(target(1, 1)),
                 state: State::Idle,
+                posing: None,
             })
             .image
             .clone()
@@ -486,6 +505,7 @@ fn main_menu(resolver: Option<Resolver>, game: Game) -> Task<Result<Ready, Strin
             textures,
             frame: through_lens(eye),
             stage: Some(stage),
+            pivot: None,
         })
     })
 }
@@ -569,6 +589,7 @@ fn model(resolver: Resolver, game: Game, name: String, aspect: f32) -> Task<Resu
             textures,
             frame,
             stage,
+            pivot: None,
         })
     })
 }
@@ -620,6 +641,7 @@ fn item(resolver: Resolver, template: String, aspect: f32) -> Task<Result<Ready,
             textures,
             frame,
             stage: None,
+            pivot: None,
         })
     })
 }
@@ -712,6 +734,7 @@ fn class_figure(
             textures,
             frame: through_lens(eye),
             stage: Some(lit),
+            pivot: None,
         })
     })
 }
@@ -752,6 +775,7 @@ fn creature_figure(
             textures,
             frame,
             stage: None,
+            pivot: None,
         };
         if on_the_stage {
             on_stage(
@@ -818,7 +842,7 @@ fn placed_body(
 fn made_figure(
     resolver: Resolver,
     game: Game,
-    (portrait, class, head): (String, u8, bool),
+    (portrait, class, head, centred): (String, u8, bool, bool),
 ) -> Task<Result<Ready, String>> {
     AsyncComputeTaskPool::get().spawn(async move {
         let persona = persona_of(&resolver, &portrait, class)?;
@@ -839,6 +863,21 @@ fn made_figure(
             let height = node(&models, hooks::CAMERA_HOOK).map_or(0.0, |hook| hook.w_axis.z);
             models[0].offset[2] -= height;
         }
+        // The body moves sideways, across the eye, until its camera hook is
+        // on the eye's axis.
+        if centred && let Some(hook) = node(&models, hooks::CAMERA_HOOK) {
+            let body = &models[0];
+            let at = Quat::from_rotation_z(body.facing) * hook.w_axis.truncate()
+                + Vec3::from(body.offset);
+            let aside = eye.inverse().transform_point3(at).x * eye.x_axis.truncate();
+            for (offset, by) in models[0].offset.iter_mut().zip(aside.to_array()) {
+                *offset -= by;
+            }
+        }
+        let pivot = node(&models, hooks::CAMERA_HOOK).map(|hook| {
+            let body = &models[0];
+            Quat::from_rotation_z(body.facing) * hook.w_axis.truncate() + Vec3::from(body.offset)
+        });
         let lights: Vec<GpuLight> = stage
             .lights
             .iter()
@@ -854,6 +893,7 @@ fn made_figure(
                 lens: None,
             },
             stage: Stage::lit(lights),
+            pivot,
         })
     })
 }
@@ -1098,6 +1138,7 @@ fn member(
             lens: None,
         },
         stage: None,
+        pivot: None,
     })
 }
 
@@ -1135,6 +1176,7 @@ fn stand_in_figure(
                 lens: None,
             },
             stage: None,
+            pivot: None,
         };
         on_stage(&resolver, game, (ready, hooks::CAMERA_HOOK), alignment)
     })
@@ -1351,6 +1393,10 @@ fn want_views(
         }
     };
     let scenes = &mut *scenes;
+    scenes.poses = (layers.iter())
+        .flat_map(|layer| &layer.poses)
+        .map(|(texture, pose)| (texture.0, *pose))
+        .collect();
     let mut main_menu_live: Option<(Handle<Image>, bool)> = None;
     for (id, live) in &mut scenes.views {
         let Some(size) = wanted.get(id) else {
@@ -1410,10 +1456,11 @@ fn want_views(
                     portrait,
                     class,
                     head,
+                    centred,
                 } => State::Loading(made_figure(
                     gui.resolver().clone(),
                     gui.game,
-                    (portrait.clone(), *class, *head),
+                    (portrait.clone(), *class, *head, *centred),
                 )),
                 SceneView::Member { nth, alignment } => member(*nth, *alignment),
             };
@@ -1424,6 +1471,11 @@ fn want_views(
             live.state = match (read, free_layer(&taken)) {
                 (Ok(ready), Some(layer)) => {
                     taken.insert(layer);
+                    live.posing = ready.pivot.map(|pivot| Posing {
+                        pivot,
+                        eye: ready.frame.eye,
+                        half: ready.frame.half,
+                    });
                     spawn(commands, &live.image, layer, ready, assets, true)
                 }
                 (Ok(_), None) => {
@@ -1579,6 +1631,7 @@ fn spawn(
         textures,
         frame,
         stage,
+        ..
     } = ready;
     let root = commands
         .spawn((
@@ -1684,6 +1737,59 @@ fn spawn(
         camera,
         root,
         layer,
+    }
+}
+
+/// A view camera's place and lens, which `pose_views` changes.
+type ViewEye = (&'static mut Transform, &'static mut Projection);
+
+/// Each posable view turned and zoomed as its screen asks this frame
+/// (`ui::vm::Pose`): the figure turned about the upright axis through its
+/// pivot, under the stage's lights, which stay; the camera's frame made
+/// taller or shorter about the same eye, and lowered along its up.
+fn pose_views(
+    scenes: Res<GuiScenes>,
+    mut roots: Query<&mut Transform, With<ViewRoot>>,
+    mut cameras: Query<ViewEye, (With<ViewCamera>, Without<ViewRoot>)>,
+) {
+    let unposed = ui::vm::Pose {
+        turn: 0.0,
+        span: 1.0,
+        lower: 0.0,
+    };
+    for (id, live) in &scenes.views {
+        let (State::Shown { camera, root, .. }, Some(posing)) = (&live.state, live.posing) else {
+            continue;
+        };
+        let pose = scenes.poses.get(id).copied().unwrap_or(unposed);
+        let turned = Transform::from_matrix(
+            Mat4::from_translation(posing.pivot)
+                * Mat4::from_rotation_z(pose.turn.to_radians())
+                * Mat4::from_translation(-posing.pivot),
+        );
+        if let Ok(mut transform) = roots.get_mut(*root)
+            && *transform != turned
+        {
+            *transform = turned;
+        }
+        let Ok((mut eye, mut projection)) = cameras.get_mut(*camera) else {
+            continue;
+        };
+        let up = posing.eye.y_axis.truncate().normalize_or_zero();
+        let lowered = Transform::from_matrix(
+            Mat4::from_translation(-up * posing.half * 2.0 * pose.lower) * posing.eye,
+        );
+        if *eye != lowered {
+            *eye = lowered;
+        }
+        let height = posing.half * 2.0 * pose.span;
+        if let Projection::Orthographic(lens) = &mut *projection
+            && !matches!(lens.scaling_mode, ScalingMode::FixedVertical { viewport_height } if viewport_height == height)
+        {
+            lens.scaling_mode = ScalingMode::FixedVertical {
+                viewport_height: height,
+            };
+        }
     }
 }
 
