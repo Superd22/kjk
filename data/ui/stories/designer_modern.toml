@@ -1,6 +1,6 @@
 # The stories of the screens in crates/ui/src/screens/designer_modern.rs (docs/UI-CATALOGUE.md, "UI catalogue").
 status = "not started"
-notes = "The modern character designer, which takes the place of character creation's portrait picker when the setting ui.character_designer is modern. Its layout is data/ui/layouts/designer_modern.toml. Its sliders are MakeHuman's face sliders, and they do not change the head yet. The design is our own head when the tool kjk_head has written one (docs/UI.md)."
+notes = "The modern character designer, which takes the place of character creation's portrait picker when the setting ui.character_designer is modern. Its layout is data/ui/layouts/designer_modern.toml. The design is our own head when the tool kjk_head has written one, and its sliders then move that head. Without it the sliders are MakeHuman's face sliders, which move nothing (docs/UI.md)."
 
 [[story]]
 name = "At rest"
@@ -45,3 +45,8 @@ steps = ["press BTN_PRESET2"]
 name = "A woman, turned"
 screen = "designer_modern:female"
 steps = ["press BTN_PRESET2", "press BTN_TURN_L"]
+
+[[story]]
+name = "A woman, the jaw's width"
+screen = "designer_modern:female"
+steps = ["press BTN_PRESET2", "press BTN_TAB1", "hover SLI_ROW3"]

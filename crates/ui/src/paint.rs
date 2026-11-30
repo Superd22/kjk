@@ -402,6 +402,10 @@ pub struct ControlState {
     /// How the 3D view is turned and zoomed from how it is made. A change
     /// of pose does not read the view's scene again.
     pub pose: Option<crate::vm::Pose>,
+    /// The slider values of our head that the 3D view shows, one per
+    /// slider of its kit (`head_live`). A change rebuilds the head's shape
+    /// without reading the view's scene again.
+    pub design: Option<Vec<f32>>,
     /// A colour in place of the layout's: its text's, its border's, a
     /// bar's fill.
     pub tint: Option<[f32; 3]>,
@@ -1233,6 +1237,9 @@ impl<'a> Painter<'a> {
             }
             if let Some(pose) = state.pose {
                 out.poses.push((texture, pose));
+            }
+            if let Some(design) = &state.design {
+                out.designs.push((texture, design.clone()));
             }
         }
         match control.kind {

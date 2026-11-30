@@ -100,6 +100,9 @@ pub struct DrawList {
     /// The 3D views turned or zoomed from how they are made
     /// (`ControlState::pose`), and how.
     pub poses: Vec<(TextureId, crate::vm::Pose)>,
+    /// The 3D views of our head and the slider values each shows
+    /// (`ControlState::design`).
+    pub designs: Vec<(TextureId, Vec<f32>)>,
     /// Each control painted, in paint order: what a control tree of the
     /// screen is made from (`kjk gui screen`).
     pub marks: Vec<Mark>,

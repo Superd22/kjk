@@ -1,0 +1,396 @@
+//! A customized head built live from its slider values, for kjk's character designer (roadmap A3 and B5).
+//!
+//! The tool `kjk_head` (crate `head_paint_gpu`) reads viewer 2's set and writes a kit to `kjk-artifacts/designer-head`. The kit holds
+//! everything kjk needs to build the head again whenever a slider moves, without viewer 2's files:
+//! - `kit.json`: the head, the set, the panel's tabs and each slider's words, range and the head's solved value (`Meta`);
+//! - `kit.bin`: the sex's base, each slider's movement, the ears' fill, viewer 2's drawn mesh, the eyes' centre vertices and the move into
+//!   a KOTOR head model's space, as named arrays (`Arrays`).
+//!
+//! `Kit::build` makes the head as viewer 2's `sliders.js` builds it: the base plus each value times its slider's movement, the ears'
+//! outer flaps filled in from the skin round them, and the drawn mesh with its edges' midpoints. The eyeballs keep the shape the tool fitted
+//! and follow their eye's centre vertices.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// The kit's folder in a checkout.
+pub const FOLDER: &str = "kjk-artifacts/designer-head";
+
+/// How many rounds of averaging fill an ear's flap (`sliders.js`'s `earFill`).
+const EAR_ROUNDS: usize = 400;
+
+/// The mark of an ear group among an ear group's neighbours: the other numbers are vertices of the head.
+const EAR: u32 = 1 << 31;
+
+/// A tab of the panel: one or more of viewer 2's features.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Tab {
+    pub key: String,
+    pub title: String,
+    /// The name of the tab's icon among the designer's icons (`ui::icons::FACE_PARTS`).
+    pub icon: String,
+}
+
+/// A slider of the panel, in the order of the kit's movements.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Slider {
+    /// The tab it is shown under (`Tab::key`).
+    pub tab: String,
+    pub name: String,
+    pub hint: String,
+    /// The unit of its value, such as "mm", or empty.
+    pub unit: String,
+    pub low: f32,
+    pub high: f32,
+    /// The head's own value.
+    pub value: f32,
+}
+
+/// The kit's words and numbers for the panel (`kit.json`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Meta {
+    pub head: String,
+    pub set: String,
+    pub tabs: Vec<Tab>,
+    pub sliders: Vec<Slider>,
+}
+
+impl Meta {
+    /// The kit's `kit.json` in `folder`.
+    pub fn read(folder: &Path) -> Result<Meta, String> {
+        let file = folder.join("kit.json");
+        let text = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", file.display()))
+    }
+
+    /// The head's own values, one per slider.
+    pub fn values(&self) -> Vec<f32> {
+        self.sliders.iter().map(|s| s.value).collect()
+    }
+}
+
+/// Named arrays of little-endian numbers in one file: for each, its name's length (u32), its name, its byte count (u64) and its bytes.
+#[derive(Default)]
+pub struct Arrays(BTreeMap<String, Vec<u8>>);
+
+impl Arrays {
+    pub fn put_f32(&mut self, name: &str, values: &[f32]) {
+        self.0.insert(name.into(), values.iter().flat_map(|v| v.to_le_bytes()).collect());
+    }
+
+    pub fn put_u32(&mut self, name: &str, values: &[u32]) {
+        self.0.insert(name.into(), values.iter().flat_map(|v| v.to_le_bytes()).collect());
+    }
+
+    fn bytes(&self, name: &str) -> Result<&[u8], String> {
+        self.0.get(name).map(Vec::as_slice).ok_or(format!("the kit has no {name}"))
+    }
+
+    pub fn f32s(&self, name: &str) -> Result<Vec<f32>, String> {
+        Ok(self.bytes(name)?.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect())
+    }
+
+    pub fn u32s(&self, name: &str) -> Result<Vec<u32>, String> {
+        Ok(self.bytes(name)?.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect())
+    }
+
+    pub fn write(&self, path: &Path) -> Result<(), String> {
+        let mut out = Vec::new();
+        for (name, bytes) in &self.0 {
+            out.extend((name.len() as u32).to_le_bytes());
+            out.extend(name.as_bytes());
+            out.extend((bytes.len() as u64).to_le_bytes());
+            out.extend(bytes);
+        }
+        std::fs::write(path, out).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    pub fn read(path: &Path) -> Result<Arrays, String> {
+        let all = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut arrays = BTreeMap::new();
+        let mut at = 0;
+        let cut = |at: usize, n: usize| all.get(at..at + n).ok_or(format!("{} ends too soon", path.display()));
+        while at < all.len() {
+            let n = u32::from_le_bytes(cut(at, 4)?.try_into().expect("4 bytes")) as usize;
+            let name = String::from_utf8_lossy(cut(at + 4, n)?).into_owned();
+            let size = u64::from_le_bytes(cut(at + 4 + n, 8)?.try_into().expect("8 bytes")) as usize;
+            arrays.insert(name, cut(at + 12 + n, size)?.to_vec());
+            at += 12 + n + size;
+        }
+        Ok(Arrays(arrays))
+    }
+}
+
+/// A slider's movement of the head's vertices at +1, and at -1 when its two sides are not mirror images: (coordinate, by), with the
+/// coordinate counted over the vertices' x, y and z.
+#[derive(Debug, Clone, Default)]
+pub struct Movement {
+    pub up: Vec<(u32, f32)>,
+    pub down: Option<Vec<(u32, f32)>>,
+}
+
+/// The head built from a kit's values (`Kit::build`), in the KOTOR head model's space.
+pub struct Built {
+    /// The head's vertices in viewer 2's frame, in metres, for the paint.
+    pub world: Vec<[f64; 3]>,
+    pub skin: Vec<[f32; 3]>,
+    pub skin_normals: Vec<[f32; 3]>,
+    pub eyes: Vec<[f32; 3]>,
+}
+
+/// Everything kjk needs to build the head from its slider values.
+pub struct Kit {
+    pub meta: Meta,
+    /// The sex's base, three numbers per vertex, in metres in viewer 2's frame.
+    pub start: Vec<f32>,
+    pub movements: Vec<Movement>,
+    /// Per ear group, its first vertex, its neighbours (a vertex of the head, or `EAR` and another ear group) and its vertices.
+    pub ear_first: Vec<u32>,
+    pub ear_neighbours: Vec<Vec<u32>>,
+    pub ear_members: Vec<Vec<u32>>,
+    /// Viewer 2's drawn mesh: the head's vertex of each of its vertices, then its edges' ends, whose midpoints follow.
+    pub viewer_map: Vec<u32>,
+    pub edges: Vec<[u32; 2]>,
+    pub triangles: Vec<u32>,
+    /// Each eye's centre vertices, "L" then "R".
+    pub eye_centres: [Vec<u32>; 2],
+    /// The eyeballs at the head's own values, in the KOTOR head model's space, and how many are the first eye's.
+    pub eyes: Vec<[f32; 3]>,
+    pub first_eye: usize,
+    /// The move from viewer 2's frame into the KOTOR head model's space: a point's 3 × 4 matrix, row by row, and a normal's 3 × 3.
+    pub to_kotor: [f32; 12],
+    pub normal_to_kotor: [f32; 9],
+    /// Each eye's centre and radius at the head's own values (`eye`), which `build` moves the eyeballs from. Filled by `read`.
+    pub own_eyes: [([f32; 3], f64); 2],
+}
+
+fn triples(v: Vec<f32>) -> Vec<[f32; 3]> {
+    v.as_chunks::<3>().0.to_vec()
+}
+
+/// Lists of numbers as one list of their starts (the last is the end) and one of their numbers.
+fn flatten(lists: &[Vec<u32>]) -> (Vec<u32>, Vec<u32>) {
+    let mut starts = vec![0];
+    let mut all = Vec::new();
+    for list in lists {
+        all.extend(list);
+        starts.push(all.len() as u32);
+    }
+    (starts, all)
+}
+
+fn unflatten(starts: &[u32], all: &[u32]) -> Vec<Vec<u32>> {
+    starts.windows(2).map(|w| all[w[0] as usize..w[1] as usize].to_vec()).collect()
+}
+
+impl Kit {
+    pub fn write(&self, folder: &Path) -> Result<(), String> {
+        std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        let json = serde_json::to_string(&self.meta).map_err(|e| e.to_string())?;
+        std::fs::write(folder.join("kit.json"), json).map_err(|e| format!("kit.json: {e}"))?;
+        let mut a = Arrays::default();
+        a.put_f32("start", &self.start);
+        let (mut starts, mut at, mut by, mut downs) = (vec![0u32], Vec::new(), Vec::new(), Vec::new());
+        for m in &self.movements {
+            for (i, d) in m.up.iter().chain(m.down.iter().flatten()) {
+                at.push(*i);
+                by.push(*d);
+            }
+            downs.push(m.down.as_ref().map_or(u32::MAX, |d| d.len() as u32));
+            starts.push(at.len() as u32);
+        }
+        a.put_u32("move_starts", &starts);
+        a.put_u32("move_downs", &downs);
+        a.put_u32("move_at", &at);
+        a.put_f32("move_by", &by);
+        a.put_u32("ear_first", &self.ear_first);
+        let (s, l) = flatten(&self.ear_neighbours);
+        a.put_u32("ear_neighbour_starts", &s);
+        a.put_u32("ear_neighbours", &l);
+        let (s, l) = flatten(&self.ear_members);
+        a.put_u32("ear_member_starts", &s);
+        a.put_u32("ear_members", &l);
+        a.put_u32("viewer_map", &self.viewer_map);
+        a.put_u32("edges", &self.edges.concat());
+        a.put_u32("triangles", &self.triangles);
+        a.put_u32("eye_centres_l", &self.eye_centres[0]);
+        a.put_u32("eye_centres_r", &self.eye_centres[1]);
+        a.put_f32("eyes", &self.eyes.concat());
+        a.put_u32("first_eye", &[self.first_eye as u32]);
+        a.put_f32("to_kotor", &self.to_kotor);
+        a.put_f32("normal_to_kotor", &self.normal_to_kotor);
+        a.write(&folder.join("kit.bin"))
+    }
+
+    pub fn read(folder: &Path) -> Result<Kit, String> {
+        let meta = Meta::read(folder)?;
+        let a = Arrays::read(&folder.join("kit.bin"))?;
+        let (starts, downs, at, by) = (a.u32s("move_starts")?, a.u32s("move_downs")?, a.u32s("move_at")?, a.f32s("move_by")?);
+        let movements = (0..downs.len())
+            .map(|k| {
+                let (from, to) = (starts[k] as usize, starts[k + 1] as usize);
+                let pairs: Vec<(u32, f32)> = at[from..to].iter().copied().zip(by[from..to].iter().copied()).collect();
+                match downs[k] {
+                    u32::MAX => Movement { up: pairs, down: None },
+                    n => {
+                        let split = pairs.len() - n as usize;
+                        Movement { up: pairs[..split].to_vec(), down: Some(pairs[split..].to_vec()) }
+                    }
+                }
+            })
+            .collect();
+        if downs.len() != meta.sliders.len() {
+            return Err(format!("the kit has {} movements for {} sliders", downs.len(), meta.sliders.len()));
+        }
+        let to = |name: &str| -> Result<Vec<f32>, String> { a.f32s(name) };
+        let mut kit = Kit {
+            meta,
+            start: a.f32s("start")?,
+            movements,
+            ear_first: a.u32s("ear_first")?,
+            ear_neighbours: unflatten(&a.u32s("ear_neighbour_starts")?, &a.u32s("ear_neighbours")?),
+            ear_members: unflatten(&a.u32s("ear_member_starts")?, &a.u32s("ear_members")?),
+            viewer_map: a.u32s("viewer_map")?,
+            edges: a.u32s("edges")?.as_chunks::<2>().0.to_vec(),
+            triangles: a.u32s("triangles")?,
+            eye_centres: [a.u32s("eye_centres_l")?, a.u32s("eye_centres_r")?],
+            eyes: triples(a.f32s("eyes")?),
+            first_eye: a.u32s("first_eye")?.first().copied().unwrap_or(0) as usize,
+            to_kotor: to("to_kotor")?.try_into().map_err(|_| "to_kotor is not 12 numbers")?,
+            normal_to_kotor: to("normal_to_kotor")?.try_into().map_err(|_| "normal_to_kotor is not 9 numbers")?,
+            own_eyes: [([0.0; 3], 1.0); 2],
+        };
+        let own = kit.world(&kit.meta.values());
+        kit.own_eyes = [kit.eye(&own, 0), kit.eye(&own, 1)];
+        Ok(kit)
+    }
+
+    /// The head's vertices in viewer 2's frame (`sliders.js`'s `build`): the base plus each value times its slider's movement, the -1
+    /// movement below 0 where the slider has one, and then the ears' flaps filled in.
+    pub fn world(&self, values: &[f32]) -> Vec<[f64; 3]> {
+        let mut out: Vec<f64> = self.start.iter().map(|x| f64::from(*x)).collect();
+        for (m, &v) in self.movements.iter().zip(values) {
+            if v == 0.0 {
+                continue;
+            }
+            let (pairs, by) = match (&m.down, v < 0.0) {
+                (Some(down), true) => (down, -v),
+                _ => (&m.up, v),
+            };
+            for &(i, d) in pairs {
+                out[i as usize] += f64::from(by) * f64::from(d);
+            }
+        }
+        // The page fills the flaps in float32, from float32 positions.
+        let out: Vec<f64> = out.iter().map(|x| f64::from(*x as f32)).collect();
+        let at = |v: u32| [0, 1, 2].map(|k| out[3 * v as usize + k]);
+        let mut ear: Vec<[f64; 3]> = self.ear_first.iter().map(|&v| at(v)).collect();
+        for _ in 0..EAR_ROUNDS {
+            for g in 0..ear.len() {
+                let ns = &self.ear_neighbours[g];
+                let mut sum = [0.0; 3];
+                for &n in ns {
+                    let q = if n & EAR != 0 { ear[(n & !EAR) as usize] } else { at(n) };
+                    for k in 0..3 {
+                        sum[k] += q[k];
+                    }
+                }
+                ear[g] = sum.map(|x| x / ns.len() as f64);
+            }
+        }
+        let mut world: Vec<[f64; 3]> = out.as_chunks::<3>().0.to_vec();
+        for (g, members) in self.ear_members.iter().enumerate() {
+            for &v in members {
+                world[v as usize] = ear[g].map(|x| f64::from(x as f32));
+            }
+        }
+        world
+    }
+
+    fn point(&self, p: [f64; 3]) -> [f32; 3] {
+        let m = &self.to_kotor;
+        [0, 1, 2].map(|r| (0..3).map(|c| f64::from(m[4 * r + c]) * p[c]).sum::<f64>() as f32 + m[4 * r + 3])
+    }
+
+    /// Each eye's centre in the KOTOR head model's space and its radius in viewer 2's frame, from its 8 centre vertices: the radius is
+    /// the Eyeball size slider's, which scales their ring with the eyeball (6.907 mm from its mean at 12.3 mm).
+    fn eye(&self, world: &[[f64; 3]], e: usize) -> ([f32; 3], f64) {
+        let ring = &self.eye_centres[e];
+        let c = ring.iter().fold([0.0; 3], |s, &v| [0, 1, 2].map(|k| s[k] + world[v as usize][k] / ring.len() as f64));
+        let spread = ring.iter().map(|&v| (0..3).map(|k| (world[v as usize][k] - c[k]).powi(2)).sum::<f64>()).sum::<f64>();
+        (self.point(c), 0.0123 * (spread / ring.len() as f64).sqrt() / 0.006907)
+    }
+
+    /// The head at `values`, one per slider: the skin of viewer 2's drawn mesh and its normals, and the eyeballs moved and scaled with
+    /// their eyes' centre vertices from where the head's own values put them.
+    pub fn build(&self, values: &[f32]) -> Built {
+        let world = self.world(values);
+        let n = self.viewer_map.len();
+        let mut fit: Vec<[f64; 3]> = self.viewer_map.iter().map(|&v| world[v as usize]).collect();
+        for &[a, b] in &self.edges {
+            fit.push([0, 1, 2].map(|k| (fit[a as usize][k] + fit[b as usize][k]) / 2.0));
+        }
+        let skin: Vec<[f32; 3]> = fit.iter().map(|p| self.point(*p)).collect();
+        let skin_normals = self.normals(&skin, n);
+        let mut eyes = self.eyes.clone();
+        for e in 0..2 {
+            let ((was, r0), (now, r1)) = (self.own_eyes[e], self.eye(&world, e));
+            let scale = (r1 / r0.max(1e-9)) as f32;
+            let range = if e == 0 { 0..self.first_eye } else { self.first_eye..eyes.len() };
+            for p in &mut eyes[range] {
+                *p = [0, 1, 2].map(|k| now[k] + (p[k] - was[k]) * scale);
+            }
+        }
+        Built { world, skin, skin_normals, eyes }
+    }
+
+    /// The skin's normals: the sum of the faces round every vertex that is the same head vertex, or the midpoint of the same two, so that
+    /// a seam of the drawn mesh does not show.
+    fn normals(&self, skin: &[[f32; 3]], n: usize) -> Vec<[f32; 3]> {
+        let mut ids: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+        let mut group = Vec::with_capacity(skin.len());
+        for i in 0..skin.len() {
+            let key = if i < n {
+                (self.viewer_map[i], u32::MAX)
+            } else {
+                let [a, b] = self.edges[i - n].map(|v| self.viewer_map[v as usize]);
+                (a.min(b), a.max(b))
+            };
+            let next = ids.len();
+            group.push(*ids.entry(key).or_insert(next));
+        }
+        let mut sum = vec![[0.0f32; 3]; ids.len()];
+        for t in self.triangles.as_chunks::<3>().0 {
+            let [a, b, c] = t.map(|i| skin[i as usize]);
+            let (e, f) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+            let normal = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+            for &i in t {
+                for k in 0..3 {
+                    sum[group[i as usize]][k] += normal[k];
+                }
+            }
+        }
+        group
+            .iter()
+            .map(|&g| {
+                let s = sum[g];
+                let l = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt().max(1e-12);
+                s.map(|x| x / l)
+            })
+            .collect()
+    }
+
+    /// The marked neighbour `group` of an ear group, for `ear_neighbours`.
+    pub fn ear_mark(group: u32) -> u32 {
+        group | EAR
+    }
+
+    /// Turns a normal of viewer 2's frame into the KOTOR head model's space.
+    pub fn normal(&self, n: [f64; 3]) -> [f32; 3] {
+        let m = &self.normal_to_kotor;
+        let o = [0, 1, 2].map(|r| (0..3).map(|c| f64::from(m[3 * r + c]) * n[c]).sum::<f64>());
+        let l = (o[0] * o[0] + o[1] * o[1] + o[2] * o[2]).sqrt().max(1e-12);
+        o.map(|x| (x / l) as f32)
+    }
+}

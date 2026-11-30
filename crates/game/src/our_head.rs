@@ -8,12 +8,21 @@
 //! on the body's head hook as KOTOR's does. Its vertices hang from the
 //! KOTOR head's neck and head bones, by the head viewer's weights, so it
 //! turns with the body's clips.
+//!
+//! The folder also holds the head's kit (`head_live`). While the designer
+//! moves its sliders, `follow` builds the head again from the kit at the
+//! new values and moves the vertices of our meshes, which keep their bones
+//! and their paint.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Instant;
 
 use asset_odyssey::model::{MeshIr, SkinIr, invert_rigid, multiply};
 use asset_odyssey::texture::{Encoding, TextureFacts, TextureIr};
+use bevy::mesh::{Mesh, VertexAttributeValues};
+use bevy::prelude::*;
 use serde_json::Value;
 
 use crate::viewer::Placed;
@@ -176,4 +185,86 @@ pub fn put_on(
     worn.ir.meshes = meshes;
     worn.ir.folded.clear();
     Ok(())
+}
+
+/// A mesh of our head, as `put_on` makes it: which one, and the slider
+/// values its vertices show (none: the head's own, as written).
+#[derive(Component, Debug, Clone)]
+pub struct OurHeadPart {
+    eyes: bool,
+    shown: Option<Vec<f32>>,
+}
+
+/// The mesh `part` of a model as our head's, when it is one of `put_on`'s.
+pub fn part_of(part: &MeshIr) -> Option<OurHeadPart> {
+    match part.texture.as_deref()?.strip_prefix(PREFIX)? {
+        "skin" => Some(OurHeadPart {
+            eyes: false,
+            shown: None,
+        }),
+        "eyes" => Some(OurHeadPart {
+            eyes: true,
+            shown: None,
+        }),
+        _ => None,
+    }
+}
+
+/// The kit in `folder()`, read once.
+fn kit() -> Option<&'static head_live::Kit> {
+    static KIT: OnceLock<Option<head_live::Kit>> = OnceLock::new();
+    KIT.get_or_init(|| {
+        head_live::Kit::read(&folder())
+            .inspect_err(|why| warn!(target: "ui", %why, "our head's kit is not read, so its sliders do not move it"))
+            .ok()
+    })
+    .as_ref()
+}
+
+/// Our head's meshes moved to the slider values `wanted` asks for, when
+/// they show others: the head built from the kit, its skin's vertices and
+/// normals and its eyeballs' vertices, and the bounds that the skin keeps.
+pub fn follow(
+    wanted: Option<&[f32]>,
+    parts: &mut Query<(&Mesh3d, &mut OurHeadPart)>,
+    meshes: &mut Assets<Mesh>,
+) {
+    let (Some(wanted), Some(kit)) = (wanted, kit()) else {
+        return;
+    };
+    let mut built = None;
+    for (mesh, mut part) in parts.iter_mut() {
+        if part.shown.as_deref() == Some(wanted) {
+            continue;
+        }
+        let head = built.get_or_insert_with(|| {
+            let started = Instant::now();
+            let head = kit.build(wanted);
+            debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head built again");
+            head
+        });
+        let Some(mut mesh) = meshes.get_mut(&mesh.0) else {
+            continue;
+        };
+        let (positions, normals) = if part.eyes {
+            (head.eyes.clone(), None)
+        } else {
+            (head.skin.clone(), Some(head.skin_normals.clone()))
+        };
+        if mesh.count_vertices() != positions.len() {
+            continue;
+        }
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            VertexAttributeValues::Float32x3(positions),
+        );
+        if let Some(normals) = normals {
+            mesh.insert_attribute(
+                Mesh::ATTRIBUTE_NORMAL,
+                VertexAttributeValues::Float32x3(normals),
+            );
+        }
+        let _ = mesh.generate_skinned_mesh_bounds();
+        part.shown = Some(wanted.to_vec());
+    }
 }

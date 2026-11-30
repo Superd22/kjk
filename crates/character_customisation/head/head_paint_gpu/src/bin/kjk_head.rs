@@ -196,6 +196,77 @@ fn viewer_skin<'a>(common: &Value, viewer_map: &[u32], world: &[V3]) -> Mesh<'a>
     Mesh { name: "skin", picture: "skin.png", positions, uv, triangles, weights }
 }
 
+/// The icon of each of viewer 2's tabs among the designer's icons (`ui::icons::FACE_PARTS`).
+const ICONS: [(&str, &str); 6] =
+    [("mh_brow", "eyebrows"), ("mh_chin", "chin"), ("mh_eyes", "eyes"), ("mh_head", "head"), ("mh_mouth", "mouth"), ("nose", "nose")];
+
+/// The kit kjk builds the head from live (`head_live`): the panel's tabs and sliders with the head's values, the sex's base, each
+/// slider's movement, the ears' fill, viewer 2's drawn mesh, the eyes, and the move into the KOTOR head model's space.
+fn live_kit(root: &Path, kit: &Kit, name: &str, common: &Value, viewer_map: &[u32], (eyes, first_eye): (Vec<[f32; 3]>, usize), to: &ToKotor) -> head_live::Kit {
+    let js = String::from_utf8(read(&root.join("viewer2/sliders.js"))).expect("sliders.js");
+    let features = head_readings::viewer2::features(&js);
+    let tab_of = |key: &str| features.iter().find(|f| f.key == key).and_then(|f| f.tab.clone()).unwrap_or(key.to_string());
+    let tabs = (features.iter())
+        .filter(|f| f.tab.is_none())
+        .map(|f| head_live::Tab {
+            key: f.key.clone(),
+            title: f.title.clone().unwrap_or(f.key.clone()),
+            icon: ICONS.iter().find(|(k, _)| *k == f.key).map_or("head", |(_, i)| i).to_string(),
+        })
+        .collect();
+    let solved = kit.solved(name);
+    let words = head_readings::viewer2::slider_words(root, &js, &kit.bases).expect("the sliders' words");
+    let sliders = (words.iter().zip(&solved))
+        .map(|(w, v)| head_live::Slider {
+            tab: tab_of(&w.feature),
+            // A slider of a feature shown under another's tab is named with its feature, as "Cheeks: volume".
+            name: match features.iter().find(|f| f.key == w.feature && f.tab.is_some()).and_then(|f| f.title.as_deref()) {
+                Some(title) => format!("{title}: {}{}", w.name[..1].to_lowercase(), &w.name[1..]),
+                None => w.name.clone(),
+            },
+            hint: w.hint.clone(),
+            unit: w.unit.clone(),
+            low: w.low as f32,
+            high: w.high as f32,
+            value: *v as f32,
+        })
+        .collect();
+    let sparse = |m: &[(usize, f64)]| m.iter().map(|&(i, d)| (i as u32, d as f32)).collect::<Vec<_>>();
+    let movements = kit.sliders.iter().map(|s| head_live::Movement { up: sparse(&s.up), down: s.dn.as_deref().map(sparse) }).collect();
+    let female = kit.values["sex"][name].as_str() == Some("f");
+    let ear_at: HashMap<u32, u32> = kit.ear.iter().enumerate().map(|(i, g)| (*g, i as u32)).collect();
+    let edges: Vec<[u32; 2]> = bytes(common, "edges").as_chunks::<4>().0.iter().map(|c| [u32::from(u16::from_le_bytes([c[0], c[1]])), u32::from(u16::from_le_bytes([c[2], c[3]]))]).collect();
+    let triangles: Vec<u32> = bytes(common, "tris").as_chunks::<2>().0.iter().map(|c| u32::from(u16::from_le_bytes(*c))).collect();
+    let n = common["n"].as_u64().expect("common.json's n") as usize;
+    let m = (0..3).map(|r| (0..3).map(|c| [-to.inverse[0][c], to.inverse[2][c], to.inverse[1][c]][r]).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let shift: Vec<f64> = (0..3).map(|r| -(0..3).map(|c| m[r][c] * to.shift[c]).sum::<f64>()).collect();
+    let to_kotor: Vec<f32> = (0..3).flat_map(|r| [m[r][0], m[r][1], m[r][2], shift[r]]).map(|x| x as f32).collect();
+    let inverse_t = |r: usize, c: usize| to.inverse[c][r];
+    let normal_to_kotor: Vec<f32> = [[-1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]]
+        .iter()
+        .flat_map(|turn: &[f64; 3]| (0..3).map(move |c| (0..3).map(|k| turn[k] * inverse_t(k, c)).sum::<f64>() as f32))
+        .collect();
+    head_live::Kit {
+        meta: head_live::Meta { head: name.to_string(), set: kit.set.clone(), tabs, sliders },
+        start: kit.starts[usize::from(female)].clone(),
+        movements,
+        ear_first: kit.ear.iter().map(|g| kit.first[*g as usize]).collect(),
+        ear_neighbours: (kit.ear.iter())
+            .map(|g| kit.ear_nb[g].iter().map(|nb| ear_at.get(nb).map_or(kit.first[*nb as usize], |i| head_live::Kit::ear_mark(*i))).collect())
+            .collect(),
+        ear_members: kit.ear.iter().map(|g| kit.ear_members[g].iter().map(|&v| v as u32).collect()).collect(),
+        viewer_map: viewer_map[..n].to_vec(),
+        edges,
+        triangles,
+        eye_centres: kit.centres.clone().map(|c| c.into_iter().map(|v| v as u32).collect()),
+        eyes,
+        first_eye,
+        to_kotor: to_kotor.try_into().expect("12 numbers"),
+        normal_to_kotor: normal_to_kotor.try_into().expect("9 numbers"),
+        own_eyes: [([0.0; 3], 1.0); 2],
+    }
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut out: Option<PathBuf> = None;
@@ -243,7 +314,7 @@ fn main() {
     *painter.hair_groups_mut() = std::fs::read_to_string(root.join(format!("paint/live/groups/{name}.json")))
         .ok()
         .and_then(|t| head_paint::hair_groups::HairGroups::from_json(&t))
-        .unwrap_or_default();
+        .unwrap_or(head_paint::hair_groups::HairGroups::default());
     let skins = root.join("paint/skins");
     let pick = skin_pick(&values);
     let own = head_paint::skin::TEXTURES[pick - 1].0;
@@ -300,6 +371,7 @@ fn main() {
         }
     }
     let count = positions.len();
+    let eyes_kotor: Vec<[f32; 3]> = positions.iter().map(|p| to.point(*p).map(|x| x as f32)).collect();
     let eyes = Mesh { name: "eyeballs", picture: "eyes.png", positions, uv, triangles, weights }.json(&normals_, &to);
 
     let head = json!({
@@ -310,5 +382,6 @@ fn main() {
         "meshes": [skin.json(&normals(&skin.positions, &skin.triangles), &to), eyes],
     });
     std::fs::write(out.join("head.json"), head.to_string()).expect("head.json");
+    live_kit(&root, &kit, &name, &common, &viewer_map, (eyes_kotor, count / 2), &to).write(&out).expect("the kit");
     println!("{name} of set {}: {} skin vertices, {count} eyeball vertices, written to {}", kit.set, skin.positions.len(), out.display());
 }

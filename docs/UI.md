@@ -271,8 +271,17 @@ and the log says why. KOTOR 2 is read as installed, `override/` included
     the head hangs on the body's head hook. Its vertices follow the
     body's neck and head bones by the head viewer's weights. The face
     bones do not move it, because they stay where KOTOR's head has them.
-    Without that folder, the view shows the KOTOR head. The sliders do
-    not change our head yet.
+    Without that folder, the view shows the KOTOR head.
+  - With our head's kit in the same folder (`head_live`), the panel lists
+    the head viewer's sliders, in its tabs, from the head's own values. A
+    slider of the left side and its slider of the right side share a row,
+    and the side buttons choose which one moves. The tool writes the kit:
+    the sex's base, each slider's movement, the ears' fill and the drawn
+    mesh. Each change of a value builds the head again from the kit
+    (`kjk_game::our_head::follow`), about 3 ms a change, and moves the
+    vertices of our meshes in place. The values reach the view as
+    `ControlState::design`, as the pose does. Without a kit, the panel
+    lists MakeHuman's sliders, which move nothing.
   - The head takes most of the left side. The player turns it by dragging
     it with the mouse, with the arrows under it, or with the triggers. The
     zoom button, the pad's X and the wheel over the head show the face, the

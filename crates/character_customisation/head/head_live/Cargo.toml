@@ -1,0 +1,15 @@
+[package]
+name = "head_live"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "A customized head built live from its slider values, for kjk: the kit the tool kjk_head writes, and the head built from it."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true

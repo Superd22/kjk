@@ -1,8 +1,12 @@
 //! The sliders and choices of the character designer
 //! (`screens::designer_modern`), and the values a design gives them.
-//! MakeHuman's face and head sliders are listed as kjk's head viewer has
-//! them, in ten groups, with a last group for the skin, eye and hair
-//! colours.
+//!
+//! The panel lists the sliders of our head's kit (`head_live`), the head
+//! viewer's sliders, in the viewer's tabs. A slider of the left side and
+//! the same slider of the right side share a row. Without a kit, the panel
+//! lists MakeHuman's face and head sliders as the head viewer once had
+//! them, in ten groups, which move no head. A last group holds the skin,
+//! eye and hair colours.
 
 /// One of MakeHuman's sliders: its words and its range.
 #[derive(Debug, Clone, Copy)]
@@ -20,6 +24,112 @@ pub struct Group {
     /// Each slider is a pair, a left one and a right one.
     pub paired: bool,
     pub sliders: &'static [Slider],
+}
+
+/// A row of the panel: a slider, or a pair of sliders of the left side and
+/// the right side.
+#[derive(Debug, Clone)]
+pub struct Row {
+    pub label: String,
+    pub about: String,
+    pub unit: String,
+    pub low: f32,
+    pub high: f32,
+    /// The kit's slider of each side, the left one or the only one first.
+    /// None of either without a kit.
+    pub kit: [Option<usize>; 2],
+    pub paired: bool,
+}
+
+/// A tab of the panel and its rows.
+#[derive(Debug, Clone)]
+pub struct Tab {
+    pub name: String,
+    pub about: String,
+    /// Its icon, one of `icons::FACE_PARTS`.
+    pub icon: String,
+    pub rows: Vec<Row>,
+}
+
+/// The panel's tabs, and the kit's number of sliders and their head's
+/// values when there is a kit in `folder`.
+pub fn panel(folder: &std::path::Path) -> (Vec<Tab>, Option<Vec<f32>>) {
+    match head_live::Meta::read(folder) {
+        Ok(meta) => {
+            let values = meta.values();
+            (kit_tabs(&meta), Some(values))
+        }
+        Err(_) => (makehuman_tabs(), None),
+    }
+}
+
+/// MakeHuman's groups as tabs, with the icons in their order.
+fn makehuman_tabs() -> Vec<Tab> {
+    (GROUPS.iter().zip(crate::icons::FACE_PARTS))
+        .map(|(group, icon)| Tab {
+            name: group.name.into(),
+            about: group.about.into(),
+            icon: icon.into(),
+            rows: (group.sliders.iter())
+                .map(|slider| Row {
+                    label: slider.label.into(),
+                    about: String::new(),
+                    unit: String::new(),
+                    low: slider.low,
+                    high: slider.high,
+                    kit: [None, None],
+                    paired: group.paired,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+/// The kit's tabs, each with its sliders in the kit's order, a left
+/// slider and its right one on one row.
+fn kit_tabs(meta: &head_live::Meta) -> Vec<Tab> {
+    const LEFT: &str = " (left)";
+    const RIGHT: &str = " (right)";
+    (meta.tabs.iter())
+        .map(|tab| {
+            let mut rows: Vec<Row> = Vec::new();
+            for (at, slider) in meta
+                .sliders
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.tab == tab.key)
+            {
+                if let Some(base) = slider.name.strip_suffix(RIGHT)
+                    && let Some(row) = rows
+                        .iter_mut()
+                        .find(|row| row.label == base && row.kit[1].is_none())
+                {
+                    row.kit[1] = Some(at);
+                    row.paired = true;
+                    continue;
+                }
+                rows.push(Row {
+                    label: slider
+                        .name
+                        .strip_suffix(LEFT)
+                        .unwrap_or(&slider.name)
+                        .into(),
+                    about: slider.hint.clone(),
+                    unit: slider.unit.clone(),
+                    low: slider.low,
+                    high: slider.high,
+                    kit: [Some(at), None],
+                    paired: false,
+                });
+            }
+            Tab {
+                name: tab.title.clone(),
+                about: String::new(),
+                icon: tab.icon.clone(),
+                rows,
+            }
+        })
+        .collect()
 }
 
 /// A choice of the colouring group, stepped through with its button.
@@ -90,8 +200,8 @@ pub const SKIN_ABOUT: [&str; 3] = [
 /// of its range.
 pub const RANDOM_REACH: f32 = 0.35;
 
-/// The head's values: per group, per slider, a left and a right value
-/// (the same twice for an unpaired group).
+/// The head's values: per tab, per row, a left and a right value (the
+/// same twice for a row of one slider).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Values {
     pub sliders: Vec<Vec<[f32; 2]>>,
@@ -100,15 +210,38 @@ pub struct Values {
 }
 
 impl Values {
-    pub fn neutral() -> Values {
+    /// The values of `tabs` from the kit's `start`, or 0 without a kit.
+    pub fn of(tabs: &[Tab], start: Option<&[f32]>) -> Values {
+        let at = |kit: Option<usize>| kit.and_then(|k| start?.get(k).copied());
         Values {
-            sliders: GROUPS
-                .iter()
-                .map(|group| vec![[0.0; 2]; group.sliders.len()])
+            sliders: (tabs.iter())
+                .map(|tab| {
+                    (tab.rows.iter())
+                        .map(|row| {
+                            let left = at(row.kit[0]).unwrap_or(0.0);
+                            [left, at(row.kit[1]).unwrap_or(left)]
+                        })
+                        .collect()
+                })
                 .collect(),
             skin: [0.5, 0.5, 0.0],
             choices: [2, 0, 0, 1],
         }
+    }
+
+    /// The kit's values, `count` of them, from the rows of `tabs`.
+    pub fn kit(&self, tabs: &[Tab], count: usize) -> Vec<f32> {
+        let mut out = vec![0.0; count];
+        for (tab, pairs) in tabs.iter().zip(&self.sliders) {
+            for (row, pair) in tab.rows.iter().zip(pairs) {
+                for (side, kit) in row.kit.iter().enumerate() {
+                    if let Some(slot) = kit.and_then(|k| out.get_mut(k)) {
+                        *slot = pair[side];
+                    }
+                }
+            }
+        }
+        out
     }
 }
 

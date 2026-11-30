@@ -20,8 +20,9 @@
 //!   a slider moves both sides or one of them.
 //!
 //! The design is shown as our own head, when the tool `kjk_head` has
-//! written one (`kjk_game::our_head`). The sliders change nothing on the
-//! head yet.
+//! written one (`kjk_game::our_head`). With the head's kit, the panel lists
+//! its sliders (`sliders::panel`), and each change of a value rebuilds the
+//! head in the view (`ControlState::design`).
 
 mod sliders;
 
@@ -37,9 +38,7 @@ use crate::screen::{Pointer, Screen, ScreenId};
 use crate::screens::tab::{enabled, hidden, image, shown, text};
 use crate::skin::Source;
 use crate::vm::{Pose, SceneView, ViewModel};
-use sliders::{
-    CHOICES, COLOURING, GROUPS, RANDOM_REACH, SKIN_ABOUT, SKIN_SLIDERS, Slider, Values, splitmix,
-};
+use sliders::{CHOICES, COLOURING, RANDOM_REACH, SKIN_ABOUT, SKIN_SLIDERS, Tab, Values, splitmix};
 
 /// The rows the page shows at once.
 const ROWS: usize = 10;
@@ -50,8 +49,8 @@ const CHOOSES: Numbered = Numbered::new("BTN_ROW#", ROWS);
 /// The swatch of a colour choice's colour, over its button's left end.
 const SWATCH_ROWS: Numbered = Numbered::new("SWATCH_ROW#", ROWS);
 
-/// The group tabs, in `GROUPS`' order, the colouring group's last. Each
-/// shows the icon of `icons::FACE_PARTS` at the same place.
+/// The group tabs, in the panel's order, the colouring group's last. Each
+/// shows its tab's icon. The tabs past the colouring group's are hidden.
 const TABS: Numbered = Numbered::new("BTN_TAB#", 11);
 
 /// The KOTOR heads shown at once as presets.
@@ -135,8 +134,12 @@ pub struct DesignerModern {
     head: usize,
     /// The first KOTOR head the presets show.
     first_preset: usize,
-    /// The group the rows show: one of `GROUPS`, or `GROUPS.len()` for
-    /// the colouring group. A search shows every group's.
+    /// The panel's tabs (`sliders::panel`).
+    tabs: Vec<Tab>,
+    /// Our head's kit's own values, one per slider, when there is a kit.
+    kit: Option<Vec<f32>>,
+    /// The group the rows show: one of `tabs`, or `tabs.len()` for the
+    /// colouring group. A search shows every group's.
     group: usize,
     search: EditBox,
     /// The first line the rows show.
@@ -169,7 +172,13 @@ impl DesignerModern {
     /// A design of a woman's head or a man's, from KOTOR head `head` of the
     /// sex's portraits.
     pub fn starting(female: bool, head: usize) -> DesignerModern {
+        let (tabs, kit) = sliders::panel(&crate::catalogue::root().join(head_live::FOLDER));
+        let values = Values::of(&tabs, kit.as_deref());
         DesignerModern {
+            values: values.clone(),
+            start: values,
+            tabs,
+            kit,
             female,
             head,
             first_preset: head.saturating_sub(PRESETS.count / 2),
@@ -177,8 +186,6 @@ impl DesignerModern {
             search: EditBox::new(SEARCH_LONGEST),
             first: 0,
             side: Side::Both,
-            values: Values::neutral(),
-            start: Values::neutral(),
             undo: Vec::new(),
             redo: Vec::new(),
             moving: None,
@@ -209,8 +216,10 @@ impl DesignerModern {
         self.search.as_str().trim().to_lowercase()
     }
 
-    fn group_name(group: usize) -> &'static str {
-        GROUPS.get(group).map_or(COLOURING, |group| group.name)
+    fn group_name(&self, group: usize) -> &str {
+        self.tabs
+            .get(group)
+            .map_or(COLOURING, |tab| tab.name.as_str())
     }
 
     /// Every line of the chosen group, or every line the search finds.
@@ -219,8 +228,8 @@ impl DesignerModern {
             .map(Line::Choice)
             .chain((0..SKIN_SLIDERS.len()).map(Line::Skin));
         if !self.searching() {
-            return match GROUPS.get(self.group) {
-                Some(group) => (0..group.sliders.len())
+            return match self.tabs.get(self.group) {
+                Some(tab) => (0..tab.rows.len())
                     .map(|slider| Line::Slider {
                         group: self.group,
                         slider,
@@ -231,11 +240,10 @@ impl DesignerModern {
         }
         let query = self.query();
         let found = |words: &str| words.to_lowercase().contains(&query);
-        GROUPS
-            .iter()
+        (self.tabs.iter())
             .enumerate()
-            .flat_map(|(at, group)| {
-                (0..group.sliders.len()).map(move |slider| Line::Slider { group: at, slider })
+            .flat_map(|(at, tab)| {
+                (0..tab.rows.len()).map(move |slider| Line::Slider { group: at, slider })
             })
             .chain(colouring)
             .filter(|line| found(&self.label_of(*line)))
@@ -251,19 +259,23 @@ impl DesignerModern {
         copy_of(tag, &[LABELS, SLIDES, VALUES, CHOOSES, SWATCH_ROWS]).map(|(row, _)| row)
     }
 
-    fn paired(line: Line) -> bool {
-        matches!(line, Line::Slider { group, .. } if GROUPS[group].paired)
+    fn paired(&self, line: Line) -> bool {
+        matches!(line, Line::Slider { group, slider } if self.tabs[group].rows[slider].paired)
     }
 
     /// Whether the side buttons apply: a line shown has two sides.
     fn sided(&self) -> bool {
-        self.lines().into_iter().any(DesignerModern::paired)
+        self.lines().into_iter().any(|line| self.paired(line))
     }
 
-    fn slider_of(line: Line) -> Option<Slider> {
+    /// A slider line's range, from its lowest value to its highest.
+    fn range_of(&self, line: Line) -> Option<(f32, f32)> {
         match line {
-            Line::Slider { group, slider } => GROUPS.get(group)?.sliders.get(slider).copied(),
-            Line::Skin(at) => SKIN_SLIDERS.get(at).copied(),
+            Line::Slider { group, slider } => {
+                let row = self.tabs.get(group)?.rows.get(slider)?;
+                Some((row.low, row.high))
+            }
+            Line::Skin(at) => SKIN_SLIDERS.get(at).map(|s| (s.low, s.high)),
             Line::Choice(_) => None,
         }
     }
@@ -274,7 +286,7 @@ impl DesignerModern {
         match line {
             Line::Slider { group, slider } => {
                 let pair = self.values.sliders[group][slider];
-                Some(if self.side == Side::Right && GROUPS[group].paired {
+                Some(if self.side == Side::Right && self.paired(line) {
                     pair[1]
                 } else {
                     pair[0]
@@ -286,9 +298,9 @@ impl DesignerModern {
     }
 
     fn share(&self, line: Line) -> Option<f32> {
-        let slider = DesignerModern::slider_of(line)?;
+        let (low, high) = self.range_of(line)?;
         let value = self.value(line)?;
-        Some((value - slider.low) / (slider.high - slider.low).max(f32::EPSILON))
+        Some((value - low) / (high - low).max(f32::EPSILON))
     }
 
     fn remember(&mut self) {
@@ -298,10 +310,11 @@ impl DesignerModern {
     }
 
     fn set(&mut self, line: Line, share: f32) {
-        let Some(slider) = DesignerModern::slider_of(line) else {
+        let Some((low, high)) = self.range_of(line) else {
             return;
         };
-        let value = slider.low + share.clamp(0.0, 1.0) * (slider.high - slider.low);
+        let value = low + share.clamp(0.0, 1.0) * (high - low);
+        let paired = self.paired(line);
         if self.moving != Some((line, self.side)) {
             self.remember();
             self.moving = Some((line, self.side));
@@ -310,7 +323,7 @@ impl DesignerModern {
             Line::Slider { group, slider } => {
                 let pair = &mut self.values.sliders[group][slider];
                 match self.side {
-                    _ if !GROUPS[group].paired => *pair = [value; 2],
+                    _ if !paired => *pair = [value; 2],
                     Side::Both => *pair = [value; 2],
                     Side::Left => pair[0] = value,
                     Side::Right => pair[1] = value,
@@ -363,15 +376,15 @@ impl DesignerModern {
         self.remember();
         let mut state = 0x5eed_u64 ^ self.draws.wrapping_mul(0x9e37_79b9);
         self.draws += 1;
-        for (at, group) in GROUPS.iter().enumerate() {
-            for (slider, (pair, start)) in group.sliders.iter().zip(
+        for (at, tab) in self.tabs.iter().enumerate() {
+            for (row, (pair, start)) in tab.rows.iter().zip(
                 self.values.sliders[at]
                     .iter_mut()
                     .zip(&self.start.sliders[at]),
             ) {
                 let draw = (splitmix(&mut state) >> 11) as f32 / (1u64 << 53) as f32;
-                let by = (draw * 2.0 - 1.0) * RANDOM_REACH * (slider.high - slider.low);
-                *pair = [(start[0] + by).clamp(slider.low, slider.high); 2];
+                let by = (draw * 2.0 - 1.0) * RANDOM_REACH * (row.high - row.low);
+                *pair = [(start[0] + by).clamp(row.low, row.high); 2];
             }
         }
     }
@@ -418,11 +431,11 @@ impl DesignerModern {
     fn label_of(&self, line: Line) -> String {
         match line {
             Line::Slider { group, slider } => {
-                let label = GROUPS[group].sliders[slider].label;
+                let label = &self.tabs[group].rows[slider].label;
                 if self.searching() {
-                    format!("{} {}", GROUPS[group].name, label.to_lowercase())
+                    format!("{} {}", self.tabs[group].name, label.to_lowercase())
                 } else {
-                    label.into()
+                    label.clone()
                 }
             }
             Line::Choice(at) => CHOICES[at].label.into(),
@@ -438,8 +451,19 @@ impl DesignerModern {
         }
     }
 
+    /// A slider line's unit after its numbers, such as " mm", or nothing.
+    fn unit_of(&self, line: Line) -> String {
+        match line {
+            Line::Slider { group, slider } => match self.tabs[group].rows[slider].unit.as_str() {
+                "" => String::new(),
+                unit => format!(" {unit}"),
+            },
+            _ => String::new(),
+        }
+    }
+
     fn side_words(&self, line: Line) -> String {
-        match (DesignerModern::paired(line), self.side) {
+        match (self.paired(line), self.side) {
             (false, _) => String::new(),
             (true, Side::Both) => " Both sides move together.".into(),
             (true, Side::Left) => " Only the left side moves.".into(),
@@ -469,27 +493,35 @@ impl DesignerModern {
                     SKIN_ABOUT[at]
                 ),
                 Line::Slider { group, slider } => {
-                    let range = GROUPS[group].sliders[slider];
+                    let row = &self.tabs[group].rows[slider];
+                    let about = if row.about.is_empty() {
+                        "At 0 the head keeps the KOTOR head's shape."
+                    } else {
+                        row.about.as_str()
+                    };
+                    let unit = self.unit_of(line);
                     format!(
-                        "{} {}: {:+.2}, from {:+.2} to {:+.2}. At 0 the head keeps the KOTOR \
-                         head's shape.{}",
-                        GROUPS[group].name,
-                        range.label.to_lowercase(),
+                        "{} {}: {:+.2}{unit}, from {:+.2}{unit} to {:+.2}{unit}. {about}{}",
+                        self.tabs[group].name,
+                        row.label.to_lowercase(),
                         self.value(line).unwrap_or(0.0),
-                        range.low,
-                        range.high,
+                        row.low,
+                        row.high,
                         self.side_words(line)
                     )
                 }
             };
         }
         if let Some(group) = TABS.copy(focus) {
-            return match GROUPS.get(group) {
-                Some(group) => format!(
+            return match self.tabs.get(group) {
+                Some(tab) if tab.about.is_empty() => {
+                    format!("{}. The group has {} sliders.", tab.name, tab.rows.len())
+                }
+                Some(tab) => format!(
                     "{}. {} The group has {} sliders.",
-                    group.name,
-                    group.about,
-                    group.sliders.len()
+                    tab.name,
+                    tab.about,
+                    tab.rows.len()
                 ),
                 None => {
                     "The colours of the skin, the eyes and the hair, and the skin's surface.".into()
@@ -617,6 +649,7 @@ impl DesignerModern {
         ControlState {
             scene: self.view(vm),
             pose: Some(self.pose()),
+            design: (self.kit.as_ref()).map(|kit| self.values.kit(&self.tabs, kit.len())),
             ..ControlState::default()
         }
     }
@@ -651,14 +684,16 @@ impl Screen for DesignerModern {
             return self.row_state(tag, row);
         }
         if let Some(at) = TABS.copy(tag) {
+            let icon = match self.tabs.get(at) {
+                Some(tab) => tab.icon.as_str(),
+                None if at == self.tabs.len() => "colouring",
+                None => return hidden(),
+            };
             let chosen = !self.searching() && at == self.group;
             let lit = chosen || self.focus.as_deref() == Some(tag);
             return ControlState {
                 selected: chosen,
-                ..image(Some(crate::icons::face_texture(
-                    crate::icons::FACE_PARTS[at],
-                    lit,
-                )))
+                ..image(Some(crate::icons::face_texture(icon, lit)))
             };
         }
         if let Some(at) = PRESETS.copy(tag) {
@@ -690,7 +725,7 @@ impl Screen for DesignerModern {
             "BTN_PRE_L" => enabled(self.first_preset > 0),
             "BTN_PRE_R" => enabled(self.first_preset + PRESETS.count < count),
             "LBL_GROUP" if self.searching() => text("Search"),
-            "LBL_GROUP" => text(DesignerModern::group_name(self.group)),
+            "LBL_GROUP" => text(self.group_name(self.group)),
             "LBL_COUNT" => {
                 let count = self.lines().len();
                 if count == 0 {
@@ -855,7 +890,7 @@ impl Screen for DesignerModern {
     }
 
     fn tabs(&self) -> Vec<&'static str> {
-        TABS.tags().collect()
+        TABS.tags().take(self.tabs.len() + 1).collect()
     }
 
     fn more_hints(&self) -> Vec<(&'static [&'static str], &'static str)> {

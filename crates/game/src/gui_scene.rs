@@ -119,6 +119,7 @@ impl Plugin for StagedViewsPlugin {
                 Update,
                 (
                     pose_views,
+                    design_views,
                     layer,
                     view_samples,
                     crate::emitter_view::step,
@@ -139,6 +140,7 @@ impl Plugin for GuiScenePlugin {
                 (
                     want,
                     pose_views,
+                    design_views,
                     hold_menu,
                     layer,
                     view_samples,
@@ -289,6 +291,9 @@ pub struct GuiScenes {
     menu: MenuHold,
     /// The poses the screens ask of their views this frame, by texture id.
     poses: BTreeMap<u32, ui::vm::Pose>,
+    /// The slider values of our head a screen asks its view to show this
+    /// frame (`ui::paint::ControlState::design`).
+    design: Option<Vec<f32>>,
 }
 
 /// The main menu's first showing (`hold_menu`): since its view was first
@@ -1401,6 +1406,10 @@ fn want_views(
         .flat_map(|layer| &layer.poses)
         .map(|(texture, pose)| (texture.0, *pose))
         .collect();
+    scenes.design = (layers.iter())
+        .flat_map(|layer| &layer.designs)
+        .map(|(_, values)| values.clone())
+        .next();
     let mut main_menu_live: Option<(Handle<Image>, bool)> = None;
     for (id, live) in &mut scenes.views {
         let Some(size) = wanted.get(id) else {
@@ -1796,6 +1805,16 @@ fn pose_views(
             };
         }
     }
+}
+
+/// Our head's meshes moved to the slider values the designer asks for
+/// (`our_head::follow`).
+fn design_views(
+    scenes: Res<GuiScenes>,
+    mut parts: Query<(&Mesh3d, &mut crate::our_head::OurHeadPart)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    crate::our_head::follow(scenes.design.as_deref(), &mut parts, &mut meshes);
 }
 
 /// A view's root: its meshes go on this layer.

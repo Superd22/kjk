@@ -2194,6 +2194,9 @@ impl<'t> Spawner<'t> {
                     Transform::IDENTITY,
                 ))
                 .id();
+            if let Some(ours) = crate::our_head::part_of(part) {
+                commands.entity(child).insert(ours);
+            }
             if is_split_head {
                 commands
                     .entity(child)

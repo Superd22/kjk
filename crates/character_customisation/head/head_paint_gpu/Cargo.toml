@@ -24,6 +24,7 @@ pollster = "0.4"
 image.workspace = true
 head_eyes = { path = "../head_eyes" }
 head_readings = { path = "../head_readings" }
+head_live = { path = "../head_live" }
 base64.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
