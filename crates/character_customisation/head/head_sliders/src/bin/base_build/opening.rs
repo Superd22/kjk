@@ -43,6 +43,8 @@ pub struct Params {
     /// The solve's hold on the sliders.
     pub ridge: f64,
     pub fullness: Fullness,
+    #[serde(default)]
+    pub smooth: Option<Smooth>,
 }
 
 #[derive(Deserialize)]
@@ -50,8 +52,17 @@ pub struct Fullness {
     pub mm: [f64; 3],
 }
 
+/// "Upper lid smoothness": at +1 the skin above the upper lid moves to the skin smoothed `rounds` times (each round moves every vertex
+/// half way to the mean of its neighbours), fully from `mm[0]` to `mm[1]` from the lid's edge along the skin and fading out by `mm[2]`.
+/// It takes out MakeHuman's fold over the upper lid, which KOTOR's lids do not have.
+#[derive(Deserialize)]
+pub struct Smooth {
+    pub rounds: usize,
+    pub mm: [f64; 3],
+}
+
 /// The names of the sliders, in the panel's order.
-pub const NAMES: [&str; 13] = [
+pub const NAMES: [&str; 14] = [
     "Eye width",
     "Outer corner depth",
     "Outer corner height",
@@ -65,6 +76,7 @@ pub const NAMES: [&str; 13] = [
     "Inner corner roundness",
     "Outer corner roundness",
     "Under-eye fullness",
+    "Upper lid smoothness",
 ];
 
 /// The height of a lid's curve at share t from the inner corner, with heights h at a quarter, a half and three quarters, and 0 at both
@@ -301,6 +313,36 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
             }
         }
         sl.push((NAMES[12], vertices, moves));
+        if let Some(sm) = &p.smooth {
+            let upper_edge: Vec<usize> = edge.iter().zip(&upper).filter(|(_, u)| **u).map(|(g, _)| *g).collect();
+            let (du, _) = along(m, &q, &upper_edge);
+            let top_y = upper_edge.iter().map(|&g| q[g][1]).fold(f64::MAX, f64::min);
+            let mut sq = q.clone();
+            for _ in 0..sm.rounds {
+                let prev = sq.clone();
+                for (i, x) in sq.iter_mut().enumerate() {
+                    let nb = &m.nb[i];
+                    let mean = scale(nb.iter().fold([0.0; 3], |a, &j| add(a, prev[j])), 1.0 / nb.len() as f64);
+                    *x = scale(add(prev[i], mean), 0.5);
+                }
+            }
+            let [a0, a1, a2] = sm.mm;
+            let mut vertices = Vec::new();
+            let mut moves = Vec::new();
+            for v in 0..m.group.len() {
+                let g = m.group[v];
+                if du[g] >= a2 || q[g][1] < top_y || q[g][2] < c[2] || ring.contains(&g) || edge.contains(&g) || !m.skin[v] {
+                    continue;
+                }
+                let st = |u: f64| u * u * (3.0 - 2.0 * u);
+                let w = st(((du[g] - a0) / (a1 - a0).max(1e-9)).clamp(0.0, 1.0).max(if a0 <= 0.0 { 1.0 } else { 0.0 })) * st(((a2 - du[g]) / (a2 - a1)).clamp(0.0, 1.0));
+                if w > 1e-6 {
+                    vertices.push(v);
+                    moves.extend(to_world(scale(sub(sq[g], q[g]), w)));
+                }
+            }
+            sl.push((NAMES[13], vertices, moves));
+        }
         for (name, vertices, moves) in sl {
             let [lo, hi] = p.ranges.get(name).copied().unwrap_or([-3.0, 3.0]);
             out.push(json!({

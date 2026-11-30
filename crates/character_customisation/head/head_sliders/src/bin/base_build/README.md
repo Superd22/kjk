@@ -270,11 +270,12 @@ Kreia's. Two runs give byte-identical files.
 12. **The eye opening's own sliders** (`opening.rs`, `opening` in the parameters). They replace MakeHuman's lid-shaping eye sliders, and
     `mhonly/scratch.py` then keeps only MakeHuman's "Position (down / up)", "Position (in / out)" and "Size" of the eye. Each eye gets
     "Eye width", "Outer corner depth", "Outer corner height", "Inner corner height", three heights for each lid (inner, middle and
-    outer), "Inner corner roundness", "Outer corner roundness" and "Under-eye fullness", in `sliders/eyes/sliders_eye_opening.json`.
+    outer), "Inner corner roundness", "Outer corner roundness", "Under-eye fullness" and, with `smooth`, "Upper lid smoothness", in `sliders/eyes/sliders_eye_opening.json`.
     Each value is in mm round the eyeball. Each slider is a fixed push. The lid's edge moves as its angles round the eyeball's centre
     change. The skin within `carry_mm` of the edge, measured along the skin, moves with its nearest edge vertex. Beyond that the push
     fades out smoothly by `reach_mm` (above and below the eye), and the eyeball never moves. The controls reproduce KOTOR's 57 eye
-    outlines within 0.11 mm on average (`eye_controls_check`). `ranges` gives each slider's range by name.
+    outlines within 0.11 mm on average (`eye_controls_check`). `ranges` gives each slider's range by name. "Upper lid smoothness" moves the skin
+    above the upper lid toward the skin smoothed `smooth.rounds` times, which takes out MakeHuman's fold over the lid.
 
 The eye step also reads:
 - `eyes.openings`: KOTOR's outlines. `top_face_v4_inputs/link8/targets_w` is traced by `kotor_white` from the white of KOTOR's own
