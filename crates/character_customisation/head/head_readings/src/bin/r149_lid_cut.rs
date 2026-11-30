@@ -19,6 +19,9 @@
 //! - the lash tip's miss: the distance between the cuts' front-most points;
 //! - the front face's height: how far the piece rises above its lash tip within 1.5 mm behind it, ours and KOTOR's.
 //!
+//! With env `FACE`, the cut reading and the pictures put both cuts where they stand in the face: ours is read round the place of
+//! KOTOR's opening's edge, not round our own.
+//!
 //! Env `HEADS` (a comma list).
 
 #[path = "lids_common/mod.rs"]
@@ -215,6 +218,11 @@ fn cuts(k: &KotorEye, ko: &head_eyes::lid::Opening, o: &Other, oo: &head_eyes::l
     // off any vertex exactly on the plane, which the cut would miss
     let (xk, xo) = (xk + 1.3e-4, xo + 1.3e-4);
     let (ak, ao) = (arch_at(ko, xk)?, arch_at(oo, xo)?);
+    // in the face, ours is read round the place of KOTOR's edge in our frame
+    let ao = match (o, std::env::var("FACE").is_ok()) {
+        (Other::Ours(e), true) => [ak[0] + k.frame.c[2] - e.frame.c[2], ak[1] + k.frame.c[1] - e.frame.c[1]],
+        _ => ao,
+    };
     let kv = visible(&section(&k.lid, xk), &section(&k.ball, xk), ak);
     let ov = visible(&section(lid, xo), &section(o_ball(o), xo), ao);
     Some((ov, kv))
@@ -375,17 +383,32 @@ fn main() {
         Some("refine") => {
             // the slider values moved to fit KOTOR's cut at every station of both eyes at once, from the values read at three places
             let values: serde_json::Value = serde_json::from_slice(&std::fs::read(&args[1]).unwrap()).unwrap();
+            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
             let heads = kotor.heads();
             let fits = par_map(heads.len(), |i| {
                 let h = &heads[i];
                 let k = kotor.eyes(h);
-                let targets: Vec<(f64, Vec<[f64; 2]>)> = k
-                    .iter()
-                    .filter_map(|e| head_eyes::lid::opening(&e.skin, &e.ball).map(|op| (e, op)))
-                    .flat_map(|(e, op)| CUT_AT.map(|t| (t, kotor_cut(e, &op, t))))
+                let o = our_eyes(&kit, h, &kotor.frame);
+                // KOTOR's cut where it stands in the face, round our opening's edge
+                let targets: Vec<(f64, Vec<[f64; 2]>)> = (0..2)
+                    .filter_map(|e| Some((e, head_eyes::lid::opening(&k[e].skin, &k[e].ball)?, o[e].opening.clone()?)))
+                    .flat_map(|(e, ko, oo)| {
+                        let (k, o) = (&k[e], &o[e]);
+                        CUT_AT.map(|t| {
+                            let d = face_shift(k, &ko, o, &oo, t);
+                            (t, kotor_cut(k, &ko, t).into_iter().map(|p| [p[0] + d[0], p[1] + d[1]]).collect::<Vec<_>>())
+                        })
+                    })
                     .filter(|(_, c)| c.len() >= 5)
                     .collect();
-                let start = shape_of(&values, h);
+                let mut start = shape_of(&values, h);
+                // the hinge where KOTOR's stands in the face, round our eyeball's centre
+                let hinge: Vec<[f64; 2]> = (0..2).filter(|&e| k[e].own_pivot).map(|e| [k[e].pivot[1] + k[e].frame.c[1] - o[e].frame.c[1], k[e].pivot[2] + k[e].frame.c[2] - o[e].frame.c[2]]).collect();
+                if !hinge.is_empty() {
+                    start.hinge_height = hinge.iter().map(|p| p[0]).sum::<f64>() / hinge.len() as f64;
+                    start.hinge_depth = hinge.iter().map(|p| p[1]).sum::<f64>() / hinge.len() as f64;
+                    start = Shape::from_values(&start.values());
+                }
                 if targets.is_empty() || values["heads"][h].is_null() {
                     return None;
                 }
@@ -434,6 +457,27 @@ fn main() {
             }
             write_json(&PathBuf::from(&args[2]), &out);
         }
+        Some("arch") => {
+            // where our opening's upper edge sits against KOTOR's in the face (head frame), per station: across, up and forward, in mm
+            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+            let heads = kotor.heads();
+            let rows = par_map(heads.len(), |i| {
+                let k = kotor.eyes(&heads[i]);
+                let o = our_eyes(&kit, &heads[i], &kotor.frame);
+                let (Some(ko), Some(oo)) = (head_eyes::lid::opening(&k[0].skin, &k[0].ball), o[0].opening.clone()) else { return None };
+                let at = |op: &head_eyes::lid::Opening, t: f64| -> P3 {
+                    let x = op.upper[0][0] + t * (op.upper[op.upper.len() - 1][0] - op.upper[0][0]);
+                    let a = arch_at(op, x).unwrap();
+                    [x, a[1], a[0]]
+                };
+                Some(CUT_AT.map(|t| sub(o[0].frame.back(at(&oo, t)), k[0].frame.back(at(&ko, t)))))
+            });
+            for (h, r) in heads.iter().zip(&rows) {
+                if let Some(r) = r {
+                    println!("{h:22} {}", r.iter().map(|d| format!("{:5.1}{:5.1}{:5.1}", d[0], d[1], d[2])).collect::<Vec<_>>().join(" |"));
+                }
+            }
+        }
         Some("noise") => {
             // KOTOR's left eye against its own right eye (both in their own frames, the right one mirrored)
             let heads = kotor.heads();
@@ -472,6 +516,7 @@ fn cut_sheet(kotor: &Kotor, kit: &head_readings::viewer2::Kit, h: &str, s: &Shap
         let xk = ko.upper[0][0] + t * (ko.upper[ko.upper.len() - 1][0] - ko.upper[0][0]) + 1.3e-4;
         let xo = oo.upper[0][0] + t * (oo.upper[oo.upper.len() - 1][0] - oo.upper[0][0]) + 1.3e-4;
         let (Some(ak), Some(ao)) = (arch_at(&ko, xk), arch_at(oo, xo)) else { continue };
+        let ao = if std::env::var("FACE").is_ok() { [ak[0] + k.frame.c[2] - o.frame.c[2], ak[1] + k.frame.c[1] - o.frame.c[1]] } else { ao };
         let mut parts = vec![
             (shift(section(&k.skin, xk), ak), [200, 200, 200]),
             (shift(section(&k.ball, xk), ak), [170, 200, 245]),
@@ -639,4 +684,15 @@ fn nelder_mead<const N: usize>(x0: [f64; N], step: f64, iters: usize, f: impl Fn
 /// Our section's outline, open at the back, sampled every 0.1 mm.
 fn sample_outline(sec: &[[f64; 2]; head_eyes::lid::POINTS]) -> Vec<[f64; 2]> {
     sample(&sec.windows(2).map(|w| [w[0], w[1]]).collect::<Vec<_>>())
+}
+
+/// How far KOTOR's opening's upper edge stands from ours in the face at a station, in (z, y) mm: a point round KOTOR's edge plus this
+/// is the same point of the face round ours.
+fn face_shift(k: &KotorEye, ko: &head_eyes::lid::Opening, o: &OurEye, oo: &head_eyes::lid::Opening, t: f64) -> [f64; 2] {
+    let at = |op: &head_eyes::lid::Opening| -> [f64; 2] {
+        let x = op.upper[0][0] + t * (op.upper[op.upper.len() - 1][0] - op.upper[0][0]) + 1.3e-4;
+        arch_at(op, x).unwrap_or([0.0, 0.0])
+    };
+    let (ak, ao) = (at(ko), at(oo));
+    [ak[0] + k.frame.c[2] - ao[0] - o.frame.c[2], ak[1] + k.frame.c[1] - ao[1] - o.frame.c[1]]
 }

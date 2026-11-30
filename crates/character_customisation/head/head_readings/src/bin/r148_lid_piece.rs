@@ -452,7 +452,9 @@ fn pictures(kotor: &Kotor, kit: &head_readings::viewer2::Kit, h: &str, s: &Shape
         let (open_l, closed_l) = lid.as_ref().map_or((Vec::new(), Vec::new()), |l| head.ours[0].lid_in(l, &e.frame));
         let mut otris = flat(&head.skin[0], [205.0, 170.0, 150.0]);
         if std::env::var("SKIN_ONLY").is_err() {
-            otris.extend(flat(&head.ball[0], [235.0, 235.0, 235.0]));
+            // the eyeball's front half: its back would show as a long cone where the side view cuts the skin away
+            let front: Vec<Tri> = head.ours[0].ball.iter().filter(|t| t.iter().all(|p| p[2] > -2.0)).copied().collect();
+            otris.extend(flat(&head.ours[0].moved(&front, &e.frame), [235.0, 235.0, 235.0]));
             otris.extend(flat(if closed { &closed_l } else { &open_l }, [120.0, 70.0, 130.0]));
         }
         for (k, &(yaw, pitch, near)) in views.iter().enumerate() {
