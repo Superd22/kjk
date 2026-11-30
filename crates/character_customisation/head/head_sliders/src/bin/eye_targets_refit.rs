@@ -21,7 +21,9 @@
 //! piece's path out from that edge vertex. The pocket behind the rim (reading 144) then closes without moving the rim.
 //! With `RIM_HOLD=<weight>` as well, each of those rim vertices gets a target of that weight at its place in the solved set, so the
 //! solve keeps the visible upper lid where it was while the edge moves behind it (the edge pulled the lid down, reading 136). With
-//! `TUCK` too, the outer skin neighbours of each tucked lower edge vertex (the lower lid's rim) are held the same way.
+//! `TUCK_POCKET_MM=<mm>` in place of `TUCK_UPPER_SHARE`, each upper target moves only as far toward its tucked place as brings its
+//! pocket down to that depth, so paths with no deep pocket keep their edge. The solve follows only part of a tuck, so `TUCK_GAIN`
+//! (1 if unset) multiplies that move. Only the rims of the paths that are not tucked are then held. With `TUCK` too, the outer skin neighbours of each tucked lower edge vertex (the lower lid's rim) are held the same way.
 //!
 //! Usage: `eye_targets_refit <bases dir> <solved set dir> <out eye_targets.json>`. Prints how far the edge targets moved.
 
@@ -57,6 +59,8 @@ fn main() {
     let tris: Vec<[usize; 3]> = read_bytes(&data.join("sliders/web/triangles.bin")).as_chunks::<12>().0.iter().map(|c| [0, 1, 2].map(|k| u32::from_le_bytes(c[4 * k..4 * k + 4].try_into().unwrap()) as usize)).collect();
     // with TUCK_RIM=1, each upper edge vertex's path out over the lid (the lid piece's rig, on the bases' own base head)
     let tuck_rim = std::env::var("TUCK_RIM").is_ok_and(|v| v == "1");
+    let pocket_mm: Option<f64> = std::env::var("TUCK_POCKET_MM").ok().map(|v| v.parse().expect("TUCK_POCKET_MM"));
+    let tuck_gain: f64 = std::env::var("TUCK_GAIN").ok().map_or(1.0, |v| v.parse().expect("TUCK_GAIN"));
     let rim_hold: Option<f64> = std::env::var("RIM_HOLD").ok().map(|v| v.parse().expect("RIM_HOLD"));
     let mut path_of: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
     if tuck_rim {
@@ -158,12 +162,21 @@ fn main() {
                     let beta = |q: P3| { let d = sub(fr.local(q), cfl); d[1].atan2(d[2]) };
                     let ri = path.iter().take(9).copied().min_by(|a, b| beta(raw[*a]).total_cmp(&beta(raw[*b]))).unwrap();
                     let r = raw[ri];
-                    if let Some(w) = rim_hold.filter(|_| !held.iter().any(|t| t[0].as_u64() == Some(ri as u64))) {
-                        held.push(serde_json::json!([ri, r[0], r[1], r[2], w]));
-                    }
                     let d = sub(fr.local(r), cfl);
                     let mut to = add(cfl, scale(d, (radius + stand.unwrap_or(0.3)) / norm(d)));
-                    to = add(fr.local(p), scale(sub(to, fr.local(p)), tuck_share));
+                    let share = match pocket_mm {
+                        // only as far as brings the pocket (reading 144: the angle from the rim up to the edge times the rim's distance from the axis) to the limit
+                        Some(lim) => {
+                            let (b0, bm, rm) = (beta(p), beta(r), d[1].hypot(d[2]));
+                            if (b0 - bm) * rm <= lim { 0.0 } else { (tuck_gain * ((b0 - bm) * rm - lim) / ((b0 - bm) * rm)).clamp(0.0, 1.0) }
+                        }
+                        None => tuck_share,
+                    };
+                    // with TUCK_POCKET_MM, only the rims of the paths that need no tuck are held, since a held rim fights a deep tuck
+                    if let Some(w) = rim_hold.filter(|_| (pocket_mm.is_none() || share == 0.0) && !held.iter().any(|t| t[0].as_u64() == Some(ri as u64))) {
+                        held.push(serde_json::json!([ri, r[0], r[1], r[2], w]));
+                    }
+                    to = add(fr.local(p), scale(sub(to, fr.local(p)), share));
                     moved.push(norm(sub(to, fr.local(p))));
                     fr.world(to)
                 } else if let Some(nb) = rim.get(&v).filter(|_| edge.contains(&v)) {
