@@ -152,11 +152,17 @@ pub struct Push {
     /// degrees, round the centre, of the opening's outer corner: there the skin beside the corner may lie inside the eyeball, and the
     /// eyeball gives way there alone (`dent`, `cap`) instead of shrinking as a whole. 0 for none.
     pub corner_free: f64,
+    /// The count of points that show through the skin also leaves out the points under the outer half of the lower lid, below the
+    /// opening's lower arch seen from the front: the skin under the lower lid follows KOTOR's skin, which lies inside KOTOR's eyeball,
+    /// so the eyeball gives way there alone (`dent`) instead of shrinking as a whole and leaving the lid's lining bare.
+    pub lower_free: bool,
+    /// With `lower_free`, the whole lower lid instead of its outer half.
+    pub lower_whole: bool,
 }
 
 impl Default for Push {
     fn default() -> Self {
-        Push { clear: 0.1, reach: 8.0, behind: 1.0, under: [2.0, 5.0], rim: [100.0, 109.0], rounds: 1500, smooth: 20, views: [0.0, 35.0, -35.0], edge: 0.3, spread: 0.5, stuck_rings: 4, dent: 0.0, dent_views: false, cap: 0.0, bury: false, corner_free: 0.0 }
+        Push { clear: 0.1, reach: 8.0, behind: 1.0, under: [2.0, 5.0], rim: [100.0, 109.0], rounds: 1500, smooth: 20, views: [0.0, 35.0, -35.0], edge: 0.3, spread: 0.5, stuck_rings: 4, dent: 0.0, dent_views: false, cap: 0.0, bury: false, corner_free: 0.0, lower_free: false, lower_whole: false }
     }
 }
 
@@ -376,6 +382,34 @@ fn side_look_step(e: &Eye, s: &Push, march: bool, step: usize) -> (Vec<f64>, usi
         let l = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt().max(1e-12);
         g.map(|x| x / l)
     };
+    // the opening's lower arch on its outer half, seen from the front in the grid's frame, as (x toward the temple, y) of unit directions
+    let lower_arch: Vec<[f64; 2]> = {
+        let out = if corner_dir[0] < 0.0 { -1.0 } else { 1.0 };
+        let g: Vec<V3> = e
+            .opening
+            .iter()
+            .map(|p| {
+                let d = [0, 1, 2].map(|k| p[k] - e.centre[k]);
+                let g = e.axes.map(|a| a[0] * d[0] + a[1] * d[1] + a[2] * d[2]);
+                let l = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt().max(1e-12);
+                [out * g[0] / l, g[1] / l, g[2] / l]
+            })
+            .collect();
+        let mid_y = g.iter().map(|q| q[1]).sum::<f64>() / g.len().max(1) as f64;
+        let mut low: Vec<[f64; 2]> = g.iter().filter(|q| q[1] < mid_y).map(|q| [q[0], q[1]]).collect();
+        low.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mid_x = if s.lower_whole { f64::NEG_INFINITY } else { 0.5 * (low.first().map_or(0.0, |q| q[0]) + low.last().map_or(0.0, |q| q[0])) };
+        low.into_iter().filter(|q| q[0] >= mid_x).collect()
+    };
+    let out_sign = if corner_dir[0] < 0.0 { -1.0 } else { 1.0 };
+    let below_lower = |u: V3| -> bool {
+        let x = out_sign * u[0];
+        if lower_arch.len() < 2 || x < lower_arch[0][0] || u[2] <= 0.0 {
+            return false;
+        }
+        let x = x.min(lower_arch[lower_arch.len() - 1][0]);
+        lower_arch.windows(2).any(|w| w[0][0] <= x && x <= w[1][0] && u[1] < w[0][1] + (x - w[0][0]) / (w[1][0] - w[0][0]).max(1e-12) * (w[1][1] - w[0][1]))
+    };
     // reading 138 counts a point only under the skin: the line from the eyeball's centre through it meets outer skin more than
     // `Push::clear` further out
     let near: Vec<[V3; 3]> = e
@@ -505,9 +539,16 @@ fn side_look_step(e: &Eye, s: &Push, march: bool, step: usize) -> (Vec<f64>, usi
                         continue;
                     }
                 }
+                if s.lower_free && below_lower(direction(i, j)) {
+                    continue;
+                }
                 let q = turn(axes(direction(i, j)).map(|x| x * r), yaw);
                 if i % step == 0 && j % step == 0 && !free([q[0], q[1], q[2] - 2.0 * s.clear]) && under(direction(i, j)) {
                     shown += 1;
+                    if std::env::var("SHOW_DUMP").is_ok() {
+                        let u = direction(i, j);
+                        eprintln!("shows yaw {yaw} ring {i} col {j} x {:.2} y {:.2} z {:.2}", u[0] * corner_dir[0].signum(), u[1], u[2]);
+                    }
                 }
                 continue;
             }

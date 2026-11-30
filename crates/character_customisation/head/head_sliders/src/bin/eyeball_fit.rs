@@ -10,7 +10,8 @@
 //! `<head>.bin` and the two values in `values.json`, so the head is still its base plus its values. eyeball_lift runs after it.
 //!
 //! With `CORNER_FREE=<degrees>`, the points within that angle of the outer corner do not count (`Push::corner_free`): the eyeball
-//! gives way there in eyeball_lift instead (`DENT`, `CAP`).
+//! gives way there in eyeball_lift instead (`DENT`, `CAP`). With `LOWER_FREE=1`, the points under the outer half of the lower lid do
+//! not count either (`Push::lower_free`), and with `LOWER_FREE=2` those under the whole lower lid.
 //!
 //! Usage: `eyeball_fit <set dir>`. Inputs are read under `~/.claude/tools/likeness-fit-data` (`LIKENESS_DATA` overrides it).
 
@@ -126,6 +127,8 @@ fn main() {
     names.sort();
     let mut push = Push::default();
     push.corner_free = std::env::var("CORNER_FREE").ok().map_or(0.0, |v| v.parse().expect("CORNER_FREE"));
+    push.lower_free = std::env::var("LOWER_FREE").is_ok_and(|v| v == "1" || v == "2");
+    push.lower_whole = std::env::var("LOWER_FREE").is_ok_and(|v| v == "2");
     let one = |h: &String, vals: &serde_json::Value| -> (Vec<V3>, Vec<(String, f64)>, String) {
         let mut head: Vec<V3> = bytes(&set.join(format!("{h}.bin"))).as_chunks::<12>().0.iter().map(|c| [0, 1, 2].map(|k| f64::from(f32::from_le_bytes(c[4 * k..4 * k + 4].try_into().unwrap())))).collect();
         let pieces = build(&rig, &head, &Settings::default());

@@ -85,6 +85,23 @@ pub struct Params {
     /// The skin round the outer corner kept back to the corner's depth, or none.
     #[serde(default)]
     pub corner: Option<Corner>,
+    /// The lower lid kept thin at its outer part, or none.
+    #[serde(default)]
+    pub margin: Option<Margin>,
+}
+
+/// MakeHuman's lower lid is 2 to 2.5 mm thick from its rim (the first ring of outer skin) to the opening's edge, which lies on the
+/// eyeball. The solve holds the rim at KOTOR's skin, and on the heads whose eyeball the fit shrinks, the edge then stands off the
+/// eyeball, so the lid's margin shows as a strip of lining under the outer lower lid at three quarters (reading 143). With this, each
+/// outer skin vertex next to a lower edge vertex from `from` of the way from the inner corner gets a target `mm` (head-frame mm)
+/// further out than that edge vertex's target, along the line from the eyeball's centre: the margin runs straight in from the rim to
+/// the eyeball, and the whole lid moves with its edge.
+#[derive(Deserialize)]
+pub struct Margin {
+    pub from: f64,
+    pub mm: f64,
+    /// The weight of each target against an edge target's.
+    pub w: f64,
 }
 
 /// KOTOR's real surface behind its painted outline (`Params::rim`).
@@ -422,6 +439,39 @@ pub fn corner_targets(m: &Mesh, fr: &Frame, lids: &Value, ball: &Value, opening:
     out
 }
 
+/// One head's targets of the lower lid's rim (`Margin`): (vertex of the full mesh, target point in metres in the kit's frame, weight).
+/// `edge` holds the head's targets from `targets`.
+pub fn margin_targets(m: &Mesh, fr: &Frame, lids: &Value, ball: &Value, opening: &Value, p: &Params, edge: &[(usize, P3)]) -> Vec<(usize, P3, f64)> {
+    let Some(mp) = &p.margin else { return Vec::new() };
+    let mut out = Vec::new();
+    for key in ["L", "R"] {
+        let ed = &lids["eyes"][key];
+        let ring = usizes(&ed["eyeball_centre_vertices"]);
+        let (_, _, centre, _) = place(&m.base, ed, ball, opening, p.own_ball);
+        let lc = fr.local(centre);
+        let edges = usizes(&ed["edge"]);
+        let skip: Vec<usize> = edges.iter().chain(ring.iter()).map(|&v| m.group[v]).chain(ed["edge_copies"].as_array().unwrap().iter().flat_map(|pr| usizes(pr)).map(|v| m.group[v])).collect();
+        let mut seen: Vec<usize> = Vec::new();
+        for ((&v, lid), share) in edges.iter().zip(ed["lid"].as_array().unwrap()).zip(ed["share_from_inner_corner"].as_array().unwrap()) {
+            if lid.as_str() != Some("lower") || share.as_f64().unwrap() < mp.from {
+                continue;
+            }
+            let Some(&(_, q)) = edge.iter().find(|(u, _)| *u == v) else { continue };
+            let ql = fr.local(q);
+            let d = sub(ql, lc);
+            let t = add(ql, scale(d, mp.mm / norm(d)));
+            for &g in &m.nb[m.group[v]] {
+                if m.hidden[g] || !m.skin[m.first[g]] || skip.contains(&g) || seen.contains(&g) {
+                    continue;
+                }
+                seen.push(g);
+                out.push((m.first[g], fr.world(t), mp.w));
+            }
+        }
+    }
+    out
+}
+
 /// Every head's eye targets, as { head: [[vertex, x, y, z], ...] } in metres in the kit's frame, for the solve. The targets of the
 /// skin round the outer corners carry their weight as a fifth number.
 pub fn all_targets<'a>(m: &Mesh, fr: &Frame, data: &Path, heads: impl Iterator<Item = &'a String>, p: &Params, fix: &Value, exceptions: &Value) -> Value {
@@ -433,7 +483,8 @@ pub fn all_targets<'a>(m: &Mesh, fr: &Frame, data: &Path, heads: impl Iterator<I
                 let opening = json(&data.join(&p.openings).join(format!("{h}.json")));
                 let rim = rim_of(data, p, h);
                 let t = targets(&m.base, fr, &lids, &ball, &opening, &rim, p, &fix[h.as_str()], exceptions["inner_corner_broken"].get(h.as_str()).is_some());
-                let ct = corner_targets(m, fr, &lids, &ball, &opening, p, &t);
+                let mut ct = corner_targets(m, fr, &lids, &ball, &opening, p, &t);
+                ct.extend(margin_targets(m, fr, &lids, &ball, &opening, p, &t));
                 let mut all: Vec<Value> = t.into_iter().map(|(v, q)| serde_json::json!([v, q[0], q[1], q[2]])).collect();
                 all.extend(ct.into_iter().map(|(v, q, w)| serde_json::json!([v, q[0], q[1], q[2], w])));
                 (h.clone(), Value::from(all))
@@ -453,7 +504,8 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
         let ball = json(&data.join(&p.balls).join(format!("{h}.json")));
         let opening = json(&data.join(&p.openings).join(format!("{h}.json")));
         let t = targets(&m.base, fr, &lids, &ball, &opening, &rim_of(data, p, h), p, &fix[h.as_str()], false);
-        let ct = corner_targets(m, fr, &lids, &ball, &opening, p, &t);
+        let mut ct = corner_targets(m, fr, &lids, &ball, &opening, p, &t);
+        ct.extend(margin_targets(m, fr, &lids, &ball, &opening, p, &t));
         if sum.is_empty() {
             sum = t.iter().map(|&(v, _)| (v, [0.0; 3])).collect();
             csum = ct.iter().map(|&(v, _, w)| (v, [0.0; 3], w)).collect();
