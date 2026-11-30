@@ -4,6 +4,8 @@ This guide was written on 2026-11-21. It holds the method, the rules and the tra
 
 Read it before you build a measure, a slider, a construction or a solve for any part of the head. The plan itself is the roadmap, `2026-11-19-head-roadmap.md`. Its decisions win if this guide ever disagrees with them. The last section is a checklist to follow when you start a new feature.
 
+Every reading that exists is listed in `2026-11-27-head-measures-registry.md`, with its proof and whether it still runs. Look there before building a new reading, and add every new reading there with its proof. The standing pictures of every set are in the comparison catalog, `2026-11-26-head-comparison-catalog.md`.
+
 Some words used throughout:
 - **David** is the user. He judges likeness and fun.
 - **KOTOR's heads** are the 57 human head meshes of KOTOR 1 and 2 (and a few mods) that serve as the test set.
