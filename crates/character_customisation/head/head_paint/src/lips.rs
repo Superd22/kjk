@@ -51,7 +51,7 @@ pub struct Slider {
 }
 
 /// The lip sliders, in the order of the fields of `Lips`.
-pub const SLIDERS: [Slider; 34] = [
+pub const SLIDERS: [Slider; 36] = [
     Slider { id: "blood", label: "Lip redness", min: 0.0, max: 1.0, default: 0.25, step: 0.002, unit: "", help: "How much more blood the lips have than the skin. The natural lip colour is the skin's own pigments with this much more blood, so it follows the skin tone. More blood makes the lips both redder and darker, so a light pink lip needs a negative lip darkness too. At 0 the lips are the skin's colour." },
     Slider { id: "darkness", label: "Lip darkness", min: -30.0, max: 45.0, default: -6.0, step: 0.1, unit: "L*", help: "How much darker the natural lip colour is than the redness alone makes it, in L*. A negative value makes the lips paler." },
     Slider { id: "tint_degrees", label: "Lip tint", min: -40.0, max: 40.0, default: -12.0, step: 0.5, unit: "degrees", help: "Turns the natural lip colour's hue. A negative value makes the lips pinker, and a positive value browner or more orange." },
@@ -86,6 +86,8 @@ pub const SLIDERS: [Slider; 34] = [
     Slider { id: "upper_light", label: "Upper lip lightness", min: -25.0, max: 25.0, default: 0.0, step: 0.1, unit: "L*", help: "Makes the skin texture's painted upper lip lighter by this many L*, or darker for a negative value. At 0 the texture's own lightness is kept." },
     Slider { id: "lower_light", label: "Lower lip lightness", min: -25.0, max: 25.0, default: 0.0, step: 0.1, unit: "L*", help: "Makes the skin texture's painted lower lip lighter by this many L*, or darker for a negative value. At 0 the texture's own lightness is kept." },
     Slider { id: "upper_edge", label: "Upper lip border shade", min: -15.0, max: 25.0, default: 0.0, step: 0.1, unit: "L*", help: "How much darker the top half of the upper lip is made, in L*, most at the border. The skin texture's upper lip is lighter along its top, and this evens it out so the border reads as a clear step from skin to lip. A negative value makes the top of the upper lip lighter." },
+    Slider { id: "border", label: "Painted border", min: 0.0, max: 1.0, default: 0.0, step: 0.01, unit: "", help: "How much the painted border, and not the skin texture's own soft edge, sets where the lips end. At 1 the texture's lip colour stops at the painted border, with the border softness, and the natural lip colour fills the lips wherever the texture's lips are weak, so the lips take the painted border's shape: its Cupid's bow, its size and its pointed corners. At 0 the texture's own edge is kept." },
+    Slider { id: "roll_hold", label: "Border follows the lip's roll", min: 0.0, max: 1.0, default: 1.0, step: 0.01, unit: "", help: "How firmly the painted borders keep the whole roll of each lip inside the lip colour. At 1 the upper border never sits under the top of the upper lip's roll, nor the lower border over the bottom of the lower lip's roll. At 0 the borders go where the size, bow and corner sliders put them, so the painted lips can be thinner than the lips' shape, as KOTOR paints them." },
 ];
 
 /// The lip sliders. Their meaning, ranges and defaults are in `SLIDERS`.
@@ -125,6 +127,8 @@ pub struct Lips {
     pub upper_light: f64,
     pub lower_light: f64,
     pub upper_edge: f64,
+    pub border: f64,
+    pub roll_hold: f64,
 }
 
 impl Lips {
@@ -164,6 +168,8 @@ impl Lips {
         upper_light: 0.0,
         lower_light: 0.0,
         upper_edge: 0.0,
+        border: 0.0,
+        roll_hold: 1.0,
     };
 
     /// Lips that paint nothing: no extra colour and no light or shade. The shape sliders keep their defaults.
@@ -174,8 +180,8 @@ impl Lips {
         self.blood == 0.0 && self.darkness == 0.0 && self.tint_degrees == 0.0 && self.stick == 0.0 && self.upper_shade == 0.0 && self.highlight == 0.0 && self.shadow == 0.0 && self.mouth_line == 0.0 && self.liner == 0.0 && self.white_roll == 0.0 && self.lines == 0.0
     }
 
-    pub fn values(&self) -> [f64; 34] {
-        [self.blood, self.darkness, self.tint_degrees, self.stick, self.stick_lightness, self.stick_chroma, self.stick_hue, self.softness_mm, self.upper_mm, self.lower_mm, self.width_mm, self.bow_mm, self.lopsided_mm, self.upper_shade, self.highlight, self.gloss, self.shadow, self.mouth_line, self.liner, self.white_roll, self.lines, self.bow_width_mm, self.corner_point_mm, self.wet_band, self.painted_light, self.taper_up, self.taper_lo, self.bow_peaks, self.creases, self.mottle, self.texture, self.upper_light, self.lower_light, self.upper_edge]
+    pub fn values(&self) -> [f64; 36] {
+        [self.blood, self.darkness, self.tint_degrees, self.stick, self.stick_lightness, self.stick_chroma, self.stick_hue, self.softness_mm, self.upper_mm, self.lower_mm, self.width_mm, self.bow_mm, self.lopsided_mm, self.upper_shade, self.highlight, self.gloss, self.shadow, self.mouth_line, self.liner, self.white_roll, self.lines, self.bow_width_mm, self.corner_point_mm, self.wet_band, self.painted_light, self.taper_up, self.taper_lo, self.bow_peaks, self.creases, self.mottle, self.texture, self.upper_light, self.lower_light, self.upper_edge, self.border, self.roll_hold]
     }
 
     pub fn field(&mut self, k: usize) -> &mut f64 {
@@ -213,7 +219,9 @@ impl Lips {
             30 => &mut self.texture,
             31 => &mut self.upper_light,
             32 => &mut self.lower_light,
-            _ => &mut self.upper_edge,
+            33 => &mut self.upper_edge,
+            34 => &mut self.border,
+            _ => &mut self.roll_hold,
         }
     }
 
@@ -851,7 +859,7 @@ impl LipShape {
             let s = share(p[0]);
             let own = if lips.bow_peaks > 0.0 { peaks(p[0], s) } else { p[1] + lips.bow_mm * bow(s, side_half(p[0])) };
             let v = own + (lips.upper_mm + lop(p[0])) * taper(s);
-            let v = if c[1].is_finite() { v + (1.0 - crate::wrinkles::smoothstep(0.7, 0.9, s)) * (c[1] + floor_mm - v).max(0.0) } else { v };
+            let v = if c[1].is_finite() { v + lips.roll_hold * (1.0 - crate::wrinkles::smoothstep(0.7, 0.9, s)) * (c[1] + floor_mm - v).max(0.0) } else { v };
             let pulled = if point(s) > 0.0 { (v - point(s)).max(opening_at(p[0]) + 0.3).min(v) } else { v - point(s) };
             stretch([p[0], pulled])
         }).collect();
@@ -859,7 +867,7 @@ impl LipShape {
         let lower: Vec<[f64; 2]> = head.lower.iter().zip(&head.bottom_edge).map(|(&p, c)| {
             let s = share(p[0]);
             let v = p[1] - (lips.lower_mm + lop(p[0])) * taper(s);
-            let v = if c[1].is_finite() { v - (1.0 - crate::wrinkles::smoothstep(0.7, 0.9, s)) * (v - (c[1] - floor_mm)).max(0.0) } else { v };
+            let v = if c[1].is_finite() { v - lips.roll_hold * (1.0 - crate::wrinkles::smoothstep(0.7, 0.9, s)) * (v - (c[1] - floor_mm)).max(0.0) } else { v };
             let pulled = if point(s) > 0.0 { (v + point(s)).min(opening_at(p[0]) - 0.3).max(v) } else { v + point(s) };
             stretch([p[0], pulled])
         }).collect();

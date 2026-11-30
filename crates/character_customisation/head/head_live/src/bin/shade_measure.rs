@@ -683,7 +683,7 @@ fn lip_texels(head: &Head, size: u32) -> Vec<LipTexel> {
 /// The lips' measures of one picture.
 #[derive(Clone, Copy, Default)]
 struct LipMeasures {
-    /// Each lip's mean Lab less the cheek's, upper then lower.
+    /// Each lip's mean Lab less the cheek's, upper then lower, on the reference skin.
     upper: [f64; 3],
     lower: [f64; 3],
     /// The width of each border, upper then lower: the distance over which the colour goes from a quarter to three quarters of the way from
@@ -702,7 +702,14 @@ struct LipMeasures {
     lo_along: [f64; 5],
     /// The painted detail on each lip, upper then lower: the spread of L* about its mean at the same place across the lip.
     detail: [f64; 2],
+    /// Where each border lies, into the lip from the anchors' border in millimetres, from the middle (first) to the corner (last), by
+    /// `SHAPE_BINS`. It is the outline's shape: its Cupid's bow, its size and how it runs into the corners.
+    up_shape: [f64; 5],
+    lo_shape: [f64; 5],
 }
+
+/// The bins across the mouth, as shares of the way from the middle to the corner, in which the borders' places are read.
+const SHAPE_BINS: [f64; 6] = [0.0, 0.15, 0.35, 0.55, 0.75, 0.92];
 
 const LIP_NAMES: [&str; 5] = ["0-.2", ".2-.4", ".4-.6", ".6-.8", ".8-1"];
 
@@ -736,14 +743,33 @@ fn crossing(profile: &[f64], from: f64, step: f64, level: f64) -> f64 {
     f64::NAN
 }
 
+/// The skin every picture's lips are carried onto before they are measured, in Lab.
+const LIP_REFERENCE: [f64; 3] = [65.0, 15.0, 20.0];
+
+fn linear(c: f64) -> f64 {
+    if c > 0.04045 { ((c + 0.055) / 1.055).powf(2.4) } else { c / 12.92 }
+}
+
+fn encoded(c: f64) -> f64 {
+    if c > 0.0031308 { 1.055 * c.powf(1.0 / 2.4) - 0.055 } else { 12.92 * c }
+}
+
+/// Measures the lips of a picture whose cheek is `cheek` in Lab. Each texel's linear colour is first divided by the cheek's and
+/// multiplied by `LIP_REFERENCE`'s, channel by channel. KOTOR's textures and our paint store the same rendered skin as different colours,
+/// and the earlier skin fit found the difference to be a scale on each channel, which this removes. The lips are then read as they would
+/// look on the same reference skin, and every colour is given against it.
 fn lip_measures(texels: &[LipTexel], picture: &image::RgbImage, cheek: [f64; 3]) -> LipMeasures {
+    let cheek_linear = head_paint::colour::lab_to_srgb(cheek).map(linear);
+    let reference = head_paint::colour::lab_to_srgb(LIP_REFERENCE).map(linear);
+    let cheek = LIP_REFERENCE;
     let lab: Vec<(&LipTexel, [f64; 3])> = texels
         .iter()
         .filter_map(|t| {
             let c = picture.get_pixel(t.x, t.y).0;
             let (hi, lo) = (c.iter().max().copied().unwrap_or(0), c.iter().min().copied().unwrap_or(0));
             let grey = hi - lo < 6 && (90..170).contains(&c[0]);
-            (!grey && u32::from(c[0]) + u32::from(c[1]) + u32::from(c[2]) >= 24).then(|| (t, srgb_to_lab(c.map(|v| f64::from(v) / 255.0))))
+            let carried: [f64; 3] = std::array::from_fn(|k| encoded(linear(f64::from(c[k]) / 255.0) / cheek_linear[k].max(1e-4) * reference[k]));
+            (!grey && u32::from(c[0]) + u32::from(c[1]) + u32::from(c[2]) >= 24).then(|| (t, srgb_to_lab(carried)))
         })
         .collect();
     let middle = |t: &LipTexel| t.share < 0.6;
@@ -769,6 +795,12 @@ fn lip_measures(texels: &[LipTexel], picture: &image::RgbImage, cheek: [f64; 3])
         let (a, b) = (crossing(&profile, -3.5, 0.25, 0.25), crossing(&profile, -3.5, 0.25, 0.75));
         m.edge[k] = b - a;
         m.edge_at[k] = crossing(&profile, -3.5, 0.25, 0.5);
+        let shape = if k == 0 { &mut m.up_shape } else { &mut m.lo_shape };
+        for (i, w) in SHAPE_BINS.windows(2).enumerate() {
+            let side = |t: &LipTexel| (w[0]..w[1]).contains(&t.share) && (t.m > 0.0) == (k == 0);
+            let pairs: Vec<(f64, f64)> = lab.iter().filter(|t| side(t.0)).map(|t| (into(t.0), dot(sub(t.1, skin), dir) / l2)).collect();
+            shape[i] = crossing(&binned(&pairs, -5.0, 0.25, 32), -5.0, 0.25, 0.5);
+        }
     }
     let lips_l = 0.5 * (upper[0] + lower[0]);
     let line: Vec<(f64, f64)> = lab.iter().filter(|t| t.0.share < 0.5).map(|t| (t.0.m, t.1[0])).collect();
@@ -803,8 +835,8 @@ fn lip_measures(texels: &[LipTexel], picture: &image::RgbImage, cheek: [f64; 3])
 fn show_lips(label: &str, m: &LipMeasures) {
     let five = |v: &[f64; 5]| v.iter().map(|x| format!("{x:+5.1}")).collect::<Vec<_>>().join(" ");
     println!(
-        "lips {label:<16} upper {:+5.1} {:+5.1} {:+5.1} | lower {:+5.1} {:+5.1} {:+5.1} | up-lo L {:+5.1} | edge {:.2} {:.2} mm at {:+.2} {:+.2} | line {:4.1} L* {:.2} mm corners {:4.1} | detail {:.1} {:.1} | up across {} | lo across {} | lo along {}",
-        m.upper[0], m.upper[1], m.upper[2], m.lower[0], m.lower[1], m.lower[2], m.upper[0] - m.lower[0], m.edge[0], m.edge[1], m.edge_at[0], m.edge_at[1], m.line, m.line_mm, m.corners, m.detail[0], m.detail[1], five(&m.up_across), five(&m.lo_across), five(&m.lo_along)
+        "lips {label:<16} upper {:+5.1} {:+5.1} {:+5.1} | lower {:+5.1} {:+5.1} {:+5.1} | up-lo L {:+5.1} | edge {:.2} {:.2} mm at {:+.2} {:+.2} | line {:4.1} L* {:.2} mm corners {:4.1} | detail {:.1} {:.1} | up shape {} | lo shape {} | up across {} | lo across {} | lo along {}",
+        m.upper[0], m.upper[1], m.upper[2], m.lower[0], m.lower[1], m.lower[2], m.upper[0] - m.lower[0], m.edge[0], m.edge[1], m.edge_at[0], m.edge_at[1], m.line, m.line_mm, m.corners, m.detail[0], m.detail[1], five(&m.up_shape), five(&m.lo_shape), five(&m.up_across), five(&m.lo_across), five(&m.lo_along)
     );
 }
 
@@ -826,6 +858,8 @@ fn median_lips(all: &[LipMeasures]) -> LipMeasures {
         lo_across: std::array::from_fn(|k| med(&|m| m.lo_across[k])),
         lo_along: std::array::from_fn(|k| med(&|m| m.lo_along[k])),
         detail: std::array::from_fn(|k| med(&|m| m.detail[k])),
+        up_shape: std::array::from_fn(|k| med(&|m| m.up_shape[k])),
+        lo_shape: std::array::from_fn(|k| med(&|m| m.lo_shape[k])),
     }
 }
 
@@ -877,7 +911,9 @@ fn lip_report(heads: &[Head], names: &[String], pictures: &[image::RgbImage]) {
     for h in heads {
         if let Some(k) = names.iter().position(|n| *n == h.name) {
             let own = lip_texels(h, pictures[k].width());
-            show_lips(&format!("KOTOR own {}", h.name), &lip_measures(&own, &pictures[k], cheek_of(h, &pictures[k])));
+            let cheek = cheek_of(h, &pictures[k]);
+            show_lips(&format!("KOTOR own {}", h.name), &lip_measures(&own, &pictures[k], cheek));
+            println!("cheek KOTOR {} L* {:.1} a* {:.1} b* {:.1}", h.name, cheek[0], cheek[1], cheek[2]);
         }
         let mut kit = head_live::Kit::read(&h.folder).unwrap_or_else(|e| panic!("{e}"));
         // LIPSET="id=value,..." sets paint controls on every kit before it is painted, to try values.
@@ -889,10 +925,16 @@ fn lip_report(heads: &[Head], names: &[String], pictures: &[image::RgbImage]) {
             }
         }
         let mut painter = head_live::paint::Painter::new(&kit, &h.folder).unwrap_or_else(|e| panic!("{e}"));
-        if let (Ok(_), Some(k)) = (std::env::var("LIPFIT"), names.iter().position(|n| *n == h.name)) {
-            let own = lip_texels(h, pictures[k].width());
-            let target = lip_measures(&own, &pictures[k], cheek_of(h, &pictures[k]));
-            fit_lips(h, &kit, &mut painter, &target);
+        // LIPFIT=median fits every kit to the median of all the KOTOR heads, for the sliders' defaults. Any other value fits each kit to its
+        // own KOTOR head.
+        match (std::env::var("LIPFIT").as_deref(), names.iter().position(|n| *n == h.name)) {
+            (Ok("median"), _) => fit_lips(h, &kit, &mut painter, &median_lips(&pick("p"))),
+            (Ok(_), Some(k)) => {
+                let own = lip_texels(h, pictures[k].width());
+                let target = lip_measures(&own, &pictures[k], cheek_of(h, &pictures[k]));
+                fit_lips(h, &kit, &mut painter, &target);
+            }
+            _ => {}
         }
         let painted = painter.paint(kit.world(&kit.meta.values()));
         let size = head_live::paint::SIZE;
@@ -902,7 +944,9 @@ fn lip_report(heads: &[Head], names: &[String], pictures: &[image::RgbImage]) {
             picture.save(Path::new(&dir).join(format!("ours_{}.png", h.name))).expect("a picture");
         }
         let own = lip_texels(h, size);
-        show_lips(&format!("ours {}", h.name), &lip_measures(&own, &picture, cheek_of(h, &picture)));
+        let cheek = cheek_of(h, &picture);
+        show_lips(&format!("ours {}", h.name), &lip_measures(&own, &picture, cheek));
+        println!("cheek ours {} L* {:.1} a* {:.1} b* {:.1}", h.name, cheek[0], cheek[1], cheek[2]);
         if let (Ok(dir), Some(k)) = (std::env::var("SAVE"), names.iter().position(|n| *n == h.name)) {
             // The lips in the layout, KOTOR's above and ours below, at twice their size.
             // The box holds the lips' texels and 40 texels round them.
@@ -947,6 +991,8 @@ fn lip_loss(m: &LipMeasures, t: &LipMeasures) -> f64 {
         add(2.0 * m.detail[k], 2.0 * t.detail[k], 1.0);
     }
     for k in 0..5 {
+        add(6.0 * m.up_shape[k], 6.0 * t.up_shape[k], 1.0);
+        add(6.0 * m.lo_shape[k], 6.0 * t.lo_shape[k], 1.0);
         add(m.up_across[k], t.up_across[k], 0.5);
         add(m.lo_across[k], t.lo_across[k], 0.5);
         add(m.lo_along[k], t.lo_along[k], 0.3);
@@ -955,13 +1001,13 @@ fn lip_loss(m: &LipMeasures, t: &LipMeasures) -> f64 {
 }
 
 /// The lip sliders the fit moves, each with its range and first step. "Texture lips" stays at 0.6 or more, so MakeHuman's painted lips
-/// stay the base.
-const LIP_FIT: [(&str, f64, f64, f64); 14] = [
+/// stay the base. The border softness is left where it is set, because a crisp border is most of what makes KOTOR's lips read as lips,
+/// and the colours alone pull it soft. Mottling stays at 3 or less, past which it reads as blotches. With LIPFIT_SHAPE set, the fit moves the painted border's shape instead (`LIP_SHAPE_FIT`).
+const LIP_FIT: [(&str, f64, f64, f64); 13] = [
     ("lips_texture", 0.6, 1.0, 0.1),
     ("lips_blood", 0.0, 1.0, 0.2),
     ("lips_darkness", -30.0, 45.0, 6.0),
     ("lips_tint_degrees", -40.0, 40.0, 8.0),
-    ("lips_softness_mm", 0.1, 4.0, 0.4),
     ("lips_upper_light", -25.0, 25.0, 4.0),
     ("lips_lower_light", -25.0, 25.0, 4.0),
     ("lips_mouth_line", 0.0, 50.0, 6.0),
@@ -970,18 +1016,31 @@ const LIP_FIT: [(&str, f64, f64, f64); 14] = [
     ("lips_upper_edge", -15.0, 25.0, 4.0),
     ("lips_gloss", 0.0, 1.0, 0.15),
     ("lips_creases", 0.0, 20.0, 3.0),
-    ("lips_mottle", 0.0, 10.0, 2.0),
+    ("lips_mottle", 0.0, 3.0, 1.0),
+];
+
+const LIP_SHAPE_FIT: [(&str, f64, f64, f64); 9] = [
+    ("lips_upper_mm", -4.0, 4.0, 1.0),
+    ("lips_lower_mm", -4.0, 6.0, 1.0),
+    ("lips_bow_mm", -1.5, 2.0, 0.5),
+    ("lips_bow_peaks", 0.0, 0.6, 0.1),
+    ("lips_bow_width_mm", -4.0, 8.0, 1.5),
+    ("lips_taper_up", 0.0, 0.9, 0.15),
+    ("lips_taper_lo", 0.0, 0.9, 0.15),
+    ("lips_corner_point_mm", -2.0, 4.0, 0.75),
+    ("lips_roll_hold", 0.0, 1.0, 0.25),
 ];
 
 /// Fits the lip sliders of `LIP_FIT` on one kit to its KOTOR head's lip measures, by trying a step up and down on each slider in turn and
 /// keeping what lowers `lip_loss`. It leaves the painter at the best values and prints them.
 fn fit_lips(h: &Head, kit: &head_live::Kit, painter: &mut head_live::paint::Painter, target: &LipMeasures) {
+    let fit: &[(&str, f64, f64, f64)] = if std::env::var("LIPFIT_SHAPE").is_ok() { &LIP_SHAPE_FIT } else { &LIP_FIT };
     let world = kit.world(&kit.meta.values());
     let texels = lip_texels(h, head_live::paint::SIZE);
-    let mut values: Vec<f64> = LIP_FIT.iter().map(|(id, lo, hi, _)| kit.meta.paint.iter().find(|(k, _)| k == id).map_or(0.0, |(_, v)| *v).clamp(*lo, *hi)).collect();
-    let mut steps: Vec<f64> = LIP_FIT.iter().map(|f| f.3).collect();
+    let mut values: Vec<f64> = fit.iter().map(|(id, lo, hi, _)| kit.meta.paint.iter().find(|(k, _)| k == id).map_or(0.0, |(_, v)| *v).clamp(*lo, *hi)).collect();
+    let mut steps: Vec<f64> = fit.iter().map(|f| f.3).collect();
     let eval = |values: &[f64], painter: &mut head_live::paint::Painter| {
-        for ((id, ..), v) in LIP_FIT.iter().zip(values) {
+        for ((id, ..), v) in fit.iter().zip(values) {
             assert!(painter.set_control(id, *v), "{id}");
         }
         let painted = painter.paint(world.clone());
@@ -997,14 +1056,14 @@ fn fit_lips(h: &Head, kit: &head_live::Kit, painter: &mut head_live::paint::Pain
     // A slider keeps its step while a move helps, and halves it when neither move does, until every step is below a sixteenth of its
     // first or 30 rounds have passed.
     for _round in 0..30 {
-        for k in 0..LIP_FIT.len() {
-            if steps[k] < LIP_FIT[k].3 / 16.0 {
+        for k in 0..fit.len() {
+            if steps[k] < fit[k].3 / 16.0 {
                 continue;
             }
             let mut moved = false;
             for dir in [1.0, -1.0] {
                 let mut trial = values.clone();
-                trial[k] = (trial[k] + dir * steps[k]).clamp(LIP_FIT[k].1, LIP_FIT[k].2);
+                trial[k] = (trial[k] + dir * steps[k]).clamp(fit[k].1, fit[k].2);
                 if trial[k] == values[k] {
                     continue;
                 }
@@ -1021,11 +1080,11 @@ fn fit_lips(h: &Head, kit: &head_live::Kit, painter: &mut head_live::paint::Pain
                 steps[k] *= 0.5;
             }
         }
-        if steps.iter().zip(&LIP_FIT).all(|(s, f)| *s < f.3 / 16.0) {
+        if steps.iter().zip(fit).all(|(s, f)| *s < f.3 / 16.0) {
             break;
         }
     }
     eval(&values, painter);
-    let set: Vec<String> = LIP_FIT.iter().zip(&values).map(|((id, ..), v)| format!("{id}={:.3}", v)).collect();
+    let set: Vec<String> = fit.iter().zip(&values).map(|((id, ..), v)| format!("{id}={:.3}", v)).collect();
     println!("fit {} loss {first:.0} to {best:.0} in {evals} paints, {:.0} s: {}", h.name, started.elapsed().as_secs_f64(), set.join(","));
 }

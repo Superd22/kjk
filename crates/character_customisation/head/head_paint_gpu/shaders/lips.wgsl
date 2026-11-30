@@ -17,6 +17,8 @@ struct LipsParams {
     extra: vec4<f32>,
     // "Texture lips", "Upper lip lightness", "Lower lip lightness" and "Upper lip border shade".
     texture: vec4<f32>,
+    // "Painted border", then three unused numbers.
+    border: vec4<f32>,
 }
 
 @group(0) @binding(14) var<uniform> lips_params: LipsParams;
@@ -278,7 +280,9 @@ fn lips_apply(c: vec3<f32>, pt: Point, pixel: vec2<f32>) -> vec3<f32> {
     // The texture's lips replace the natural colour by the share "Texture lips" gives, over their own border, and the lipstick still lies
     // over them. The painted lines, liner, rim and mottling below fade by the same share, because the texture paints its own.
     let tex = lips_texture_at(c, pixel);
-    let tex_share = tex.w;
+    // "Painted border": the texture's lips stop at the painted border. Inside it, past the texture's lip mask (its alpha), the natural
+    // colour fills the lips, so the lips take the painted border's shape.
+    let tex_share = tex.w * mix(1.0, alpha, lips_params.border.x);
     let own = 1.0 - tex_share;
     if (tex_share > 0.0) {
         out = mix(out, mix(tex.rgb, stick, alpha * lips_params.misc.w), tex_share);
