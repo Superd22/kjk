@@ -8,7 +8,7 @@
 // was solved on ("start"). Loading a newer set is changing SET and committing (../README.md, "The heads in viewer 2"). Going back is checking out an
 // older commit of this file.
 window.HeadSliders = (function () {
-  const SET = "k2s";
+  const SET = "x9s";
   const SETS = "/sets/";
   // the shared slider files, which a set of bases overrides with its own copy in <bases>/sliders/ when base_build changed them
   const D = "/nose/data/";
