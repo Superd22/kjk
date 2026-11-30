@@ -14,7 +14,7 @@
 //! With `TUCK_UPPER=1`, every edge target of the upper lid goes there too, so the upper lid's lining no longer runs far up the eyeball
 //! behind the rim, where the paint's lash line and liner, painted along the edge, showed on the rim's underside at three quarters.
 //! Without `TUCK`, only the upper lid is tucked. `TUCK_UPPER_TO=<share>` tucks the upper lid only up to that share of the way from
-//! the inner corner, so the outer corner keeps its place. `TUCK_UPPER_SHARE=<share>` moves each upper target only that share of the way
+//! the inner corner (for `TUCK_RIM` too), so the outer corner keeps its place. `TUCK_UPPER_SHARE=<share>` moves each upper target only that share of the way
 //! to its tucked place, since the solve follows the edge and a full tuck makes the openings too short (reading 136). With `TUCK_RIM=1`
 //! (in place of `TUCK_UPPER`), each upper edge target but the corners goes instead onto the fitted eyeball straight behind the lid's
 //! rim, seen from the eyeball's centre: the rim is the lowest vertex, round the left to right axis, of the first 8 rings of the lid
@@ -77,7 +77,8 @@ fn main() {
         for eye in &rig.eyes {
             let n = eye.upper.len();
             // the corners keep their place
-            for p in &eye.upper[1..n - 1] {
+            let last = ((n as f64 - 1.0) * tuck_upper_to).round() as usize;
+            for p in &eye.upper[1..last.clamp(1, n - 1)] {
                 path_of.insert(p[0] as usize, p.iter().map(|&v| v as usize).collect());
             }
         }
