@@ -7,7 +7,8 @@
 //! or more, or more than 1% of the border is left uncovered.
 //!
 //! Usage: `ellipsoid_ends <served folder> <set> [head ...]` (all heads without names). Env `MIXES` (default 20), `ALL=1` prints every
-//! setting, not only the flagged ones and each head's worst.
+//! setting, not only the flagged ones and each head's worst. `WRITE=<dir>` also writes each slider end's heads as a set the readings
+//! take, `<dir>/<slider>_<lo|hi>/<head>.bin`, with the slider's name in lower case and spaces as underscores.
 
 use head_eyes::ellipsoid::Ellipsoid;
 use head_readings::viewer2::Kit;
@@ -82,6 +83,15 @@ fn main() {
                 v[*k] = lo + (hi - lo) * rng.next();
             }
             settings.push((format!("mix {m}"), v));
+        }
+        if let Ok(w) = std::env::var("WRITE") {
+            for (k, (label, v)) in settings.iter().enumerate().filter(|(_, (l, _))| !l.starts_with("mix ")) {
+                let n = label.rsplit_once(" at ").unwrap().0.to_lowercase().replace(['(', ')'], "").replace(' ', "_");
+                let d = PathBuf::from(&w).join(format!("{n}_{}", if k % 2 == 0 { "lo" } else { "hi" }));
+                std::fs::create_dir_all(&d).unwrap();
+                let bytes: Vec<u8> = build(v).iter().flat_map(|x| (*x as f32).to_le_bytes()).collect();
+                std::fs::write(d.join(format!("{name}.bin")), bytes).unwrap();
+            }
         }
         let mut head_worst = (String::new(), [0.0f64; 5]);
         for (label, v) in &settings {
