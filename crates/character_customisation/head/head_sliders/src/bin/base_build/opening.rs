@@ -76,6 +76,10 @@ pub struct Params {
     /// lid's thickness behind unless more of it is carried, and its inner face then shows over the white.
     #[serde(default)]
     pub groups: Vec<Group>,
+    /// When given, each lid height slider's curve is a smooth bump of this width (a share of the lid) round its point, times the sine
+    /// of the share, instead of the spline that is 0 at the next point. A spline at a range's end lifts a quarter of the lid into a peak.
+    #[serde(default)]
+    pub lid_bump: Option<f64>,
 }
 
 /// Sliders, by name, with their own reach and carry (`Params`' fields of the same names, which the group's missing ones take).
@@ -260,10 +264,18 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
             let t = ((th - ai[0]) / (ao[0] - ai[0])).clamp(0.0, 1.0);
             share_t[e] = t;
             let sign = if g == gi || g == go { 0.0 } else if upper[e] { 1.0 } else { -1.0 };
-            let basis = |k: usize| {
-                let mut h = [0.0; 3];
-                h[k] = 1.0;
-                lid(&h, t)
+            let basis = |k: usize| match p.lid_bump {
+                // a smooth bump at a quarter, a half or three quarters of the way, 0 at both corners
+                Some(w) => {
+                    let c = 0.25 * (k + 1) as f64;
+                    let b = |x: f64| (std::f64::consts::PI * x).sin() * (-((x - c) / w).powi(2)).exp();
+                    b(t) / b(c)
+                }
+                None => {
+                    let mut h = [0.0; 3];
+                    h[k] = 1.0;
+                    lid(&h, t)
+                }
             };
             // (round, up) per unit of each slider, in radians: 1 mm round the eyeball is 1 / r
             let mut da = [[0.0; 2]; 12];
