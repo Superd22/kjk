@@ -11,7 +11,9 @@
 //!
 //! With `DENT=<mm>` and `DENT_VIEWS=1`, a point of the plain eyeball that shows through the skin seen from reading 138's views moves
 //! back by up to that many mm (of the 12.3 mm eyeball) instead of staying still (`Push::dent`). `CAP=<mm per mm>`
-//! makes the eyeball a cap: outside the opening's edge it slopes back behind the skin (`Push::cap`).
+//! makes the eyeball a cap: outside the opening's edge it slopes back behind the skin (`Push::cap`). `BURY=1` moves back every point
+//! that lies outside outer skin along its line from the centre, inside the opening's edge too (`Push::bury`). `REACH=<mm>` and
+//! `UNDER=<mm>,<mm>` set `Push::reach` and `Push::under`. `SMOOTH=<rounds>` sets `Push::smooth`.
 //!
 //! Usage: `eyeball_lift <set dir> [<out dir>]`. The set dir holds one `<head>.bin` per head (4,750 float32 positions in metres) and
 //! `values.json`, whose `start` names the bases (a sibling folder) whose `base.bin` the upper lid piece is rigged on, as in viewer 2.
@@ -112,7 +114,18 @@ fn main() {
         .collect();
     let mut names: Vec<String> = std::fs::read_dir(&set).expect("set dir").filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".bin").map(String::from)).collect();
     names.sort();
-    let s = Push { dent: std::env::var("DENT").ok().map_or(0.0, |v| v.parse().expect("DENT")), dent_views: std::env::var("DENT_VIEWS").is_ok_and(|v| v == "1"), cap: std::env::var("CAP").ok().map_or(0.0, |v| v.parse().expect("CAP")), ..Push::default() };
+    let s = Push { dent: std::env::var("DENT").ok().map_or(0.0, |v| v.parse().expect("DENT")), dent_views: std::env::var("DENT_VIEWS").is_ok_and(|v| v == "1"), cap: std::env::var("CAP").ok().map_or(0.0, |v| v.parse().expect("CAP")), bury: std::env::var("BURY").is_ok_and(|v| v == "1"), ..Push::default() };
+    let mut s = s;
+    if let Ok(v) = std::env::var("SMOOTH") {
+        s.smooth = v.parse().expect("SMOOTH");
+    }
+    if let Ok(v) = std::env::var("REACH") {
+        s.reach = v.parse().expect("REACH");
+    }
+    if let Ok(v) = std::env::var("UNDER") {
+        let u: Vec<f64> = v.split(',').map(|x| x.parse().expect("UNDER")).collect();
+        s.under = [u[0], u[1]];
+    }
     let mut report = serde_json::Map::new();
     for h in &names {
         let head: Vec<V3> = bytes(&set.join(format!("{h}.bin"))).as_chunks::<12>().0.iter().map(|c| [0, 1, 2].map(|k| f64::from(f32::from_le_bytes(c[4 * k..4 * k + 4].try_into().unwrap())))).collect();

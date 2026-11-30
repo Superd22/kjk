@@ -56,6 +56,18 @@ pub struct Params {
     /// Each edge target then moves further by how far our visible white falls short of KOTOR's outline at that vertex.
     #[serde(default)]
     pub correct_from: String,
+    /// Along each lid, from the first share of the way from the inner corner (`share_from_inner_corner`) to the second, the
+    /// corrections lose their part that turns the edge's target further back round the eyeball, toward the temple. Reading 136 reads
+    /// the white seen through the skin, so where the skin beside the outer corner hides the white, the rounds of corrections push the
+    /// outer corner on round the eyeball past KOTOR's (77 degrees against 70). None for no cap.
+    #[serde(default)]
+    pub corner_fix: Option<[f64; 2]>,
+    /// KOTOR's painted outline lies on KOTOR's eyeball sphere, while KOTOR's real surface there (its eyeball cap's flat faces, and its
+    /// skin beside the outer corner and under the lower lid) lies 1 to 5 mm further back seen from the front (`kotor_rim_depth`). With
+    /// this, each edge target lying in front of KOTOR's surface moves straight back toward it by `share` of the gap, so the opening
+    /// keeps its outline seen from the front. None for none.
+    #[serde(default)]
+    pub rim: Option<Rim>,
     /// Whether each eyeball goes to KOTOR's own eyeball (`kotor_white`'s "ball" in the outlines) instead of link 8's sphere. KOTOR's own
     /// spheres share link 8's centres within 0.06 mm but are 1.4 mm larger at the median (14.3 mm against 12.8 mm).
     #[serde(default)]
@@ -73,6 +85,15 @@ pub struct Params {
     /// The skin round the outer corner kept back to the corner's depth, or none.
     #[serde(default)]
     pub corner: Option<Corner>,
+}
+
+/// KOTOR's real surface behind its painted outline (`Params::rim`).
+#[derive(Deserialize)]
+pub struct Rim {
+    /// The folder of `kotor_rim_depth`'s files, under the likeness data folder.
+    pub dir: String,
+    /// How much of the gap each target closes, from 0 to 1.
+    pub share: f64,
 }
 
 /// MakeHuman's lids are thick at the outer corner. When the step pulls the corner back onto KOTOR's painted outline, round the side of
@@ -96,6 +117,11 @@ pub struct Corner {
     /// at the second, so the upper lid above the corner keeps its shape. None for no fade.
     #[serde(default)]
     pub above_mm: Option<[f64; 2]>,
+    /// Below the corner, seen from the front, the weight is full down to the first depth (head-frame mm under the corner) and falls
+    /// smoothly to nothing at the second, so the rule pulls back the skin beside the corner and leaves the lower lid where the edge
+    /// targets put it. None for no fade.
+    #[serde(default)]
+    pub below_mm: Option<[f64; 2]>,
 }
 
 /// With the opening's corners on KOTOR's painted outline, which reaches round the eyeball past its outline seen from the front, the
@@ -276,7 +302,7 @@ fn place(base: &[P3], ed: &Value, ball: &Value, opening: &Value, own: bool) -> (
 /// eyeball's radius. So the outline keeps its direction from the eyeball's centre, the corners keep KOTOR's depth (link 8), and the lid
 /// cannot sink into the eyeball. With `inside`, a target is then kept within that share of the eyeball's radius of its centre, seen
 /// from the front.
-pub fn targets(base: &[P3], fr: &Frame, lids: &Value, ball: &Value, opening: &Value, p: &Params, fix: &Value, skip_inner: bool) -> Vec<(usize, P3)> {
+pub fn targets(base: &[P3], fr: &Frame, lids: &Value, ball: &Value, opening: &Value, rim: &Value, p: &Params, fix: &Value, skip_inner: bool) -> Vec<(usize, P3)> {
     let mut out = Vec::new();
     for key in ["L", "R"] {
         let ed = &lids["eyes"][key];
@@ -304,8 +330,21 @@ pub fn targets(base: &[P3], fr: &Frame, lids: &Value, ball: &Value, opening: &Va
             let i = s.partition_point(|&x| x < t).clamp(1, a.len() - 1);
             let f = if s[i] > s[i - 1] { ((t - s[i - 1]) / (s[i] - s[i - 1])).clamp(0.0, 1.0) } else { 0.0 };
             // the correction, from head-frame mm to the kit's frame
-            let fx = sub(fr.world(arr(&fix[key][n])), fr.world([0.0; 3]));
-            let d = sub(add(add(a[i - 1], scale(sub(a[i], a[i - 1]), f)), fx), centre);
+            let on = add(a[i - 1], scale(sub(a[i], a[i - 1]), f));
+            let mut fl = arr(&fix[key][n]);
+            if let Some(cf) = p.corner_fix {
+                let u = ((share.as_f64().unwrap() - cf[0]) / (cf[1] - cf[0])).clamp(0.0, 1.0);
+                let r = sub(fr.local(on), fr.local(centre));
+                let out_x = (fr.local(base[ed["outer_corner"].as_u64().unwrap() as usize])[0] - fr.local(c)[0]).signum();
+                let back = (out_x * r[0]).atan2(r[2]);
+                let t = [out_x * back.cos(), 0.0, -back.sin()];
+                let k = fl[0] * t[0] + fl[2] * t[2];
+                if k > 0.0 {
+                    fl = sub(fl, scale(t, k * u * u * (3.0 - 2.0 * u)));
+                }
+            }
+            let fx = sub(fr.world(fl), fr.world([0.0; 3]));
+            let d = sub(add(on, fx), centre);
             let reach = radius + p.stand_off * (norm(sub(base[v], c)) - radius);
             let mut q = add(centre, scale(d, size * reach / norm(d)));
             if p.inside > 0.0 {
@@ -318,10 +357,23 @@ pub fn targets(base: &[P3], fr: &Frame, lids: &Value, ball: &Value, opening: &Va
                     q = fr.world([lc[0] + x * rb / side, lc[1] + y * rb / side, lc[2] + (r * r - rb * rb).sqrt()]);
                 }
             }
+            if let Some(rp) = &p.rim {
+                let dl = rim[side][lid.as_str().unwrap()].as_array().unwrap();
+                let depth = dl[i - 1].as_f64().unwrap() + f * (dl[i].as_f64().unwrap() - dl[i - 1].as_f64().unwrap());
+                let (mut ql, kz) = (fr.local(q), fr.local(add(on, fx))[2] - depth);
+                if ql[2] > kz {
+                    ql[2] -= rp.share * (ql[2] - kz);
+                    q = fr.world(ql);
+                }
+            }
             out.push((v, q));
         }
     }
     out
+}
+
+fn rim_of(data: &Path, p: &Params, h: &str) -> Value {
+    p.rim.as_ref().map_or(Value::Null, |r| json(&data.join(&r.dir).join(format!("{h}.json"))))
 }
 
 /// One head's targets of the skin round each outer corner (`Corner`): (vertex of the full mesh, target point in metres in the kit's
@@ -358,6 +410,10 @@ pub fn corner_targets(m: &Mesh, fr: &Frame, lids: &Value, ball: &Value, opening:
                 let u = ((b[1] - bo[1] - a[0]) / (a[1] - a[0])).clamp(0.0, 1.0);
                 1.0 - u * u * (3.0 - 2.0 * u)
             });
+            let up = up * cp.below_mm.map_or(1.0, |a| {
+                let u = ((bo[1] - b[1] - a[0]) / (a[1] - a[0])).clamp(0.0, 1.0);
+                1.0 - u * u * (3.0 - 2.0 * u)
+            });
             if up > 0.0 {
                 out.push((v, fr.world([x, y, z]), cp.w * up * (1.0 - t * t * (3.0 - 2.0 * t))));
             }
@@ -375,7 +431,8 @@ pub fn all_targets<'a>(m: &Mesh, fr: &Frame, data: &Path, heads: impl Iterator<I
             .map(|h| {
                 let ball = json(&data.join(&p.balls).join(format!("{h}.json")));
                 let opening = json(&data.join(&p.openings).join(format!("{h}.json")));
-                let t = targets(&m.base, fr, &lids, &ball, &opening, p, &fix[h.as_str()], exceptions["inner_corner_broken"].get(h.as_str()).is_some());
+                let rim = rim_of(data, p, h);
+                let t = targets(&m.base, fr, &lids, &ball, &opening, &rim, p, &fix[h.as_str()], exceptions["inner_corner_broken"].get(h.as_str()).is_some());
                 let ct = corner_targets(m, fr, &lids, &ball, &opening, p, &t);
                 let mut all: Vec<Value> = t.into_iter().map(|(v, q)| serde_json::json!([v, q[0], q[1], q[2]])).collect();
                 all.extend(ct.into_iter().map(|(v, q, w)| serde_json::json!([v, q[0], q[1], q[2], w])));
@@ -395,7 +452,7 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
     for h in heads {
         let ball = json(&data.join(&p.balls).join(format!("{h}.json")));
         let opening = json(&data.join(&p.openings).join(format!("{h}.json")));
-        let t = targets(&m.base, fr, &lids, &ball, &opening, p, &fix[h.as_str()], false);
+        let t = targets(&m.base, fr, &lids, &ball, &opening, &rim_of(data, p, h), p, &fix[h.as_str()], false);
         let ct = corner_targets(m, fr, &lids, &ball, &opening, p, &t);
         if sum.is_empty() {
             sum = t.iter().map(|&(v, _)| (v, [0.0; 3])).collect();
