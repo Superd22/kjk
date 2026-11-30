@@ -166,8 +166,8 @@ fn main() {
             let tiles = [
                 picture(&ms[0].open.front, &ms[1].open.front, [0.0, 4.0], 15.0, TILE),
                 picture(&ms[0].closed.front, &ms[1].closed.front, [0.0, 0.0], 15.0, TILE),
-                picture(&ms[0].open.top, &ms[1].open.top, [0.0, 10.0], 15.0, TILE),
-                picture(&ms[0].open.side, &ms[1].open.side, [10.0, 4.0], 15.0, TILE),
+                picture(&ms[0].open.top, &ms[1].open.top, [0.0, 2.0], 15.0, TILE),
+                picture(&ms[0].open.side, &ms[1].open.side, [2.0, 4.0], 15.0, TILE),
             ];
             for (c, t) in tiles.iter().enumerate() {
                 image::imageops::overlay(&mut sheet, t, 180 + c as i64 * TILE as i64, r as i64 * TILE as i64);

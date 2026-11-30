@@ -1,6 +1,7 @@
 //! The eyes of a customized head.
 //!
-//! The upper lid (`piece`) is one rigid generated piece per eye. The skin round the eye stays as the default head has it, KOTOR's lid
+//! The upper lid (`lid`) is one rigid piece per eye, fitted to the head's own opening, with a procedural lash ridge on its edge. The
+//! earlier upper lid (`piece`) is one rigid generated piece per eye. The skin round the eye stays as the default head has it, KOTOR's lid
 //! bone turns the piece for the blink, and a lash strip runs along its edge. `piece_check` checks the piece over the whole blink.
 //! `ball` is the eyeball and the lift that makes it meet the lids, and `ellipsoid` the eyeball computed from the opening. `caruncle` makes the pink wedge that fills the inner corner between the lids and the eyeball. `web` is the browser build.
 //!
@@ -10,6 +11,7 @@
 pub mod ball;
 pub mod caruncle;
 pub mod ellipsoid;
+pub mod lid;
 pub mod piece;
 pub mod piece_check;
 #[cfg(target_arch = "wasm32")]

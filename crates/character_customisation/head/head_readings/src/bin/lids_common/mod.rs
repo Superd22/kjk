@@ -27,6 +27,9 @@ pub const PX: f64 = 0.05;
 pub const HALF: f64 = 22.0;
 /// The cell of the outlines from above and from the side, in mm.
 pub const CELL: f64 = 0.1;
+/// The outlines from above and from the side keep depths from Z0 - HALF to Z0 + HALF, in mm: a lash edge can stand 25 mm in front of
+/// the eye's centre.
+pub const Z0: f64 = 10.0;
 /// The turn of KOTOR's lid bone from rest to closed in the body clips, in degrees (`head_eyes::piece::CLIP_TURN_DEG`).
 pub const CLIP_TURN_DEG: f64 = 34.0;
 /// A lid pivot further than this from its eyeball's centre, in mm, is a mesh fault: the game swings that lid off the eye.
@@ -490,10 +493,12 @@ pub fn compare(a: &Grid, b: &Grid) -> Compare {
 pub struct Look {
     /// Where the piece is front-most, seen from the front (x across, y up), on CELL mm cells.
     pub front: Grid,
-    /// The visible piece seen from above (x across, z up the picture, toward the front) and from the temple's side (z across, toward the
-    /// front, y up), each column or row filled between the depths the piece shows at.
+    /// The visible piece seen from above (x across, z - Z0 up the picture, toward the front) and from the temple's side (z - Z0 across,
+    /// toward the front, y up), each column or row filled between the depths the piece shows at.
     pub top: Grid,
     pub side: Grid,
+    /// The piece's front edge seen from above: per CELL column across the eye, its front-most depth (NaN where the piece does not show).
+    pub edge: Vec<f64>,
     /// The white that still shows, as a share of the white with no piece.
     pub white_left: f64,
 }
@@ -608,7 +613,11 @@ pub fn lid_shown(d: &Depth, white_mask: &[bool]) -> Vec<bool> {
 
 /// How a piece looks in one state, against the white with no piece.
 pub fn look(skin: &[Tri], ball: &[Tri], lid: &[Tri], white_mask: &[bool]) -> Look {
-    let d = Depth::scene(skin, ball, lid);
+    look_at(&Depth::scene(skin, ball, lid), white_mask)
+}
+
+/// How a piece looks in a scene already drawn.
+pub fn look_at(d: &Depth, white_mask: &[bool]) -> Look {
     let n = d.n;
     let mut front = Grid::new(CELL, HALF);
     let mut top_lo = vec![f64::INFINITY; front.n];
@@ -616,7 +625,7 @@ pub fn look(skin: &[Tri], ball: &[Tri], lid: &[Tri], white_mask: &[bool]) -> Loo
     let mut side_lo = vec![f64::INFINITY; front.n];
     let mut side_hi = vec![f64::NEG_INFINITY; front.n];
     let (mut white_n, mut left_n) = (0usize, 0usize);
-    let shown = lid_shown(&d, white_mask);
+    let shown = lid_shown(d, white_mask);
     for k in 0..n * n {
         if white_mask[k] {
             white_n += 1;
@@ -650,7 +659,7 @@ pub fn look(skin: &[Tri], ball: &[Tri], lid: &[Tri], white_mask: &[bool]) -> Loo
             let x = -HALF + (c as f64 + 0.5) * CELL;
             let mut z = top_lo[c];
             while z <= top_hi[c] + 1e-9 {
-                if let Some(k) = top.index(x, z) {
+                if let Some(k) = top.index(x, z - Z0) {
                     top.on[k] = true;
                 }
                 z += CELL;
@@ -660,14 +669,15 @@ pub fn look(skin: &[Tri], ball: &[Tri], lid: &[Tri], white_mask: &[bool]) -> Loo
             let y = HALF - (c as f64 + 0.5) * CELL;
             let mut z = side_lo[c];
             while z <= side_hi[c] + 1e-9 {
-                if let Some(k) = side.index(z, y) {
+                if let Some(k) = side.index(z - Z0, y) {
                     side.on[k] = true;
                 }
                 z += CELL;
             }
         }
     }
-    Look { front, top, side, white_left: if white_n > 0 { left_n as f64 / white_n as f64 } else { 1.0 } }
+    let edge = top_hi.iter().map(|&z| if z > f64::NEG_INFINITY { z } else { f64::NAN }).collect();
+    Look { front, top, side, edge, white_left: if white_n > 0 { left_n as f64 / white_n as f64 } else { 1.0 } }
 }
 
 /// Numbers of a piece at rest, per 0.1 mm column across the white, in the white's middle 60%.
@@ -678,6 +688,9 @@ pub struct Rest {
     pub ahead_of_white_max: f64,
     /// How far the piece's front-most point stands in front of the skin just above the piece, in mm (median).
     pub ahead_of_skin: f64,
+    /// How far the piece's front-most point stands in front of the skin at the opening's upper edge with no piece (the skin just above
+    /// the white), in mm (median). Unlike `ahead_of_skin` its reference does not move with the piece.
+    pub ahead_of_rim: f64,
     /// How far the piece's top, where it goes under the skin, lies behind that skin, in mm (median): positive when the piece sits inside
     /// the opening.
     pub inside: f64,
@@ -700,9 +713,13 @@ pub fn median(v: &mut [f64]) -> f64 {
 }
 
 pub fn rest(skin: &[Tri], ball: &[Tri], lid: &[Tri], white_depth: &Depth, white_mask: &[bool]) -> Rest {
-    let d = Depth::scene(skin, ball, lid);
+    rest_at(&Depth::scene(skin, ball, lid), white_depth, white_mask)
+}
+
+/// The numbers at rest in a scene already drawn.
+pub fn rest_at(d: &Depth, white_depth: &Depth, white_mask: &[bool]) -> Rest {
     let n = d.n;
-    let shown = lid_shown(&d, white_mask);
+    let shown = lid_shown(d, white_mask);
     // the white's columns: its top edge's row and depth
     let mut w_top = vec![usize::MAX; n];
     let mut w_bot = vec![0usize; n];
@@ -725,6 +742,7 @@ pub fn rest(skin: &[Tri], ball: &[Tri], lid: &[Tri], white_depth: &Depth, white_
     let white_h = (0..n).filter(|&i| w_top[i] != usize::MAX).map(|i| (w_bot[i] - w_top[i] + 1) as f64 * PX).fold(0.0, f64::max);
     let (a, b) = (x_lo + (x_hi - x_lo) / 5, x_hi - (x_hi - x_lo) / 5);
     let (mut ahead_w, mut ahead_s, mut inside, mut hang, mut depth) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let mut ahead_r = Vec::new();
     for i in a..=b {
         if w_top[i] == usize::MAX {
             continue;
@@ -740,6 +758,10 @@ pub fn rest(skin: &[Tri], ball: &[Tri], lid: &[Tri], white_depth: &Depth, white_
         let zb = zs.iter().copied().fold(f64::INFINITY, f64::min);
         ahead_w.push(zf - zw);
         depth.push(zf - zb);
+        // the skin just above the white, with no piece: the first skin pixel up the column from the white's top
+        if let Some(j) = (0..w_top[i]).rev().take((1.0 / PX) as usize).find(|&j| white_depth.label[j * n + i] == SKIN) {
+            ahead_r.push(zf - white_depth.z[j * n + i]);
+        }
         // the piece's top in the column, and the skin just above it
         let jt = *rows.iter().min().unwrap();
         let jb = *rows.iter().max().unwrap();
@@ -755,6 +777,7 @@ pub fn rest(skin: &[Tri], ball: &[Tri], lid: &[Tri], white_depth: &Depth, white_
         ahead_of_white: median(&mut ahead_w),
         ahead_of_white_max: max_w,
         ahead_of_skin: median(&mut ahead_s),
+        ahead_of_rim: median(&mut ahead_r),
         inside: median(&mut inside),
         hang: median(&mut hang),
         depth: median(&mut depth),
@@ -772,13 +795,32 @@ pub struct Measured {
 }
 
 pub fn measure(skin: &[Tri], ball: &[Tri], lid: &[Tri], lid_closed: &[Tri]) -> Measured {
-    let (wd, wm) = white(skin, ball);
-    let white_area = wm.iter().filter(|&&x| x).count() as f64 * PX * PX;
-    Measured {
-        open: look(skin, ball, lid, &wm),
-        closed: look(skin, ball, lid_closed, &wm),
-        rest: rest(skin, ball, lid, &wd, &wm),
-        white_area,
+    let w = White::new(skin, ball);
+    w.measure(skin, ball, lid, lid_closed)
+}
+
+/// The white with no piece, kept to measure several pieces on the same eye.
+pub struct White {
+    pub depth: Depth,
+    pub mask: Vec<bool>,
+    pub area: f64,
+}
+
+impl White {
+    pub fn new(skin: &[Tri], ball: &[Tri]) -> White {
+        let (depth, mask) = white(skin, ball);
+        let area = mask.iter().filter(|&&x| x).count() as f64 * PX * PX;
+        White { depth, mask, area }
+    }
+
+    pub fn measure(&self, skin: &[Tri], ball: &[Tri], lid: &[Tri], lid_closed: &[Tri]) -> Measured {
+        let open = Depth::scene(skin, ball, lid);
+        Measured {
+            open: look_at(&open, &self.mask),
+            closed: look(skin, ball, lid_closed, &self.mask),
+            rest: rest_at(&open, &self.depth, &self.mask),
+            white_area: self.area,
+        }
     }
 }
 
@@ -1021,4 +1063,162 @@ pub fn section_picture(parts: &[(Vec<[[f64; 2]; 2]>, [u8; 3])], centre: [f64; 2]
         }
     }
     img
+}
+
+/// Our side of one eye: the skin round it, the eyeball and its surface points, in the eye's own frame (origin at our eyeball's centre),
+/// and the opening read from them.
+pub struct OurEye {
+    pub frame: EyeFrame,
+    pub skin: Vec<Tri>,
+    pub ball: Vec<Tri>,
+    pub ball_points: Vec<P3>,
+    pub opening: Option<head_eyes::lid::Opening>,
+}
+
+impl OurEye {
+    /// Our piece at rest and closed, moved into another eye frame (KOTOR's, to compare).
+    pub fn lid_in(&self, lid: &head_eyes::lid::Lid, to: &EyeFrame) -> (Vec<Tri>, Vec<Tri>) {
+        let mv = |p: P3| to.to(self.frame.back(p));
+        let closed = lid.turned(lid.closed_turn);
+        let tris = |pos: &[P3]| -> Vec<Tri> { lid.triangles.iter().map(|t| t.map(|i| mv(pos[i as usize]))).collect() };
+        (tris(&lid.positions), tris(&closed))
+    }
+
+    pub fn moved(&self, tris: &[Tri], to: &EyeFrame) -> Vec<Tri> {
+        tris.iter().map(|t| t.map(|p| to.to(self.frame.back(p)))).collect()
+    }
+}
+
+/// Every this many rings and columns of the eyeball's grid are drawn.
+const BALL_STEP: usize = 3;
+
+/// Our two eyes on a head built by viewer 2's kit, "left" (the head frame's +x) first.
+pub fn our_eyes(kit: &head_readings::viewer2::Kit, h: &str, fr: &Frame) -> [OurEye; 2] {
+    let raw: Vec<P3> = kit.build(h).chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
+    let local: Vec<P3> = raw.iter().map(|&p| fr.local(p)).collect();
+    let tris: Vec<[u32; 3]> = kit.triangles().chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let balls = head_readings::eyeballs::ellipsoids(&raw);
+    let mut eyes: Vec<OurEye> = balls
+        .iter()
+        .map(|el| {
+            let centre = fr.local(el.centre);
+            let mx = if centre[0] > 0.0 { 1.0 } else { -1.0 };
+            let ef = EyeFrame { c: centre, mx };
+            let skin: Vec<Tri> = tris
+                .iter()
+                .map(|t| t.map(|i| local[i as usize]))
+                .filter(|t| t.iter().all(|p| norm(sub(*p, centre)) < 34.0))
+                .map(|t| ef.tri(&t))
+                .collect();
+            let pts: Vec<P3> = el.points().iter().map(|&p| ef.to(fr.local(p))).collect();
+            let rings = head_eyes::ball::rings();
+            let cols = head_eyes::ball::COLUMNS;
+            let mut ball = Vec::new();
+            let mut i = 0;
+            while i + BALL_STEP < rings {
+                for j in (0..cols).step_by(BALL_STEP) {
+                    let jn = (j + BALL_STEP) % cols;
+                    let (a, b, c, d) = (pts[i * cols + j], pts[i * cols + jn], pts[(i + BALL_STEP) * cols + j], pts[(i + BALL_STEP) * cols + jn]);
+                    ball.push([a, c, b]);
+                    ball.push([b, c, d]);
+                }
+                i += BALL_STEP;
+            }
+            let ball_points: Vec<P3> = pts.iter().step_by(2).copied().collect();
+            let opening = head_eyes::lid::opening(&skin, &ball);
+            OurEye { frame: ef, skin, ball, ball_points, opening }
+        })
+        .collect();
+    if eyes[0].frame.mx < 0.0 {
+        eyes.swap(0, 1);
+    }
+    let b = eyes.pop().unwrap();
+    let a = eyes.pop().unwrap();
+    [a, b]
+}
+
+/// How our piece compares with KOTOR's on one eye.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Score {
+    pub front: Compare,
+    pub top: Compare,
+    pub side: Compare,
+    pub closed: Compare,
+    /// How far apart the front edges seen from above lie, in mm: the mean over the columns where both pieces show.
+    pub edge_mm: f64,
+    /// How far each lash edge stands in front of the skin at the opening's upper edge, ours and KOTOR's, in mm.
+    pub ahead_ours: f64,
+    pub ahead_kotor: f64,
+    /// The share of the white each closed piece covers, ours and KOTOR's.
+    pub cover_ours: f64,
+    pub cover_kotor: f64,
+}
+
+pub fn score(ours: &Measured, kotor: &Measured) -> Score {
+    Score {
+        front: compare(&ours.open.front, &kotor.open.front),
+        top: compare(&ours.open.top, &kotor.open.top),
+        side: compare(&ours.open.side, &kotor.open.side),
+        closed: compare(&ours.closed.front, &kotor.closed.front),
+        edge_mm: {
+            let d: Vec<f64> = ours.open.edge.iter().zip(&kotor.open.edge).filter(|(a, b)| a.is_finite() && b.is_finite()).map(|(a, b)| (a - b).abs()).collect();
+            if d.is_empty() { 0.0 } else { d.iter().sum::<f64>() / d.len() as f64 }
+        },
+        ahead_ours: ours.rest.ahead_of_rim,
+        ahead_kotor: kotor.rest.ahead_of_rim,
+        cover_ours: 1.0 - ours.closed.white_left,
+        cover_kotor: 1.0 - kotor.closed.white_left,
+    }
+}
+
+/// The pass marks: the outlines' bands in mm, the lash edge's difference in mm, and how much less of the white the closed piece may
+/// cover than KOTOR's.
+pub const MARK_FRONT: f64 = 0.75;
+pub const MARK_TOP: f64 = 1.0;
+pub const MARK_SIDE: f64 = 1.0;
+pub const MARK_CLOSED: f64 = 1.0;
+pub const MARK_EDGE: f64 = 1.0;
+pub const MARK_AHEAD: f64 = 1.0;
+pub const MARK_COVER: f64 = 0.1;
+
+impl Score {
+    /// The reasons this eye fails, empty when it passes.
+    pub fn fails(&self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        if self.front.band_mm > MARK_FRONT {
+            out.push("front");
+        }
+        if self.top.band_mm > MARK_TOP {
+            out.push("top");
+        }
+        if self.side.band_mm > MARK_SIDE {
+            out.push("side");
+        }
+        if self.closed.band_mm > MARK_CLOSED {
+            out.push("closed");
+        }
+        if self.edge_mm > MARK_EDGE {
+            out.push("edge");
+        }
+        let a = |x: f64| if x.is_nan() { 0.0 } else { x };
+        if (a(self.ahead_ours) - a(self.ahead_kotor)).abs() > MARK_AHEAD {
+            out.push("ahead");
+        }
+        if self.cover_ours < self.cover_kotor - MARK_COVER {
+            out.push("cover");
+        }
+        out
+    }
+
+    /// One number for the fit: the bands and the misses in mm, with the cover's shortfall weighted.
+    pub fn cost(&self) -> f64 {
+        let a = |x: f64| if x.is_nan() { 0.0 } else { x };
+        self.front.band_mm
+            + self.top.band_mm
+            + self.side.band_mm
+            + 0.5 * self.closed.band_mm
+            + self.edge_mm
+            + 0.5 * (a(self.ahead_ours) - a(self.ahead_kotor)).abs()
+            + 10.0 * (self.cover_kotor - self.cover_ours).max(0.0)
+    }
 }
