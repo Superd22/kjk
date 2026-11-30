@@ -45,6 +45,14 @@ pub struct Params {
     pub fullness: Fullness,
     #[serde(default)]
     pub smooth: Option<Smooth>,
+    /// "Upper lid depth" and "Lower lid depth", or none: each moves its lid straight out from the eyeball's centre, 1 mm per unit, fully
+    /// within the first distance of the edge (along the skin, head-frame mm) and fading smoothly to nothing at the second. A skin vertex
+    /// belongs to the lid of its nearest edge vertex. The push falls smoothly to nothing at both corners, over `depth_corner` of the lid.
+    #[serde(default)]
+    pub depth: Option<[f64; 2]>,
+    /// The share of the lid, from each corner, over which the lid depths fade in (0.25 when not given).
+    #[serde(default)]
+    pub depth_corner: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -62,7 +70,7 @@ pub struct Smooth {
 }
 
 /// The names of the sliders, in the panel's order.
-pub const NAMES: [&str; 14] = [
+pub const NAMES: [&str; 16] = [
     "Eye width",
     "Outer corner depth",
     "Outer corner height",
@@ -77,7 +85,10 @@ pub const NAMES: [&str; 14] = [
     "Outer corner roundness",
     "Under-eye fullness",
     "Upper lid smoothness",
+    "Upper lid depth",
+    "Lower lid depth",
 ];
+
 
 /// The height of a lid's curve at share t from the inner corner, with heights h at a quarter, a half and three quarters, and 0 at both
 /// corners (a cubic spline with Catmull-Rom slopes, as `eye_controls_check` fits it).
@@ -184,9 +195,11 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
         let r = edge.iter().map(|&g| ang(g)[2]).sum::<f64>() / edge.len() as f64;
         // each slider's push of each edge vertex, in head-frame mm per unit
         let mut push = vec![vec![[0.0; 3]; edge.len()]; 12];
+        let mut share_t = vec![0.0; edge.len()];
         for (e, &g) in edge.iter().enumerate() {
             let [th, ph, rv] = ang(g);
             let t = ((th - ai[0]) / (ao[0] - ai[0])).clamp(0.0, 1.0);
+            share_t[e] = t;
             let sign = if g == gi || g == go { 0.0 } else if upper[e] { 1.0 } else { -1.0 };
             let basis = |k: usize| {
                 let mut h = [0.0; 3];
@@ -342,6 +355,29 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
                 }
             }
             sl.push((NAMES[13], vertices, moves));
+        }
+        if let Some([d0, d1]) = p.depth {
+            for (name, want_upper) in [(NAMES[14], true), (NAMES[15], false)] {
+                let mut vertices = Vec::new();
+                let mut moves = Vec::new();
+                for v in 0..m.group.len() {
+                    let g = m.group[v];
+                    if dist[g] >= d1 || ring.contains(&g) || src[g] == usize::MAX {
+                        continue;
+                    }
+                    let e = edge.iter().position(|&x| x == src[g]).unwrap();
+                    // nothing at the corners, where straight out from the eyeball points along the face, fully from `depth_corner` of the way
+                    let k = (share_t[e].min(1.0 - share_t[e]) / p.depth_corner.unwrap_or(0.25)).clamp(0.0, 1.0);
+                    let share = if is_upper(src[g]) == want_upper && src[g] != gi && src[g] != go { k * k * (3.0 - 2.0 * k) } else { 0.0 };
+                    let u = ((d1 - dist[g]) / (d1 - d0)).clamp(0.0, 1.0);
+                    let w = share * u * u * (3.0 - 2.0 * u);
+                    if w > 1e-6 {
+                        vertices.push(v);
+                        moves.extend(to_world(scale(sub(q[g], c), w / norm(sub(q[g], c)))));
+                    }
+                }
+                sl.push((name, vertices, moves));
+            }
         }
         for (name, vertices, moves) in sl {
             let [lo, hi] = p.ranges.get(name).copied().unwrap_or([-3.0, 3.0]);

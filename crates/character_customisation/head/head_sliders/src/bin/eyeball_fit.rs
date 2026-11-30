@@ -4,7 +4,9 @@
 //! move the eyeball's own 8 vertices only, so a KOTOR-sized eyeball can show through our skin. For each eye this step keeps the solved
 //! size if no point of the plain eyeball shows in front of the outer skin outside the opening, as reading 138 looks
 //! (`head_eyes::ball::shows`). Otherwise it moves the eyeball back, with its "Depth" slider, by the least that hides it, up to `BACK`
-//! mm (8). If that is not enough, it shrinks the eyeball at `BACK` with its "Size" slider until it is hidden. It rewrites each
+//! mm (8). If that is not enough, it shrinks the eyeball at `BACK` with its "Size" slider until it is hidden. With `SIZE_FIRST=1` it first
+//! shrinks the eyeball round its own centre, to the largest size that hides it, and moves it back only when even the smallest size shows.
+//! Shrinking round the centre keeps the opening's reach round the eyeball (reading 142), which a move back loses. It rewrites each
 //! `<head>.bin` and the two values in `values.json`, so the head is still its base plus its values. eyeball_lift runs after it.
 //!
 //! Usage: `eyeball_fit <set dir>`. Inputs are read under `~/.claude/tools/likeness-fit-data` (`LIKENESS_DATA` overrides it).
@@ -36,6 +38,7 @@ fn dot(a: V3, b: V3) -> f64 {
 fn main() {
     let set = PathBuf::from(std::env::args().nth(1).expect("usage: eyeball_fit <set dir>"));
     let back: f64 = std::env::var("BACK").ok().map_or(8.0, |s| s.parse().expect("BACK"));
+    let size_first = std::env::var("SIZE_FIRST").is_ok_and(|s| s == "1");
     let d = data();
     let lids = json(&d.join("lids/lid_edges.json"));
     let u = |v: &serde_json::Value| v.as_u64().unwrap() as u32;
@@ -169,7 +172,16 @@ fn main() {
             let shown = |x: f64, t: f64| shown(x, t).saturating_sub(floor + 3);
             let s0 = shown(now, 0.0);
             let (mut x, mut t) = (now, 0.0);
-            if s0 > 0 {
+            if s0 > 0 && size_first && shown(sz.3, 0.0) == 0 {
+                // with SIZE_FIRST the eyeball shrinks round its centre, which keeps the opening's reach round the eyeball, to the
+                // largest size that hides it
+                let (mut lo, mut hi) = (sz.3, now);
+                for _ in 0..10 {
+                    let mid = 0.5 * (lo + hi);
+                    if shown(mid, 0.0) == 0 { lo = mid } else { hi = mid }
+                }
+                x = lo;
+            } else if s0 > 0 {
                 // the least move back that hides it, to a quarter mm
                 let mut found = None;
                 let mut prev = 0.0;

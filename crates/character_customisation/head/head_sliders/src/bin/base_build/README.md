@@ -276,6 +276,12 @@ Kreia's. Two runs give byte-identical files.
     fades out smoothly by `reach_mm` (above and below the eye), and the eyeball never moves. The controls reproduce KOTOR's 57 eye
     outlines within 0.11 mm on average (`eye_controls_check`). `ranges` gives each slider's range by name. "Upper lid smoothness" moves the skin
     above the upper lid toward the skin smoothed `smooth.rounds` times, which takes out MakeHuman's fold over the lid.
+    With `depth` ([2, 14] mm), each eye also gets "Upper lid depth" and "Lower lid depth". Each moves its lid straight out from the
+    eyeball's centre, 1 mm per unit, fully within the first distance of the edge (along the skin) and fading smoothly to nothing at the
+    second. The lid's lining moves with it. The push falls to nothing at both corners over `depth_corner` of the lid (0.25 when not
+    given), because straight out from the eyeball points along the face there and pushed the corner sideways into a fin. On the heads
+    with large KOTOR eyeballs (Female A5 is 1.6 times ours), the lids otherwise stay 2 to 6 mm inside the eyeball, and the eyeball fit
+    had to move the eyeball up to 8 mm back.
 
 The eye step also reads:
 - `eyes.openings`: KOTOR's outlines. `top_face_v4_inputs/link8/targets_w` is traced by `kotor_white` from the white of KOTOR's own
