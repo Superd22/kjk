@@ -90,6 +90,26 @@ pub const NAMES: [&str; 16] = [
 ];
 
 
+/// What each slider does, in the panel's words, by its place in `NAMES`. `{f0}` and `{f2}` are the under-eye fullness's distances.
+const HINTS: [&str; 16] = [
+    "Moves both corners away from each other round the eyeball, each by half the value. In mm.",
+    "Moves the outer corner back round the eyeball, and the lids with it, less and less toward the inner corner. In mm.",
+    "Moves the outer corner up, and the lids with it, less and less toward the inner corner. In mm.",
+    "Moves the inner corner up, and the lids with it, less and less toward the outer corner. In mm.",
+    "Moves the inner part of the upper lid's edge up. In mm.",
+    "Moves the middle of the upper lid's edge up. In mm.",
+    "Moves the outer part of the upper lid's edge up. In mm.",
+    "Moves the inner part of the lower lid's edge up. In mm.",
+    "Moves the middle of the lower lid's edge up. In mm.",
+    "Moves the outer part of the lower lid's edge up. In mm.",
+    "Opens both lids near the inner corner, so that a pointed corner becomes round. In mm at its widest.",
+    "Opens both lids near the outer corner, so that a pointed corner becomes round. In mm at its widest.",
+    "Pushes the skin under the lower lid forward, from {f0} mm to {f2} mm under the lid's edge. The lid's edge does not move. In mm.",
+    "At +1, smooths away the fold over the upper lid. Below 0, the fold grows.",
+    "Moves the upper lid straight out from the eyeball, less and less toward the corners. In mm.",
+    "Moves the lower lid straight out from the eyeball, less and less toward the corners. In mm.",
+];
+
 /// The height of a lid's curve at share t from the inner corner, with heights h at a quarter, a half and three quarters, and 0 at both
 /// corners (a cubic spline with Catmull-Rom slopes, as `eye_controls_check` fits it).
 pub fn lid(h: &[f64; 3], t: f64) -> f64 {
@@ -381,9 +401,10 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
         }
         for (name, vertices, moves) in sl {
             let [lo, hi] = p.ranges.get(name).copied().unwrap_or([-3.0, 3.0]);
+            let hint = HINTS[NAMES.iter().position(|n| *n == name).unwrap()].replace("{f0}", &p.fullness.mm[0].to_string()).replace("{f2}", &p.fullness.mm[2].to_string());
             out.push(json!({
                 "name": format!("{name} ({side})"), "kind": "shape", "zone": "eyes", "unit": "mm", "low": lo, "high": hi, "ridge": p.ridge,
-                "hint": "In mm. Made by base_build (opening.rs).", "keys": [], "vertices": vertices, "moves": moves,
+                "hint": hint, "keys": [], "vertices": vertices, "moves": moves,
             }));
         }
     }
