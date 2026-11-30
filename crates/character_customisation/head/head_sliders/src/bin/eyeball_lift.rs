@@ -9,6 +9,10 @@
 //! not move.
 //! Viewer 2 draws each eyeball with the pushes of its head.
 //!
+//! With `DENT=<mm>` and `DENT_VIEWS=1`, a point of the plain eyeball that shows through the skin seen from reading 138's views moves
+//! back by up to that many mm (of the 12.3 mm eyeball) instead of staying still (`Push::dent`). `CAP=<mm per mm>`
+//! makes the eyeball a cap: outside the opening's edge it slopes back behind the skin (`Push::cap`).
+//!
 //! Usage: `eyeball_lift <set dir> [<out dir>]`. The set dir holds one `<head>.bin` per head (4,750 float32 positions in metres) and
 //! `values.json`, whose `start` names the bases (a sibling folder) whose `base.bin` the upper lid piece is rigged on, as in viewer 2.
 //! The out dir, `<set dir>/eyeballs` by default, gets one `<head>.bin` of pushes per head and `report.json`. Inputs are read under
@@ -108,7 +112,7 @@ fn main() {
         .collect();
     let mut names: Vec<String> = std::fs::read_dir(&set).expect("set dir").filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".bin").map(String::from)).collect();
     names.sort();
-    let s = Push::default();
+    let s = Push { dent: std::env::var("DENT").ok().map_or(0.0, |v| v.parse().expect("DENT")), dent_views: std::env::var("DENT_VIEWS").is_ok_and(|v| v == "1"), cap: std::env::var("CAP").ok().map_or(0.0, |v| v.parse().expect("CAP")), ..Push::default() };
     let mut report = serde_json::Map::new();
     for h in &names {
         let head: Vec<V3> = bytes(&set.join(format!("{h}.bin"))).as_chunks::<12>().0.iter().map(|c| [0, 1, 2].map(|k| f64::from(f32::from_le_bytes(c[4 * k..4 * k + 4].try_into().unwrap())))).collect();
@@ -134,7 +138,7 @@ fn main() {
             let r = eyeball_radius(&head, &ed.centre) / 1000.0;
             let opening: Vec<V3> = rings[e].iter().map(|&v| head[v as usize]).collect();
             let (p, info) = fit(&Eye { centre: c, radius: r, lids: &drawn, outer: &outer, opening: &opening, axes }, &s);
-            per.insert(["L", "R"][e].into(), serde_json::json!({ "most_mm": info.most, "most_in_opening_mm": info.most_open, "mean_in_opening_mm": info.mean_open }));
+            per.insert(["L", "R"][e].into(), serde_json::json!({ "most_mm": info.most, "dent_mm": info.least, "most_in_opening_mm": info.most_open, "mean_in_opening_mm": info.mean_open }));
             pushes.push(p);
         }
         let pushes: [_; 2] = pushes.try_into().unwrap();
