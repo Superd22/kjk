@@ -202,11 +202,12 @@ fn live_kit(
     (common, viewer_map, layout, paint): (&Value, &[u32], &Layout, Vec<(String, f64)>),
     (eyes, first_eye): (Vec<[f32; 3]>, usize),
     to: &ToKotor,
+    lids: LidInputs,
 ) -> head_live::Kit {
     let js = String::from_utf8(read(&root.join("viewer2/sliders.js"))).expect("sliders.js");
     let features = head_readings::viewer2::features(&js);
     let tab_of = |key: &str| features.iter().find(|f| f.key == key).and_then(|f| f.tab.clone()).unwrap_or(key.to_string());
-    let tabs = (features.iter())
+    let mut tabs: Vec<head_live::Tab> = (features.iter())
         .filter(|f| f.tab.is_none())
         .map(|f| head_live::Tab {
             key: f.key.clone(),
@@ -214,6 +215,7 @@ fn live_kit(
             icon: ICONS.iter().find(|(k, _)| *k == f.key).map_or("head", |(_, i)| i).to_string(),
         })
         .collect();
+    tabs.push(head_live::Tab { key: LID_TAB.into(), title: "Eyelids".into(), icon: "eyes".into() });
     let solved = kit.solved(name);
     let words = head_readings::viewer2::slider_words(root, &js, &kit.bases).expect("the sliders' words");
     let sliders = (words.iter().zip(&solved))
@@ -231,8 +233,15 @@ fn live_kit(
             value: *v as f32,
         })
         .collect();
+    let mut sliders: Vec<head_live::Slider> = sliders;
+    let first_lid = sliders.len();
+    for ((name, hint, low, high), value) in head_eyes::lid::SLIDERS.iter().zip(&lids.values) {
+        let unit = if hint.ends_with("in mm.") { "mm" } else if hint.ends_with("in degrees.") { "°" } else { "" };
+        sliders.push(head_live::Slider { tab: LID_TAB.into(), name: name.to_string(), hint: hint.to_string(), unit: unit.into(), low: *low as f32, high: *high as f32, value: *value });
+    }
     let sparse = |m: &[(usize, f64)]| m.iter().map(|&(i, d)| (i as u32, d as f32)).collect::<Vec<_>>();
-    let movements = kit.sliders.iter().map(|s| head_live::Movement { up: sparse(&s.up), down: s.dn.as_deref().map(sparse) }).collect();
+    let mut movements: Vec<head_live::Movement> = kit.sliders.iter().map(|s| head_live::Movement { up: sparse(&s.up), down: s.dn.as_deref().map(sparse) }).collect();
+    movements.extend((0..head_eyes::lid::SLIDERS.len()).map(|_| head_live::Movement::default()));
     let female = kit.values["sex"][name].as_str() == Some("f");
     let ear_at: HashMap<u32, u32> = kit.ear.iter().enumerate().map(|(i, g)| (*g, i as u32)).collect();
     let edges: Vec<[u32; 2]> = bytes(common, "edges").as_chunks::<4>().0.iter().map(|c| [u32::from(u16::from_le_bytes([c[0], c[1]])), u32::from(u16::from_le_bytes([c[2], c[3]]))]).collect();
@@ -255,6 +264,7 @@ fn live_kit(
             paint,
             bones: common["bones"].as_array().expect("common.json's bones").iter().map(|b| b["name"].as_str().expect("a bone's name").to_string()).collect(),
             bone_parents: common["bones"].as_array().expect("common.json's bones").iter().map(|b| b["parent"].as_i64().unwrap_or(-1)).collect(),
+            lids: Some(first_lid),
         },
         start: kit.starts[usize::from(female)].clone(),
         movements,
@@ -283,23 +293,72 @@ fn live_kit(
             .collect(),
         weight_bones: bytes(common, "skinIndex").into_iter().map(u32::from).collect(),
         weight_shares: bytes(common, "skinWeight").as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect(),
+        lid_frame: lids.frame,
+        eye_triangles: lids.eye_triangles,
+        eyeball_centres: lids.eyeball_centres,
     }
+}
+
+/// The tab of the lid sliders.
+const LID_TAB: &str = "lids";
+
+/// What the kit needs for the lid pieces: the head's lid slider values, the head frame, the eyeballs' triangles and centres.
+struct LidInputs {
+    values: Vec<f32>,
+    frame: Vec<f64>,
+    eye_triangles: Vec<u32>,
+    eyeball_centres: Vec<f32>,
+}
+
+/// The head's lid slider values from a file of them (`r148_lid_piece fit`'s), or the default shape.
+fn lid_shape(file: Option<&Path>, name: &str) -> head_eyes::lid::Shape {
+    let values = file.map(json_at);
+    match values.as_ref().and_then(|v| v["heads"][name].as_array()) {
+        Some(a) => head_eyes::lid::Shape::from_values(&a.iter().map(|x| x.as_f64().unwrap_or(0.0)).collect::<Vec<_>>()),
+        None => head_eyes::lid::Shape::default(),
+    }
+}
+
+/// The head frame of the readings (`lids_common::Frame::head`): origin between the base head's eyes, x toward its left eye, y up, z
+/// forward, in mm with the base head's eyes 63 mm apart. Origin, rows and scale, 13 numbers.
+fn head_frame() -> Vec<f64> {
+    let data = std::env::var("LIKENESS_DATA").map(PathBuf::from).unwrap_or_else(|_| Path::new(&std::env::var("HOME").expect("HOME")).join(".claude/tools/likeness-fit-data"));
+    let e = f64s(&read(&data.join("sliders/input/base_eyes.bin")));
+    let (e0, e1) = ([e[0], e[1], e[2]], [e[3], e[4], e[5]]);
+    let origin = [0, 1, 2].map(|k| (e0[k] + e1[k]) / 2.0);
+    let x = [0, 1, 2].map(|k| e0[k] - e1[k]);
+    let apart = (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt();
+    let x = x.map(|v| v / apart);
+    let y = [-x[1] * x[0], 1.0 - x[1] * x[1], -x[1] * x[2]];
+    let ly = (y[0] * y[0] + y[1] * y[1] + y[2] * y[2]).sqrt();
+    let y = y.map(|v| v / ly);
+    let mut z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+    if z[2] < 0.0 {
+        z = z.map(|v| -v);
+    }
+    [origin.to_vec(), x.to_vec(), y.to_vec(), z.to_vec(), vec![63.0 / apart]].concat()
+}
+
+fn dist2(a: V3, b: V3) -> f64 {
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum()
 }
 
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut out: Option<PathBuf> = None;
     let (mut name, mut root, mut kotor) = (FIRST_HEAD.to_string(), PathBuf::from(ROOT), None);
+    let mut lid_values: Option<PathBuf> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--root" => root = PathBuf::from(args.next().expect("--root takes a folder")),
+            "--lids" => lid_values = Some(PathBuf::from(args.next().expect("--lids takes a file of lid slider values"))),
             "--as" => kotor = Some(args.next().expect("--as takes a KOTOR head")),
             _ if out.is_none() => out = Some(PathBuf::from(a)),
             _ => name = a,
         }
     }
     let Some(out) = out else {
-        eprintln!("Usage: kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>]");
+        eprintln!("Usage: kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>] [--lids <lid values.json>]");
         std::process::exit(2);
     };
     std::fs::create_dir_all(&out).expect("out dir");
@@ -398,24 +457,58 @@ fn main() {
     }
     let count = positions.len();
     let eyes_kotor: Vec<[f32; 3]> = positions.iter().map(|p| to.point(*p).map(|x| x as f32)).collect();
+    let lids = LidInputs {
+        values: lid_shape(lid_values.as_deref(), &name).values().map(|v| v as f32).to_vec(),
+        frame: head_frame(),
+        eye_triangles: triangles.iter().flatten().copied().collect(),
+        eyeball_centres: ellipsoids.iter().flat_map(|e| to.point(e.centre).map(|x| x as f32)).collect(),
+    };
     let eyes = Mesh { name: "eyeballs", picture: "eyes.png", positions, uv, triangles, weights }.json(&normals_, &to);
 
+    let paint = controls().iter().zip(&values).map(|(c, v)| (c.id.to_string(), *v)).collect();
+    live_kit(&root, &kit, &name, (&common, &viewer_map, &layout, paint), (eyes_kotor, count / 2), &to, lids).write(&out).expect("the kit");
+    let live = head_live::Kit::read(&out).unwrap_or_else(|e| panic!("{e}"));
+
+    // The upper lid pieces, as the kit builds them, each vertex reading the skin's paint at the skin vertex nearest it.
+    let skin_kotor: Vec<V3> = skin.positions.iter().map(|p| to.point(*p)).collect();
+    let mut meshes = vec![skin.json(&normals(&skin.positions, &skin.triangles), &to), eyes];
+    if let Some(l) = live.build(&live.meta.values()).lids {
+        let lid_bones = ["eyellid", "eyerlid"].map(|b| bones.iter().position(|x| x == b).unwrap_or_else(|| panic!("the bone {b}")) as u8);
+        let uv: Vec<f32> = (l.positions.iter())
+            .flat_map(|p| {
+                let q = p.map(f64::from);
+                let near = (0..skin_kotor.len()).min_by(|&a, &b| dist2(skin_kotor[a], q).total_cmp(&dist2(skin_kotor[b], q))).expect("a skin vertex");
+                skin.uv[near].map(|x| x as f32)
+            })
+            .collect();
+        let bone_index: Vec<u8> = (0..l.positions.len()).flat_map(|i| [lid_bones[usize::from(i >= l.first)], 255, 255, 255]).collect();
+        let bone_weight: Vec<f32> = (0..l.positions.len()).flat_map(|_| [1.0, 0.0, 0.0, 0.0]).collect();
+        meshes.push(json!({
+            "name": "lids",
+            "texture": "lids.png",
+            "positions": l.positions.iter().flatten().copied().collect::<Vec<f32>>(),
+            "normals": l.normals.iter().flatten().copied().collect::<Vec<f32>>(),
+            "uv": uv,
+            "indices": l.triangles,
+            "bone_index": bone_index,
+            "bone_weight": bone_weight,
+        }));
+    }
     let head = json!({
         "head": name,
         "set": kit.set,
         "kotor_head": kotor.unwrap_or(name.clone()),
         "bones": bones,
-        "meshes": [skin.json(&normals(&skin.positions, &skin.triangles), &to), eyes],
+        "meshes": meshes,
     });
     std::fs::write(out.join("head.json"), head.to_string()).expect("head.json");
-    let paint = controls().iter().zip(&values).map(|(c, v)| (c.id.to_string(), *v)).collect();
-    live_kit(&root, &kit, &name, (&common, &viewer_map, &layout, paint), (eyes_kotor, count / 2), &to).write(&out).expect("the kit");
 
     // The paint, through the kit, as kjk paints the head when a slider moves.
-    let live = head_live::Kit::read(&out).unwrap_or_else(|e| panic!("{e}"));
     let painted = head_live::paint::Painter::new(&live, &out).unwrap_or_else(|e| panic!("{e}")).paint(world.clone());
     let size = head_live::paint::SIZE;
     image::RgbaImage::from_raw(size, size, painted.skin).expect("the skin's texels").save(out.join("skin.png")).expect("skin.png");
+    // the lid pieces wear the skin's paint for now
+    std::fs::copy(out.join("skin.png"), out.join("lids.png")).expect("lids.png");
     let n = painted.eye_size;
     image::RgbaImage::from_raw(2 * n, n, painted.eyes).expect("the eyeballs' texels").save(out.join("eyes.png")).expect("eyes.png");
     println!("{name} of set {}: {} skin vertices, {count} eyeball vertices, written to {}", kit.set, skin.positions.len(), out.display());

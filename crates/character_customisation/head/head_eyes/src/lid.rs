@@ -9,10 +9,12 @@
 //! 2. The piece turns about the blink axis, the line along x through the pivot. The pivot lies on the eye's middle line, behind the
 //!    eyeball's centre by as much as it takes for the body clips' turn (`CLIP_TURN_DEG`) to bring the piece's edge down past the lower
 //!    arch. Seen about that axis, every point has a distance from the axis (rho) and an angle up from forward (beta).
-//! 3. The shell is a surface of revolution about the blink axis in each column across the eye: its inner face lies just clear of the
-//!    eyeball over every angle the blink sweeps it through, and its outer face `SHELL` mm further out. So a turn slides the shell over
-//!    itself and never cuts the eyeball. Its edge hangs below the upper arch by the slider Lid cover, and it runs up under the skin far
-//!    enough that it stays under the skin when closed.
+//! 3. The shell is built column by column across the eye. Each point of its inner face lies just clear of the eyeball over every angle
+//!    the blink sweeps that point through, so the turn never cuts the eyeball. Its outer face lies `SHELL` mm further out. Its edge hangs below the upper arch by the slider Lid cover, and it runs up under the skin far
+//!    enough that it still reaches above the opening when closed. Where the skin above the opening leaves room, the outer face stays
+//!    `SKIN_CLEAR` behind it and the piece is hidden. Where it does not, the outer face lies `SKIN_CLEAR` in front of the skin, and the
+//!    piece is the upper lid a person sees, as KOTOR's lid piece is: our skin's own lid is under it. Closed, the piece comes down off
+//!    that skin, which then shows above it.
 //! 4. The lash ridge is the procedural part. Along the edge, a wedge sticks out of the shell: its length, its droop, its thickness, how
 //!    blunt its ends are seen from above, and how its length leans toward the outer corner are sliders (`Shape`).
 //!
@@ -38,10 +40,16 @@ const GAP: f64 = 0.2;
 pub const SHELL: f64 = 0.5;
 /// How far past the lower arch the closed edge goes, in mm.
 const OVERLAP: f64 = 0.4;
+/// How far behind or in front of the skin the shell's outer face stays above the opening, in mm, and the least thickness of the shell
+/// for it to count as behind.
+const SKIN_CLEAR: f64 = 0.15;
+const MIN_SHELL: f64 = 0.05;
 /// How far above the skin's edge the shell runs past what the blink needs, in degrees.
 const TOP_MARGIN_DEG: f64 = 8.0;
 /// The share of the piece's width at each end over which the lid cover fades to nothing, so the corners follow the arch.
 const COVER_FADE: f64 = 0.3;
+/// The share of the piece's width at each end over which the corners' lift fades out.
+const CORNER_FADE: f64 = 0.35;
 /// The furthest the pivot may lie behind the eyeball's centre, in mm.
 const MAX_PIVOT_BACK: f64 = 14.0;
 
@@ -54,7 +62,8 @@ pub struct Shape {
     pub lash_length: f64,
     /// Lash droop: how far the lash ridge points down from straight out, in degrees.
     pub lash_droop: f64,
-    /// Lash thickness: how thick the lash ridge is where it leaves the lid, in mm.
+    /// Lash ridge height: how far up the lid the lash ridge starts, in mm along the lid. The ridge's top face runs from there down to the
+    /// lash tip, so a tall ridge makes the whole lid stand out, as on KOTOR's women.
     pub lash_thickness: f64,
     /// Lash ends: how blunt the ends of the lash ridge are seen from above, 0 pointed and 1 square.
     pub lash_ends: f64,
@@ -62,33 +71,45 @@ pub struct Shape {
     pub lash_outer: f64,
     /// Lid reach: how far the piece runs past each corner of the opening, in mm.
     pub reach: f64,
+    /// Lid corners lift: how far the lid's edge stays above the opening's edge at each corner, in mm, fading out toward the middle.
+    pub corner_lift: f64,
 }
 
 impl Default for Shape {
     fn default() -> Shape {
-        Shape { cover: 0.5, lash_length: 0.6, lash_droop: 20.0, lash_thickness: 0.4, lash_ends: 0.5, lash_outer: 0.0, reach: 1.0 }
+        Shape { cover: 0.5, lash_length: 0.6, lash_droop: 20.0, lash_thickness: 0.4, lash_ends: 0.5, lash_outer: 0.0, reach: 1.0, corner_lift: 0.0 }
     }
 }
 
 /// Each slider's name, its plain description and its range, in the order of `Shape::values`.
-pub const SLIDERS: [(&str, &str, f64, f64); 7] = [
+pub const SLIDERS: [(&str, &str, f64, f64); 8] = [
     ("Lid cover", "How far the upper lid comes down over the eye, in mm.", -0.5, 4.0),
-    ("Lash length", "How far the thick lashes stick out of the upper lid, in mm.", 0.0, 9.0),
-    ("Lash droop", "How far the lashes point down from straight out, in degrees.", -20.0, 70.0),
-    ("Lash thickness", "How thick the lashes are where they leave the lid, in mm.", 0.0, 3.0),
+    ("Lash length", "How far the thick lashes stick out of the upper lid, in mm.", 0.0, 14.0),
+    ("Lash droop", "How far the lashes point down from straight out, in degrees.", -45.0, 70.0),
+    ("Lash ridge height", "How far up the lid the thick ridge that carries the lashes starts, in mm.", 0.0, 8.0),
     ("Lash ends", "How blunt the ends of the lashes are seen from above: 0 pointed, 1 square.", 0.0, 1.0),
     ("Lashes toward the outer corner", "Where the longest lashes are: -1 at the inner corner, 1 at the outer corner.", -1.0, 1.0),
     ("Lid reach", "How far the upper lid runs past each corner of the eye, in mm.", 0.0, 4.0),
+    ("Lid corners lift", "How far the upper lid's edge stays above each corner of the eye, in mm.", 0.0, 4.0),
 ];
 
 impl Shape {
-    pub fn values(&self) -> [f64; 7] {
-        [self.cover, self.lash_length, self.lash_droop, self.lash_thickness, self.lash_ends, self.lash_outer, self.reach]
+    pub fn values(&self) -> [f64; 8] {
+        [self.cover, self.lash_length, self.lash_droop, self.lash_thickness, self.lash_ends, self.lash_outer, self.reach, self.corner_lift]
     }
 
     pub fn from_values(v: &[f64]) -> Shape {
         let at = |k: usize| v.get(k).copied().unwrap_or(Shape::default().values()[k]).clamp(SLIDERS[k].2, SLIDERS[k].3);
-        Shape { cover: at(0), lash_length: at(1), lash_droop: at(2), lash_thickness: at(3), lash_ends: at(4), lash_outer: at(5), reach: at(6) }
+        Shape {
+            cover: at(0),
+            lash_length: at(1),
+            lash_droop: at(2),
+            lash_thickness: at(3),
+            lash_ends: at(4),
+            lash_outer: at(5),
+            reach: at(6),
+            corner_lift: at(7),
+        }
     }
 }
 
@@ -256,15 +277,29 @@ fn polar(p: V3, pivot: V3) -> (f64, f64) {
     (y.hypot(z), y.atan2(z))
 }
 
+/// The eyeball's profile about the blink axis is kept per degree, from `PROFILE_FROM` degrees up from forward.
+const PROFILE_FROM: f64 = -110.0;
+const PROFILE_BINS: usize = 260;
+
 /// One column's plan, before the lash.
 struct Column {
     x: f64,
-    rho_in: f64,
     edge: f64,
     top: f64,
+    /// The eyeball's furthest distance from the blink axis in each degree of angle, in this column's slice (0 where it has none).
+    ball: Vec<f64>,
 }
 
-/// The columns' places across the eye, the shell's inner distance per column and the turn the piece needs, for one pivot.
+impl Column {
+    /// Where the shell's inner face lies at angle `b`: clear of the eyeball over every angle the blink sweeps that point through.
+    fn rho_in(&self, b: f64) -> f64 {
+        let bin = |a: f64| ((a.to_degrees() - PROFILE_FROM).floor().max(0.0) as usize).min(PROFILE_BINS - 1);
+        let (lo, hi) = (bin(b - CLIP_TURN_DEG.to_radians() - 0.02), bin(b + 0.02));
+        self.ball[lo..=hi].iter().copied().fold(0.0, f64::max) + GAP
+    }
+}
+
+/// The columns' places across the eye, the eyeball's profile per column and the turn the piece needs, for one pivot.
 fn columns(op: &Opening, ball: &[V3], s: &Shape, pivot: V3) -> (Vec<Column>, f64) {
     let xs: Vec<f64> = op.upper.iter().map(|p| p[0]).collect();
     let (x_in, x_out) = (xs[0], xs[xs.len() - 1]);
@@ -280,53 +315,78 @@ fn columns(op: &Opening, ball: &[V3], s: &Shape, pivot: V3) -> (Vec<Column>, f64
         let fade = smoothstep(0.0, COVER_FADE, t) * smoothstep(0.0, COVER_FADE, 1.0 - t);
         let rho_u = interp(&xs, &up_rho, x).max(1.0);
         let beta_u = interp(&xs, &up, x);
-        let edge = beta_u - s.cover * fade / rho_u;
+        let corner = 1.0 - smoothstep(0.0, CORNER_FADE, t.min(1.0 - t));
+        let edge = beta_u - s.cover * fade / rho_u + s.corner_lift * corner / rho_u;
         // the piece's edge must come down past the lower arch, in the opening's middle
         if x > x_in && x < x_out && t > 0.15 && t < 0.85 {
             need = need.max(edge - interp(&xs, &low, x) + OVERLAP / rho_u);
         }
-        cols.push(Column { x, rho_in: 0.0, edge, top: beta_u });
+        cols.push(Column { x, edge, top: beta_u + CLIP_TURN_DEG.to_radians() + TOP_MARGIN_DEG.to_radians(), ball: vec![0.0; PROFILE_BINS] });
     }
-    let turn = need.max(0.0);
-    // the shell's inner face clears the eyeball over all the angles the blink sweeps it through
-    for c in &mut cols {
-        let lo = c.edge - turn - 0.1;
-        let hi = c.top + turn + TOP_MARGIN_DEG.to_radians();
-        c.top = hi;
-        let mut r: f64 = 0.0;
-        for &p in ball {
-            if (p[0] - c.x).abs() > 0.6 {
-                continue;
-            }
-            let (rho, beta) = polar(p, pivot);
-            if beta >= lo && beta <= hi {
-                r = r.max(rho);
-            }
+    for &p in ball {
+        let (rho, beta) = polar(p, pivot);
+        let bin = (beta.to_degrees() - PROFILE_FROM).floor();
+        if bin < 0.0 || bin >= PROFILE_BINS as f64 {
+            continue;
         }
-        c.rho_in = r + GAP;
+        let jf = (p[0] - a) / (b - a) * COLUMNS as f64;
+        // each point counts in the columns within 0.6 mm of it
+        let reach = 0.6 / ((b - a) / COLUMNS as f64);
+        let (j0, j1) = ((jf - reach).ceil().max(0.0) as usize, (jf + reach).floor().min(COLUMNS as f64));
+        if j1 < 0.0 {
+            continue;
+        }
+        for j in j0..=j1 as usize {
+            let v = &mut cols[j].ball[bin as usize];
+            *v = v.max(rho);
+        }
     }
-    // a column past the eyeball takes its neighbour's distance, and the distances are smoothed across the eye
-    let known: Vec<usize> = (0..cols.len()).filter(|&j| cols[j].rho_in > GAP + 0.5).collect();
+    // a column past the eyeball takes its neighbour's profile
+    let known: Vec<usize> = (0..cols.len()).filter(|&j| cols[j].ball.iter().any(|&r| r > 0.0)).collect();
     if let (Some(&f), Some(&l)) = (known.first(), known.last()) {
         for j in 0..f {
-            cols[j].rho_in = cols[f].rho_in;
+            cols[j].ball = cols[f].ball.clone();
         }
         for j in l + 1..cols.len() {
-            cols[j].rho_in = cols[l].rho_in;
+            cols[j].ball = cols[l].ball.clone();
         }
     }
-    for _ in 0..3 {
-        let prev: Vec<f64> = cols.iter().map(|c| c.rho_in).collect();
-        for j in 0..cols.len() {
-            let (p, n) = (prev[j.saturating_sub(1)], prev[(j + 1).min(cols.len() - 1)]);
-            cols[j].rho_in = prev[j].max(0.25 * p + 0.5 * prev[j] + 0.25 * n);
-        }
-    }
-    (cols, turn.to_degrees())
+    (cols, need.max(0.0).to_degrees())
 }
 
-/// Builds one eye's piece from its opening and its eyeball's surface points (the eye's frame, mm).
-pub fn build(op: &Opening, ball: &[V3], s: &Shape) -> Lid {
+/// The distance from the blink axis, along the ray at angle `beta` in the plane at `x`, of the first skin triangle beyond `from`.
+fn skin_rho(skin: &[[V3; 3]], x: f64, beta: f64, pivot: V3, from: f64) -> f64 {
+    let o = [x, pivot[1], pivot[2]];
+    let d = [0.0, beta.sin(), beta.cos()];
+    let mut best = f64::INFINITY;
+    for t in skin {
+        let e1 = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
+        let e2 = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
+        let p = [d[1] * e2[2] - d[2] * e2[1], d[2] * e2[0] - d[0] * e2[2], d[0] * e2[1] - d[1] * e2[0]];
+        let det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+        if det.abs() < 1e-12 {
+            continue;
+        }
+        let tv = [o[0] - t[0][0], o[1] - t[0][1], o[2] - t[0][2]];
+        let u = (tv[0] * p[0] + tv[1] * p[1] + tv[2] * p[2]) / det;
+        if !(0.0..=1.0).contains(&u) {
+            continue;
+        }
+        let q = [tv[1] * e1[2] - tv[2] * e1[1], tv[2] * e1[0] - tv[0] * e1[2], tv[0] * e1[1] - tv[1] * e1[0]];
+        let v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) / det;
+        if v < 0.0 || u + v > 1.0 {
+            continue;
+        }
+        let r = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
+        if r > from && r < best {
+            best = r;
+        }
+    }
+    best
+}
+
+/// Builds one eye's piece from its opening, its eyeball's surface points and the skin round it (the eye's frame, mm).
+pub fn build(op: &Opening, ball: &[V3], skin: &[[V3; 3]], s: &Shape) -> Lid {
     let at = |back: f64| columns(op, ball, s, [0.0, 0.0, -back]);
     let (_, at_centre) = at(0.0);
     // the pivot moves back until the clips' turn closes the piece
@@ -343,6 +403,8 @@ pub fn build(op: &Opening, ball: &[V3], s: &Shape) -> Lid {
     let pivot = [0.0, 0.0, -back];
     let (cols, _) = at(back);
     let n = cols.len();
+    let xs: Vec<f64> = op.upper.iter().map(|p| p[0]).collect();
+    let up: Vec<f64> = op.upper.iter().map(|&p| polar(p, pivot).1).collect();
     // the lash ridge's length along the eye: blunt or pointed ends, leaning toward one corner
     let ends = 1.0 + 7.0 * s.lash_ends;
     let lash = |t: f64| -> f64 {
@@ -353,16 +415,33 @@ pub fn build(op: &Opening, ball: &[V3], s: &Shape) -> Lid {
     let mut lid = Lid { pivot, closed_turn: CLIP_TURN_DEG, turn_at_centre: at_centre, ..Lid::default() };
     for (j, c) in cols.iter().enumerate() {
         let t = j as f64 / (n - 1) as f64;
-        let ro = c.rho_in + SHELL;
+        let ro = c.rho_in(c.edge) + SHELL;
         let w = lash(t);
         let len = s.lash_length * w;
         let thick = (s.lash_thickness * w.sqrt()).min(0.8 * ro * (c.top - c.edge));
         let pt = |rho: f64, beta: f64| -> V3 { [c.x, pivot[1] + rho * beta.sin(), pivot[2] + rho * beta.cos()] };
+        // the skin above the opening, by angle, in this column's plane
+        let arch = interp(&xs, &up, c.x);
+        let near: Vec<[V3; 3]> = skin
+            .iter()
+            .filter(|t| t.iter().map(|p| p[0]).fold(f64::MAX, f64::min) <= c.x && t.iter().map(|p| p[0]).fold(f64::MIN, f64::max) >= c.x)
+            .copied()
+            .collect();
+        // the skin's distance at an angle, past the eyeball's own surface there (the lid's lining lies just on the eyeball)
+        let skin_at = |b: f64| -> f64 {
+            let bin = ((b.to_degrees() - PROFILE_FROM).floor().max(0.0) as usize).min(PROFILE_BINS - 1);
+            skin_rho(&near, c.x, b, pivot, c.ball[bin] + 0.1)
+        };
+        let top = c.top;
         // the outer face from the top down to the lash ridge's root
         let root = c.edge + thick / ro;
         for k in 0..=FACE_STEPS {
-            let b = c.top + (root - c.top) * k as f64 / FACE_STEPS as f64;
-            lid.positions.push(pt(ro, b));
+            let b = top + (root - top) * k as f64 / FACE_STEPS as f64;
+            let ri = c.rho_in(b);
+            // behind the skin where the skin leaves room, else in front of it: there the piece is the lid a person sees
+            let sk = if b > arch { skin_at(b) } else { f64::INFINITY };
+            let rho = if sk - SKIN_CLEAR >= ri + MIN_SHELL { (ri + SHELL).min(sk - SKIN_CLEAR) } else { (ri + SHELL).max(sk + SKIN_CLEAR) };
+            lid.positions.push(pt(rho, b));
             lid.part.push(0);
         }
         // the lash ridge's tip: out from the edge, turned down by the droop
@@ -375,8 +454,8 @@ pub fn build(op: &Opening, ball: &[V3], s: &Shape) -> Lid {
         lid.part.push(1);
         // the edge's inner corner, then the inner face up to the top
         for k in 0..=FACE_STEPS {
-            let b = c.edge + (c.top - c.edge) * k as f64 / FACE_STEPS as f64;
-            lid.positions.push(pt(c.rho_in, b));
+            let b = c.edge + (top - c.edge) * k as f64 / FACE_STEPS as f64;
+            lid.positions.push(pt(c.rho_in(b), b));
             lid.part.push(2);
         }
     }

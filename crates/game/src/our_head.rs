@@ -172,11 +172,21 @@ pub fn put_on(
     Ok(())
 }
 
+/// Which mesh of our head a mesh is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Skin,
+    Eyes,
+    /// The upper lid pieces, which hang from the lid bones and wear the
+    /// skin's paint.
+    Lids,
+}
+
 /// A mesh of our head, as `put_on` makes it: which one, and the slider
 /// values its vertices show (none: the head's own, as written).
 #[derive(Component, Debug, Clone)]
 pub struct OurHeadPart {
-    eyes: bool,
+    kind: Kind,
     shown: Option<Vec<f32>>,
 }
 
@@ -187,17 +197,13 @@ pub fn is_skin(texture: &str) -> bool {
 
 /// The mesh `part` of a model as our head's, when it is one of `put_on`'s.
 pub fn part_of(part: &MeshIr) -> Option<OurHeadPart> {
-    match part.texture.as_deref()?.strip_prefix(PREFIX)? {
-        "skin" => Some(OurHeadPart {
-            eyes: false,
-            shown: None,
-        }),
-        "eyes" => Some(OurHeadPart {
-            eyes: true,
-            shown: None,
-        }),
-        _ => None,
-    }
+    let kind = match part.texture.as_deref()?.strip_prefix(PREFIX)? {
+        "skin" => Kind::Skin,
+        "eyes" => Kind::Eyes,
+        "lids" => Kind::Lids,
+        _ => return None,
+    };
+    Some(OurHeadPart { kind, shown: None })
 }
 
 /// The kit in `folder()`, read once.
@@ -435,10 +441,13 @@ pub fn follow(
         let Some(mut mesh) = meshes.get_mut(&mesh.0) else {
             continue;
         };
-        let positions = if part.eyes {
-            head.eyes.clone()
-        } else {
-            head.skin.clone()
+        let positions = match part.kind {
+            Kind::Eyes => head.eyes.clone(),
+            Kind::Skin => head.skin.clone(),
+            Kind::Lids => head
+                .lids
+                .as_ref()
+                .map_or(Vec::new(), |lids| lids.positions.clone()),
         };
         if mesh.count_vertices() != positions.len() {
             continue;
@@ -447,7 +456,13 @@ pub fn follow(
             Mesh::ATTRIBUTE_POSITION,
             VertexAttributeValues::Float32x3(positions),
         );
-        if !part.eyes {
+        if let (Kind::Lids, Some(lids)) = (part.kind, &head.lids) {
+            mesh.insert_attribute(
+                Mesh::ATTRIBUTE_NORMAL,
+                VertexAttributeValues::Float32x3(lids.normals.clone()),
+            );
+        }
+        if part.kind == Kind::Skin {
             mesh.insert_attribute(
                 Mesh::ATTRIBUTE_NORMAL,
                 VertexAttributeValues::Float32x3(head.skin_normals.clone()),
@@ -507,7 +522,7 @@ pub fn repainted(
         };
         let _ = images.insert(
             &base,
-            if part.eyes {
+            if part.kind == Kind::Eyes {
                 eyes.clone()
             } else {
                 skin.clone()

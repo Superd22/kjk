@@ -1171,15 +1171,51 @@ pub fn score(ours: &Measured, kotor: &Measured) -> Score {
     }
 }
 
-/// The pass marks: the outlines' bands in mm, the lash edge's difference in mm, and how much less of the white the closed piece may
+/// The pass marks: the outlines' bands at rest in mm (the closed outline is printed but does not fail: KOTOR's closed pieces spread past
+/// the opening as they like, and what counts closed is the cover), the lash edge's difference in mm, and how much less of the white the closed piece may
 /// cover than KOTOR's.
 pub const MARK_FRONT: f64 = 0.75;
 pub const MARK_TOP: f64 = 1.0;
 pub const MARK_SIDE: f64 = 1.0;
-pub const MARK_CLOSED: f64 = 1.0;
 pub const MARK_EDGE: f64 = 1.0;
 pub const MARK_AHEAD: f64 = 1.0;
 pub const MARK_COVER: f64 = 0.1;
+
+/// How much wider than KOTOR's own piece on our head an outline's band may be and still pass, in mm: about the readings' noise.
+pub const SLACK: f64 = 0.35;
+
+/// The reasons an eye fails, empty when it passes. `abs` is our piece on our head against KOTOR's piece on KOTOR's head, `rel` our piece
+/// against KOTOR's piece put on our head, and `base` KOTOR's piece on our head against KOTOR's on KOTOR's: what our skin and eyeball
+/// alone change. An outline passes when its band is under the mark or no wider than `base`'s plus `SLACK`. The lash edge is judged
+/// against KOTOR's piece on our head, whose edge stands where KOTOR's does in the face, and only on heads where KOTOR's lash edge
+/// shows; the cover against KOTOR's own.
+pub fn fails_against(abs: &Score, rel: &Score, base: &Score) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    let over = |a: f64, b: f64, mark: f64| a > mark.max(b + SLACK);
+    if over(abs.front.band_mm, base.front.band_mm, MARK_FRONT) {
+        out.push("front");
+    }
+    if over(abs.top.band_mm, base.top.band_mm, MARK_TOP) {
+        out.push("top");
+    }
+    if over(abs.side.band_mm, base.side.band_mm, MARK_SIDE) {
+        out.push("side");
+    }
+    if over(abs.edge_mm, base.edge_mm, MARK_EDGE) {
+        out.push("edge");
+    }
+    // only where KOTOR's lash edge shows on KOTOR's own head; a piece that does not show stands nowhere
+    if abs.ahead_kotor.is_finite() {
+        let a = |x: f64| if x.is_nan() { 0.0 } else { x };
+        if (a(rel.ahead_ours) - a(rel.ahead_kotor)).abs() > MARK_AHEAD {
+            out.push("ahead");
+        }
+    }
+    if abs.cover_ours < abs.cover_kotor - MARK_COVER {
+        out.push("cover");
+    }
+    out
+}
 
 impl Score {
     /// The reasons this eye fails, empty when it passes.
@@ -1193,9 +1229,6 @@ impl Score {
         }
         if self.side.band_mm > MARK_SIDE {
             out.push("side");
-        }
-        if self.closed.band_mm > MARK_CLOSED {
-            out.push("closed");
         }
         if self.edge_mm > MARK_EDGE {
             out.push("edge");
