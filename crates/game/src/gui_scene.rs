@@ -128,7 +128,7 @@ impl Plugin for StagedViewsPlugin {
                     .chain()
                     .in_set(StagedViews),
             )
-            .add_systems(PostUpdate, light_views);
+            .add_systems(PostUpdate, (lighting_views, light_views));
     }
 }
 
@@ -150,7 +150,7 @@ impl Plugin for GuiScenePlugin {
                     .chain()
                     .after(crate::ui_view::Stepped),
             )
-            .add_systems(PostUpdate, light_views);
+            .add_systems(PostUpdate, (lighting_views, light_views));
     }
 }
 
@@ -1720,10 +1720,9 @@ fn spawn(
             warm,
         );
         commands.entity(root).insert(emitters);
-        let lights = stores
-            .buffers
-            .add(ShaderBuffer::from(LightList::of(stage.lights)));
-        commands.entity(root).insert(ViewLights(lights));
+        let list = LightList::of(stage.lights);
+        let lights = stores.buffers.add(ShaderBuffer::from(list));
+        commands.entity(root).insert(ViewLights(lights, list));
         if backdrop { Color::BLACK } else { Color::NONE }
     } else {
         Color::NONE
@@ -1859,9 +1858,29 @@ fn design_views(
 #[derive(Component)]
 struct ViewRoot(usize);
 
-/// A view's own lights (its stage's), for its materials.
+/// A view's own lights (its stage's), for its materials: the buffer the
+/// shader reads, and the list it holds.
 #[derive(Component)]
-struct ViewLights(Handle<ShaderBuffer>);
+struct ViewLights(Handle<ShaderBuffer>, LightList);
+
+/// Each view's lights told the options' Lighting, as the area's are
+/// (`rolloff`), so a view lights our head as the world does.
+fn lighting_views(
+    lighting: Option<Res<crate::rolloff::LightingMode>>,
+    mut roots: Query<&mut ViewLights>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+) {
+    let Some(lighting) = lighting else { return };
+    let enhanced = u32::from(lighting.enhanced());
+    for mut view in &mut roots {
+        if view.1.enhanced != enhanced {
+            view.1.enhanced = enhanced;
+            if let Some(mut buffer) = buffers.get_mut(&view.0) {
+                buffer.set_data(view.1);
+            }
+        }
+    }
+}
 
 /// Each lit view's materials given its lights rather than the area's.
 fn light_views(
@@ -1870,7 +1889,7 @@ fn light_views(
     surfaces: Query<&MeshMaterial3d<OdysseyMaterial>>,
     mut materials: ResMut<Assets<OdysseyMaterial>>,
 ) {
-    for (root, ViewLights(lights)) in &roots {
+    for (root, ViewLights(lights, _)) in &roots {
         for entity in children.iter_descendants(root) {
             let Ok(handle) = surfaces.get(entity) else {
                 continue;
