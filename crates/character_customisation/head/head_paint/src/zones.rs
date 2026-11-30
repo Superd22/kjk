@@ -52,7 +52,7 @@ pub const SLIDERS: [Slider; 11] = [
     Slider { id: "skin_under_eyes_blue", label: "Blue under the eyes", min: 0.0, max: 3.0, default: 0.0, step: 0.01, unit: "", help: "Blue and purple from the veins under the thin skin below the eyes and at their inner corners. At 1 that skin keeps 0.93 times its red light, 0.90 times its green and 0.99 times its blue, so it is darker and cooler." },
     Slider { id: "skin_under_jaw_blue", label: "Blue-grey jaw", min: 0.0, max: 3.0, default: 0.0, step: 0.01, unit: "", help: "The blue-grey of a shaved beard under the skin, over the upper lip, the chin and the jaw. At 1 that skin keeps 0.93 times its red light and 0.96 times its green." },
     Slider { id: "skin_under_size", label: "Colour zone size", min: 0.5, max: 2.0, default: 1.0, step: 0.01, unit: "", help: "Multiplies the size of every colour zone under the skin. A larger size spreads each colour over more of the face with a softer border." },
-    Slider { id: "skin_light_shade", label: "Painted light and shade", min: 0.0, max: 2.0, default: 0.0, step: 0.01, unit: "", help: "Paints light and shade into the skin the way KOTOR's artists did: lighter on the nose's ridge, the cheekbones and the skin under the eyes, darker under the brows, along the jaw and at the sides of the face. At 1 it matches the median of KOTOR's 14 player heads' patterns, and at 1.6 the skin's lightness varies over the face as much as on a median KOTOR head (a spread of 13 to 15 L*). It follows the head's shape." },
+    Slider { id: "skin_light_shade", label: "Painted light and shade", min: 0.0, max: 2.0, default: 0.0, step: 0.01, unit: "", help: "Paints light and shade into the skin the way KOTOR's artists did: lighter on the nose's ridge, the cheekbones and the skin under the eyes, darker under the brows, along the jaw and at the sides of the face. At 1 it matches the median of KOTOR's 14 player heads' patterns. At 1.6 the skin's lightness varies over the face as much as on a median KOTOR head, a spread of 13 to 15 L*. It follows the head's shape." },
     Slider { id: "skin_shade_colour", label: "Colour of the light and shade", min: 0.0, max: 2.0, default: 0.0, step: 0.01, unit: "", help: "How the painted light and shade changes the skin's colour. At 1 it follows KOTOR's player heads: on light skin each step of shade is redder and each step of light paler, and on dark skin the shade is duller. At 0 the shade only changes the lightness." },
     Slider { id: "skin_ridge_light", label: "Ridge highlights", min: 0.0, max: 2.0, default: 0.0, step: 0.01, unit: "", help: "Thin bright highlights where the skin curves outward over a few millimetres, such as the nose's ridge, the brow ridge and the cheekbones. At 1 the skin is 6 L* lighter for each millimetre a ridge stands out of the skin round it." },
 ];
@@ -69,9 +69,10 @@ impl ColourZones {
     /// The zones kjk's from-scratch paint starts from. They were chosen by eye on 2026-11-30, then raised by about 40% after two judges
     /// found them too weak on five heads in kjk. Then the red nose, the blue under the eyes and a man's blue-grey jaw were set so that
     /// their contrasts in a* and b* to the cheek match the median of KOTOR's player heads (`shade_measure`). A man also takes
-    /// `JAW_BLUE_MAN` of the blue-grey jaw. The painted light and shade and its colour start at 1.6, where the spread of L* and a* over
-    /// the face matches a median KOTOR player head's.
-    pub const START: ColourZones = ColourZones { cheeks_red: 1.4, nose_red: 1.5, ears_red: 1.6, mouth_chin_red: 0.85, bone_yellow: 1.4, eyes_blue: 0.5, jaw_blue: 0.0, size: 1.0, light_shade: 1.6, shade_colour: 1.6, ridge_light: 0.5 };
+    /// `JAW_BLUE_MAN` of the blue-grey jaw. The painted light and shade starts at 1.3, where our face's spread of L* is 11 to 12,
+    /// against 14 on a median KOTOR player head. At 1.6, with its colour at 1.6 too, the spreads matched KOTOR's, but two judges saw a
+    /// maroon band over the temples and red rims on the lower lids.
+    pub const START: ColourZones = ColourZones { cheeks_red: 1.4, nose_red: 1.5, ears_red: 1.6, mouth_chin_red: 0.85, bone_yellow: 1.4, eyes_blue: 0.5, jaw_blue: 0.0, size: 1.0, light_shade: 1.3, shade_colour: 1.0, ridge_light: 0.5 };
 
     /// The blue-grey jaw a man's head starts with. At 1.2 a man's jaw was 1.8 b* bluer than his cheek, as KOTOR's men are, but two judges
     /// saw the lower face of both men turn grey. At 0.5 it is about 1 b* bluer.
