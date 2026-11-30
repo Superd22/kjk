@@ -96,7 +96,7 @@ impl Head {
     }
 
     fn lids(&self, s: &Shape) -> [Option<Lid>; 2] {
-        [0, 1].map(|e| self.ours[e].opening.as_ref().map(|op| build(op, &self.ours[e].ball_points, &self.ours[e].skin, s)))
+        [0, 1].map(|e| self.ours[e].opening.as_ref().map(|op| build(op, s)))
     }
 
     /// Our piece's scores per eye: against KOTOR's piece on KOTOR's head, and against KOTOR's piece on our head.
@@ -130,7 +130,7 @@ fn fit(head: &Head, start: Option<Shape>) -> (Shape, f64) {
         let a: Vec<f64> = head.kotor_m.iter().map(|m| m.rest.ahead_of_rim).filter(|x| x.is_finite()).collect();
         if a.is_empty() { 0.0 } else { a.iter().sum::<f64>() / a.len() as f64 }
     };
-    let guess = Shape { lash_length: (0.8 * ahead).max(0.3), lash_thickness: if ahead > 3.0 { 3.0 } else { 0.4 }, ..Shape::default() };
+    let guess = Shape { lash_reach: [ahead.max(0.3); 3], ..Shape::default() };
     let (mut best, mut best_cost) = (guess, cost(&guess));
     if let Some(s) = start {
         let c = cost(&s);
@@ -138,7 +138,7 @@ fn fit(head: &Head, start: Option<Shape>) -> (Shape, f64) {
             (best, best_cost) = (s, c);
         }
     }
-    let steps0 = [1.0, 2.0, 15.0, 1.0, 0.3, 0.4, 1.0, 1.0];
+    let steps0 = [1.0; SLIDERS.len()];
     for round in 0..5 {
         let shrink = 0.5f64.powi(round);
         for k in 0..SLIDERS.len() {
@@ -206,7 +206,7 @@ fn main() {
                 let head = Head::load(&kotor, &kit, &heads[i]);
                 let s = shape_of(&values, &heads[i]);
                 let lids = head.lids(&s);
-                (head.scores(&s), head.base.clone(), lids.each_ref().map(|l| l.as_ref().map(|l| (l.pivot[2], l.turn_at_centre))))
+                (head.scores(&s), head.base.clone(), lids.each_ref().map(|l| l.as_ref().map(|l| (l.pivot[2], l.closed_turn))))
             });
             report(&heads, &kotor, &rows, &PathBuf::from(&args[2]));
         }

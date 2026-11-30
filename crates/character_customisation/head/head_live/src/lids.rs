@@ -100,10 +100,11 @@ impl Kit {
                 .map(|t| t.map(|i| ball_points[i as usize - range.start]))
                 .collect();
             let op = opening(&skin, &ball)?;
-            let lid = build(&op, &ball_points, &skin, &shape);
+            let lid = build(&op, &shape);
             let base = out.positions.len() as u32;
             out.positions.extend(lid.positions.iter().map(|&q| back(q)));
-            out.triangles.extend(lid.triangles.iter().flat_map(|t| t.map(|i| base + i)));
+            // the mirrored eye's triangles turn the other way round
+            out.triangles.extend(lid.triangles.iter().flat_map(|t| if mx > 0.0 { [t[0], t[1], t[2]] } else { [t[0], t[2], t[1]] }.map(|i| base + i)));
             out.pivots[e] = back(lid.pivot);
             if e == 0 {
                 out.first = out.positions.len();
