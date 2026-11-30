@@ -13,6 +13,9 @@
 //! gives way there in eyeball_lift instead (`DENT`, `CAP`). With `LOWER_FREE=1`, the points under the outer half of the lower lid do
 //! not count either (`Push::lower_free`), and with `LOWER_FREE=2` those under the whole lower lid.
 //!
+//! With `UPPER_CLEAR=<mm>` and `SIZE_FIRST=1`, the eyeball also shrinks until every vertex of the upper lid's edge but the corners lies
+//! at least that far outside it, so the upper lid piece lies behind the lid's roll.
+//!
 //! Usage: `eyeball_fit <set dir>`. Inputs are read under `~/.claude/tools/likeness-fit-data` (`LIKENESS_DATA` overrides it).
 
 use head_eyes::ball::{shows, Eye, Push};
@@ -43,6 +46,7 @@ fn main() {
     let set = PathBuf::from(std::env::args().nth(1).expect("usage: eyeball_fit <set dir>"));
     let back: f64 = std::env::var("BACK").ok().map_or(8.0, |s| s.parse().expect("BACK"));
     let size_first = std::env::var("SIZE_FIRST").is_ok_and(|s| s == "1");
+    let upper_clear: Option<f64> = std::env::var("UPPER_CLEAR").ok().map(|s| s.parse().expect("UPPER_CLEAR"));
     let d = data();
     let lids = json(&d.join("lids/lid_edges.json"));
     let u = |v: &serde_json::Value| v.as_u64().unwrap() as u32;
@@ -177,15 +181,27 @@ fn main() {
             // So the eyeball counts as hidden when no more than 3 points above that floor show.
             let floor = shown(sz.3, back).min(shown(sz.3, 0.0));
             let shown = |x: f64, t: f64| shown(x, t).saturating_sub(floor + 3);
+            // with UPPER_CLEAR, every vertex of the upper lid's edge but the corners lies at least that far outside the plain eyeball,
+            // so the upper lid piece, which wraps the eyeball, lies behind the lid's roll and does not show as a band in front of it
+            let upper_ok = |x: f64| -> bool {
+                let Some(clear) = upper_clear else { return true };
+                let g = at(x, 0.0);
+                let k = ed.centre.len() as f64;
+                let c = ed.centre.iter().fold([0.0; 3], |s, &v| [0, 1, 2].map(|a| s[a] + g[v as usize][a] / k));
+                let r = eyeball_radius(&g, &ed.centre);
+                ed.edge.iter().zip(&ed.upper).filter(|(v, up)| **up && **v != ed.inner_corner && **v != ed.outer_corner).all(|(&v, _)| {
+                    1000.0 * dot(sub(g[v as usize], c), sub(g[v as usize], c)).sqrt() - r >= clear
+                })
+            };
             let s0 = shown(now, 0.0);
             let (mut x, mut t) = (now, 0.0);
-            if s0 > 0 && size_first && shown(sz.3, 0.0) == 0 {
+            if size_first && (s0 > 0 || !upper_ok(now)) && shown(sz.3, 0.0) == 0 && upper_ok(sz.3) {
                 // with SIZE_FIRST the eyeball shrinks round its centre, which keeps the opening's reach round the eyeball, to the
                 // largest size that hides it
                 let (mut lo, mut hi) = (sz.3, now);
                 for _ in 0..10 {
                     let mid = 0.5 * (lo + hi);
-                    if shown(mid, 0.0) == 0 { lo = mid } else { hi = mid }
+                    if shown(mid, 0.0) == 0 && upper_ok(mid) { lo = mid } else { hi = mid }
                 }
                 x = lo;
             } else if s0 > 0 {
