@@ -10,6 +10,8 @@
 //!   both eyes at once, starting from `extract`'s values.
 //! - `r149_lid_cut export <values.json> <out.js> [<head> ...]`: each head's two pieces, open, with their hinge and closing turn, in
 //!   viewer 2's frame (metres), as a script that sets `window.WEDGE`, for a test copy of viewer 2.
+//! - `r149_lid_cut upper_demo <out dir>`: Bastila's lid from the sliders set by hand, next to the wedge read off her KOTOR corners,
+//!   open and closed (`open.png`, `closed.png`).
 //! - `r149_lid_cut cut <values.json> <out.json>`: the cut reading on every head (the module's description below), at `READ_AT`: the
 //!   stations the sliders are fitted at and one near each end.
 //!
@@ -588,6 +590,50 @@ fn main() {
                 }
             }
             sheet.save(out.join(format!("{h}.png"))).unwrap();
+        }
+        Some("upper_demo") => {
+            // Bastila's lid from the sliders set by hand, against the wedge read off her KOTOR corners (wedge3): KOTOR's, the wedge and
+            // the slider lid, each alone and with the skin, from above, 50 degrees, the front, the side and three quarters
+            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+            let out = PathBuf::from(&args[1]);
+            std::fs::create_dir_all(&out).unwrap();
+            let h = "p_bastilah";
+            let k = &kotor.eyes(h)[0];
+            let o = &our_eyes(&kit, h, &kotor.frame)[0];
+            let w = bastila_wedge(k, o);
+            let mut u = bastila_upper();
+            u.hinge_height = w.hinge_height;
+            u.hinge_depth = w.hinge_depth;
+            let oo = o.opening.as_ref().unwrap();
+            let flat = |tris: &[Tri], colour: [f64; 3]| -> Vec<Paint> { tris.iter().map(|t| Paint { t: *t, uv: [[0.0; 2]; 3], tex: None, colour }).collect() };
+            let views = [(0.0, 90.0), (0.0, 50.0), (0.0, 0.0), (90.0, 0.0), (35.0, 20.0)];
+            let pic = 320u32;
+            for closed in [false, true] {
+                let mut sheet = image::RgbImage::from_pixel(pic * views.len() as u32, pic * 6, image::Rgb([255, 255, 255]));
+                let kl_tris = if closed { &k.lid_closed } else { &k.lid };
+                let mut rows: Vec<(Vec<Tri>, [f64; 3], bool)> = vec![(kl_tris.clone(), [220.0, 60.0, 60.0], false)];
+                for lid in [head_eyes::lid::build_wedge(oo, &w), head_eyes::lid::build_upper(oo, &u)] {
+                    let (op_l, cl_l) = o.lid_in(&lid, &k.frame);
+                    rows.push((if closed { cl_l } else { op_l }, [150.0, 80.0, 170.0], true));
+                }
+                for (r, (tris, colour, ours)) in rows.iter().enumerate() {
+                    for (c, &(yaw, pitch)) in views.iter().enumerate() {
+                        let cam = Camera { yaw, pitch, centre: [2.0, 2.0, 8.0], half: 24.0, near: 200.0 };
+                        let alone = render(&flat(tris, *colour), &[], cam, pic);
+                        image::imageops::overlay(&mut sheet, &alone, (c as u32 * pic) as i64, (2 * r as u32 * pic) as i64);
+                        let (skin, ball) = if *ours { (o.moved(&o.skin_wide, &k.frame), o.moved(&o.ball, &k.frame)) } else { (k.skin_wide.clone(), k.ball.clone()) };
+                        let mut all = flat(&skin, [205.0, 170.0, 150.0]);
+                        all.extend(flat(&ball, [235.0, 235.0, 235.0]));
+                        all.extend(flat(tris, *colour));
+                        let cam = Camera { near: if yaw > 60.0 { 14.0 } else { 200.0 }, ..cam };
+                        image::imageops::overlay(&mut sheet, &render(&all, &[], cam, pic), (c as u32 * pic) as i64, ((2 * r + 1) as u32 * pic) as i64);
+                    }
+                }
+                sheet.save(out.join(if closed { "closed.png" } else { "open.png" })).unwrap();
+            }
+            for (i, (name, ..)) in head_eyes::lid::UPPER_SLIDERS.iter().enumerate() {
+                println!("{name}: {:.2}", u.values()[i]);
+            }
         }
         Some("wedge_demo") => {
             // Bastila's piece as a few-corner wedge: its corners read off KOTOR's piece round KOTOR's line, rebuilt round our line on our
@@ -1579,6 +1625,35 @@ fn bastila_lids() -> head_eyes::lid::Lids {
         reach: [7.9, 9.8],
         tips: [[-11.3, -1.1], [4.0, -0.9]],
         body_end: [7.9, 0.0],
+        hinge_height: 0.0,
+        hinge_depth: 1.5,
+    }
+}
+
+/// Bastila's lid from the sliders, set by hand: the values read off her KOTOR piece's corners round KOTOR's line (`bastila_wedge`),
+/// rounded, with the back corners of the inner part and the peak `DEEP` mm behind the line.
+fn bastila_upper() -> head_eyes::lid::Upper {
+    head_eyes::lid::Upper {
+        places: [0.1, 0.6, 0.96],
+        root_forward: [1.2, 5.6, 8.3],
+        root_height: [-1.2, -1.1, 1.2],
+        top_forward: [0.3, 0.3, 8.3],
+        top_height: [7.4, 7.5, 1.2],
+        brow_height: 9.7,
+        under_height: [-1.1, -3.7, -2.1],
+        lash_forward: [2.7, 5.2, 6.6],
+        lash_height: [-0.4, -1.2, 0.0],
+        inner_under_skew: -8.4,
+        outer_top_skew: 4.6,
+        outer_under_skew: 5.9,
+        outer_lash_skew: 6.0,
+        outer_top_depth: 5.9,
+        outer_brow_height: 7.2,
+        outer_under_depth: 1.6,
+        reach: [7.9, 9.8],
+        tip_forward: [-11.3, 4.0],
+        tip_height: [-1.1, -0.9],
+        end_body: [1.0, 0.0],
         hinge_height: 0.0,
         hinge_depth: 1.5,
     }

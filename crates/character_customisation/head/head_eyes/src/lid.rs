@@ -717,3 +717,183 @@ pub fn build_lids(op: &Opening, s: &Lids) -> Lid {
     }
     lid
 }
+
+/// The upper lid made from named sliders, the way KOTOR's are made: a body round the opening's line and a lash fin along its front,
+/// given at three stations (the inner part, the peak and the outer part), each end run on past its corner to a tip. Every value is in
+/// mm round the line (`Line`: in front of it and above it), except the places along the opening and how each end closes.
+///
+/// The body at each station is four corners: the top of its front, the lash root at the foot of the front, and two back corners `DEEP`
+/// mm behind the line, the top surface's under the brow and the underside's in the eye. The lash fin is the lash edge in front of the
+/// root: from above, the edge is one line through the inner tip, the three stations and the outer tip. In KOTOR the outer station is
+/// skewed: its lash edge and back corners lie further toward the temple than its root, so the skews are their own sliders.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Upper {
+    pub places: [f64; 3],
+    pub root_forward: [f64; 3],
+    pub root_height: [f64; 3],
+    pub top_forward: [f64; 3],
+    pub top_height: [f64; 3],
+    pub brow_height: f64,
+    pub under_height: [f64; 3],
+    pub lash_forward: [f64; 3],
+    pub lash_height: [f64; 3],
+    /// Toward the temple from the station's lash root: the inner station's underside, the outer station's top, underside and lash edge.
+    pub inner_under_skew: f64,
+    pub outer_top_skew: f64,
+    pub outer_under_skew: f64,
+    pub outer_lash_skew: f64,
+    /// The outer station's back corners: how far behind the line its top and its underside run, and how high its top runs there.
+    pub outer_top_depth: f64,
+    pub outer_brow_height: f64,
+    pub outer_under_depth: f64,
+    pub reach: [f64; 2],
+    pub tip_forward: [f64; 2],
+    pub tip_height: [f64; 2],
+    pub end_body: [f64; 2],
+    pub hinge_height: f64,
+    pub hinge_depth: f64,
+}
+
+/// The number of the upper lid's sliders.
+pub const UPPER_COUNT: usize = 42;
+
+/// Each of the upper lid's sliders: its name, its plain description and its range, in the order of `Upper::values`.
+pub const UPPER_SLIDERS: [(&str, &str, f64, f64); UPPER_COUNT] = [
+    ("Lid inner part place", "Where the inner part of the upper lid lies along the eye, from the inner corner (0) to the outer one (1).", 0.0, 0.4),
+    ("Lid peak place", "Where the peak of the upper lid lies along the eye, from the inner corner (0) to the outer one (1).", 0.3, 0.8),
+    ("Lid outer part place", "Where the outer part of the upper lid lies along the eye, from the inner corner (0) to the outer one (1).", 0.6, 1.0),
+    ("Lash root forward, inner", "How far the foot of the lashes stands in front of the eye's upper edge at the inner part, in mm.", -4.0, 14.0),
+    ("Lash root forward, peak", "How far the foot of the lashes stands in front of the eye's upper edge at the peak, in mm.", -4.0, 14.0),
+    ("Lash root forward, outer", "How far the foot of the lashes stands in front of the eye's upper edge at the outer part, in mm.", -4.0, 14.0),
+    ("Lash root height, inner", "How far the foot of the lashes sits above the eye's upper edge at the inner part, in mm.", -6.0, 6.0),
+    ("Lash root height, peak", "How far the foot of the lashes sits above the eye's upper edge at the peak, in mm.", -6.0, 6.0),
+    ("Lash root height, outer", "How far the foot of the lashes sits above the eye's upper edge at the outer part, in mm.", -6.0, 6.0),
+    ("Lid top forward, inner", "How far the top of the lid's front stands in front of the eye's upper edge at the inner part, in mm.", -6.0, 14.0),
+    ("Lid top forward, peak", "How far the top of the lid's front stands in front of the eye's upper edge at the peak, in mm.", -6.0, 14.0),
+    ("Lid top forward, outer", "How far the top of the lid's front stands in front of the eye's upper edge at the outer part, in mm.", -6.0, 14.0),
+    ("Lid top height, inner", "How far the top of the lid's front sits above the eye's upper edge at the inner part, in mm.", -4.0, 14.0),
+    ("Lid top height, peak", "How far the top of the lid's front sits above the eye's upper edge at the peak, in mm.", -4.0, 14.0),
+    ("Lid top height, outer", "How far the top of the lid's front sits above the eye's upper edge at the outer part, in mm.", -4.0, 14.0),
+    ("Lid brow height", "How high the top of the lid runs under the brow, 9 mm behind the eye's upper edge, in mm.", -4.0, 18.0),
+    ("Lid underside, inner", "How high the lid's underside runs into the eye, 9 mm behind its upper edge, at the inner part, in mm.", -10.0, 6.0),
+    ("Lid underside, peak", "How high the lid's underside runs into the eye, 9 mm behind its upper edge, at the peak, in mm.", -10.0, 6.0),
+    ("Lid underside, outer", "How high the lid's underside runs into the eye, 9 mm behind its upper edge, at the outer part, in mm.", -10.0, 6.0),
+    ("Lash length, inner", "How far the lash edge stands in front of the foot of the lashes at the inner part, in mm.", 0.0, 16.0),
+    ("Lash length, peak", "How far the lash edge stands in front of the foot of the lashes at the peak, in mm.", 0.0, 16.0),
+    ("Lash length, outer", "How far the lash edge stands in front of the foot of the lashes at the outer part, in mm.", 0.0, 16.0),
+    ("Lash lift, inner", "How far the lash edge sits above the foot of the lashes at the inner part (below when negative), in mm.", -6.0, 6.0),
+    ("Lash lift, peak", "How far the lash edge sits above the foot of the lashes at the peak (below when negative), in mm.", -6.0, 6.0),
+    ("Lash lift, outer", "How far the lash edge sits above the foot of the lashes at the outer part (below when negative), in mm.", -6.0, 6.0),
+    ("Lid underside sweep, inner", "How far the lid's underside at the inner part runs toward the nose, in mm.", -12.0, 4.0),
+    ("Lid top sweep, outer", "How far the top of the lid at the outer part runs toward the temple, in mm.", -4.0, 10.0),
+    ("Lid underside sweep, outer", "How far the lid's underside at the outer part runs toward the temple, in mm.", -4.0, 10.0),
+    ("Lash sweep, outer", "How far the lash edge at the outer part runs toward the temple from the foot of the lashes, in mm.", -4.0, 10.0),
+    ("Lid top depth, outer", "How far behind the eye's upper edge the top of the lid runs under the brow at the outer part, in mm.", 0.0, 12.0),
+    ("Lid brow height, outer", "How high the top of the lid runs under the brow at the outer part, in mm.", -4.0, 18.0),
+    ("Lid underside depth, outer", "How far behind the eye's upper edge the lid's underside runs into the eye at the outer part, in mm.", 0.0, 12.0),
+    ("Lid reach, inner", "How far the upper lid runs past the inner corner of the eye to its tip, in mm.", 0.0, 14.0),
+    ("Lid reach, outer", "How far the upper lid runs past the outer corner of the eye to its tip, in mm.", 0.0, 14.0),
+    ("Lid tip forward, inner", "How far the inner tip stands in front of the line of the eye's upper edge, in mm.", -16.0, 10.0),
+    ("Lid tip forward, outer", "How far the outer tip stands in front of the line of the eye's upper edge, in mm.", -16.0, 10.0),
+    ("Lid tip height, inner", "How far the inner tip sits above the line of the eye's upper edge, in mm.", -6.0, 6.0),
+    ("Lid tip height, outer", "How far the outer tip sits above the line of the eye's upper edge, in mm.", -6.0, 6.0),
+    ("Lid end, inner", "How the inner end closes, from 0 (only the lashes run on to the tip, and the lid ends flat) to 1 (the whole end narrows to the tip).", 0.0, 1.0),
+    ("Lid end, outer", "How the outer end closes, from 0 (only the lashes run on to the tip, and the lid ends flat) to 1 (the whole end narrows to the tip).", 0.0, 1.0),
+    ("Lid hinge height", "How far above the eyeball's centre the lid turns when it blinks, in mm.", -8.0, 8.0),
+    ("Lid hinge depth", "How far in front of the eyeball's centre the lid turns when it blinks, in mm.", -8.0, 10.0),
+];
+
+impl Upper {
+    pub fn values(&self) -> [f64; UPPER_COUNT] {
+        let mut v = [0.0; UPPER_COUNT];
+        for (k, a) in [self.places, self.root_forward, self.root_height, self.top_forward, self.top_height].iter().enumerate() {
+            v[3 * k..3 * k + 3].copy_from_slice(a);
+        }
+        v[15] = self.brow_height;
+        for (k, a) in [self.under_height, self.lash_forward, self.lash_height].iter().enumerate() {
+            v[16 + 3 * k..19 + 3 * k].copy_from_slice(a);
+        }
+        v[25..32].copy_from_slice(&[
+            self.inner_under_skew,
+            self.outer_top_skew,
+            self.outer_under_skew,
+            self.outer_lash_skew,
+            self.outer_top_depth,
+            self.outer_brow_height,
+            self.outer_under_depth,
+        ]);
+        for (k, a) in [self.reach, self.tip_forward, self.tip_height, self.end_body].iter().enumerate() {
+            v[32 + 2 * k..34 + 2 * k].copy_from_slice(a);
+        }
+        v[40] = self.hinge_height;
+        v[41] = self.hinge_depth;
+        v
+    }
+
+    /// The lid from slider values, each held in its range.
+    pub fn from_values(v: &[f64]) -> Upper {
+        let at = |k: usize| v.get(k).copied().filter(|x| x.is_finite()).unwrap_or(0.0).clamp(UPPER_SLIDERS[k].2, UPPER_SLIDERS[k].3);
+        let three = |k: usize| [at(k), at(k + 1), at(k + 2)];
+        let two = |k: usize| [at(k), at(k + 1)];
+        Upper {
+            places: three(0),
+            root_forward: three(3),
+            root_height: three(6),
+            top_forward: three(9),
+            top_height: three(12),
+            brow_height: at(15),
+            under_height: three(16),
+            lash_forward: three(19),
+            lash_height: three(22),
+            inner_under_skew: at(25),
+            outer_top_skew: at(26),
+            outer_under_skew: at(27),
+            outer_lash_skew: at(28),
+            outer_top_depth: at(29),
+            outer_brow_height: at(30),
+            outer_under_depth: at(31),
+            reach: two(32),
+            tip_forward: two(34),
+            tip_height: two(36),
+            end_body: two(38),
+            hinge_height: at(40),
+            hinge_depth: at(41),
+        }
+    }
+
+    /// The lid's corners as a wedge round the line. The top of the front never sits below the lash root.
+    pub fn wedge(&self) -> Wedge {
+        let mut points = [[[0.0; 3]; POINTS]; 3];
+        for k in 0..3 {
+            let root = [self.root_forward[k], self.root_height[k]];
+            let top = [self.top_forward[k], self.top_height[k].max(root[1])];
+            let skew = |inner: f64, outer: f64| if k == 0 { inner } else if k == 2 { outer } else { 0.0 };
+            let outer = k == 2;
+            let brow = if outer { self.outer_brow_height } else { self.brow_height };
+            points[k] = [
+                [skew(0.0, self.outer_top_skew), if outer { -self.outer_top_depth } else { -DEEP }, brow.max(top[1])],
+                [0.0, top[0], top[1]],
+                [0.0, root[0], root[1]],
+                [skew(0.0, self.outer_lash_skew), root[0] + self.lash_forward[k], root[1] + self.lash_height[k]],
+                [
+                    skew(self.inner_under_skew, self.outer_under_skew),
+                    if outer { -self.outer_under_depth } else { -DEEP },
+                    self.under_height[k].min(root[1] + self.lash_height[k]),
+                ],
+            ];
+        }
+        Wedge {
+            places: self.places,
+            points,
+            tips: [0, 1].map(|e| [self.reach[e], self.tip_forward[e], self.tip_height[e]]),
+            end_body: self.end_body,
+            hinge_height: self.hinge_height,
+            hinge_depth: self.hinge_depth,
+        }
+    }
+}
+
+/// Builds the upper lid from its sliders (the eye's frame, mm).
+pub fn build_upper(op: &Opening, u: &Upper) -> Lid {
+    build_wedge(op, &u.wedge())
+}
