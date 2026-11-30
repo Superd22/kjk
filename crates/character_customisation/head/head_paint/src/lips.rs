@@ -32,6 +32,8 @@ use crate::pigment::{BaseTone, SpectralModel, linear_to_lab};
 pub const RADIUS_MM: f64 = 50.0;
 /// The step of the curves along `u`, in millimetres.
 pub const STEP_MM: f64 = 0.25;
+/// The Gaussian that smooths the painted lower border along `u`, in millimetres.
+pub const LOWER_SMOOTH_MM: f64 = 3.0;
 /// How far the curves go on past each corner, in millimetres.
 pub const PAST_CORNER_MM: f64 = 8.0;
 /// The front map's cell, in millimetres, and its extent around the middle of the opening.
@@ -876,10 +878,11 @@ impl LipShape {
         let new_corners = [upper[0], upper[n - 1]];
         let u0 = new_corners[0][0] - PAST_CORNER_MM;
         let count = ((new_corners[1][0] + PAST_CORNER_MM - u0) / STEP_MM).ceil() as usize + 1;
-        // Sampled, then smoothed along u with a Gaussian of 1.5 mm, so that the anchors' small wobbles do not show as bumps.
-        let sample = |pts: &[[f64; 2]]| -> Vec<f64> {
+        // Sampled, then smoothed along u with a Gaussian, so that the anchors' wobbles do not show as bumps. The lower border runs
+        // across the mesh's triangles and zigzags with them, so it takes LOWER_SMOOTH_MM; the upper border keeps its Cupid's bow with 1.5 mm.
+        let sample = |pts: &[[f64; 2]], sigma_mm: f64| -> Vec<f64> {
             let raw: Vec<f64> = (0..count).map(|i| hermite(pts, u0 + i as f64 * STEP_MM)).collect();
-            let sigma = 1.5 / STEP_MM;
+            let sigma = sigma_mm / STEP_MM;
             let reach = (3.0 * sigma) as i64;
             let kernel: Vec<f64> = (-reach..=reach).map(|k| (-(k as f64 / sigma).powi(2) / 2.0).exp()).collect();
             (0..count as i64)
@@ -896,7 +899,7 @@ impl LipShape {
                 })
                 .collect()
         };
-        let (mut upper, mut lower, opening) = (sample(&upper), sample(&lower), sample(&opening));
+        let (mut upper, mut lower, opening) = (sample(&upper, 1.5), sample(&lower, LOWER_SMOOTH_MM), sample(&opening, 1.5));
         // The tapers: from `taper_up` (`taper_lo`) of the way to each corner outward, the upper (lower) lip's painted height above
         // (below) the opening is held under a straight line that runs from its height there to 0 at the corner, so the lip runs
         // into a point as KOTOR paints it. A lip already thinner than the line keeps its own height. The held height is then
