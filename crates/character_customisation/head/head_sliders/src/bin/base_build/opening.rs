@@ -64,6 +64,34 @@ pub struct Params {
     /// (head_eyes' ellipsoid), nothing holds the corner on a sphere.
     #[serde(default)]
     pub width_sideways: bool,
+    /// The sliders, by name, whose edge pushes slide along the skin: each edge vertex's push loses its part along the skin's normal
+    /// there, the mean normal of the skin from `tangent_mm[0]` to `tangent_mm[1]` out from that vertex (along the skin, head-frame mm).
+    /// Round the eyeball, a corner moved far back digs into the skin beside it, and that skin folds over the corner.
+    #[serde(default)]
+    pub tangent: Vec<String>,
+    #[serde(default = "tangent_mm")]
+    pub tangent_mm: [f64; 2],
+    /// Groups of sliders whose push spreads differently from the others. A corner moved further than the push's reach squeezes the
+    /// skin between them into a fold, so a slider that moves a corner far needs a longer reach. A lid edge moved far up leaves the
+    /// lid's thickness behind unless more of it is carried, and its inner face then shows over the white.
+    #[serde(default)]
+    pub groups: Vec<Group>,
+}
+
+/// Sliders, by name, with their own reach and carry (`Params`' fields of the same names, which the group's missing ones take).
+#[derive(Deserialize)]
+pub struct Group {
+    pub sliders: Vec<String>,
+    #[serde(default)]
+    pub reach_mm: Option<[f64; 2]>,
+    #[serde(default)]
+    pub carry_mm: Option<f64>,
+    #[serde(default)]
+    pub carry_upper_mm: Option<f64>,
+}
+
+fn tangent_mm() -> [f64; 2] {
+    [1.5, 5.0]
 }
 
 #[derive(Deserialize)]
@@ -261,16 +289,39 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
         }
         // the lid: the skin within reach of the edge along the skin, but the eyeball
         let (dist, src) = along(m, &q, &edge);
+        if !p.tangent.is_empty() {
+            let mut nsum = vec![[0.0; 3]; edge.len()];
+            for g in 0..n0 {
+                if dist[g] > p.tangent_mm[0] && dist[g] < p.tangent_mm[1] && !ring.contains(&g) {
+                    if let Some(e) = edge.iter().position(|&x| x == src[g]) {
+                        nsum[e] = add(nsum[e], normals[g]);
+                    }
+                }
+            }
+            for (k, name) in NAMES.iter().enumerate().take(12) {
+                if !p.tangent.iter().any(|t| t == name) {
+                    continue;
+                }
+                for e in 0..edge.len() {
+                    let nv = if norm(nsum[e]) > 1e-9 { scale(nsum[e], 1.0 / norm(nsum[e])) } else { normals[edge[e]] };
+                    let pm = push[k][e];
+                    push[k][e] = sub(pm, scale(nv, dot(pm, nv)));
+                }
+            }
+        }
         let is_upper = |g: usize| edge.iter().position(|&x| x == g).map_or(false, |e| upper[e]);
+        // the lid's push for a reach (above the eye, below it): the edge's and the carried skin's push (`known`), the free skin's column
+        // (`col`) and the free skin's push per slider and axis
+        let fill = |reach: [f64; 2], carry: f64, carry_upper: f64| {
         let mut known: Vec<Option<usize>> = vec![None; n0];
         let mut free = Vec::new();
         let mut col = vec![usize::MAX; n0];
         for g in 0..n0 {
             if let Some(e) = edge.iter().position(|&x| x == g) {
                 known[g] = Some(e);
-            } else if !ring.contains(&g) && dist[g] < if is_upper(src[g]) { p.carry_upper_mm.unwrap_or(p.carry_mm) } else { p.carry_mm } {
+            } else if !ring.contains(&g) && dist[g] < if is_upper(src[g]) { carry_upper } else { carry } {
                 known[g] = edge.iter().position(|&x| x == src[g]);
-            } else if !ring.contains(&g) && dist[g] < p.reach_mm[if is_upper(src[g]) { 0 } else { 1 }] {
+            } else if !ring.contains(&g) && dist[g] < reach[if is_upper(src[g]) { 0 } else { 1 }] {
                 col[g] = free.len();
                 free.push(g);
             }
@@ -309,12 +360,25 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
             }
         }
         let d = a.cholesky().expect("the lid's system").solve(&b);
+        (known, col, d)
+        };
+        let carry_upper = p.carry_upper_mm.unwrap_or(p.carry_mm);
+        let near = fill(p.reach_mm, p.carry_mm, carry_upper);
+        let grouped: Vec<_> = p
+            .groups
+            .iter()
+            .map(|gr| {
+                let carry = gr.carry_mm.unwrap_or(p.carry_mm);
+                fill(gr.reach_mm.unwrap_or(p.reach_mm), carry, gr.carry_upper_mm.or(gr.carry_mm.map(|_| carry)).unwrap_or(carry_upper))
+            })
+            .collect();
         let to_world = |v: P3| -> P3 {
             let o = fr.world([0.0; 3]);
             sub(fr.world(v), o)
         };
         let mut sl = Vec::new();
         for k in 0..12 {
+            let (known, col, d) = p.groups.iter().position(|gr| gr.sliders.iter().any(|c| c == NAMES[k])).map_or(&near, |i| &grouped[i]);
             let mut vertices = Vec::new();
             let mut moves = Vec::new();
             for v in 0..m.group.len() {

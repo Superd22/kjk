@@ -6,7 +6,8 @@
 //! "Size") is set to each end together with each opening slider of the same side at each end. Each line gives the three readings, the
 //! bare base's own values first.
 //!
-//! Usage: `eye_probe <base set dir> <work dir>`. The readings are looked for in `READINGS` (head-readings' target/release).
+//! Usage: `eye_probe <base set dir> <work dir>`. The readings are looked for in `READINGS` (head-readings' target/release). With
+//! `ELLIPSOID=1` the readings draw the eyeballs that viewer 2 fits to each opening (head_eyes' ellipsoid).
 
 #[allow(dead_code)]
 #[path = "base_build/mesh.rs"]
@@ -23,7 +24,7 @@ const KEPT: [&str; 3] = ["Position (down / up)", "Position (in / out)", "Size ("
 /// One reading's values on every slot of the builds, read from its `OUT` file.
 fn values(bin: &Path, dirs: &[(String, PathBuf)], heads: &[String], out: &Path, env: &[(&str, String)]) -> Vec<Vec<f64>> {
     let o = std::process::Command::new(bin)
-        .args(dirs.iter().map(|(l, d)| format!("{l}={}", d.display())))
+        .args(dirs.iter().map(|(l, d)| format!("{l}={}{}", d.display(), if std::env::var("ELLIPSOID").is_ok_and(|v| v == "1") { ":ellipsoid" } else { "" })))
         .env("OUT", out)
         .envs(env.iter().map(|(k, v)| (*k, v.as_str())))
         .output()
