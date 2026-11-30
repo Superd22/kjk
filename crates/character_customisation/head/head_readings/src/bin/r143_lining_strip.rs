@@ -13,7 +13,8 @@
 //!
 //! Usage: `r143_lining_strip <label=build dir[:push dir]> ...`, env `OUT` (json { "flagged": { label: [heads] }, "values": { label: { head:
 //! mm } } }), `MARK`, `BAND`, `BAND_UP`, `VIEWS=1` (prints each eye's width in every view). With a folder of pushes after the build dir,
-//! the eyeball is the pushed eyeball of `head_eyes::ball` that viewer 2 draws, else the plain sphere.
+//! the eyeball is the pushed eyeball of `head_eyes::ball` that viewer 2 draws, else the plain sphere. `DUMP=<head>:<build dir>[:<push
+//! dir>]` reads that one head and prints which mesh vertices the visible lining in the band touches, per eye and view.
 
 #[path = "mouth_a_common/mod.rs"]
 #[allow(dead_code)]
@@ -91,7 +92,7 @@ fn turn(q: P3, c: P3, yaw: f64) -> P3 {
 }
 
 /// Draws a triangle into a depth map of n by n pixels round the origin, keeping the front-most depth and its label.
-fn raster(zb: &mut [f64], lab: &mut [u8], n: usize, t: [P3; 3], l: u8) {
+fn raster(zb: &mut [f64], lab: &mut [u8], idx: &mut [usize], n: usize, t: [P3; 3], l: u8, ti: usize) {
     let [a, b, c] = t;
     let (x0, x1) = (a[0].min(b[0]).min(c[0]), a[0].max(b[0]).max(c[0]));
     let (y0, y1) = (a[1].min(b[1]).min(c[1]), a[1].max(b[1]).max(c[1]));
@@ -119,6 +120,7 @@ fn raster(zb: &mut [f64], lab: &mut [u8], n: usize, t: [P3; 3], l: u8) {
                 if z > zb[k] {
                     zb[k] = z;
                     lab[k] = l;
+                    idx[k] = ti;
                 }
             }
         }
@@ -130,7 +132,7 @@ const LINING: u8 = 2;
 const BALL: u8 = 3;
 
 /// Each eye's strip width in each view, in mm.
-fn read(m: &Mesh, p: &[P3], balls: &[Vec<[P3; 3]>; 2], band: [f64; 2]) -> [[f64; 3]; 2] {
+fn read(m: &Mesh, p: &[P3], balls: &[Vec<[P3; 3]>; 2], band: [f64; 2], dump: Option<&std::sync::Mutex<Vec<(usize, usize, usize)>>>) -> [[f64; 3]; 2] {
     let n = (2.0 * HALF / PX) as usize;
     let mut out = [[0.0; 3]; 2];
     for e in 0..2 {
@@ -141,15 +143,16 @@ fn read(m: &Mesh, p: &[P3], balls: &[Vec<[P3; 3]>; 2], band: [f64; 2]) -> [[f64;
             let q: Vec<P3> = p.iter().map(|x| turn(*x, c, yaw)).collect();
             let mut zb = vec![f64::NEG_INFINITY; n * n];
             let mut lab = vec![0u8; n * n];
-            for (t, &outer) in m.tris.iter().zip(&m.outer) {
+            let mut idx = vec![usize::MAX; n * n];
+            for (ti, (t, &outer)) in m.tris.iter().zip(&m.outer).enumerate() {
                 let tri = t.map(|v| q[v]);
                 if tri.iter().any(|x| len(*x) > NEAR) {
                     continue;
                 }
-                raster(&mut zb, &mut lab, n, tri, if outer { SKIN } else { LINING });
+                raster(&mut zb, &mut lab, &mut idx, n, tri, if outer { SKIN } else { LINING }, ti);
             }
             for t in &balls[e] {
-                raster(&mut zb, &mut lab, n, t.map(|x| turn(x, c, yaw)), BALL);
+                raster(&mut zb, &mut lab, &mut idx, n, t.map(|x| turn(x, c, yaw)), BALL, usize::MAX);
             }
             // the lower edge in the turned frame, and the outer half of its span
             let line: Vec<[f64; 2]> = m.lower[e].iter().map(|&v| [q[v][0], q[v][1]]).collect();
@@ -177,6 +180,9 @@ fn read(m: &Mesh, p: &[P3], balls: &[Vec<[P3; 3]>; 2], band: [f64; 2]) -> [[f64;
                     let y = -HALF + (j as f64 + 0.5) * PX;
                     if y >= yl - band[0] && y <= yl + band[1] && lab[j * n + i] == LINING {
                         area += PX * PX;
+                        if let Some(d) = dump {
+                            d.lock().unwrap().push((e, vi, idx[j * n + i]));
+                        }
                     }
                 }
             }
@@ -201,6 +207,31 @@ fn eyeballs(m: &Mesh, fr: &Frame, raw: &[P3], file: Option<&std::path::Path>) ->
 }
 
 fn main() {
+    // DUMP=<head>:<build dir>[:<push dir>] prints, per eye and view, how many band pixels each lining triangle's vertices cover
+    if let Ok(spec) = std::env::var("DUMP") {
+        let parts: Vec<&str> = spec.split(':').collect();
+        let (h, d) = (parts[0], std::path::PathBuf::from(parts[1]));
+        let fr = Frame::load();
+        let m = mesh();
+        let p = fr.read_dir(&d, h);
+        let raw: Vec<P3> = io::f32s(&d.join(format!("{h}.bin"))).as_chunks::<3>().0.iter().map(|c| [c[0] as f64, c[1] as f64, c[2] as f64]).collect();
+        let file = parts.get(2).map(|l| std::path::PathBuf::from(l).join(format!("{h}.bin")));
+        let out = std::sync::Mutex::new(Vec::new());
+        let r = read(&m, &p, &eyeballs(&m, &fr, &raw, file.as_deref()), [env_f64("BAND", 3.0), env_f64("BAND_UP", 1.0)], Some(&out));
+        println!("{h}: {r:?}");
+        let mut count: std::collections::BTreeMap<(usize, usize, usize), usize> = std::collections::BTreeMap::new();
+        for (e, vi, t) in out.into_inner().unwrap() {
+            for v in m.tris[t] {
+                *count.entry((e, vi, v)).or_default() += 1;
+            }
+        }
+        for ((e, vi, v), c) in count {
+            if c > 20 {
+                println!("eye {e} view {vi} vertex {v} px {c} at {:?}", p[v].map(|x| (x * 10.0).round() / 10.0));
+            }
+        }
+        return;
+    }
     let mark = env_f64("MARK", 0.5);
     let band = [env_f64("BAND", 3.0), env_f64("BAND_UP", 1.0)];
     let show = std::env::var("VIEWS").is_ok();
@@ -227,7 +258,7 @@ fn main() {
                                 let p = fr.read_dir(d, h);
                                 let raw: Vec<P3> = io::f32s(&d.join(format!("{h}.bin"))).as_chunks::<3>().0.iter().map(|c| [c[0] as f64, c[1] as f64, c[2] as f64]).collect();
                                 let file = pushes.as_ref().map(|l| l.join(format!("{h}.bin")));
-                                read(m, &p, &eyeballs(m, fr, &raw, file.as_deref()), band)
+                                read(m, &p, &eyeballs(m, fr, &raw, file.as_deref()), band, None)
                             })
                             .collect::<Vec<_>>()
                     })
