@@ -117,6 +117,23 @@ window.HeadPaint = (function () {
     painter.set_skin_texture(px.data, px.size);
     skins.loaded = pick;
   }
+  // The skin's painted lips for "Texture lips" (/paint/skins/<name>_lips.png), from the same pick as the skin texture, whether or not
+  // "Texture detail" acts. The even skin has no painted lips, so it takes the young light skin's.
+  const lipsTex = { loaded: 0, cache: new Map() };
+  async function lipsTexture(vals) {
+    if (!skins.names) skins.names = JSON.parse(mod.skin_textures_json());
+    const pick = mod.skin_texture_of(vals);
+    if (pick === lipsTex.loaded) return;
+    const own = skins.names[pick - 1][0];
+    const name = own === "uni" ? "ycf" : own;
+    let px = lipsTex.cache.get(name);
+    if (!px) {
+      px = await skinPixels(`/paint/skins/${name}_lips.png`);
+      lipsTex.cache.set(name, px);
+    }
+    painter.set_lips_texture(px.data, px.size);
+    lipsTex.loaded = pick;
+  }
 
   // --- painting ---
   // Each head's gaze puts the iris where KOTOR's is (values by control id). The solved set carries its own (gaze.json, head_paint's
@@ -156,6 +173,7 @@ window.HeadPaint = (function () {
           last.headMs = performance.now() - t0;
         }
         await skinTexture(job.values);
+        await lipsTexture(job.values);
         const t1 = performance.now();
         painter.paint(FULL, job.values, job.switches);
         const rgba = await painter.read(FULL);
