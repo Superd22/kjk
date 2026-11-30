@@ -1,16 +1,16 @@
 //! The eyeball as an ellipsoid computed from the eye's opening.
 //!
-//! KOTOR's eyeball is a shallow cap that spans its painted opening from corner to corner. Ours is an ellipsoid fitted to the opening's
-//! edge loop each time the head's shape changes, so the white always fills the opening and nothing else sets its size or place. It has
-//! no slider and no per-point push. Its three axes are the corner line seen from the front (`across`, toward +x), the head's up turned
-//! square to it (`up`), and the head's forward axis (+z).
+//! KOTOR's eyeball is a shallow cap that spans its painted opening from corner to corner. Ours is an ellipsoid whose centre is the eye
+//! socket's (the mean of the eye's 8 eyeball-centre vertices, which only MakeHuman's eye sliders move) and whose axes are the head's
+//! (+x, +y, +z). Only its three radii are fitted to the opening's edge loop each time the head's shape changes, so the white fills the
+//! opening while the eye's place and the way it looks never follow the opening. It has no slider and no per-point push.
 //!
 //! The fit reads the skin round the eye seen from the front, as a depth map: the skin that may cover the eyeball (every triangle with
 //! no hidden vertex), the hole where no such skin lies, which is the opening a viewer sees, and the skin's rim round that hole. The
 //! surface is pulled to lie `Fit::clear` mm behind the rim, gently where it lies further back and hard where it would come through.
 //! The skin up to `BAND` mm round the hole must stay at least `Fit::min_clear` in front of it, and the whole hole must lie inside its
-//! outline seen from the front, so the white fills the opening from corner to corner. Last, the ellipsoid moves straight back until no
-//! skin of the band lies less than `Fit::min_clear` in front of it. The fit leans toward a sphere (`Fit::round`) where the rim alone
+//! outline seen from the front, so the white fills the opening from corner to corner. Last, the depth radius shrinks until no skin of
+//! the band lies less than `Fit::min_clear` in front of it. The fit leans toward a sphere (`Fit::round`) where the rim alone
 //! does not settle a radius.
 //!
 //! The points lie on `ball`'s grid of rings round the forward axis, each unit direction of the grid stretched by the three radii, so
@@ -68,14 +68,8 @@ fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-/// The eye's frame: across the corner line seen from the front (pointing toward +x), up square to it, and forward along +z.
-fn frame(head: &[V3], inner: u32, outer: u32) -> [V3; 3] {
-    let d = sub(head[outer as usize], head[inner as usize]);
-    let (x, y) = if d[0] >= 0.0 { (d[0], d[1]) } else { (-d[0], -d[1]) };
-    let l = x.hypot(y).max(1e-12);
-    let across = [x / l, y / l, 0.0];
-    [across, [-across[1], across[0], 0.0], [0.0, 0.0, 1.0]]
-}
+/// The eye's frame: the head's own axes.
+const AXES: [V3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
 /// The skin round one eye seen from the front, as depth maps in the eye's frame (mm): the front-most skin that may cover the eyeball,
 /// the hole where none does (the opening as a viewer sees it), the skin's rim round that hole, and the band of skin round the rim.
@@ -227,13 +221,17 @@ fn view(local: &[V3], tris: &[[u32; 3]], seen: &[bool], edge: &[u32], cut: f64) 
     Some(View { depth, rim, band, border, centre: [0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1])], half: [0.5 * (hi[0] - lo[0]), 0.5 * (hi[1] - lo[1])] })
 }
 
-/// The surface's depth over (x, y) of the eye's frame, and the share of the way out to its outline seen from the front.
+/// The surface's depth over (x, y) of the eye's frame, and the share of the way out to its outline seen from the front. `p` holds the
+/// centre (mm, the socket's centre in the frame round the edge loop's mean) and the logs of the three radii.
 fn surface(p: &[f64; 6], x: f64, y: f64) -> (Option<f64>, f64) {
     let r = [p[3].exp(), p[4].exp(), p[5].exp()];
     let (u, v) = ((x - p[0]) / r[0], (y - p[1]) / r[1]);
     let q = u * u + v * v;
     ((q < 1.0).then(|| p[2] + r[2] * (1.0 - q).sqrt()), q.sqrt())
 }
+
+/// The share of the way out to the outline, seen from the front, that the hole may reach.
+const COVER: f64 = 0.97;
 
 /// How strongly the eyeball is kept behind the skin and made to cover the hole, against the pull toward the rim.
 const POKE_W: f64 = 30.0;
@@ -264,7 +262,7 @@ fn residuals(p: &[f64; 6], v: &View, s: &Fit, out: &mut Vec<f64>) {
     }
     for q in &v.border {
         let (_, o) = surface(p, q[0], q[1]);
-        out.push(wc * (o - 0.97).max(0.0) * mean);
+        out.push(wc * (o - COVER).max(0.0) * mean);
     }
     let w = s.round.sqrt();
     out.push(w * (r[0] - r[1]));
@@ -279,31 +277,31 @@ pub fn seen(tris: &[[u32; 3]], hidden: &[u8]) -> Vec<bool> {
 }
 
 /// Solves a small square system by Gaussian elimination with partial pivoting.
-fn solve6(mut a: [[f64; 6]; 6], mut b: [f64; 6]) -> Option<[f64; 6]> {
-    for c in 0..6 {
-        let piv = (c..6).max_by(|&i, &j| a[i][c].abs().total_cmp(&a[j][c].abs()))?;
+fn solve3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Option<[f64; 3]> {
+    for c in 0..3 {
+        let piv = (c..3).max_by(|&i, &j| a[i][c].abs().total_cmp(&a[j][c].abs()))?;
         if a[piv][c].abs() < 1e-15 {
             return None;
         }
         a.swap(c, piv);
         b.swap(c, piv);
-        for r in c + 1..6 {
+        for r in c + 1..3 {
             let f = a[r][c] / a[c][c];
-            for k in c..6 {
+            for k in c..3 {
                 a[r][k] -= f * a[c][k];
             }
             b[r] -= f * b[c];
         }
     }
-    let mut x = [0.0; 6];
-    for c in (0..6).rev() {
-        x[c] = (b[c] - (c + 1..6).map(|k| a[c][k] * x[k]).sum::<f64>()) / a[c][c];
+    let mut x = [0.0; 3];
+    for c in (0..3).rev() {
+        x[c] = (b[c] - (c + 1..3).map(|k| a[c][k] * x[k]).sum::<f64>()) / a[c][c];
     }
     Some(x)
 }
 
 /// What the fit found, in mm: how far behind the rim's skin the surface lies (median and 90th percentile, 0 where it lies in front),
-/// how far it was moved back to clear the band, and the share of the hole's border outside its outline.
+/// how far its front was drawn back to clear the band, and the share of the hole's border outside its outline.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Info {
     pub rim_gap: [f64; 2],
@@ -311,12 +309,21 @@ pub struct Info {
     pub uncovered: f64,
 }
 
+/// The socket's centre in metres: the mean of the eye's eyeball-centre vertices.
+pub fn socket_centre(head: &[V3], ring: &[u32]) -> V3 {
+    let n = ring.len() as f64;
+    ring.iter().fold([0.0; 3], |m, &v| [0, 1, 2].map(|k| m[k] + head[v as usize][k] / n))
+}
+
 /// The ellipsoid of one eye, from the head's positions in metres, its triangles with whether each is skin that may cover the eyeball
-/// (no hidden vertex), the opening's edge loop and its two corners. Returns None when the skin shows no hole round the opening.
-pub fn fit(head: &[V3], tris: &[[u32; 3]], seen: &[bool], edge: &[u32], inner: u32, outer: u32, s: &Fit) -> Option<(Ellipsoid, Info)> {
-    let axes = frame(head, inner, outer);
+/// (no hidden vertex), the opening's edge loop and the eye's eyeball-centre vertices. Returns None when the skin shows no hole round
+/// the opening.
+pub fn fit(head: &[V3], tris: &[[u32; 3]], seen: &[bool], edge: &[u32], ring: &[u32], s: &Fit) -> Option<(Ellipsoid, Info)> {
+    let axes = AXES;
     let n = edge.len() as f64;
     let origin = edge.iter().fold([0.0; 3], |m, &v| [0, 1, 2].map(|k| m[k] + head[v as usize][k] / n));
+    let c = socket_centre(head, ring).map(|x| x * 1000.0);
+    let c = [0, 1, 2].map(|k| c[k] - 1000.0 * origin[k]);
     let local: Vec<V3> = head.iter().map(|p| axes.map(|a| 1000.0 * dot(sub(*p, origin), a))).collect();
     // skin more than CUT mm behind the opening (the back of the head, seen through the socket) is left out
     let view = view(&local, tris, seen, edge, -14.0)?;
@@ -332,25 +339,27 @@ pub fn fit(head: &[V3], tris: &[[u32; 3]], seen: &[bool], edge: &[u32], inner: u
         }
         eprintln!("hole centre {:?} half {:?}, rim {}, band {}, border {}\n{img}", view.centre, view.half, view.rim.len(), view.band.len(), view.border.len());
     }
-    let r0 = (view.half[0] / 0.9).clamp(6.0, 30.0);
+    // the outline must reach the hole's farthest border round the fixed centre
+    let far = view.border.iter().fold([0.0f64; 2], |m, q| [m[0].max((q[0] - c[0]).abs()), m[1].max((q[1] - c[1]).abs())]);
     let rim_z = {
         let mut z: Vec<f64> = view.rim.iter().map(|q| q[2]).collect();
         z.sort_by(f64::total_cmp);
         z[z.len() / 2]
     };
-    let mut p = [view.centre[0], view.centre[1], rim_z - s.clear - r0 * 0.6, r0.ln(), r0.ln(), r0.ln()];
+    let r0 = (rim_z - c[2]).max(far[0]).max(far[1]).clamp(6.0, 30.0);
+    let mut p = [c[0], c[1], c[2], (far[0] / 0.9).max(r0).ln(), (far[1] / 0.9).max(r0).ln(), (rim_z - s.clear - c[2]).max(5.0).ln()];
     let (mut res, mut trial) = (Vec::new(), Vec::new());
     residuals(&p, &view, s, &mut res);
     let mut cost: f64 = res.iter().map(|x| x * x).sum();
     let mut lambda = 1e-2;
     for _ in 0..150 {
         let m = res.len();
-        let mut jac = vec![[0.0; 6]; m];
-        for k in 0..6 {
-            let h = if k < 3 { 1e-3 } else { 1e-5 };
+        let mut jac = vec![[0.0; 3]; m];
+        for k in 0..3 {
+            let h = 1e-5;
             let (mut a, mut b) = (p, p);
-            a[k] += h;
-            b[k] -= h;
+            a[3 + k] += h;
+            b[3 + k] -= h;
             let (mut ra, mut rb) = (Vec::new(), Vec::new());
             residuals(&a, &view, s, &mut ra);
             residuals(&b, &view, s, &mut rb);
@@ -358,12 +367,12 @@ pub fn fit(head: &[V3], tris: &[[u32; 3]], seen: &[bool], edge: &[u32], inner: u
                 jac[i][k] = (ra[i] - rb[i]) / (2.0 * h);
             }
         }
-        let mut jtj = [[0.0; 6]; 6];
-        let mut jtr = [0.0; 6];
+        let mut jtj = [[0.0; 3]; 3];
+        let mut jtr = [0.0; 3];
         for i in 0..m {
-            for a in 0..6 {
+            for a in 0..3 {
                 jtr[a] -= jac[i][a] * res[i];
-                for b in 0..6 {
+                for b in 0..3 {
                     jtj[a][b] += jac[i][a] * jac[i][b];
                 }
             }
@@ -371,13 +380,13 @@ pub fn fit(head: &[V3], tris: &[[u32; 3]], seen: &[bool], edge: &[u32], inner: u
         let mut improved = false;
         for _ in 0..12 {
             let mut a = jtj;
-            for k in 0..6 {
+            for k in 0..3 {
                 a[k][k] = a[k][k] * (1.0 + lambda) + 1e-12;
             }
-            let Some(step) = solve6(a, jtr) else { break };
+            let Some(step) = solve3(a, jtr) else { break };
             let mut np = p;
-            for k in 0..6 {
-                np[k] += step[k];
+            for k in 0..3 {
+                np[3 + k] += step[k];
             }
             for k in 3..6 {
                 np[k] = np[k].clamp(5f64.ln(), 40f64.ln());
@@ -398,9 +407,17 @@ pub fn fit(head: &[V3], tris: &[[u32; 3]], seen: &[bool], edge: &[u32], inner: u
             break;
         }
     }
-    // moved straight back until the band's skin lies at least min_clear in front of the surface everywhere
-    let back = view.band.iter().filter_map(|q| surface(&p, q[0], q[1]).0.map(|z| z - (q[2] - s.min_clear))).fold(0.0, f64::max);
-    p[2] -= back;
+    // the across and up radii grown together until the whole hole lies inside the outline seen from the front
+    let reach = view.border.iter().map(|q| surface(&p, q[0], q[1]).1).fold(0.0, f64::max);
+    if reach > COVER {
+        p[3] += (reach / COVER).ln();
+        p[4] += (reach / COVER).ln();
+    }
+    // the depth radius shrunk until the band's skin lies at least min_clear in front of the surface everywhere
+    let front = p[5].exp();
+    let depth = view.band.iter().filter_map(|q| surface(&p, q[0], q[1]).0.map(|z| ((q[2] - s.min_clear - p[2]) / ((z - p[2]) / front).max(1e-6)).max(1.0))).fold(front, f64::min);
+    let back = front - depth;
+    p[5] = depth.ln();
     let mut gaps: Vec<f64> = view.rim.iter().map(|q| surface(&p, q[0], q[1]).0.map_or(f64::INFINITY, |z| (q[2] - z).max(0.0))).collect();
     gaps.sort_by(f64::total_cmp);
     let pct = |f: f64| gaps[((gaps.len() - 1) as f64 * f) as usize];

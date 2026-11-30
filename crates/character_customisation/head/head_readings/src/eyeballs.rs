@@ -53,8 +53,8 @@ fn fit_settings() -> Fit {
 pub fn ellipsoids(raw: &[V3]) -> [Ellipsoid; 2] {
     let m = mesh();
     [0, 1].map(|e| {
-        let (edge, inner, outer, ring) = &m.eyes[e];
-        head_eyes::ellipsoid::fit(raw, &m.tris, &m.seen, edge, *inner, *outer, &fit_settings()).map_or_else(
+        let (edge, _, _, ring) = &m.eyes[e];
+        head_eyes::ellipsoid::fit(raw, &m.tris, &m.seen, edge, ring, &fit_settings()).map_or_else(
             || {
                 let c = ring.iter().fold([0.0; 3], |s, &v| [0, 1, 2].map(|k| s[k] + raw[v as usize][k] / ring.len() as f64));
                 let r = head_eyes::piece::eyeball_radius(raw, ring) / 1000.0;
@@ -62,6 +62,15 @@ pub fn ellipsoids(raw: &[V3]) -> [Ellipsoid; 2] {
             },
             |(el, _)| el,
         )
+    })
+}
+
+/// What each eye's fit found ("L" then "R"), or None for an eye with no hole.
+pub fn infos(raw: &[V3]) -> [Option<head_eyes::ellipsoid::Info>; 2] {
+    let m = mesh();
+    [0, 1].map(|e| {
+        let (edge, _, _, ring) = &m.eyes[e];
+        head_eyes::ellipsoid::fit(raw, &m.tris, &m.seen, edge, ring, &fit_settings()).map(|(_, i)| i)
     })
 }
 

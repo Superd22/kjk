@@ -144,7 +144,7 @@ impl LidMaker {
 pub struct EyeballFitter {
     triangles: Vec<[u32; 3]>,
     seen: Vec<bool>,
-    eyes: Vec<(Vec<u32>, u32, u32)>,
+    eyes: Vec<(Vec<u32>, Vec<u32>)>,
 }
 
 #[wasm_bindgen]
@@ -157,9 +157,9 @@ impl EyeballFitter {
         EyeballFitter { triangles, seen, eyes: Vec::new() }
     }
 
-    /// Adds one eye from `lid_edges.json`: its edge loop and its two corners.
-    pub fn add_eye(&mut self, edge: &[u32], inner_corner: u32, outer_corner: u32) {
-        self.eyes.push((edge.to_vec(), inner_corner, outer_corner));
+    /// Adds one eye from `lid_edges.json`: its edge loop and its eyeball-centre vertices.
+    pub fn add_eye(&mut self, edge: &[u32], eyeball_centre_vertices: &[u32]) {
+        self.eyes.push((edge.to_vec(), eyeball_centre_vertices.to_vec()));
     }
 
     /// Each eye's ellipsoid on a head (positions in metres), as 15 + `ellipsoid::SECTORS` numbers per eye: the centre, the across, up
@@ -167,8 +167,8 @@ impl EyeballFitter {
     pub fn fit(&self, head: &[f32]) -> Vec<f64> {
         let head = points(head);
         let mut out = Vec::new();
-        for (edge, inner, outer) in &self.eyes {
-            match crate::ellipsoid::fit(&head, &self.triangles, &self.seen, edge, *inner, *outer, &crate::ellipsoid::Fit::default()) {
+        for (edge, ring) in &self.eyes {
+            match crate::ellipsoid::fit(&head, &self.triangles, &self.seen, edge, ring, &crate::ellipsoid::Fit::default()) {
                 Some((e, _)) => {
                     out.extend(e.centre);
                     e.axes.iter().for_each(|a| out.extend(a));

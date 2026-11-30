@@ -37,9 +37,8 @@ fn main() {
             let e = &lids["eyes"][key];
             let ids = |k: &str| -> Vec<u32> { e[k].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect() };
             let (edge, ring) = (ids("edge"), ids("eyeball_centre_vertices"));
-            let (inner, outer) = (e["inner_corner"].as_u64().unwrap() as u32, e["outer_corner"].as_u64().unwrap() as u32);
             let r_old = eyeball_radius(&head, &ring);
-            let Some((el, info)) = fit(&head, &tris, &seen, &edge, inner, outer, &s) else {
+            let Some((el, info)) = fit(&head, &tris, &seen, &edge, &ring, &s) else {
                 line += &format!("  {key}: no hole");
                 continue;
             };
