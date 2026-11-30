@@ -1303,6 +1303,13 @@ pub struct OdysseyMaterial {
     /// world (the HUD, the loading screen, a movie, the fade) are, so that
     /// those cameras can keep the world's depth for ReShade (`reshade`).
     pub on_top: bool,
+    /// The skin of our own head (`our_head`). Under Enhanced lighting the
+    /// edge between each lamp's light and its shadow turns soft and red on
+    /// it, as light scattered under the skin does (`odyssey.wgsl`,
+    /// `skin_facing`). Under Classic it is lit as KOTOR's heads are. Its
+    /// shader is compiled with `OUR_SKIN`, so no other surface carries this
+    /// shading.
+    pub our_skin: bool,
 }
 
 /// What a surface changes in a material: the surface, the shader flags and
@@ -1821,6 +1828,7 @@ impl OdysseyMaterial {
             listed_quads: false,
             looks: None,
             on_top: false,
+            our_skin: false,
         }
     }
 
@@ -1879,6 +1887,14 @@ impl OdysseyMaterial {
         self.params.flags = flags;
         self.params.fog_color = fog_color;
         self.params.fog_range = fog_range;
+    }
+
+    /// The skin of our own head when `skin` (`our_skin`).
+    pub fn our_skin(mut self, skin: bool) -> OdysseyMaterial {
+        if skin {
+            self.our_skin = true;
+        }
+        self
     }
 
     /// Env-mapped by a flat texture rather than a cube map: KOTOR's
@@ -2975,6 +2991,8 @@ pub struct OdysseyKey {
     /// Material uses distance fog (`FOG`), compiling out fog math and world_position
     /// interpolation on fog-free surfaces (e.g. menu/UI particles).
     has_fog: bool,
+    /// Our own head's skin (`OdysseyMaterial::our_skin`).
+    our_skin: bool,
 }
 
 impl OdysseyKey {
@@ -3023,6 +3041,7 @@ impl From<&OdysseyMaterial> for OdysseyKey {
             ),
             alpha_test: material.params.flags & (DISCARD_ZERO_ALPHA | PUNCH_THROUGH) != 0,
             has_fog: material.params.flags & FOG != 0,
+            our_skin: material.our_skin,
         }
     }
 }
@@ -3325,6 +3344,9 @@ impl Material for OdysseyMaterial {
             }
             if key.particles {
                 fragment.shader_defs.push("PARTICLE_SURFACE".into());
+            }
+            if key.our_skin {
+                fragment.shader_defs.push("OUR_SKIN".into());
             }
             // A surface of the opaque pass is in the prepass the occlusion
             // is worked out from, so it takes the occlusion. What is truly

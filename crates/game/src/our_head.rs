@@ -180,6 +180,11 @@ pub struct OurHeadPart {
     shown: Option<Vec<f32>>,
 }
 
+/// Whether `texture` is the name of our head's skin picture.
+pub fn is_skin(texture: &str) -> bool {
+    texture.strip_prefix(PREFIX) == Some("skin")
+}
+
 /// The mesh `part` of a model as our head's, when it is one of `put_on`'s.
 pub fn part_of(part: &MeshIr) -> Option<OurHeadPart> {
     match part.texture.as_deref()?.strip_prefix(PREFIX)? {

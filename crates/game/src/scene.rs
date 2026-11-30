@@ -2003,6 +2003,7 @@ impl<'t> Spawner<'t> {
                     )
                     .shore_water(water_opt.is_none() && material::is_shore_water(texture, diffuse))
                     .lamp_texels(switched > 0.0)
+                    .our_skin(texture.is_some_and(crate::our_head::is_skin))
                     .vertex_light(light.is_some())
                     .culled(culled)
                     .ranked(match (is_room, surface) {

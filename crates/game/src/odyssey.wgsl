@@ -341,6 +341,11 @@ const LIGHT_COMBAT: u32 = 1u;
 // How strong a fight's light is on what it lights. Rooms and characters
 // take the same strength.
 const COMBAT_WRAP: f32 = 0.3;
+// How far a lamp's light reaches past the edge between light and shadow
+// on our head's skin under Enhanced lighting, as a cosine, by colour. Red
+// light scatters farthest under the skin, green a fifth as far and blue a
+// tenth (MPFB's scattering radius of 1, 0.2 and 0.1).
+const SKIN_WRAP: vec3<f32> = vec3<f32>(0.5, 0.1, 0.05);
 const FIGHT_CORE: f32 = 0.45;
 const FIGHT_GAIN: f32 = 1.5;
 // The same under Enhanced lighting. It is lower, because the bolt, the
@@ -668,6 +673,18 @@ fn sanitize_hdr(c: vec3<f32>) -> vec3<f32> {
 
 fn safe_normalize(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
     return select(fallback, normalize(v), dot(v, v) > 1e-8);
+}
+
+// How much of a lamp's light our head's skin takes, by colour, where the
+// cosine between its normal and the lamp's direction is `cosine`. Skin
+// turned more than `SKIN_WRAP` toward the lamp takes the plain Lambert
+// light, so the lit face keeps its colour. Below that the light falls off
+// along a parabola that meets the Lambert line smoothly and reaches zero at
+// `-SKIN_WRAP`, so the edge is soft and red.
+fn skin_facing(cosine: f32) -> vec3<f32> {
+    let c = vec3<f32>(cosine);
+    let soft = max(c + SKIN_WRAP, vec3<f32>(0.0));
+    return select(soft * soft / (4.0 * SKIN_WRAP), c, c >= SKIN_WRAP);
 }
 
 fn max3(v: vec3<f32>) -> f32 {
@@ -4338,7 +4355,13 @@ fn shade(in: VertexOutput) -> vec4<f32> {
             // The fragment's own distance sets only the falloff and the
             // direction: there is no cut-off but the reach above.
             let direction = to_light / max(1e-4, distance);
-            let facing = select(max(0.0, dot(normal, direction)), 1.0, even);
+            let cosine = dot(normal, direction);
+            var facing = vec3<f32>(select(max(0.0, cosine), 1.0, even));
+#ifdef OUR_SKIN
+            if enhanced {
+                facing = skin_facing(cosine);
+            }
+#endif
             let falloff = (radius * radius) / ((radius + distance) * (radius + distance));
             let strength = ((reach * light.color_multiplier.w) * falloff) * light.color_multiplier.rgb;
             if light.kind.x != 0u {
@@ -4349,7 +4372,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
                 // that faces it.
                 var kept = 1.0;
 #ifndef TRANSPARENT_SURFACE
-                if facing > 0.0 {
+                if max3(facing) > 0.0 {
                     kept = light_visibility(i, light, position, surface_normal, near);
                 }
 #endif
