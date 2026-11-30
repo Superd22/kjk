@@ -12,7 +12,7 @@
 //! A head is flagged when its width is over MARK (mm).
 //!
 //! Usage: `r143_lining_strip <label=build dir[:push dir]> ...`, env `OUT` (json { "flagged": { label: [heads] }, "values": { label: { head:
-//! mm } } }), `MARK`, `BAND`, `BAND_UP`, `VIEWS=1` (prints each eye's width in every view). With a folder of pushes after the build dir,
+//! mm } } }), `MARK`, `BAND`, `BAND_UP`, `LINING_BIAS` and `LINING_LOWER` (viewer 2's lining drawn behind the eyeball, `head_readings::lining`), `VIEWS=1` (prints each eye's width in every view). With a folder of pushes after the build dir,
 //! the eyeball is the pushed eyeball of `head_eyes::ball` that viewer 2 draws, else the plain sphere. `DUMP=<head>:<build dir>[:<push
 //! dir>]` reads that one head and prints which mesh vertices the visible lining in the band touches, per eye and view.
 
@@ -135,19 +135,26 @@ const BALL: u8 = 3;
 fn read(m: &Mesh, p: &[P3], balls: &[Vec<[P3; 3]>; 2], band: [f64; 2], dump: Option<&std::sync::Mutex<Vec<(usize, usize, usize)>>>) -> [[f64; 3]; 2] {
     let n = (2.0 * HALF / PX) as usize;
     let mut out = [[0.0; 3]; 2];
+    let bias = head_readings::lining::bias(p);
     for e in 0..2 {
         let ring = &m.balls[e];
         let k = ring.len() as f64;
         let c = ring.iter().fold([0.0; 3], |s, &v| [s[0] + p[v][0] / k, s[1] + p[v][1] / k, s[2] + p[v][2] / k]);
         for (vi, &yaw) in VIEWS.iter().enumerate() {
             let q: Vec<P3> = p.iter().map(|x| turn(*x, c, yaw)).collect();
+            let bias = bias.as_deref();
             let mut zb = vec![f64::NEG_INFINITY; n * n];
             let mut lab = vec![0u8; n * n];
             let mut idx = vec![usize::MAX; n * n];
             for (ti, (t, &outer)) in m.tris.iter().zip(&m.outer).enumerate() {
-                let tri = t.map(|v| q[v]);
+                let mut tri = t.map(|v| q[v]);
                 if tri.iter().any(|x| len(*x) > NEAR) {
                     continue;
+                }
+                if let Some(b) = bias {
+                    for (k, &v) in t.iter().enumerate() {
+                        tri[k][2] -= b[v];
+                    }
                 }
                 raster(&mut zb, &mut lab, &mut idx, n, tri, if outer { SKIN } else { LINING }, ti);
             }

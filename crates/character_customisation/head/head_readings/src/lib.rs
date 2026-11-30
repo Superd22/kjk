@@ -3,4 +3,5 @@
 //! a head from a set's files (`viewer2`).
 
 pub mod io;
+pub mod lining;
 pub mod viewer2;

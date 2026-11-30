@@ -29,6 +29,8 @@
 //! "inner_corner_broken" (KOTOR's mesh is broken at its inner corners, David's call) is held only to the height mark; its values are
 //! still written.
 //!
+//! `LINING_BIAS` and `LINING_LOWER` draw the lids' lining behind the eyeball as viewer 2 does (`head_readings::lining`).
+//!
 //! Usage: `r136_eye_likeness <label=builds dir> ...` (the folder that holds `<head>.bin`, 4,750 float32 positions in metres in the
 //! kit's frame), env `OUT` (json of every value), `DUMP` (a folder for each head's outlines, ours, KOTOR's and the edge ring's, in the
 //! head frame).
@@ -168,8 +170,9 @@ fn visible(p: &[P3], tris: &[[usize; 3]], ring: &[usize], ball: Option<&[[P3; 3]
     let r = 12.3 * spread / 6.907;
     let n = (2.0 * HALF / PX) as usize;
     let mut zb = vec![f64::NEG_INFINITY; n * n];
+    let bias = head_readings::lining::bias(p);
     for t in tris {
-        let [a, b, cc] = t.map(|v| [p[v][0] - c[0], p[v][1] - c[1], p[v][2] - c[2]]);
+        let [a, b, cc] = t.map(|v| [p[v][0] - c[0], p[v][1] - c[1], p[v][2] - c[2] - bias.as_ref().map_or(0.0, |b| b[v])]);
         // a triangle counts when it overlaps the window seen from the front and lies partly in front of the eyeball's centre: the
         // brow's large triangles reach far up the forehead, and leaving them out would show a large eyeball through the brow
         let off = |k: usize| [a, b, cc].iter().all(|q| q[k] > HALF) || [a, b, cc].iter().all(|q| q[k] < -HALF);
