@@ -7,7 +7,8 @@
 //! of the lid (0.5 when not given), and by `GAIN` times `s_in` toward the nose, weighted ((SPAN - t) / SPAN)² over the first. The targets with their own weight (the corner
 //! rule's and the rim holds) do not move. With `LOWER_ONLY=1`, the upper lid's targets but the two corners do not move either. A head listed in `eye_exceptions.json`'s "inner_corner_broken" keeps its inner targets.
 //!
-//! Usage: `corner_correct <bases dir> <dump dir> <dump label> <out eye_targets.json>`, env `GAIN` (1).
+//! Usage: `corner_correct <bases dir> <dump dir> <dump label> <out eye_targets.json>`, env `GAIN` (1). `MAX_MM` limits each corner's
+//! shortfall to that many mm, so a head far from KOTOR's corner does not have its corner moved far enough in one step to fold its skin.
 
 use head_readings::io;
 use std::path::PathBuf;
@@ -17,6 +18,7 @@ fn main() {
     let (bases, dump, label, out) = (PathBuf::from(&args[0]), PathBuf::from(&args[1]), &args[2], PathBuf::from(&args[3]));
     let gain: f64 = std::env::var("GAIN").ok().map_or(1.0, |v| v.parse().expect("GAIN"));
     let lower_only = std::env::var("LOWER_ONLY").is_ok_and(|v| v == "1");
+    let max_mm: f64 = std::env::var("MAX_MM").ok().map_or(f64::INFINITY, |v| v.parse().expect("MAX_MM"));
     let part: f64 = std::env::var("SPAN").ok().map_or(0.5, |v| v.parse().expect("SPAN"));
     let data = PathBuf::from(std::env::var("HOME").unwrap()).join(".claude/tools/likeness-fit-data");
     let lids = io::json(&data.join("lids/lid_edges.json"));
@@ -41,8 +43,8 @@ fn main() {
             let span = |a: &[[f64; 2]], b: &[[f64; 2]]| a.iter().chain(b).map(t).fold((f64::MAX, f64::MIN), |(lo, hi), x| (lo.min(x), hi.max(x)));
             let (k_lo, k_hi) = span(&ku, &kl);
             let (v_lo, v_hi) = span(&vu, &vl);
-            let s_in = if broken.contains(h) { 0.0 } else { v_lo - k_lo };
-            let s_out = k_hi - v_hi;
+            let s_in = (if broken.contains(h) { 0.0 } else { v_lo - k_lo }).clamp(-max_mm, max_mm);
+            let s_out = (k_hi - v_hi).clamp(-max_mm, max_mm);
             // KOTOR's corner line in the kit's frame, from its inner corner to its outer corner
             let w = |a: &serde_json::Value| [a[0].as_f64().unwrap(), a[1].as_f64().unwrap(), a[2].as_f64().unwrap()];
             let up = kw[side]["upper"].as_array().unwrap();
