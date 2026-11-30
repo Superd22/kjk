@@ -344,8 +344,9 @@ const COMBAT_WRAP: f32 = 0.3;
 // How far a lamp's light reaches past the edge between light and shadow
 // on our head's skin under Enhanced lighting, as a cosine, by colour. Red
 // light scatters farthest under the skin, green a fifth as far and blue a
-// tenth (MPFB's scattering radius of 1, 0.2 and 0.1).
-const SKIN_WRAP: vec3<f32> = vec3<f32>(0.5, 0.1, 0.05);
+// tenth (MPFB's scattering radius of 1, 0.2 and 0.1). At half these
+// values two judges could hardly see the edge on the designer's stage.
+const SKIN_WRAP: vec3<f32> = vec3<f32>(0.8, 0.16, 0.08);
 const FIGHT_CORE: f32 = 0.45;
 const FIGHT_GAIN: f32 = 1.5;
 // The same under Enhanced lighting. It is lower, because the bolt, the

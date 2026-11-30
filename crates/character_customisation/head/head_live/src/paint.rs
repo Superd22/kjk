@@ -48,11 +48,15 @@ fn start(c: &Control) -> f64 {
     head_paint::zones::SLIDERS.iter().position(|s| s.id == c.id).map_or(c.default, |k| zones[k])
 }
 
-/// The paint from scratch of a head whose recipe is `own`: its base tone, its eyeballs and its colours under the skin, the skin picture's
-/// detail as its recipe sets it, and none of the old paint's light, colour zones or grain.
+/// The share of its recipe's skin picture detail the paint from scratch keeps. At the whole of it, without the old paint's light and
+/// grain over it, the detail read as dirt on the forehead and the skull of every head in kjk.
+const DETAIL_KEPT: f64 = 0.5;
+
+/// The paint from scratch of a head whose recipe is `own`: its base tone, its eyeballs and its colours under the skin, half of the skin
+/// picture's detail its recipe sets, and none of the old paint's light, colour zones or grain.
 pub fn fresh(own: &Recipe) -> Recipe {
     let s = &own.skin;
-    let skin = SkinColour { texture_detail: s.texture_detail, texture_detail_colour: s.texture_detail_colour, texture_choice: s.texture_choice, ..SkinColour::NONE };
+    let skin = SkinColour { texture_detail: DETAIL_KEPT * s.texture_detail, texture_detail_colour: s.texture_detail_colour, texture_choice: s.texture_choice, ..SkinColour::NONE };
     Recipe { skin, ..*own }
 }
 
