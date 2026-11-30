@@ -241,7 +241,7 @@ pub struct Opening {
     rows: Vec<Vec<(usize, f64)>>,
 }
 
-fn anchors(name: &str) -> Vec<Vec<f64>> {
+pub fn anchors(name: &str) -> Vec<Vec<f64>> {
     let src = include_str!("../../../../head_paint/src/lips.rs");
     let from = src
         .find(&format!("pub const {name}: [Anchor; 43] = ["))
