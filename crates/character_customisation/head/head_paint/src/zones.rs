@@ -64,11 +64,13 @@ impl ColourZones {
     pub const NONE: ColourZones = ColourZones { cheeks_red: 0.0, nose_red: 0.0, ears_red: 0.0, mouth_chin_red: 0.0, bone_yellow: 0.0, eyes_blue: 0.0, jaw_blue: 0.0, size: 1.0, light_shade: 0.0, shade_colour: 0.0 };
 
     /// The zones kjk's from-scratch paint starts from. They were chosen by eye on 2026-11-30, then raised by about 40% after two judges
-    /// found them too weak on five heads in kjk. A man also takes `JAW_BLUE_MAN` of the blue-grey jaw.
-    pub const START: ColourZones = ColourZones { cheeks_red: 1.4, nose_red: 1.4, ears_red: 1.6, mouth_chin_red: 0.85, bone_yellow: 1.4, eyes_blue: 1.3, jaw_blue: 0.0, size: 1.0, light_shade: 1.0, shade_colour: 1.0 };
+    /// found them too weak on five heads in kjk. Then the red nose, the blue under the eyes and a man's blue-grey jaw were set so that
+    /// their contrasts in a* and b* to the cheek match the median of KOTOR's player heads (`shade_measure`). A man also takes
+    /// `JAW_BLUE_MAN` of the blue-grey jaw.
+    pub const START: ColourZones = ColourZones { cheeks_red: 1.4, nose_red: 0.7, ears_red: 1.6, mouth_chin_red: 0.85, bone_yellow: 1.4, eyes_blue: 0.5, jaw_blue: 0.0, size: 1.0, light_shade: 1.0, shade_colour: 1.0 };
 
-    /// The blue-grey jaw a man's head starts with. At 1 it turned a pale man's whole lower face mauve.
-    pub const JAW_BLUE_MAN: f64 = 0.5;
+    /// The blue-grey jaw a man's head starts with. At 1.2 a man's jaw is 1.8 b* bluer than his cheek, as KOTOR's men are.
+    pub const JAW_BLUE_MAN: f64 = 1.2;
 
     pub fn values(&self) -> [f64; 10] {
         [self.cheeks_red, self.nose_red, self.ears_red, self.mouth_chin_red, self.bone_yellow, self.eyes_blue, self.jaw_blue, self.size, self.light_shade, self.shade_colour]
