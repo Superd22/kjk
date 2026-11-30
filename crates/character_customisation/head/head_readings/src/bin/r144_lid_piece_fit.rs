@@ -42,6 +42,8 @@ use head_readings::io;
 use std::path::{Path, PathBuf};
 
 const PX: f64 = 0.05;
+/// The sign of a piece triangle's winding, seen from the camera, when its front faces the camera.
+const BACK_SIGN: f64 = 1.0;
 const HALF: f64 = 20.0;
 const NEAR: f64 = 28.0;
 const VIEWS: [f64; 3] = [0.0, 35.0, -35.0];
@@ -56,6 +58,8 @@ const LASH: u8 = 5;
 const UNDER: u8 = 6;
 /// Skin within RINGS rings of the opening's edge, where the paint draws the lash line and the liner.
 const NEAR_EDGE: u8 = 7;
+/// The back of the piece: a piece that has folded over, which shows as a pale torn flap at the outer corner.
+const PIECE_BACK: u8 = 8;
 
 fn env_f64(name: &str, default: f64) -> f64 {
     std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
@@ -216,6 +220,10 @@ struct Read {
     low: f64,
     flap: f64,
     hole: f64,
+    /// the part of the hole below the white's centre and on the outer half of its width, in mm²
+    hole_lo: f64,
+    /// the back of the piece seen within REACH of the white, in mm²
+    piece_back: f64,
 }
 
 /// Chamfer distance (in pixels, roughly) from each pixel to the nearest pixel of `seed`.
@@ -345,9 +353,11 @@ fn read_head(ed: &[EyeEdge], tris: &[[u32; 3]], ring: &[u8], rig: &LidRig, fr: &
                     let sh = tr.map(|i| pc.shade[i as usize]);
                     let under = tr.iter().all(|&i| pc.part[i as usize] >= 2);
                     let (a, b, cc) = (pos[tr[0] as usize], pos[tr[1] as usize], pos[tr[2] as usize]);
+                    let (u, w) = (sub(b, a), sub(cc, a));
+                    let back = (u[0] * w[1] - u[1] * w[0]) * BACK_SIGN < 0.0;
                     m.tri(a, b, cc, Some(&|w: [f64; 3]| {
                         let s = w[0] as f32 * sh[0] + w[1] as f32 * sh[1] + w[2] as f32 * sh[2];
-                        if under { UNDER } else if s < dark_shade { PIECE_DARK } else { PIECE }
+                        if under { UNDER } else if back { PIECE_BACK } else if s < dark_shade { PIECE_DARK } else { PIECE }
                     }));
                 }
                 let lp: Vec<P3> = pc.lash_positions.iter().map(|a| t(fr.local([a[0] as f64, a[1] as f64, a[2] as f64]))).collect();
@@ -482,7 +492,12 @@ fn read_head(ed: &[EyeEdge], tris: &[[u32; 3]], ring: &[u8], rig: &LidRig, fr: &
             mids.sort_by(f64::total_cmp);
             let mid = mids.get(mids.len() / 2).copied().unwrap_or(0.0);
             let (inner, outer) = if inner_left { (left - mid, right - mid) } else { (right - mid, left - mid) };
-            out[e][vi] = Read { edge_up: eup as f64 * PX * PX / width, edge_low: elow as f64 * PX * PX / width, under: under as f64 * PX * PX, inner, outer, peak, up: up as f64 * a / width, low: low as f64 * a / width, flap: flap as f64 * a, hole: hole as f64 * a };
+            let piece_back = (0..n * n).filter(|&s| !white[s] && m.cls[s] == PIECE_BACK && dist[s] <= rpx).count();
+            let xmid = (xmin + xmax) / 2;
+            let hole_lo = (0..n * n)
+                .filter(|&s| !white[s] && matches!(m.cls[s], NONE | SKIN_BACK) && dist[s] <= rpx && ((s / n) as f64) < cy && ((s % n > xmid) == inner_left))
+                .count();
+            out[e][vi] = Read { edge_up: eup as f64 * PX * PX / width, edge_low: elow as f64 * PX * PX / width, under: under as f64 * PX * PX, inner, outer, peak, up: up as f64 * a / width, low: low as f64 * a / width, flap: flap as f64 * a, hole: hole as f64 * a, hole_lo: hole_lo as f64 * a, piece_back: piece_back as f64 * a };
             if let Some((dir, h)) = png {
                 let mut img = image::RgbImage::new(n as u32, n as u32);
                 for s in 0..n * n {
@@ -501,6 +516,7 @@ fn read_head(ed: &[EyeEdge], tris: &[[u32; 3]], ring: &[u8], rig: &LidRig, fr: &
                             SKIN_BACK => [120, 0, 120],
                             PIECE => [90, 140, 230],
                             PIECE_DARK => [30, 50, 140],
+                            PIECE_BACK => [255, 140, 0],
                             UNDER => [0, 200, 200],
                             NEAR_EDGE => [150, 90, 40],
                             LASH => [20, 20, 20],
@@ -583,6 +599,8 @@ fn main() {
             let (eu, el) = (worst(&|x| x.edge_up), worst(&|x| x.edge_low));
             let (pin, pout, pun) = (worst(&|x| x.inner), worst(&|x| x.outer), worst(&|x| x.under));
             let (pk, up, low, fl, ho) = (worst(&|x| x.peak), worst(&|x| x.up), worst(&|x| x.low), worst(&|x| x.flap), worst(&|x| x.hole));
+            let hlo = worst(&|x| x.hole_lo);
+            let pb = worst(&|x| x.piece_back);
             let mut why = Vec::new();
             if pocket > mark_pocket { why.push(format!("pocket {pocket:.1} mm")); }
             if pocket_low > mark_pocket_low { why.push(format!("lower pocket {pocket_low:.1} mm")); }
@@ -595,7 +613,7 @@ fn main() {
             lows.push(low);
             flaps.push(fl);
             holes.push(ho);
-            per.insert(h.clone(), serde_json::json!({ "pocket": pocket, "pocket_low": pocket_low, "edge_up": eu, "edge_low": el, "under": pun, "inner": pin, "outer": pout, "peak": pk, "up": up, "low": low, "flap": fl, "hole": ho }));
+            per.insert(h.clone(), serde_json::json!({ "pocket": pocket, "pocket_low": pocket_low, "edge_up": eu, "edge_low": el, "under": pun, "inner": pin, "outer": pout, "peak": pk, "up": up, "low": low, "flap": fl, "hole": ho, "hole_lo": hlo, "piece_back": pb }));
         }
         println!(
             "{lab}: on a typical head the dark band is {:.2} mm above the white and {:.2} mm below, the flap {:.2} mm² and the hole {:.2} mm²; {} heads flagged: {}",
