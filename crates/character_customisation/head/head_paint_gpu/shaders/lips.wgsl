@@ -313,14 +313,15 @@ fn lips_apply(c: vec3<f32>, pt: Point, pixel: vec2<f32>) -> vec3<f32> {
     dark = dark - (35.0 + 0.4 * lips_params.shades.x) * smooth_step(2.0, 10.0, depth) * between;
     // The liner: a thin dark band just inside the border.
     let liner_w = max(0.3, 0.4 * soft);
-    let liner = own * lips_params.shades.y * gauss(d - liner_w, liner_w) * front_only;
+    // The liner and the light rim outline the lips over the texture's lips too: they are the painted style, not the texture's detail.
+    let liner = lips_params.shades.y * gauss(d - liner_w, liner_w) * front_only;
     dark = dark - liner;
     relief = relief - liner;
     // The light rim just outside the border, along the upper lip, and a fifth as strong along the lower lip, where KOTOR paints almost
     // none.
     // It fades out over the outer 20% of each side, where the lips thin to a point and a rim would lie over the lip itself.
     let rim = gauss(d + 0.5 * soft + 0.5, 0.45) * select(0.2, 1.0, d_up < d_lo) * taper * (1.0 - smooth_step(0.8, 1.0, out_share));
-    let rim_light = own * lips_params.shades.z * rim * front_only;
+    let rim_light = lips_params.shades.z * rim * front_only;
     dark = dark + rim_light;
     relief = relief + rim_light;
     // The soft shadow under the lower lip.

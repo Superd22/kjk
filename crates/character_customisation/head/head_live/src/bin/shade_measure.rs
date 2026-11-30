@@ -706,6 +706,8 @@ struct LipMeasures {
     /// `SHAPE_BINS`. It is the outline's shape: its Cupid's bow, its size and how it runs into the corners.
     up_shape: [f64; 5],
     lo_shape: [f64; 5],
+    /// How much lighter the lightest 5% of each lip is than the lip's mean, in L*, upper then lower: the painted highlight.
+    shine: [f64; 2],
 }
 
 /// The bins across the mouth, as shares of the way from the middle to the corner, in which the borders' places are read.
@@ -828,6 +830,9 @@ fn lip_measures(texels: &[LipTexel], picture: &image::RgbImage, cheek: [f64; 3])
         let means = binned(&pairs, 0.0, 0.1, 10);
         let left: Vec<f64> = on.iter().filter_map(|t| { let b = means[((t.0.f / 0.1) as usize).min(9)]; b.is_finite().then(|| t.1[0] - b) }).collect();
         m.detail[k] = (left.iter().map(|x| x * x).sum::<f64>() / left.len().max(1) as f64).sqrt();
+        let mut l: Vec<f64> = on.iter().map(|t| t.1[0]).collect();
+        l.sort_by(f64::total_cmp);
+        m.shine[k] = if l.is_empty() { f64::NAN } else { l[(0.95 * (l.len() - 1) as f64) as usize] - l.iter().sum::<f64>() / l.len() as f64 };
     }
     m
 }
@@ -835,8 +840,8 @@ fn lip_measures(texels: &[LipTexel], picture: &image::RgbImage, cheek: [f64; 3])
 fn show_lips(label: &str, m: &LipMeasures) {
     let five = |v: &[f64; 5]| v.iter().map(|x| format!("{x:+5.1}")).collect::<Vec<_>>().join(" ");
     println!(
-        "lips {label:<16} upper {:+5.1} {:+5.1} {:+5.1} | lower {:+5.1} {:+5.1} {:+5.1} | up-lo L {:+5.1} | edge {:.2} {:.2} mm at {:+.2} {:+.2} | line {:4.1} L* {:.2} mm corners {:4.1} | detail {:.1} {:.1} | up shape {} | lo shape {} | up across {} | lo across {} | lo along {}",
-        m.upper[0], m.upper[1], m.upper[2], m.lower[0], m.lower[1], m.lower[2], m.upper[0] - m.lower[0], m.edge[0], m.edge[1], m.edge_at[0], m.edge_at[1], m.line, m.line_mm, m.corners, m.detail[0], m.detail[1], five(&m.up_shape), five(&m.lo_shape), five(&m.up_across), five(&m.lo_across), five(&m.lo_along)
+        "lips {label:<16} upper {:+5.1} {:+5.1} {:+5.1} | lower {:+5.1} {:+5.1} {:+5.1} | up-lo L {:+5.1} | edge {:.2} {:.2} mm at {:+.2} {:+.2} | line {:4.1} L* {:.2} mm corners {:4.1} | detail {:.1} {:.1} shine {:.1} {:.1} | up shape {} | lo shape {} | up across {} | lo across {} | lo along {}",
+        m.upper[0], m.upper[1], m.upper[2], m.lower[0], m.lower[1], m.lower[2], m.upper[0] - m.lower[0], m.edge[0], m.edge[1], m.edge_at[0], m.edge_at[1], m.line, m.line_mm, m.corners, m.detail[0], m.detail[1], m.shine[0], m.shine[1], five(&m.up_shape), five(&m.lo_shape), five(&m.up_across), five(&m.lo_across), five(&m.lo_along)
     );
 }
 
@@ -860,6 +865,7 @@ fn median_lips(all: &[LipMeasures]) -> LipMeasures {
         detail: std::array::from_fn(|k| med(&|m| m.detail[k])),
         up_shape: std::array::from_fn(|k| med(&|m| m.up_shape[k])),
         lo_shape: std::array::from_fn(|k| med(&|m| m.lo_shape[k])),
+        shine: std::array::from_fn(|k| med(&|m| m.shine[k])),
     }
 }
 
@@ -989,6 +995,7 @@ fn lip_loss(m: &LipMeasures, t: &LipMeasures) -> f64 {
     add(m.corners, t.corners, 0.5);
     for k in 0..2 {
         add(2.0 * m.detail[k], 2.0 * t.detail[k], 1.0);
+        add(2.0 * m.shine[k], 2.0 * t.shine[k], 1.0);
     }
     for k in 0..5 {
         add(6.0 * m.up_shape[k], 6.0 * t.up_shape[k], 1.0);
