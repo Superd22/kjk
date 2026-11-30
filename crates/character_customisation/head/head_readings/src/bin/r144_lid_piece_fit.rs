@@ -21,8 +21,11 @@
 //! underside shows at three quarters, and the paint's lash line and liner, painted next to the edge, show on it as a dark band above the
 //! white. The band is paint, so the depth maps above cannot see it; the pocket is its cause in the shape.
 //!
-//! A head is flagged when its pocket is deeper than MARK_POCKET (5.5 mm) or its hole is larger than MARK_HOLE (3 mm²). On e2q5s the
-//! pocket reaches 5.06 mm and the hole 1.68 mm². The band, flap, near-edge and wedge values are printed with `ALL=1` but do not flag.
+//! A head is flagged when its pocket is deeper than MARK_POCKET (5.5 mm), its hole is larger than MARK_HOLE (3 mm²), or the skin near
+//! the edge below the white (`edge_low`, where the paint draws the lower lash line) is thicker than MARK_EDGE_LOW (1.5 mm). That skin
+//! shows as a black slit under the iris (Female A6 on t9y reads 2.01 mm). On e2q5s the pocket reaches 5.06 mm, the hole 1.68 mm² and
+//! that skin 1.28 mm. The lower pocket is printed and flags only with MARK_POCKET_LOW (on e2q5s it reaches 6.61 mm, and Female A6's slit
+//! is not a lower pocket). The band, flap, upper near-edge and wedge values are printed with `ALL=1` but do not flag.
 //!
 //! Usage: `r144_lid_piece_fit <label=set dir[:push dir]> ...`. A set dir holds `<head>.bin` and `values.json`, whose `start` names the
 //! bases (the piece is rigged on their `base.bin`, as in the viewer), or env `SEXBASE` names the bases dir. Env `OUT` (json of the values and the flagged heads), the marks,
@@ -251,11 +254,12 @@ fn distance(n: usize, seed: &[bool]) -> Vec<f64> {
 /// The pocket of each eye, in mm: how far up the eyeball the opening's upper edge runs behind the lid's rim. Along each upper path of the
 /// piece's rig (skin vertices out from an edge vertex), the rim is the vertex with the lowest angle about the left to right axis through
 /// the eyeball's centre, over the path's first POCKET_RINGS rings. The pocket is the angle from the rim up to the edge vertex times the
-/// rim's distance from the axis. An eye's value is the largest over the middle 70% of its upper paths.
-fn pockets(rig: &LidRig, fr: &Frame, q_m: &[P3]) -> [f64; 2] {
+/// rim's distance from the axis. An eye's value is the largest over the middle 70% of its upper paths. The lower pocket is the same
+/// down the eyeball behind the lower lid's rim (the rim is the path's highest vertex), over the middle 70% of the lower paths.
+fn pockets(rig: &LidRig, fr: &Frame, q_m: &[P3]) -> ([f64; 2], [f64; 2]) {
     let rings = env_f64("POCKET_RINGS", 8.0) as usize;
     let q: Vec<P3> = q_m.iter().map(|x| fr.local(*x)).collect();
-    let mut out = [0.0; 2];
+    let (mut out, mut low) = ([0.0; 2], [0.0; 2]);
     for (e, eye) in rig.eyes.iter().enumerate() {
         let k = eye.centre.len() as f64;
         let c = eye.centre.iter().fold([0.0; 3], |s, &v| { let x = q[v as usize]; [s[0] + x[0] / k, s[1] + x[1] / k, s[2] + x[2] / k] });
@@ -267,8 +271,16 @@ fn pockets(rig: &LidRig, fr: &Frame, q_m: &[P3]) -> [f64; 2] {
             let (bm, rm) = path.iter().take(rings + 1).map(|&v| cyl(v)).min_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
             out[e] = f64::max(out[e], (b0 - bm) * rm);
         }
+        let cyl = |v: u32| { let d = sub(q[v as usize], c); (d[1].atan2(d[2]), d[1].hypot(d[2])) };
+        let n = eye.lower.len();
+        let (a, b) = ((n as f64 * 0.15) as usize, (n as f64 * 0.85) as usize);
+        for path in &eye.lower[a..b.max(a + 1).min(n)] {
+            let (b0, _) = cyl(path[0]);
+            let (bm, rm) = path.iter().take(rings + 1).map(|&v| cyl(v)).max_by(|x, y| x.0.total_cmp(&y.0)).unwrap();
+            low[e] = f64::max(low[e], (bm - b0) * rm);
+        }
     }
-    out
+    (out, low)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -508,6 +520,8 @@ fn read_head(ed: &[EyeEdge], tris: &[[u32; 3]], ring: &[u8], rig: &LidRig, fr: &
 fn main() {
     let mark_pocket = env_f64("MARK_POCKET", 5.5);
     let mark_hole = env_f64("MARK_HOLE", 3.0);
+    let mark_pocket_low = env_f64("MARK_POCKET_LOW", f64::INFINITY);
+    let mark_edge_low = env_f64("MARK_EDGE_LOW", 1.5);
     let reach = env_f64("REACH", 3.0);
     let flap = env_f64("FLAP", 1.5);
     let only: Option<Vec<String>> = std::env::var("HEADS").ok().map(|s| s.split(',').map(String::from).collect());
@@ -532,7 +546,7 @@ fn main() {
         let base: Vec<P3> = io::f64s(&bases.join("base.bin")).as_chunks::<3>().0.to_vec();
         let rig = LidRig::new(&tris, &base, &ed);
         let names: Vec<String> = heads().into_iter().filter(|h| d.join(format!("{h}.bin")).exists() && only.as_ref().is_none_or(|o| o.contains(h))).collect();
-        let results: Vec<(String, ([[Read; 3]; 2], [f64; 2]))> = std::thread::scope(|sc| {
+        let results: Vec<(String, ([[Read; 3]; 2], ([f64; 2], [f64; 2])))> = std::thread::scope(|sc| {
             let chunks: Vec<Vec<String>> = {
                 let w = std::thread::available_parallelism().map(|x| x.get()).unwrap_or(4).min(10);
                 (0..w).map(|i| names.iter().skip(i).step_by(w).cloned().collect()).collect()
@@ -562,14 +576,17 @@ fn main() {
         let mut flags = Vec::new();
         let (mut ups, mut lows, mut flaps, mut holes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for h in heads() {
-            let Some((_, (r, pk2))) = results.iter().find(|x| x.0 == h) else { continue };
+            let Some((_, (r, (pk2, pl2)))) = results.iter().find(|x| x.0 == h) else { continue };
             let pocket = pk2[0].max(pk2[1]);
+            let pocket_low = pl2[0].max(pl2[1]);
             let worst = |f: &dyn Fn(&Read) -> f64| r.iter().flat_map(|e| e.iter().map(f)).fold(0.0f64, f64::max);
             let (eu, el) = (worst(&|x| x.edge_up), worst(&|x| x.edge_low));
             let (pin, pout, pun) = (worst(&|x| x.inner), worst(&|x| x.outer), worst(&|x| x.under));
             let (pk, up, low, fl, ho) = (worst(&|x| x.peak), worst(&|x| x.up), worst(&|x| x.low), worst(&|x| x.flap), worst(&|x| x.hole));
             let mut why = Vec::new();
             if pocket > mark_pocket { why.push(format!("pocket {pocket:.1} mm")); }
+            if pocket_low > mark_pocket_low { why.push(format!("lower pocket {pocket_low:.1} mm")); }
+            if el > mark_edge_low { why.push(format!("lash line below the white {el:.2} mm")); }
             if ho > mark_hole { why.push(format!("hole {ho:.2} mm²")); }
             if !why.is_empty() {
                 flags.push(format!("{h} ({})", why.join(", ")));
@@ -578,7 +595,7 @@ fn main() {
             lows.push(low);
             flaps.push(fl);
             holes.push(ho);
-            per.insert(h.clone(), serde_json::json!({ "pocket": pocket, "edge_up": eu, "edge_low": el, "under": pun, "inner": pin, "outer": pout, "peak": pk, "up": up, "low": low, "flap": fl, "hole": ho }));
+            per.insert(h.clone(), serde_json::json!({ "pocket": pocket, "pocket_low": pocket_low, "edge_up": eu, "edge_low": el, "under": pun, "inner": pin, "outer": pout, "peak": pk, "up": up, "low": low, "flap": fl, "hole": ho }));
         }
         println!(
             "{lab}: on a typical head the dark band is {:.2} mm above the white and {:.2} mm below, the flap {:.2} mm² and the hole {:.2} mm²; {} heads flagged: {}",
@@ -591,7 +608,7 @@ fn main() {
         );
         if std::env::var("ALL").is_ok() {
             for (h, v) in &per {
-                println!("  {h} pocket {:.2} edge_up {:.2} edge_low {:.2} under {:.2} inner {:.2} outer {:.2} peak {:.2} up {:.2} low {:.2} flap {:.2} hole {:.2}", v["pocket"].as_f64().unwrap(), v["edge_up"].as_f64().unwrap(), v["edge_low"].as_f64().unwrap(), v["under"].as_f64().unwrap(), v["inner"].as_f64().unwrap(), v["outer"].as_f64().unwrap(), v["peak"].as_f64().unwrap(), v["up"].as_f64().unwrap(), v["low"].as_f64().unwrap(), v["flap"].as_f64().unwrap(), v["hole"].as_f64().unwrap());
+                println!("  {h} pocket {:.2} low {:.2} edge_up {:.2} edge_low {:.2} under {:.2} inner {:.2} outer {:.2} peak {:.2} up {:.2} low {:.2} flap {:.2} hole {:.2}", v["pocket"].as_f64().unwrap(), v["pocket_low"].as_f64().unwrap(), v["edge_up"].as_f64().unwrap(), v["edge_low"].as_f64().unwrap(), v["under"].as_f64().unwrap(), v["inner"].as_f64().unwrap(), v["outer"].as_f64().unwrap(), v["peak"].as_f64().unwrap(), v["up"].as_f64().unwrap(), v["low"].as_f64().unwrap(), v["flap"].as_f64().unwrap(), v["hole"].as_f64().unwrap());
             }
         }
         flagged_all.insert(lab.clone(), serde_json::json!(flags));
