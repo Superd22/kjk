@@ -153,7 +153,7 @@ impl Map {
 type Hit = (usize, usize, f64, f64, f64, usize);
 
 /// The margin pixels of one head. `p` is the head in metres, `lift` the stored pushes or none.
-fn read(ey: &Eyes, rig: &LidRig, fr: &Frame, p: &[P3], lift: &Option<[Vec<u16>; 2]>) -> Vec<Hit> {
+fn read(ey: &Eyes, rig: &LidRig, fr: &Frame, p: &[P3], lift: &Option<[Vec<i16>; 2]>) -> Vec<Hit> {
     let pieces = build(rig, p, &Settings::default());
     let mut hidden = vec![false; ey.tris.len()];
     for pc in &pieces {

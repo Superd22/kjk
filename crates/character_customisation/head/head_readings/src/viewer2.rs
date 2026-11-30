@@ -348,7 +348,7 @@ impl Kit {
     pub fn eyeball_points(&self, name: &str, world: &[f32]) -> Vec<f32> {
         use head_eyes::ball::{BACK, COLUMNS, FRONT_RINGS, PUSH_UNIT, RING_DEG, TURN};
         let sets = "/sets/";
-        let push: Vec<u16> = read(&self.root, &format!("{sets}{}/{}/{name}.bin", self.set, self.pushes)).as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+        let push: Vec<i16> = read(&self.root, &format!("{sets}{}/{}/{name}.bin", self.set, self.pushes)).as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c)).collect();
         let rings = FRONT_RINGS + BACK.len();
         let per = rings * COLUMNS;
         let ring_deg = |i: usize| if i < FRONT_RINGS { i as f64 * RING_DEG } else { BACK[i - FRONT_RINGS] };

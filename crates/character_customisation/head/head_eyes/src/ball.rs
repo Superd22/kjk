@@ -15,7 +15,8 @@
 //! The eyeball is a grid of rings round the eye's forward axis (+z of the head's frame), from the front pole backward: `FRONT_RINGS`
 //! rings `RING_DEG` apart, then `BACK` rings to the back pole, each with `COLUMNS` points round it. Only the front rings move. A head's
 //! file holds, for the left eye and then the right eye, the push of every point of the front rings, ring after ring, `COLUMNS` values
-//! each, as little-endian u16 values in units of `PUSH_UNIT` of the radius.
+//! each, as little-endian i16 values in units of `PUSH_UNIT` of the radius. A negative push moves the point back (head_sliders'
+//! eyeball_lift with `DENT`). The files written before the pushes were signed held only pushes under 32,768, which read the same.
 
 use crate::piece::V3;
 
@@ -80,7 +81,7 @@ pub fn triangles() -> Vec<[u32; 3]> {
 
 /// The eyeball's points round `centre` at `radius`, each moved along its `way` by its push (`push` holds one eye's `PER_EYE` stored values,
 /// or is empty for a plain sphere).
-pub fn points(centre: V3, radius: f64, push: &[u16]) -> Vec<V3> {
+pub fn points(centre: V3, radius: f64, push: &[i16]) -> Vec<V3> {
     let mut p = Vec::with_capacity(rings() * COLUMNS);
     for i in 0..rings() {
         for j in 0..COLUMNS {
@@ -94,14 +95,14 @@ pub fn points(centre: V3, radius: f64, push: &[u16]) -> Vec<V3> {
 }
 
 /// A head's stored pushes, both eyes (left first), from a file's bytes.
-pub fn read(bytes: &[u8]) -> [Vec<u16>; 2] {
+pub fn read(bytes: &[u8]) -> [Vec<i16>; 2] {
     assert_eq!(bytes.len(), 4 * PER_EYE, "an eyeball push file holds {} bytes, not {}", 4 * PER_EYE, bytes.len());
-    let all: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+    let all: Vec<i16> = bytes.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes(*c)).collect();
     [all[..PER_EYE].to_vec(), all[PER_EYE..].to_vec()]
 }
 
 /// A head's pushes as a file's bytes.
-pub fn write(push: &[Vec<u16>; 2]) -> Vec<u8> {
+pub fn write(push: &[Vec<i16>; 2]) -> Vec<u8> {
     push.iter().flatten().flat_map(|v| v.to_le_bytes()).collect()
 }
 
@@ -455,7 +456,7 @@ fn side_caps(e: &Eye, s: &Push) -> Vec<f64> {
 }
 
 /// One eye's pushes: the eyeball pushed to meet the lids. Returns the stored values (`PER_EYE`) and what the push did.
-pub fn fit(eye: &Eye, s: &Push) -> (Vec<u16>, PushInfo) {
+pub fn fit(eye: &Eye, s: &Push) -> (Vec<i16>, PushInfo) {
     let (centre, radius, lids) = (eye.centre, eye.radius, eye.lids);
     let r12 = crate::piece::EYEBALL_RADIUS;
     // the push is worked out in mm of the 12.3 mm eyeball; the report gives this eyeball's mm
@@ -592,6 +593,6 @@ pub fn fit(eye: &Eye, s: &Push) -> (Vec<u16>, PushInfo) {
         most_open: open_h.iter().copied().fold(0.0, f64::max) * mm,
         mean_open: open_h.iter().sum::<f64>() / open_h.len().max(1) as f64 * mm,
     };
-    let stored = h.iter().map(|&x| ((x / r12) / PUSH_UNIT).round().clamp(0.0, u16::MAX as f64) as u16).collect();
+    let stored = h.iter().map(|&x| ((x / r12) / PUSH_UNIT).round().clamp(0.0, i16::MAX as f64) as i16).collect();
     (stored, info)
 }
