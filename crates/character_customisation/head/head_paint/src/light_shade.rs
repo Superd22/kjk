@@ -119,7 +119,9 @@ impl Places {
     }
 
     /// The places measured on 2026-11-30 by `shade_measure`'s search, which moved each place and reach in steps of 2 mm and kept a move
-    /// when the fit to the 14 KOTOR player heads explained more. No reach was allowed under 4 mm, so the terms stay broad.
+    /// when the fit to the 14 KOTOR player heads explained more. No reach was allowed under 4 mm, so the terms stay broad. The cheekbone
+    /// stays within 30 mm below the lid's landmark and the mouth corners' reach within 10 mm, because past those the search paired a light
+    /// near the mouth with a shade that cancelled it.
     pub const MEASURED: Places = Places {
         cheekbone_down: 42.0,
         cheekbone_out: 8.0,
@@ -128,8 +130,8 @@ impl Places {
         brow_ridge_reach: 6.0,
         under_brow_up: 3.0,
         under_brow_reach: 8.0,
-        under_eye_down: 2.0,
-        under_eye_reach: 15.0,
+        under_eye_down: 4.0,
+        under_eye_reach: 17.0,
         chin_reach: 9.0,
         nose_ridge_reach: 6.0,
         nose_side_reach: 6.0,
@@ -210,7 +212,10 @@ pub fn terms(positions: &[[f64; 3]], normals: &[[f64; 3]], maps: &ShapeMaps, lm:
         for (s, cheekbone) in cheekbones.iter().enumerate() {
             let brow = lm.brows[s].map(|b| add(b, f.up, at.brow_ridge_up));
             let ridge = to_segment(p, brow[0], brow[1]).min(to_segment(p, brow[1], brow[2]));
-            let line_up = [add(lm.eye_inner[s], f.up, at.under_brow_up), add(lm.eye_outer[s], f.up, at.under_brow_up)];
+            // The socket under the brow: the middle half of the line between the eye's corners, moved up, so the shade stays a rounded
+            // socket over each eye and does not join the other eye's into a band across the face.
+            let (inner, outer) = (add(lm.eye_inner[s], f.up, at.under_brow_up), add(lm.eye_outer[s], f.up, at.under_brow_up));
+            let line_up = [add(inner, sub(outer, inner), 0.25), add(inner, sub(outer, inner), 0.75)];
             let line_down = [add(lm.eye_inner[s], f.up, -at.under_eye_down), add(lm.eye_outer[s], f.up, -at.under_eye_down)];
             t[6] = t[6].max(gauss(length(sub(p, *cheekbone)), at.cheekbone_reach));
             t[7] = t[7].max(facing * gauss(ridge, at.brow_ridge_reach));
@@ -232,11 +237,11 @@ pub fn terms(positions: &[[f64; 3]], normals: &[[f64; 3]], maps: &ShapeMaps, lm:
 
 /// The measured gain of each term, in L* per unit of the term, at the layer's strength of 1. They were fitted on 2026-11-30 by
 /// `shade_measure` to the median, over the 14 KOTOR player heads, of each point's L* less the head's cheek, on the five test heads' shapes.
-/// Together the terms explain 59% of that median's spread over the face skin, which leaves out only the 4.5 mm round each eye's opening.
+/// Together the terms explain 56% of that median's spread over the face skin, which leaves out only the 4.5 mm round each eye's opening.
 /// The fit also holds four contrasts of the median as if each were 300 points: the cheek against the forehead, and the nose's tip, the skin
 /// under the eyes and the jaw against the cheek. The brow ridge and the chin are left at 0: on the men they
 /// only picked up painted brow hair and stubble, and on the five women alone they were near 0.
-pub const GAINS: [f64; TERMS] = [-9.019, 1.833, 0.928, -1.512, -8.335, 3.41, 16.71, 0.0, 0.0, -25.952, 20.154, -5.583, 1.484, -3.66, 1.935, 28.5];
+pub const GAINS: [f64; TERMS] = [-7.164, 1.748, 0.776, -1.572, -7.788, 3.38, 15.446, 0.0, 0.0, -18.912, 13.762, -4.478, 1.173, -3.595, 3.307, 25.455];
 
 /// The painted light and shade at every vertex, in L*, at the layer's strength of 1. The pattern was measured on the face only, so it fades
 /// out past the face: over 55 mm above the forehead, over 35 mm behind the cheeks and over 30 mm under the jaw. The fades are wide, so

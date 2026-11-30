@@ -493,7 +493,13 @@ fn main() {
                 for step in [-4.0, -2.0, 2.0, 4.0] {
                     let mut trial = at;
                     let v = trial.field(k);
-                    *v = (*v + step).max(if [2, 4, 6, 8, 9, 10, 11, 12].contains(&k) { 4.0 } else { 0.0 });
+                    // Reaches stay at 4 mm or more, the cheekbone within 30 mm below the lid and the mouth corners' reach within 10 mm, so that
+                    // no term drifts to another part of the face to cancel a neighbour.
+                    *v = (*v + step).max(if [2, 4, 6, 8, 9, 10, 11, 12].contains(&k) { 4.0 } else { 0.0 }).min(match k {
+                        0 => 30.0,
+                        12 => 10.0,
+                        _ => f64::MAX,
+                    });
                     redo(&mut heads, &trial);
                     let s = score(&heads);
                     if s > best + 1e-4 {

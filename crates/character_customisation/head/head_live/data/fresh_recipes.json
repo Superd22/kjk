@@ -2,34 +2,34 @@
  "note": "The paint from scratch's own values per head, over the head's old recipe (head_live::paint). The base tones were fitted on 2026-11-30 so that each head's upper cheeks, lit on the character designer's stage in Classic lighting, take the colour of the KOTOR head's. The upper cheeks lie between the eyes and the beard, where no KOTOR head has hair or makeup.",
  "heads": {
   "pfha05": {
-   "melanin": 0.0394,
-   "haemoglobin": 0.0155,
-   "chroma_scale": 1.1844,
-   "undertone_degrees": -9.2662
+   "melanin": 0.0365,
+   "haemoglobin": 0.0138,
+   "chroma_scale": 1.2195,
+   "undertone_degrees": -9.2837
   },
   "pfhc02": {
-   "melanin": 0.0044,
-   "haemoglobin": 0.09,
-   "chroma_scale": 1.2841,
-   "undertone_degrees": -1.0203
+   "melanin": 0.0067,
+   "haemoglobin": 0.0931,
+   "chroma_scale": 1.2167,
+   "undertone_degrees": -2.5404
   },
   "pfhb04": {
-   "melanin": 0.0922,
+   "melanin": 0.0898,
    "haemoglobin": 0.1,
-   "chroma_scale": 0.824,
-   "undertone_degrees": -6.2351
+   "chroma_scale": 0.8354,
+   "undertone_degrees": -5.6029
   },
   "pmha01": {
-   "melanin": 0.037,
-   "haemoglobin": 0.0672,
-   "chroma_scale": 1.0083,
-   "undertone_degrees": -0.2566
+   "melanin": 0.0366,
+   "haemoglobin": 0.0665,
+   "chroma_scale": 1.0038,
+   "undertone_degrees": 0.2095
   },
   "pmhc04": {
-   "melanin": 0.0212,
+   "melanin": 0.0231,
    "haemoglobin": 0.1,
-   "chroma_scale": 0.722,
-   "undertone_degrees": -1.1018
+   "chroma_scale": 0.695,
+   "undertone_degrees": -3.131
   }
  }
 }
