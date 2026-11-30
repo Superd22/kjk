@@ -5,7 +5,8 @@
 //! each head's eyeball targets go to the fitted eyeball, and each edge target moves straight back, seen from
 //! the front, until it lies as far from the fitted eyeball's centre, in shares of the radius, as it lay from the solved one's. The opening
 //! keeps its outline seen from the front. A target that cannot get there without moving sideways stays where it is. The other targets
-//! (the corner rule's) do not move. With `STAND_MM=<mm>`, each edge target goes instead to that far outside the fitted eyeball (in
+//! (the corner rule's) do not move. With `KEEP_CENTRE=1`, the eyeball keeps the solved centre and only takes the fitted size, and the
+//! edge targets are measured from the solved centre: this ignores the fit's moves back, and it read better on reading 141 (q63s). With `STAND_MM=<mm>`, each edge target goes instead to that far outside the fitted eyeball (in
 //! head-frame mm, with base_build's radius), when it lies further out. With `TUCK=<share>`, each edge target of the lower lid from that
 //! share of the way from the inner corner on goes instead onto the line from the fitted eyeball's centre to the mean of its outer skin
 //! neighbours (the lid's rim), at the fitted radius plus `STAND_MM` (0.3 if unset): the lid's margin then runs straight in from the rim
@@ -35,6 +36,7 @@ fn main() {
     let ids = |v: &Value| -> Vec<usize> { v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect() };
     let rings: Vec<Vec<usize>> = ["L", "R"].iter().map(|k| ids(&lids["eyes"][*k]["eyeball_centre_vertices"])).collect();
     let edges: Vec<Vec<usize>> = ["L", "R"].iter().map(|k| ids(&lids["eyes"][*k]["edge"])).collect();
+    let keep_centre = std::env::var("KEEP_CENTRE").is_ok_and(|v| v == "1");
     let stand: Option<f64> = std::env::var("STAND_MM").ok().map(|v| v.parse().expect("STAND_MM"));
     let tuck: Option<f64> = std::env::var("TUCK").ok().map(|v| v.parse().expect("TUCK"));
     let tris: Vec<[usize; 3]> = read_bytes(&data.join("sliders/web/triangles.bin")).as_chunks::<12>().0.iter().map(|c| [0, 1, 2].map(|k| u32::from_le_bytes(c[4 * k..4 * k + 4].try_into().unwrap()) as usize)).collect();
@@ -91,13 +93,13 @@ fn main() {
             let fitted: Vec<P3> = ring.iter().map(|&v| raw[v]).collect();
             let (cs, cf) = (mean(&solved), mean(&fitted));
             let k = rms(&fitted, cf) / rms(&solved, cs);
-            let cfl = fr.local(cf);
+            let cfl = if keep_centre { fr.local(cs) } else { fr.local(cf) };
             let radius = 12.3 / 6.907 * rms(&fitted.iter().map(|q| fr.local(*q)).collect::<Vec<_>>(), cfl);
             for t in list.iter_mut() {
                 let v = t[0].as_u64().unwrap() as usize;
                 let p = point(t);
                 let np = if ring.contains(&v) {
-                    raw[v]
+                    if keep_centre { add(cs, scale(sub(p, cs), k)) } else { raw[v] }
                 } else if let Some(nb) = rim.get(&v).filter(|_| edge.contains(&v)) {
                     total += 1;
                     let r = scale(nb.iter().fold([0.0; 3], |s, &u| add(s, fr.local(raw[u]))), 1.0 / nb.len() as f64);
