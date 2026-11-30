@@ -11,6 +11,14 @@
 //! share of the way from the inner corner on goes instead onto the line from the fitted eyeball's centre to the mean of its outer skin
 //! neighbours (the lid's rim), at the fitted radius plus `STAND_MM` (0.3 if unset): the lid's margin then runs straight in from the rim
 //! to the eyeball and hides behind the rim from the side views, where it otherwise reaches further round the eyeball than the rim.
+//! With `TUCK_UPPER=1`, every edge target of the upper lid goes there too, so the upper lid's lining no longer runs far up the eyeball
+//! behind the rim, where the paint's lash line and liner, painted along the edge, showed on the rim's underside at three quarters.
+//! Without `TUCK`, only the upper lid is tucked. `TUCK_UPPER_TO=<share>` tucks the upper lid only up to that share of the way from
+//! the inner corner, so the outer corner keeps its place. `TUCK_UPPER_SHARE=<share>` moves each upper target only that share of the way
+//! to its tucked place, since the solve follows the edge and a full tuck makes the openings too short (reading 136). With `TUCK_RIM=1`
+//! (in place of `TUCK_UPPER`), each upper edge target but the corners goes instead onto the fitted eyeball straight behind the lid's
+//! rim, seen from the eyeball's centre: the rim is the lowest vertex, round the left to right axis, of the first 8 rings of the lid
+//! piece's path out from that edge vertex. The pocket behind the rim (reading 144) then closes without moving the rim.
 //!
 //! Usage: `eye_targets_refit <bases dir> <solved set dir> <out eye_targets.json>`. Prints how far the edge targets moved.
 
@@ -18,6 +26,7 @@
 #[allow(dead_code)]
 mod mesh;
 
+use head_eyes::piece::{EyeEdge, LidRig};
 use mesh::*;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -38,8 +47,41 @@ fn main() {
     let edges: Vec<Vec<usize>> = ["L", "R"].iter().map(|k| ids(&lids["eyes"][*k]["edge"])).collect();
     let keep_centre = std::env::var("KEEP_CENTRE").is_ok_and(|v| v == "1");
     let stand: Option<f64> = std::env::var("STAND_MM").ok().map(|v| v.parse().expect("STAND_MM"));
-    let tuck: Option<f64> = std::env::var("TUCK").ok().map(|v| v.parse().expect("TUCK"));
+    let tuck_upper = std::env::var("TUCK_UPPER").is_ok_and(|v| v == "1");
+    let tuck_share: f64 = std::env::var("TUCK_UPPER_SHARE").ok().map_or(1.0, |v| v.parse().expect("TUCK_UPPER_SHARE"));
+    let tuck_upper_to: f64 = std::env::var("TUCK_UPPER_TO").ok().map_or(1.0, |v| v.parse().expect("TUCK_UPPER_TO"));
+    let tuck: Option<f64> = std::env::var("TUCK").ok().map(|v| v.parse().expect("TUCK")).or(tuck_upper.then_some(2.0));
     let tris: Vec<[usize; 3]> = read_bytes(&data.join("sliders/web/triangles.bin")).as_chunks::<12>().0.iter().map(|c| [0, 1, 2].map(|k| u32::from_le_bytes(c[4 * k..4 * k + 4].try_into().unwrap()) as usize)).collect();
+    // with TUCK_RIM=1, each upper edge vertex's path out over the lid (the lid piece's rig, on the bases' own base head)
+    let tuck_rim = std::env::var("TUCK_RIM").is_ok_and(|v| v == "1");
+    let mut path_of: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
+    if tuck_rim {
+        let u = |v: &Value| v.as_u64().unwrap() as u32;
+        let eyes: Vec<EyeEdge> = ["L", "R"]
+            .iter()
+            .map(|k| {
+                let e = &lids["eyes"][*k];
+                EyeEdge {
+                    edge: e["edge"].as_array().unwrap().iter().map(u).collect(),
+                    upper: e["lid"].as_array().unwrap().iter().map(|v| v.as_str() == Some("upper")).collect(),
+                    inner_corner: u(&e["inner_corner"]),
+                    outer_corner: u(&e["outer_corner"]),
+                    centre: e["eyeball_centre_vertices"].as_array().unwrap().iter().map(u).collect(),
+                    temple_plus_x: e["temple_is_plus_x"].as_bool().unwrap(),
+                }
+            })
+            .collect();
+        let base: Vec<P3> = f64s(&bases.join("base.bin")).as_chunks::<3>().0.to_vec();
+        let t32: Vec<[u32; 3]> = tris.iter().map(|t| t.map(|v| v as u32)).collect();
+        let rig = LidRig::new(&t32, &base, &eyes);
+        for eye in &rig.eyes {
+            let n = eye.upper.len();
+            // the corners keep their place
+            for p in &eye.upper[1..n - 1] {
+                path_of.insert(p[0] as usize, p.iter().map(|&v| v as usize).collect());
+            }
+        }
+    }
     let input = data.join("sliders/input");
     let group: Vec<usize> = read_bytes(&input.join("group.bin")).as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c) as usize).collect();
     let hidden = read_bytes(&input.join("hidden.bin"));
@@ -56,12 +98,14 @@ fn main() {
     }
     // each lower edge vertex past the tuck share, with its outer skin neighbours
     let mut rim: std::collections::HashMap<usize, Vec<usize>> = std::collections::HashMap::new();
+    let mut upper_edge: std::collections::HashMap<usize, bool> = std::collections::HashMap::new();
     if let Some(from) = tuck {
         for k in ["L", "R"] {
             let e = &lids["eyes"][k];
             let share: Vec<f64> = e["share_from_inner_corner"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
             for (i, v) in ids(&e["edge"]).into_iter().enumerate() {
-                if e["lid"][i].as_str() != Some("lower") || share[i] < from {
+                let upper = e["lid"][i].as_str() != Some("lower");
+                if upper && (!tuck_upper || share[i] > tuck_upper_to) || !upper && share[i] < from {
                     continue;
                 }
                 let mut nb: Vec<usize> = tris.iter().filter(|t| t.iter().any(|&u| group[u] == group[v])).flatten().copied().filter(|&u| hidden[group[u]] == 0 && !on_edge[group[u]]).collect();
@@ -69,6 +113,7 @@ fn main() {
                 nb.dedup_by_key(|u| group[*u]);
                 if !nb.is_empty() {
                     rim.insert(v, nb);
+                    upper_edge.insert(v, upper);
                 }
             }
         }
@@ -100,11 +145,25 @@ fn main() {
                 let p = point(t);
                 let np = if ring.contains(&v) {
                     if keep_centre { add(cs, scale(sub(p, cs), k)) } else { raw[v] }
+                } else if let Some(path) = path_of.get(&v).filter(|_| edge.contains(&v)) {
+                    // the rim: the path's vertex lowest round the left to right axis through the eyeball's centre, in its first 8 rings;
+                    // the target goes onto the fitted eyeball straight behind it, seen from the centre
+                    total += 1;
+                    let beta = |q: P3| { let d = sub(fr.local(q), cfl); d[1].atan2(d[2]) };
+                    let r = path.iter().take(9).map(|&u| raw[u]).min_by(|a, b| beta(*a).total_cmp(&beta(*b))).unwrap();
+                    let d = sub(fr.local(r), cfl);
+                    let mut to = add(cfl, scale(d, (radius + stand.unwrap_or(0.3)) / norm(d)));
+                    to = add(fr.local(p), scale(sub(to, fr.local(p)), tuck_share));
+                    moved.push(norm(sub(to, fr.local(p))));
+                    fr.world(to)
                 } else if let Some(nb) = rim.get(&v).filter(|_| edge.contains(&v)) {
                     total += 1;
                     let r = scale(nb.iter().fold([0.0; 3], |s, &u| add(s, fr.local(raw[u]))), 1.0 / nb.len() as f64);
                     let d = sub(r, cfl);
-                    let to = add(cfl, scale(d, (radius + stand.unwrap_or(0.3)) / norm(d)));
+                    let mut to = add(cfl, scale(d, (radius + stand.unwrap_or(0.3)) / norm(d)));
+                    if upper_edge[&v] {
+                        to = add(fr.local(p), scale(sub(to, fr.local(p)), tuck_share));
+                    }
                     moved.push(norm(sub(to, fr.local(p))));
                     fr.world(to)
                 } else if edge.contains(&v) {
