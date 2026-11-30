@@ -842,7 +842,7 @@ fn placed_body(
 fn made_figure(
     resolver: Resolver,
     game: Game,
-    (portrait, class, head, centred): (String, u8, bool, bool),
+    (portrait, class, head, centred, ours): (String, u8, bool, bool, bool),
 ) -> Task<Result<Ready, String>> {
     AsyncComputeTaskPool::get().spawn(async move {
         let persona = persona_of(&resolver, &portrait, class)?;
@@ -883,7 +883,11 @@ fn made_figure(
             .iter()
             .map(|light| posed_light(&stage, light, None))
             .collect();
-        let (textures, _) = viewer::textures(&resolver, &models);
+        let mut textures = BTreeMap::new();
+        if ours {
+            crate::our_head::put_on(&crate::our_head::folder(), &mut models, &mut textures)?;
+        }
+        textures.extend(viewer::textures(&resolver, &models).0);
         Ok(Ready {
             models,
             textures,
@@ -1457,10 +1461,11 @@ fn want_views(
                     class,
                     head,
                     centred,
+                    ours,
                 } => State::Loading(made_figure(
                     gui.resolver().clone(),
                     gui.game,
-                    (portrait.clone(), *class, *head, *centred),
+                    (portrait.clone(), *class, *head, *centred, *ours),
                 )),
                 SceneView::Member { nth, alignment } => member(*nth, *alignment),
             };

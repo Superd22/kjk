@@ -278,12 +278,14 @@ pub enum SceneView {
     /// head close up (the portrait picker's). A centred head sits in the
     /// middle of the view (the character designer's). Otherwise it sits
     /// where KOTOR 2's portrait picker shows it, right of the middle, beside
-    /// the portrait.
+    /// the portrait. With `ours`, the head is our own head in place of the
+    /// KOTOR head (`kjk_game::our_head`), when one has been written.
     Made {
         portrait: String,
         class: u8,
         head: bool,
         centred: bool,
+        ours: bool,
     },
     /// A model by name, looping its `default` clip (the galaxy map's
     /// planet, and its galaxy behind the planets).

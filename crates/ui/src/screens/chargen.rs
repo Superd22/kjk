@@ -596,6 +596,7 @@ impl Chargen {
             class: self.class,
             head,
             centred: false,
+            ours: false,
         })
     }
 

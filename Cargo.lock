@@ -3840,8 +3840,11 @@ dependencies = [
 name = "head_paint_gpu"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "futures-channel",
+ "head_eyes",
  "head_paint",
+ "head_readings",
  "image",
  "js-sys",
  "pollster",

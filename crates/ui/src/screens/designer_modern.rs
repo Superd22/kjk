@@ -20,8 +20,9 @@
 //! - In a group with a left and a right side, three buttons choose whether
 //!   a slider moves both sides or one of them.
 //!
-//! Only the layout and the controls are built. The values change nothing
-//! on the head yet, so the two halves of "Before and after" are the same.
+//! The design is shown as our own head, when the tool `kjk_head` has
+//! written one (`kjk_game::our_head`), and "Before and after" puts the
+//! KOTOR head beside it. The sliders change nothing on the head yet.
 
 mod sliders;
 
@@ -596,14 +597,16 @@ impl DesignerModern {
         }
     }
 
-    /// The head's 3D view: the design, or the KOTOR head it started from.
-    fn view(&self, vm: &ViewModel) -> Option<SceneView> {
+    /// The head's 3D view: the design (`ours`), or the KOTOR head it
+    /// started from.
+    fn view(&self, vm: &ViewModel, ours: bool) -> Option<SceneView> {
         let portrait = self.portraits(vm).get(self.head).cloned()?;
         Some(SceneView::Made {
             portrait,
             class: 0,
             head: ZOOMS[self.zoom].1,
             centred: true,
+            ours,
         })
     }
 
@@ -616,12 +619,12 @@ impl DesignerModern {
         }
     }
 
-    fn head_view(&self, vm: &ViewModel, show: bool) -> ControlState {
+    fn head_view(&self, vm: &ViewModel, show: bool, ours: bool) -> ControlState {
         if !show {
             return hidden();
         }
         ControlState {
-            scene: self.view(vm),
+            scene: self.view(vm, ours),
             pose: Some(self.pose()),
             ..ControlState::default()
         }
@@ -687,8 +690,9 @@ impl Screen for DesignerModern {
         }
         let count = self.portraits(vm).len().max(1);
         match tag {
-            "LBL_HEAD" => self.head_view(vm, !self.compare),
-            "LBL_HEAD_A" | "LBL_HEAD_B" => self.head_view(vm, self.compare),
+            "LBL_HEAD" => self.head_view(vm, !self.compare, true),
+            "LBL_HEAD_A" => self.head_view(vm, self.compare, false),
+            "LBL_HEAD_B" => self.head_view(vm, self.compare, true),
             "LBL_CAP_A" | "LBL_CAP_B" => shown(self.compare),
             "BTN_ZOOM" => text(format!("Zoom: {}", ZOOMS[self.zoom].0)),
             "BTN_COMPARE" => ControlState {

@@ -260,6 +260,20 @@ and the log says why. KOTOR 2 is read as installed, `override/` included
   last group holds the skin, eye and hair colours
   (`designer_modern::sliders`). Accept keeps the KOTOR head the design
   started from as the character's portrait.
+  - The view of the design shows our own head in place of the KOTOR
+    head, as the head viewer builds it (roadmap item A3 of
+    docs/research/2026-11-19-head-roadmap.md). The tool `kjk_head` of the
+    crate `head_paint_gpu` builds viewer 2's head, Bastila by default,
+    paints its skin and its eyeballs on the GPU, and writes them to
+    `kjk-artifacts/designer-head` in the checkout. Run it as `cargo run
+    --release -p head_paint_gpu --bin kjk_head kjk-artifacts/designer-head`.
+    `kjk_game::our_head` puts the meshes on the head the body wears, so
+    the head hangs on the body's head hook. Its vertices follow the
+    body's neck and head bones by the head viewer's weights. The face
+    bones do not move it, because they stay where KOTOR's head has them.
+    Without that folder, the view shows the KOTOR head. "Before and after"
+    shows the KOTOR head on the left and ours on the right. The sliders
+    do not change our head yet.
   - The head takes most of the left side. The player turns it by dragging
     it with the mouse, with the arrows under it, or with the triggers. The
     zoom button, the pad's X and the wheel over the head show the face, the
