@@ -326,6 +326,386 @@ fn main() {
             });
             report(&kotor, &heads, &rows, &args[2]);
         }
+        Some("sit_kotor") => {
+            // how KOTOR's pieces sit against their own openings, on every head: per station the open hang below the upper edge, where the
+            // closed piece's lowest point lands against the lower edge, and the opening's height
+            let heads = kotor.heads();
+            let rows = par_map(heads.len(), |i| {
+                let k = &kotor.eyes(&heads[i])[0];
+                let op = head_eyes::lid::opening(&k.skin, &k.ball)?;
+                let (dopen, dclosed) = (Depth::scene(&k.skin, &k.ball, &k.lid), Depth::scene(&k.skin, &k.ball, &k.lid_closed));
+                let n = dopen.n;
+                Some([0.2, 0.35, 0.5, 0.65, 0.8].map(|t| {
+                    let i = (t * (op.upper.len() - 1) as f64).round() as usize;
+                    let (up, lo) = (op.upper[i], op.lower[i]);
+                    let col = ((up[0] + HALF) / PX).floor() as usize;
+                    let low = |d: &Depth| (0..n).rev().find(|&j| d.label[j * n + col] == LID && d.xy(col, j)[1] < up[1] + 4.0 && d.xy(col, j)[1] > lo[1] - 6.0).map_or(f64::NAN, |j| d.xy(col, j)[1]);
+                    [low(&dopen) - up[1], low(&dclosed) - lo[1], up[1] - lo[1]]
+                }))
+            });
+            for (h, r) in heads.iter().zip(&rows) {
+                if let Some(r) = r {
+                    println!("{h:22} {}", r.iter().map(|c| format!("{:5.1} {:5.1} {:4.1}", c[0], c[1], c[2])).collect::<Vec<_>>().join(" | "));
+                }
+            }
+        }
+        Some("lids") => {
+            // the two-part lid with given values (or Bastila's set by hand) on each head named: a sheet per head, the hinge solved
+            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+            let out = PathBuf::from(&args[1]);
+            std::fs::create_dir_all(&out).unwrap();
+            let picked: Vec<String> = args[2..].to_vec();
+            let rows = par_map(picked.len(), |i| {
+                let h = &picked[i];
+                let k = &kotor.eyes(h)[0];
+                let o = &our_eyes(&kit, h, &kotor.frame)[0];
+                let ko = head_eyes::lid::opening(&k.skin, &k.ball).unwrap();
+                let oo = o.opening.as_ref().unwrap();
+                let s = bastila_lids();
+                let make = |op: &head_eyes::lid::Opening, hh: f64, hd: f64| head_eyes::lid::build_lids(op, &head_eyes::lid::Lids { hinge_height: hh, hinge_depth: hd, ..s });
+                let start = [k.pivot[1] + k.frame.c[1] - o.frame.c[1], k.pivot[2] + k.frame.c[2] - o.frame.c[2]];
+                let (hinge, b, a) = solve_hinge_of(k, &ko, o, oo, &make, start);
+                sheet_of(k, &ko, o, oo, &make, hinge, &out.join(format!("{h}.png")));
+                format!("{h:16} closed landing and depth against KOTOR's {b:.2} -> {a:.2} mm")
+            });
+            for r in rows {
+                println!("{r}");
+            }
+        }
+        Some("zero_to") => {
+            // the zero lid on our head, then the shell fitted to KOTOR's piece reached from it a group of values at a time; a sheet
+            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+            let out = PathBuf::from(&args[1]);
+            std::fs::create_dir_all(&out).unwrap();
+            let h = args.get(2).map_or("p_bastilah", |s| s.as_str());
+            let k = &kotor.eyes(h)[0];
+            let o = &our_eyes(&kit, h, &kotor.frame)[0];
+            let ko = head_eyes::lid::opening(&k.skin, &k.ball).unwrap();
+            let oo = o.opening.as_ref().unwrap();
+            let zero = head_eyes::lid::Shell::zero();
+            let (fitted, miss) = fit_shell(k, &ko, &zero);
+            println!("{h}: shell against KOTOR's piece on KOTOR's head {miss:.2} mm");
+            println!("{fitted:?}");
+            // the hinge solved for the fitted shell on our head, kept for every step
+            let mut w0 = fitted.wedge(oo);
+            w0.hinge_height = k.pivot[1] + k.frame.c[1] - o.frame.c[1];
+            w0.hinge_depth = k.pivot[2] + k.frame.c[2] - o.frame.c[2];
+            let (w1, b, a, _, _) = solve_hinge(k, &ko, o, oo, &w0);
+            println!("hinge solved: closed landing and depth against KOTOR's {b:.2} -> {a:.2} mm");
+            // the steps: zero, then the lid's body, then the lashes, then the ends
+            let mut steps: Vec<(&str, head_eyes::lid::Shell)> = vec![("zero", zero)];
+            let mut s1 = zero;
+            s1.places = fitted.places;
+            for st in 0..3 {
+                for p in [0usize, 1, 2, 4] {
+                    s1.points[st][p] = fitted.points[st][p];
+                }
+                s1.points[st][3] = s1.points[st][2];
+            }
+            steps.push(("body", s1));
+            let mut s2 = s1;
+            for st in 0..3 {
+                s2.points[st][3] = fitted.points[st][3];
+            }
+            steps.push(("lashes", s2));
+            steps.push(("ends", fitted));
+            let flat = |tris: &[Tri], colour: [f64; 3]| -> Vec<Paint> { tris.iter().map(|t| Paint { t: *t, uv: [[0.0; 2]; 3], tex: None, colour }).collect() };
+            let pic = 300u32;
+            let cols: [(f64, f64, u8); 6] = [(0.0, 90.0, 0), (0.0, 50.0, 0), (0.0, 0.0, 1), (35.0, 20.0, 1), (0.0, 0.0, 2), (35.0, 20.0, 2)];
+            let mut img = image::RgbImage::from_pixel(pic * cols.len() as u32, pic * (steps.len() as u32 + 1), image::Rgb([255, 255, 255]));
+            let mut rows: Vec<(Vec<Tri>, Vec<Tri>, bool)> = vec![(k.lid.clone(), k.lid_closed.clone(), false)];
+            for (_, sh) in &steps {
+                let mut w = sh.wedge(oo);
+                w.hinge_height = w1.hinge_height;
+                w.hinge_depth = w1.hinge_depth;
+                let lid = head_eyes::lid::build_wedge(oo, &w);
+                let tris = |ps: &[P3]| -> Vec<Tri> { lid.triangles.iter().map(|t| t.map(|i| ps[i as usize])).collect() };
+                rows.push((tris(&lid.positions), tris(&lid.turned(lid.closed_turn)), true));
+            }
+            for (r, (open, closed, ours)) in rows.iter().enumerate() {
+                let (skin, ball) = if *ours { (&o.skin_wide, &o.ball) } else { (&k.skin_wide, &k.ball) };
+                let colour = if *ours { [150.0, 80.0, 170.0] } else { [220.0, 60.0, 60.0] };
+                for (c, &(yaw, pitch, kind)) in cols.iter().enumerate() {
+                    let mut all = flat(if kind == 2 { closed } else { open }, colour);
+                    if kind > 0 {
+                        all.extend(flat(skin, [205.0, 170.0, 150.0]));
+                        all.extend(flat(ball, [235.0, 235.0, 235.0]));
+                    }
+                    let cam = Camera { yaw, pitch, centre: [2.0, 2.0, 8.0], half: if kind == 0 { 22.0 } else { 17.0 }, near: 200.0 };
+                    image::imageops::overlay(&mut img, &render(&all, &[], cam, pic), (c as u32 * pic) as i64, (r as u32 * pic) as i64);
+                }
+            }
+            img.save(out.join(format!("{h}.png"))).unwrap();
+        }
+        Some("wedges") => {
+            // the wedge fitted to KOTOR's piece on each head named, from Bastila's, then put on our head with its hinge solved; a sheet per
+            // head and the numbers
+            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+            let out = PathBuf::from(&args[1]);
+            std::fs::create_dir_all(&out).unwrap();
+            let picked: Vec<String> = args[2..].to_vec();
+            let start = bastila_wedge(&kotor.eyes("p_bastilah")[0], &our_eyes(&kit, "p_bastilah", &kotor.frame)[0]);
+            let rows = par_map(picked.len(), |i| {
+                let h = &picked[i];
+                let k = &kotor.eyes(h)[0];
+                let o = &our_eyes(&kit, h, &kotor.frame)[0];
+                let ko = head_eyes::lid::opening(&k.skin, &k.ball).unwrap();
+                let oo = o.opening.as_ref().unwrap();
+                let (fitted, fit_miss) = fit_wedge(k, &ko, &start);
+                // the hinge where KOTOR's stands round our eyeball's centre, then solved against KOTOR's closed piece
+                let mut w0 = fitted;
+                w0.hinge_height = k.pivot[1] + k.frame.c[1] - o.frame.c[1];
+                w0.hinge_depth = k.pivot[2] + k.frame.c[2] - o.frame.c[2];
+                let (w1, sit_before, sit_after, target, ours) = solve_hinge(k, &ko, o, oo, &w0);
+                sheet(k, &ko, o, oo, &w1, &out.join(format!("{h}.png")));
+                (h.clone(), fit_miss, sit_before, sit_after, target, ours)
+            });
+            for (h, fit_miss, b, a, target, ours) in &rows {
+                println!("{h:16} shape against KOTOR's on KOTOR's head {fit_miss:.2} mm; closed landing and depth against KOTOR's {b:.2} -> {a:.2} mm");
+                let show = |name: &str, r: &[[f64; 3]; 5]| println!("    {name:6} {}", r.iter().map(|c| format!("{:5.1} {:5.1} {:5.1}", c[0], c[1], c[2])).collect::<Vec<_>>().join(" | "));
+                show("KOTOR", target);
+                show("ours", ours);
+            }
+        }
+        Some("sit") => {
+            // how the piece sits against its own opening, KOTOR's on KOTOR's head and our wedge on ours, before and after the hinge is
+            // solved so that the closed piece lands against our lower edge as KOTOR's does against its own; pictures of both
+            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+            let out = PathBuf::from(&args[1]);
+            std::fs::create_dir_all(&out).unwrap();
+            let h = args.get(2).map_or("p_bastilah", |s| s.as_str());
+            let k = &kotor.eyes(h)[0];
+            let o = &our_eyes(&kit, h, &kotor.frame)[0];
+            let ko = head_eyes::lid::opening(&k.skin, &k.ball).unwrap();
+            let oo = o.opening.as_ref().unwrap();
+            let target = relations(&k.skin, &k.ball, &k.lid, &k.lid_closed, &ko);
+            let w0 = bastila_wedge(k, o);
+            // the closed piece turned about the hinge line tilted by `tilt` degrees about the vertical (the outer end swinging further
+            // forward when positive)
+            let closed_of = |lid: &head_eyes::lid::Lid, tilt: f64| -> Vec<P3> {
+                let (sy, cy) = tilt.to_radians().sin_cos();
+                let axis = [cy, 0.0, -sy];
+                lid.positions.iter().map(|&p| turn(p, lid.pivot, axis, lid.closed_turn)).collect()
+            };
+            let of_t = |w: &head_eyes::lid::Wedge, tilt: f64| {
+                let lid = head_eyes::lid::build_wedge(oo, w);
+                let tris = |ps: &[P3]| -> Vec<Tri> { lid.triangles.iter().map(|t| t.map(|i| ps[i as usize])).collect() };
+                relations(&o.skin, &o.ball, &tris(&lid.positions), &tris(&closed_of(&lid, tilt)), oo)
+            };
+            let of = |w: &head_eyes::lid::Wedge| of_t(w, 0.0);
+            // the miss of the closed piece's landing and depth against KOTOR's, in mm; a station where either does not show counts 3 mm
+            let miss = |r: &[[f64; 3]; 5]| -> f64 {
+                (0..5).map(|i| (1..3).map(|c| { let d = r[i][c] - target[i][c]; if d.is_finite() { d.abs() } else { 3.0 } }).sum::<f64>()).sum::<f64>() / 10.0
+            };
+            let mut best = (w0, miss(&of(&w0)));
+            for step in [2.0, 1.0, 0.5, 0.25] {
+                loop {
+                    let mut moved = false;
+                    for (dh, dd) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                        let mut w = best.0;
+                        w.hinge_height += dh * step;
+                        w.hinge_depth += dd * step;
+                        let m = miss(&of(&w));
+                        if m < best.1 - 1e-3 {
+                            best = (w, m);
+                            moved = true;
+                        }
+                    }
+                    if !moved {
+                        break;
+                    }
+                }
+            }
+            let w1 = best.0;
+            // the same with the hinge line's tilt as a third setting
+            let mut best3 = (w1, 0.0, best.1);
+            for step in [8.0f64, 4.0, 2.0, 1.0, 0.5, 0.25] {
+                loop {
+                    let mut moved = false;
+                    for (dh, dd, dt) in [(1.0, 0.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, -1.0, 0.0), (0.0, 0.0, 1.0), (0.0, 0.0, -1.0)] {
+                        let mut w = best3.0;
+                        w.hinge_height += dh * step.min(2.0);
+                        w.hinge_depth += dd * step.min(2.0);
+                        let tilt = best3.1 + dt * step * 2.0;
+                        let m = miss(&of_t(&w, tilt));
+                        if m < best3.2 - 1e-3 {
+                            best3 = (w, tilt, m);
+                            moved = true;
+                        }
+                    }
+                    if !moved {
+                        break;
+                    }
+                }
+            }
+            println!("{h}: per station from inner to outer, open hang below the upper edge, closed lowest point against the lower edge, closed front against the lower lid's skin (mm)");
+            let show = |name: &str, r: &[[f64; 3]; 5]| println!("{name:22} {}", r.iter().map(|c| format!("{:5.1} {:5.1} {:5.1}", c[0], c[1], c[2])).collect::<Vec<_>>().join(" | "));
+            show("KOTOR", &target);
+            show("ours, KOTOR's hinge", &of(&w0));
+            show("ours, solved hinge", &of(&w1));
+            show("ours, solved and tilted", &of_t(&best3.0, best3.1));
+            // the opening itself: how far the skin just below the lower edge stands in front of the upper edge, and the opening's height
+            for (name, skin, ball, op) in [("KOTOR", &k.skin, &k.ball, &ko), ("ours", &o.skin, &o.ball, oo)] {
+                let bare = Depth::scene(skin, ball, &[]);
+                let n = bare.n;
+                let cells: Vec<String> = [0.2, 0.35, 0.5, 0.65, 0.8]
+                    .iter()
+                    .map(|t| {
+                        let i = (t * (op.upper.len() - 1) as f64).round() as usize;
+                        let (up, lo) = (op.upper[i], op.lower[i]);
+                        let col = ((up[0] + HALF) / PX).floor() as usize;
+                        let jl = ((HALF - lo[1]) / PX).floor() as usize;
+                        let skin_z = (jl..(jl + (2.0 / PX) as usize).min(n)).map(|jj| bare.z[jj * n + col]).find(|z| z.is_finite()).unwrap_or(f64::NAN);
+                        format!("lower lid {:5.1} in front, height {:4.1}", skin_z - up[2], up[1] - lo[1])
+                    })
+                    .collect();
+                println!("{name:6} opening: {}", cells.join(" | "));
+            }
+            println!("tilted: hinge {:.1} {:.1}, tilt {:.1} degrees, miss {:.2} mm", best3.0.hinge_height, best3.0.hinge_depth, best3.1, best3.2);
+            println!("hinge (above, in front of our eyeball's centre): KOTOR's {:.1} {:.1}, solved {:.1} {:.1}; miss {:.2} -> {:.2} mm", w0.hinge_height, w0.hinge_depth, w1.hinge_height, w1.hinge_depth, miss(&of(&w0)), best.1);
+            // pictures: front and three quarters, open and closed, KOTOR and ours with both hinges, each where it stands in its own face
+            let flat = |tris: &[Tri], colour: [f64; 3]| -> Vec<Paint> { tris.iter().map(|t| Paint { t: *t, uv: [[0.0; 2]; 3], tex: None, colour }).collect() };
+            let pic = 320u32;
+            let views = [(0.0, 0.0), (35.0, 20.0), (0.0, 50.0), (90.0, 0.0)];
+            let mut sheet = image::RgbImage::from_pixel(pic * 2 * views.len() as u32, pic * 3, image::Rgb([255, 255, 255]));
+            for (r, w) in [None, Some(w0), Some(w1)].iter().enumerate() {
+                for (half, closed) in [false, true].into_iter().enumerate() {
+                    let (skin, ball, lid): (Vec<Tri>, Vec<Tri>, Vec<Tri>) = match w {
+                        None => (k.skin_wide.clone(), k.ball.clone(), if closed { k.lid_closed.clone() } else { k.lid.clone() }),
+                        Some(w) => {
+                            let lid = head_eyes::lid::build_wedge(oo, w);
+                            let ps = if closed { lid.turned(lid.closed_turn) } else { lid.positions.clone() };
+                            (o.skin_wide.clone(), o.ball.clone(), lid.triangles.iter().map(|t| t.map(|i| ps[i as usize])).collect())
+                        }
+                    };
+                    let mut all = flat(&skin, [205.0, 170.0, 150.0]);
+                    all.extend(flat(&ball, [235.0, 235.0, 235.0]));
+                    all.extend(flat(&lid, if w.is_none() { [220.0, 60.0, 60.0] } else { [150.0, 80.0, 170.0] }));
+                    for (c, &(yaw, pitch)) in views.iter().enumerate() {
+                        let cam = Camera { yaw, pitch, centre: [2.0, 2.0, 8.0], half: 18.0, near: if yaw > 60.0 { 14.0 } else { 200.0 } };
+                        image::imageops::overlay(&mut sheet, &render(&all, &[], cam, pic), ((half * views.len() + c) as u32 * pic) as i64, (r as u32 * pic) as i64);
+                    }
+                }
+            }
+            sheet.save(out.join(format!("{h}.png"))).unwrap();
+        }
+        Some("wedge_demo") => {
+            // Bastila's piece as a few-corner wedge: its corners read off KOTOR's piece round KOTOR's line, rebuilt round our line on our
+            // head, and the same with shorter lashes
+            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+            let out = PathBuf::from(&args[1]);
+            std::fs::create_dir_all(&out).unwrap();
+            let h = "p_bastilah";
+            let k = &kotor.eyes(h)[0];
+            let o = &our_eyes(&kit, h, &kotor.frame)[0];
+            let mut w = bastila_wedge(k, o);
+            println!("{w:?}");
+            let oo = o.opening.as_ref().unwrap();
+            // shorter lashes: each lash tip 30% of the way from its root, and the tips brought in with them
+            let short = {
+                let mut s = w;
+                for st in s.points.iter_mut() {
+                    let r = st[2];
+                    st[3] = [0, 1, 2].map(|c| r[c] + 0.3 * (st[3][c] - r[c]));
+                }
+                s.tips[0] = [s.tips[0][0] * 0.4, s.tips[0][1] * 0.5 + s.points[0][2][1] * 0.5, s.tips[0][2]];
+                s.tips[1] = [s.tips[1][0] * 0.4, s.tips[1][1] * 0.5 + s.points[2][2][1] * 0.5, s.tips[1][2]];
+                s
+            };
+            let flat = |tris: &[Tri], colour: [f64; 3]| -> Vec<Paint> { tris.iter().map(|t| Paint { t: *t, uv: [[0.0; 2]; 3], tex: None, colour }).collect() };
+            let views = [(0.0, 90.0), (0.0, 50.0), (0.0, 0.0), (90.0, 0.0), (35.0, 20.0)];
+            let pic = 320u32;
+            for closed in [false, true] {
+                let mut sheet = image::RgbImage::from_pixel(pic * views.len() as u32, pic * 6, image::Rgb([255, 255, 255]));
+                let kl_tris = if closed { &k.lid_closed } else { &k.lid };
+                let mut rows: Vec<(Vec<Tri>, [f64; 3], bool)> = vec![(kl_tris.clone(), [220.0, 60.0, 60.0], false)];
+                for ws in [w, short] {
+                    let lid = head_eyes::lid::build_wedge(oo, &ws);
+                    let (op_l, cl_l) = o.lid_in(&lid, &k.frame);
+                    rows.push((if closed { cl_l } else { op_l }, [150.0, 80.0, 170.0], true));
+                }
+                for (r, (tris, colour, ours)) in rows.iter().enumerate() {
+                    for (c, &(yaw, pitch)) in views.iter().enumerate() {
+                        let cam = Camera { yaw, pitch, centre: [2.0, 2.0, 8.0], half: 24.0, near: 200.0 };
+                        let alone = render(&flat(tris, *colour), &[], cam, pic);
+                        image::imageops::overlay(&mut sheet, &alone, (c as u32 * pic) as i64, (2 * r as u32 * pic) as i64);
+                        let (skin, ball) = if *ours { (o.moved(&o.skin_wide, &k.frame), o.moved(&o.ball, &k.frame)) } else { (k.skin_wide.clone(), k.ball.clone()) };
+                        let mut all = flat(&skin, [205.0, 170.0, 150.0]);
+                        all.extend(flat(&ball, [235.0, 235.0, 235.0]));
+                        all.extend(flat(tris, *colour));
+                        let cam = Camera { near: if yaw > 60.0 { 14.0 } else { 200.0 }, ..cam };
+                        image::imageops::overlay(&mut sheet, &render(&all, &[], cam, pic), (c as u32 * pic) as i64, ((2 * r + 1) as u32 * pic) as i64);
+                    }
+                }
+                sheet.save(out.join(if closed { "closed.png" } else { "open.png" })).unwrap();
+            }
+            w.hinge_height = 0.0;
+        }
+        Some("dump") => {
+            // KOTOR's piece on the eye on the character's left: its corners and faces, in the eye's frame (mm)
+            for h in &args[1..] {
+                let k = &kotor.eyes(h)[0];
+                let mut pts: Vec<P3> = Vec::new();
+                let mut faces = Vec::new();
+                for t in &k.lid {
+                    let ids = t.map(|p| match pts.iter().position(|q| norm(sub(*q, p)) < 1e-3) {
+                        Some(i) => i,
+                        None => {
+                            pts.push(p);
+                            pts.len() - 1
+                        }
+                    });
+                    faces.push(ids);
+                }
+                let op = head_eyes::lid::opening(&k.skin, &k.ball);
+                println!("{h}: {} corners, {} triangles; opening from x {:?}", pts.len(), faces.len(), op.map(|o| (o.upper[0][0], o.upper[o.upper.len() - 1][0])));
+                for (i, p) in pts.iter().enumerate() {
+                    println!("  {i:2}: x {:6.1} y {:6.1} z {:6.1}", p[0], p[1], p[2]);
+                }
+                println!("  faces: {:?}", faces);
+            }
+        }
+        Some("profile") => {
+            // each piece's front-most point along the lid, every mm across its whole width, in KOTOR's eye frame (ours moved there)
+            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+            let values: serde_json::Value = std::fs::read(&args[1]).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(serde_json::json!({}));
+            for h in &args[2..] {
+                let k = &kotor.eyes(h)[0];
+                let o = &our_eyes(&kit, h, &kotor.frame)[0];
+                let (Some(ko), Some(oo)) = (head_eyes::lid::opening(&k.skin, &k.ball), o.opening.as_ref()) else { continue };
+                let lid = build(oo, &shape_of(&values, h));
+                let d = [o.frame.c[0] - k.frame.c[0], o.frame.c[1] - k.frame.c[1], o.frame.c[2] - k.frame.c[2]];
+                let ours: Vec<Tri> = lid.triangles.iter().map(|t| t.map(|i| { let p = lid.positions[i as usize]; [p[0] + d[0], p[1] + d[1], p[2] + d[2]] })).collect();
+                let (x0, x1) = (ko.upper[0][0], ko.upper[ko.upper.len() - 1][0]);
+                println!("{h}: KOTOR's opening from x {x0:.1} to {x1:.1}");
+                let kl = head_eyes::lid::Line::new(&ko);
+                let ol = head_eyes::lid::Line::new(oo);
+                println!("{:>6} {:>6} | {:>17} | {:>17} | {:>11} | {:>11} | {:>11} {:>11}", "x", "t", "KOTOR tip z y", "ours tip z y", "arch z y", "line z y", "K - line", "O - Oline");
+                let lo = k.lid.iter().flatten().map(|p| p[0]).fold(f64::MAX, f64::min).min(ours.iter().flatten().map(|p| p[0]).fold(f64::MAX, f64::min));
+                let hi = k.lid.iter().flatten().map(|p| p[0]).fold(f64::MIN, f64::max).max(ours.iter().flatten().map(|p| p[0]).fold(f64::MIN, f64::max));
+                let mut x = lo.ceil();
+                while x <= hi {
+                    let tip_of = |tris: &[Tri]| section(tris, x + 1.3e-4).iter().flatten().copied().max_by(|a, b| a[0].total_cmp(&b[0]));
+                    let tipf = |p: Option<[f64; 2]>| p.map_or(format!("{:>17}", "-"), |p| format!("{:8.1} {:8.1}", p[0], p[1]));
+                    let a = arch_at(&ko, x.clamp(x0, x1 - 0.05)).map_or("-".to_string(), |a| format!("{:5.1} {:5.1}", a[0], a[1]));
+                    let l = kl.at(x);
+                    let lo = ol.at(x - d[0]);
+                    let rel = |p: Option<[f64; 2]>, l: [f64; 2]| p.map_or(format!("{:>11}", "-"), |p| format!("{:5.1} {:5.1}", p[0] - l[0], p[1] - l[1]));
+                    let (kt, ot) = (tip_of(&k.lid), tip_of(&ours));
+                    println!(
+                        "{x:6.1} {:6.2} | {} | {} | {a:>11} | {:5.1} {:5.1} | {} {}",
+                        (x - x0) / (x1 - x0),
+                        tipf(kt),
+                        tipf(ot),
+                        l[0],
+                        l[1],
+                        rel(kt, l),
+                        rel(ot.map(|p| [p[0] - d[2], p[1] - d[1]]), lo)
+                    );
+                    x += 1.0;
+                }
+            }
+        }
         Some("pictures") => {
             let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
             let values: serde_json::Value = std::fs::read(&args[1]).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(serde_json::json!({}));
@@ -408,7 +788,7 @@ fn main() {
                     .filter_map(|e| Some((e, head_eyes::lid::opening(&k[e].skin, &k[e].ball)?, o[e].opening.clone()?)))
                     .flat_map(|(e, ko, oo)| {
                         let (k, o) = (&k[e], &o[e]);
-                        CUT_AT.map(|t| {
+                        READ_AT.map(|t| {
                             let d = face_shift(k, &ko, o, &oo, t);
                             (t, kotor_cut(k, &ko, t).into_iter().map(|p| [p[0] + d[0], p[1] + d[1]]).collect::<Vec<_>>())
                         })
@@ -737,10 +1117,548 @@ fn sample_outline(sec: &[[f64; 2]; head_eyes::lid::POINTS]) -> Vec<[f64; 2]> {
 /// How far KOTOR's opening's upper edge stands from ours in the face at a station, in (z, y) mm: a point round KOTOR's edge plus this
 /// is the same point of the face round ours.
 fn face_shift(k: &KotorEye, ko: &head_eyes::lid::Opening, o: &OurEye, oo: &head_eyes::lid::Opening, t: f64) -> [f64; 2] {
-    let at = |op: &head_eyes::lid::Opening| -> [f64; 2] {
-        let x = op.upper[0][0] + t * (op.upper[op.upper.len() - 1][0] - op.upper[0][0]) + 1.3e-4;
-        arch_at(op, x).unwrap_or([0.0, 0.0])
-    };
-    let (ak, ao) = (at(ko), at(oo));
+    let x_of = |op: &head_eyes::lid::Opening| op.upper[0][0] + t * (op.upper[op.upper.len() - 1][0] - op.upper[0][0]) + 1.3e-4;
+    let ak = arch_at(ko, x_of(ko)).unwrap_or([0.0, 0.0]);
+    // ours round the line our section is placed round, which is the opening's edge except near the corners
+    let ao = head_eyes::lid::Line::new(oo).at(x_of(oo));
     [ak[0] + k.frame.c[2] - ao[0] - o.frame.c[2], ak[1] + k.frame.c[1] - ao[1] - o.frame.c[1]]
+}
+
+/// Bastila's piece as a few-corner wedge: its corners read off KOTOR's piece round KOTOR's line, the back corners brought forward to
+/// `DEEP` mm behind the line along their faces, and the hinge where KOTOR's stands round our eyeball's centre.
+fn bastila_wedge(k: &KotorEye, o: &OurEye) -> head_eyes::lid::Wedge {
+    let ko = head_eyes::lid::opening(&k.skin, &k.ball).unwrap();
+    let kl = head_eyes::lid::Line::new(&ko);
+    let mut pts: Vec<P3> = Vec::new();
+    for t in &k.lid {
+        for p in t {
+            if !pts.iter().any(|q| norm(sub(*q, *p)) < 1e-3) {
+                pts.push(*p);
+            }
+        }
+    }
+    // the corners' roles on Bastila's piece: per station top back, top front, lash root, lash tip, under back; then the tips
+    let roles = [[7usize, 8, 6, 14, 9], [5, 2, 0, 13, 10], [4, 1, 1, 11, 3]];
+    let station_x = [pts[6][0], pts[0][0], pts[1][0]];
+    let rel = |p: P3, x0: f64| {
+        let a = kl.at(p[0]);
+        [p[0] - x0, p[2] - a[0], p[1] - a[1]]
+    };
+    let t_of = |x: f64| (x - kl.x_in) / (kl.x_out - kl.x_in);
+    let mut w = head_eyes::lid::Wedge {
+        places: station_x.map(t_of),
+        points: [0, 1, 2].map(|s| roles[s].map(|i| rel(pts[i], station_x[s]))),
+        tips: [{
+            let r = rel(pts[9], kl.x_in);
+            [-r[0], r[1], r[2]]
+        }, rel(pts[12], kl.x_out)],
+        end_body: [1.0, 0.0],
+        hinge_height: k.pivot[1] + k.frame.c[1] - o.frame.c[1],
+        hinge_depth: k.pivot[2] + k.frame.c[2] - o.frame.c[2],
+    };
+    clamp_back(&mut w);
+    w
+}
+
+/// The back corners brought forward to `DEEP` mm behind the line, along their faces, so that they stay under our brow.
+fn clamp_back(w: &mut head_eyes::lid::Wedge) {
+    for st in w.points.iter_mut() {
+        for (b, f) in [(0usize, 1usize), (4, 2)] {
+            if st[b][1] < -head_eyes::lid::DEEP && st[f][1] > st[b][1] {
+                let u = (st[f][1] + head_eyes::lid::DEEP) / (st[f][1] - st[b][1]);
+                st[b] = [0, 1, 2].map(|c| st[f][c] + u * (st[b][c] - st[f][c]));
+            }
+        }
+    }
+}
+
+/// Points on the triangles, about every `step` mm.
+fn surface_points(tris: &[Tri], step: f64) -> Vec<P3> {
+    let mut out = Vec::new();
+    for t in tris {
+        let m = ((norm(sub(t[1], t[0])).max(norm(sub(t[2], t[0]))).max(norm(sub(t[2], t[1]))) / step).ceil() as usize).clamp(1, 60);
+        for u in 0..=m {
+            for v in 0..=(m - u) {
+                let (a, b) = (u as f64 / m as f64, v as f64 / m as f64);
+                out.push(add(t[0], add(scale(sub(t[1], t[0]), a), scale(sub(t[2], t[0]), b))));
+            }
+        }
+    }
+    out
+}
+
+/// A wedge's values as one list, and back.
+fn wedge_values(w: &head_eyes::lid::Wedge) -> Vec<f64> {
+    let mut v: Vec<f64> = w.places.to_vec();
+    for st in &w.points {
+        for p in st {
+            v.extend_from_slice(p);
+        }
+    }
+    for t in &w.tips {
+        v.extend_from_slice(t);
+    }
+    v.extend_from_slice(&w.end_body);
+    v
+}
+
+fn wedge_from(v: &[f64], base: &head_eyes::lid::Wedge) -> head_eyes::lid::Wedge {
+    let mut w = *base;
+    let mut k = 0;
+    let mut next = || {
+        k += 1;
+        v[k - 1]
+    };
+    for p in w.places.iter_mut() {
+        *p = next();
+    }
+    for st in w.points.iter_mut() {
+        for p in st.iter_mut() {
+            for c in p.iter_mut() {
+                *c = next();
+            }
+        }
+    }
+    for t in w.tips.iter_mut() {
+        for c in t.iter_mut() {
+            *c = next();
+        }
+    }
+    for e in w.end_body.iter_mut() {
+        *e = next().clamp(0.0, 1.0);
+    }
+    w
+}
+
+/// A wedge fitted to KOTOR's piece on KOTOR's own head, round KOTOR's line, from `start`: every corner moved until the wedge's surface
+/// and KOTOR's lie on each other (the mean distance from each to the other, taken both ways), leaving out the part of KOTOR's piece more
+/// than `DEEP` mm behind the line, which our wedge does not have. Returns the wedge and its miss in mm.
+fn fit_wedge(k: &KotorEye, ko: &head_eyes::lid::Opening, start: &head_eyes::lid::Wedge) -> (head_eyes::lid::Wedge, f64) {
+    let kl = head_eyes::lid::Line::new(ko);
+    let target: Vec<P3> = surface_points(&k.lid, 1.0).into_iter().filter(|p| p[2] - kl.at(p[0])[0] > -head_eyes::lid::DEEP - 0.5).collect();
+    let target_grid = Near::new(&target);
+    let cost = |w: &head_eyes::lid::Wedge| -> f64 {
+        let mut w = *w;
+        clamp_back(&mut w);
+        let lid = head_eyes::lid::build_wedge(ko, &w);
+        let tris: Vec<Tri> = lid.triangles.iter().map(|t| t.map(|i| lid.positions[i as usize])).collect();
+        let ours = surface_points(&tris, 1.0);
+        if ours.is_empty() || target.is_empty() {
+            return f64::INFINITY;
+        }
+        let ours_grid = Near::new(&ours);
+        let a = ours.iter().map(|p| target_grid.dist(*p)).sum::<f64>() / ours.len() as f64;
+        let b = target.iter().map(|p| ours_grid.dist(*p)).sum::<f64>() / target.len() as f64;
+        a.max(b)
+    };
+    let mut v = wedge_values(start);
+    let t0 = std::time::Instant::now();
+    let mut best = cost(start);
+    eprintln!("one evaluation: {:?}, {} target points", t0.elapsed(), target.len());
+    if std::env::var("TIME_ONLY").is_ok() {
+        return (*start, best);
+    }
+    for step in [1.0f64, 0.5, 0.25] {
+        for _ in 0..6 {
+            let before = best;
+            for i in 0..v.len() {
+                // the places along the opening and the end shares move in hundredths of the step
+                let s = if i < 3 || i >= v.len() - 2 { step * 0.05 } else { step };
+                for dir in [1.0, -1.0] {
+                    let mut u = v.clone();
+                    u[i] += dir * s;
+                    let c = cost(&wedge_from(&u, start));
+                    if c < best - 1e-4 {
+                        best = c;
+                        v = u;
+                    }
+                }
+            }
+            if best > before - 1e-3 {
+                break;
+            }
+        }
+    }
+    let mut w = wedge_from(&v, start);
+    clamp_back(&mut w);
+    (w, best)
+}
+
+/// How a piece sits against its own opening, per station from the inner part to the outer part (a fifth to four fifths of the way): how
+/// far its lowest point at rest lies above the opening's upper edge (below when negative), how far its lowest point closed lies above the
+/// opening's lower edge, and how far the closed piece's front at that point stands in front of the skin just below the lower edge, in
+/// mm. NaN where the piece does not show.
+fn relations(skin: &[Tri], ball: &[Tri], open: &[Tri], closed: &[Tri], op: &head_eyes::lid::Opening) -> [[f64; 3]; 5] {
+    let bare = Depth::scene(skin, ball, &[]);
+    let (dopen, dclosed) = (Depth::scene(skin, ball, open), Depth::scene(skin, ball, closed));
+    let n = bare.n;
+    [0.2, 0.35, 0.5, 0.65, 0.8].map(|t| {
+        let i = (t * (op.upper.len() - 1) as f64).round() as usize;
+        let (up, lo) = (op.upper[i], op.lower[i]);
+        let col = ((up[0] + HALF) / PX).floor() as usize;
+        let low = |d: &Depth| (0..n).rev().find(|&j| d.label[j * n + col] == LID && d.xy(col, j)[1] < up[1] + 4.0 && d.xy(col, j)[1] > lo[1] - 8.0);
+        let hang = low(&dopen).map_or(f64::NAN, |j| dopen.xy(col, j)[1] - up[1]);
+        let (reach, ahead) = match low(&dclosed) {
+            Some(j) => {
+                let jl = ((HALF - lo[1]) / PX).floor() as usize;
+                let skin_z = (jl..(jl + (2.0 / PX) as usize).min(n)).map(|jj| bare.z[jj * n + col]).find(|z| z.is_finite()).unwrap_or(f64::NAN);
+                (dclosed.xy(col, j)[1] - lo[1], dclosed.z[j * n + col] - skin_z)
+            }
+            None => (f64::NAN, f64::NAN),
+        };
+        [hang, reach, ahead]
+    })
+}
+
+/// The hinge moved, height and depth, until the closed wedge lands against our opening's lower edge and stands in front of our lower
+/// lid as KOTOR's does against its own. Returns the wedge, the miss before and after (mm), and KOTOR's relations and ours after.
+fn solve_hinge(k: &KotorEye, ko: &head_eyes::lid::Opening, o: &OurEye, oo: &head_eyes::lid::Opening, w0: &head_eyes::lid::Wedge) -> (head_eyes::lid::Wedge, f64, f64, [[f64; 3]; 5], [[f64; 3]; 5]) {
+    let target = relations(&k.skin, &k.ball, &k.lid, &k.lid_closed, ko);
+    let of = |w: &head_eyes::lid::Wedge| {
+        let lid = head_eyes::lid::build_wedge(oo, w);
+        let tris = |ps: &[P3]| -> Vec<Tri> { lid.triangles.iter().map(|t| t.map(|i| ps[i as usize])).collect() };
+        relations(&o.skin, &o.ball, &tris(&lid.positions), &tris(&lid.turned(lid.closed_turn)), oo)
+    };
+    // a station where KOTOR's closed piece does not show is left out; one where ours does not show counts 3 mm
+    let miss = |r: &[[f64; 3]; 5]| -> f64 {
+        let mut sum = 0.0;
+        let mut n = 0.0;
+        for i in 0..5 {
+            for c in 1..3 {
+                if !target[i][c].is_finite() {
+                    continue;
+                }
+                let d = r[i][c] - target[i][c];
+                sum += if d.is_finite() { d.abs() } else { 3.0 };
+                n += 1.0;
+            }
+        }
+        if n > 0.0 { sum / n } else { 0.0 }
+    };
+    let before = miss(&of(w0));
+    let mut best = (*w0, before);
+    for step in [2.0f64, 1.0, 0.5, 0.25] {
+        loop {
+            let mut moved = false;
+            for (dh, dd) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                let mut w = best.0;
+                w.hinge_height += dh * step;
+                w.hinge_depth += dd * step;
+                let m = miss(&of(&w));
+                if m < best.1 - 1e-3 {
+                    best = (w, m);
+                    moved = true;
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+    }
+    let ours = of(&best.0);
+    (best.0, before, best.1, target, ours)
+}
+
+/// A sheet of one head: KOTOR's piece on KOTOR's head (top), our wedge on KOTOR's head (middle) and our wedge on our head (bottom), each
+/// on the eye on the character's left. Columns: the piece alone from straight above and from 50 degrees above, then with the skin open
+/// from the front, three quarters and 50 degrees above, then closed from the front, three quarters and the side.
+fn sheet(k: &KotorEye, ko: &head_eyes::lid::Opening, o: &OurEye, oo: &head_eyes::lid::Opening, w: &head_eyes::lid::Wedge, path: &std::path::Path) {
+    let flat = |tris: &[Tri], colour: [f64; 3]| -> Vec<Paint> { tris.iter().map(|t| Paint { t: *t, uv: [[0.0; 2]; 3], tex: None, colour }).collect() };
+    let pic = 300u32;
+    let tris_of = |lid: &head_eyes::lid::Lid, closed: bool| -> Vec<Tri> {
+        let ps = if closed { lid.turned(lid.closed_turn) } else { lid.positions.clone() };
+        lid.triangles.iter().map(|t| t.map(|i| ps[i as usize])).collect()
+    };
+    let on_kotor = {
+        let mut wk = *w;
+        wk.hinge_height = k.pivot[1];
+        wk.hinge_depth = k.pivot[2];
+        head_eyes::lid::build_wedge(ko, &wk)
+    };
+    let ours = head_eyes::lid::build_wedge(oo, w);
+    let red = [220.0, 60.0, 60.0];
+    let purple = [150.0, 80.0, 170.0];
+    let rows: [(&[Tri], &[Tri], Vec<Tri>, Vec<Tri>, [f64; 3]); 3] = [
+        (&k.skin_wide, &k.ball, k.lid.clone(), k.lid_closed.clone(), red),
+        (&k.skin_wide, &k.ball, tris_of(&on_kotor, false), tris_of(&on_kotor, true), purple),
+        (&o.skin_wide, &o.ball, tris_of(&ours, false), tris_of(&ours, true), purple),
+    ];
+    // alone, open with skin, closed with skin
+    let cols: [(f64, f64, u8); 8] = [(0.0, 90.0, 0), (0.0, 50.0, 0), (0.0, 0.0, 1), (35.0, 20.0, 1), (0.0, 50.0, 1), (0.0, 0.0, 2), (35.0, 20.0, 2), (90.0, 0.0, 2)];
+    let mut img = image::RgbImage::from_pixel(pic * cols.len() as u32, pic * 3, image::Rgb([255, 255, 255]));
+    for (r, (skin, ball, open, closed, colour)) in rows.iter().enumerate() {
+        for (c, &(yaw, pitch, kind)) in cols.iter().enumerate() {
+            let lid = if kind == 2 { closed } else { open };
+            let mut all = flat(lid, *colour);
+            if kind > 0 {
+                all.extend(flat(skin, [205.0, 170.0, 150.0]));
+                all.extend(flat(ball, [235.0, 235.0, 235.0]));
+            }
+            let cam = Camera { yaw, pitch, centre: [2.0, 2.0, 8.0], half: if kind == 0 { 22.0 } else { 17.0 }, near: if yaw > 60.0 { 14.0 } else { 200.0 } };
+            image::imageops::overlay(&mut img, &render(&all, &[], cam, pic), (c as u32 * pic) as i64, (r as u32 * pic) as i64);
+        }
+    }
+    img.save(path).unwrap();
+}
+
+/// Points in 1 mm cells, to find the nearest one quickly.
+struct Near {
+    cells: std::collections::HashMap<[i32; 3], Vec<P3>>,
+}
+
+impl Near {
+    fn new(pts: &[P3]) -> Near {
+        let mut cells: std::collections::HashMap<[i32; 3], Vec<P3>> = std::collections::HashMap::new();
+        for p in pts {
+            cells.entry(p.map(|x| x.floor() as i32)).or_default().push(*p);
+        }
+        Near { cells }
+    }
+
+    /// The distance to the nearest point, searched in growing shells of cells (up to 20 mm).
+    fn dist(&self, p: P3) -> f64 {
+        let c = p.map(|x| x.floor() as i32);
+        let mut best = f64::INFINITY;
+        for r in 0..=NEAR_CAP {
+            // a point in shell r is at least r - 1 mm away
+            if best.is_finite() && best < (r - 1) as f64 {
+                break;
+            }
+            for dx in -r..=r {
+                for dy in -r..=r {
+                    for dz in -r..=r {
+                        if dx.abs().max(dy.abs()).max(dz.abs()) != r {
+                            continue;
+                        }
+                        if let Some(v) = self.cells.get(&[c[0] + dx, c[1] + dy, c[2] + dz]) {
+                            for q in v {
+                                let d = sub(p, *q);
+                                best = best.min(dot(d, d));
+                            }
+                        }
+                    }
+                }
+            }
+            if best.is_finite() {
+                best = best.min(f64::INFINITY);
+            }
+        }
+        best.sqrt().min(NEAR_CAP as f64)
+    }
+}
+
+/// How far the nearest-point search looks, in mm; anything further counts this far.
+const NEAR_CAP: i32 = 10;
+
+/// The values of a shell as one list (places, corners, tips, end shares), and back.
+fn shell_values(w: &head_eyes::lid::Shell) -> Vec<f64> {
+    let mut v: Vec<f64> = w.places.to_vec();
+    for st in &w.points {
+        for p in st {
+            v.extend_from_slice(p);
+        }
+    }
+    for t in &w.tips {
+        v.extend_from_slice(t);
+    }
+    v.extend_from_slice(&w.end_body);
+    v
+}
+
+fn shell_from(v: &[f64], base: &head_eyes::lid::Shell) -> head_eyes::lid::Shell {
+    let mut w = *base;
+    let mut it = v.iter().copied();
+    for p in w.places.iter_mut() {
+        *p = it.next().unwrap();
+    }
+    for st in w.points.iter_mut() {
+        for p in st.iter_mut() {
+            for c in p.iter_mut() {
+                *c = it.next().unwrap();
+            }
+        }
+    }
+    for t in w.tips.iter_mut() {
+        for c in t.iter_mut() {
+            *c = it.next().unwrap();
+        }
+    }
+    for e in w.end_body.iter_mut() {
+        *e = it.next().unwrap().clamp(0.0, 1.0);
+    }
+    w
+}
+
+/// The step of each value of a shell's list at the coarsest round: places along the opening, then per corner mm across, degrees round
+/// the eyeball and mm out, then the tips the same, then the end shares.
+fn shell_steps(n: usize) -> Vec<f64> {
+    let mut s = vec![0.05; 3];
+    while s.len() < n - 2 {
+        s.extend_from_slice(&[1.0, 4.0, 1.0]);
+    }
+    s.extend_from_slice(&[0.25, 0.25]);
+    s
+}
+
+/// A shell fitted to KOTOR's piece on KOTOR's own head from `start` (the zero lid): every value moved until the shell's surface and
+/// KOTOR's lie on each other (the larger of the mean distances both ways, each capped at `NEAR_CAP` mm), leaving out the part of
+/// KOTOR's piece more than `DEEP` mm behind the line. Returns the shell and its miss in mm.
+fn fit_shell(k: &KotorEye, ko: &head_eyes::lid::Opening, start: &head_eyes::lid::Shell) -> (head_eyes::lid::Shell, f64) {
+    let kl = head_eyes::lid::Line::new(ko);
+    let target: Vec<P3> = surface_points(&k.lid, 1.0).into_iter().filter(|p| p[2] - kl.at(p[0])[0] > -head_eyes::lid::DEEP - 0.5).collect();
+    let target_grid = Near::new(&target);
+    let cost = |w: &head_eyes::lid::Shell| -> f64 {
+        let lid = head_eyes::lid::build_wedge(ko, &w.wedge(ko));
+        let tris: Vec<Tri> = lid.triangles.iter().map(|t| t.map(|i| lid.positions[i as usize])).collect();
+        let ours = surface_points(&tris, 1.0);
+        if ours.is_empty() || target.is_empty() {
+            return f64::INFINITY;
+        }
+        let ours_grid = Near::new(&ours);
+        let a = ours.iter().map(|p| target_grid.dist(*p)).sum::<f64>() / ours.len() as f64;
+        let b = target.iter().map(|p| ours_grid.dist(*p)).sum::<f64>() / target.len() as f64;
+        a.max(b)
+    };
+    let mut v = shell_values(start);
+    let steps = shell_steps(v.len());
+    let t0 = std::time::Instant::now();
+    let mut best = cost(start);
+    eprintln!("one evaluation {:?}, {} target points", t0.elapsed(), target.len());
+    // the tips first, on a coarse grid of reaches past the corners and end shares
+    let n = v.len();
+    for (ti, ei) in [(n - 8, n - 2), (n - 5, n - 1)] {
+        let mut keep = (v[ti], v[ei]);
+        for reach in [0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0] {
+            for share in [0.0, 1.0] {
+                let mut u = v.clone();
+                u[ti] = reach;
+                u[ei] = share;
+                let c = cost(&shell_from(&u, start));
+                if c < best - 1e-4 {
+                    best = c;
+                    keep = (reach, share);
+                }
+            }
+        }
+        v[ti] = keep.0;
+        v[ei] = keep.1;
+    }
+    for scale in [2.0f64, 1.0, 0.5, 0.25] {
+        for _ in 0..8 {
+            let before = best;
+            for i in 0..v.len() {
+                for dir in [1.0, -1.0] {
+                    let mut u = v.clone();
+                    u[i] += dir * steps[i] * scale;
+                    let c = cost(&shell_from(&u, start));
+                    if c < best - 1e-4 {
+                        best = c;
+                        v = u;
+                    }
+                }
+            }
+            if best > before - 1e-3 {
+                break;
+            }
+        }
+    }
+    eprintln!("fit done in {:?}, miss {best:.2} mm", t0.elapsed());
+    (shell_from(&v, start), best)
+}
+
+/// Bastila's lid set by hand: the values read off her KOTOR piece's corners round KOTOR's line (`bastila_wedge`), rounded.
+fn bastila_lids() -> head_eyes::lid::Lids {
+    head_eyes::lid::Lids {
+        places: [0.1, 0.6, 0.95],
+        root_forward: [1.2, 5.6, 8.3],
+        root_height: [-1.2, -1.1, 1.2],
+        top_height: [7.4, 7.5, 1.2],
+        under_drop: 3.7,
+        lash_forward: [2.7, 5.2, 6.6],
+        lash_height: [-0.4, -1.2, 0.0],
+        reach: [7.9, 9.8],
+        tips: [[-11.3, -1.1], [4.0, -0.9]],
+        body_end: [7.9, 0.0],
+        hinge_height: 0.0,
+        hinge_depth: 1.5,
+    }
+}
+
+/// The hinge, height and depth, moved until a closed lid lands against our opening's lower edge and stands in front of our lower lid
+/// as KOTOR's does against its own. `make` builds the lid on an opening with a hinge. Returns the hinge and the miss before and after.
+fn solve_hinge_of(k: &KotorEye, ko: &head_eyes::lid::Opening, o: &OurEye, oo: &head_eyes::lid::Opening, make: &dyn Fn(&head_eyes::lid::Opening, f64, f64) -> head_eyes::lid::Lid, start: [f64; 2]) -> ([f64; 2], f64, f64) {
+    let target = relations(&k.skin, &k.ball, &k.lid, &k.lid_closed, ko);
+    let of = |h: [f64; 2]| {
+        let lid = make(oo, h[0], h[1]);
+        let tris = |ps: &[P3]| -> Vec<Tri> { lid.triangles.iter().map(|t| t.map(|i| ps[i as usize])).collect() };
+        relations(&o.skin, &o.ball, &tris(&lid.positions), &tris(&lid.turned(lid.closed_turn)), oo)
+    };
+    let miss = |r: &[[f64; 3]; 5]| -> f64 {
+        let (mut sum, mut n) = (0.0, 0.0);
+        for i in 0..5 {
+            for c in 1..3 {
+                if !target[i][c].is_finite() {
+                    continue;
+                }
+                let d = r[i][c] - target[i][c];
+                sum += if d.is_finite() { d.abs() } else { 3.0 };
+                n += 1.0;
+            }
+        }
+        if n > 0.0 { sum / n } else { 0.0 }
+    };
+    let before = miss(&of(start));
+    let mut best = (start, before);
+    for step in [2.0f64, 1.0, 0.5, 0.25] {
+        loop {
+            let mut moved = false;
+            for d in [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]] {
+                let h = [best.0[0] + d[0] * step, best.0[1] + d[1] * step];
+                let m = miss(&of(h));
+                if m < best.1 - 1e-3 {
+                    best = (h, m);
+                    moved = true;
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+    }
+    (best.0, before, best.1)
+}
+
+/// A sheet of one head, as `sheet` draws it, for any lid builder: KOTOR's piece on KOTOR's head, ours on KOTOR's head (with KOTOR's
+/// hinge) and ours on our head (with `hinge`).
+fn sheet_of(k: &KotorEye, ko: &head_eyes::lid::Opening, o: &OurEye, oo: &head_eyes::lid::Opening, make: &dyn Fn(&head_eyes::lid::Opening, f64, f64) -> head_eyes::lid::Lid, hinge: [f64; 2], path: &std::path::Path) {
+    let flat = |tris: &[Tri], colour: [f64; 3]| -> Vec<Paint> { tris.iter().map(|t| Paint { t: *t, uv: [[0.0; 2]; 3], tex: None, colour }).collect() };
+    let pic = 300u32;
+    let tris_of = |lid: &head_eyes::lid::Lid, closed: bool| -> Vec<Tri> {
+        let ps = if closed { lid.turned(lid.closed_turn) } else { lid.positions.clone() };
+        lid.triangles.iter().map(|t| t.map(|i| ps[i as usize])).collect()
+    };
+    let on_kotor = make(ko, k.pivot[1], k.pivot[2]);
+    let ours = make(oo, hinge[0], hinge[1]);
+    let red = [220.0, 60.0, 60.0];
+    let purple = [150.0, 80.0, 170.0];
+    let rows: [(&[Tri], &[Tri], Vec<Tri>, Vec<Tri>, [f64; 3]); 3] = [
+        (&k.skin_wide, &k.ball, k.lid.clone(), k.lid_closed.clone(), red),
+        (&k.skin_wide, &k.ball, tris_of(&on_kotor, false), tris_of(&on_kotor, true), purple),
+        (&o.skin_wide, &o.ball, tris_of(&ours, false), tris_of(&ours, true), purple),
+    ];
+    let cols: [(f64, f64, u8); 8] = [(0.0, 90.0, 0), (0.0, 50.0, 0), (0.0, 0.0, 1), (35.0, 20.0, 1), (0.0, 50.0, 1), (0.0, 0.0, 2), (35.0, 20.0, 2), (90.0, 0.0, 2)];
+    let mut img = image::RgbImage::from_pixel(pic * cols.len() as u32, pic * 3, image::Rgb([255, 255, 255]));
+    for (r, (skin, ball, open, closed, colour)) in rows.iter().enumerate() {
+        for (c, &(yaw, pitch, kind)) in cols.iter().enumerate() {
+            let lid = if kind == 2 { closed } else { open };
+            let mut all = flat(lid, *colour);
+            if kind > 0 {
+                all.extend(flat(skin, [205.0, 170.0, 150.0]));
+                all.extend(flat(ball, [235.0, 235.0, 235.0]));
+            }
+            let cam = Camera { yaw, pitch, centre: [2.0, 2.0, 8.0], half: if kind == 0 { 22.0 } else { 17.0 }, near: if yaw > 60.0 { 14.0 } else { 200.0 } };
+            image::imageops::overlay(&mut img, &render(&all, &[], cam, pic), (c as u32 * pic) as i64, (r as u32 * pic) as i64);
+        }
+    }
+    img.save(path).unwrap();
 }

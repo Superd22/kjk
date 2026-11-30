@@ -15,9 +15,14 @@
 //!    closes the section is hidden in the eyeball and under the brow.
 //! 3. Each point's place is a slider, given at three places along the lid: the inner part, the middle and the outer part (a fifth, a
 //!    half and four fifths of the way from the inner corner to the outer one). Between them the value follows the parabola through all
-//!    three. Past them it carries on along the nearest pair's line, and past the corners it is held, while the section shrinks toward
-//!    its lash tip over the sliders Lid reach, inner and Lid reach, outer, so that long lashes run on past a corner as KOTOR's do.
-//! 4. The piece turns about the line along x through the pivot, which the sliders Lid hinge height and Lid hinge depth place round the
+//!    three. Past them it carries on along the nearest pair's line, and past the corners it is held.
+//! 4. The section is placed round a line (`Line`): the opening's upper edge across the eye, which near each corner turns into the
+//!    straight line carrying on from the edge's middle. The edge dives back into the corners, and KOTOR's lid does not: seen from above,
+//!    its lash edge is one arc that runs on past the corners. Past each corner the piece runs on along that line for the sliders Lid
+//!    reach, inner and Lid reach, outer. Over the last mm of each end (Lid end, inner and Lid end, outer), which may begin before the
+//!    corner, the section narrows to almost nothing toward the middle of its back, inside the face: from above, the piece thins toward
+//!    each end, and each end is one cut slanting back into the face.
+//! 5. The piece turns about the line along x through the pivot, which the sliders Lid hinge height and Lid hinge depth place round the
 //!    eyeball's centre. The body clips turn it by `CLIP_TURN_DEG`.
 
 /// A point or a vector, in the eye's frame (mm).
@@ -35,11 +40,12 @@ const HALF_Y: f64 = 16.0;
 const WHITE_NEAR: f64 = 14.0;
 /// The piece's columns across the eye, and its columns over each reach past a corner.
 pub const COLUMNS: usize = 48;
-const END_COLUMNS: usize = 6;
+/// The columns' spacing over each reach past a corner, at most, in mm.
+const END_STEP: f64 = 0.5;
 /// The places along the opening the sliders are given at, from the inner corner (0) to the outer one (1).
 pub const PLACES: [f64; 3] = [0.2, 0.5, 0.8];
-/// How small the section is at the very end of each reach, as a share of its size at the corner.
-const END_SIZE: f64 = 0.15;
+/// How small the section is at the very end of each reach, as a share of its full size.
+const END_SIZE: f64 = 0.03;
 
 /// The sliders of one eye's piece, each in mm. The ones in threes are given at the inner part, the middle and the outer part.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,6 +71,9 @@ pub struct Shape {
     /// How far the piece runs past the inner and the outer corner of the opening.
     pub reach: f64,
     pub reach_outer: f64,
+    /// Over how many mm at each end, inner and outer, the piece narrows back into the face.
+    pub end_cut: f64,
+    pub end_cut_outer: f64,
 }
 
 impl Default for Shape {
@@ -82,12 +91,14 @@ impl Default for Shape {
             hinge_depth: 1.5,
             reach: 1.0,
             reach_outer: 1.0,
+            end_cut: 3.0,
+            end_cut_outer: 3.0,
         }
     }
 }
 
 /// The number of sliders.
-pub const COUNT: usize = 26;
+pub const COUNT: usize = 28;
 
 /// Each slider's name, its plain description and its range, in the order of `Shape::values`.
 pub const SLIDERS: [(&str, &str, f64, f64); COUNT] = [
@@ -115,8 +126,10 @@ pub const SLIDERS: [(&str, &str, f64, f64); COUNT] = [
     ("Lash thickness", "How thick the lashes are where they leave the lid, in mm.", 0.0, 4.0),
     ("Lid hinge height", "How far above the eyeball's centre the lid turns when it blinks, in mm.", -8.0, 8.0),
     ("Lid hinge depth", "How far in front of the eyeball's centre the lid turns when it blinks, in mm.", -8.0, 8.0),
-    ("Lid reach, inner", "How far the upper lid runs past the inner corner of the eye, in mm.", 0.0, 4.0),
-    ("Lid reach, outer", "How far the upper lid and its lashes run past the outer corner of the eye, in mm.", 0.0, 10.0),
+    ("Lid reach, inner", "How far the upper lid runs past the inner corner of the eye, in mm.", 0.0, 10.0),
+    ("Lid reach, outer", "How far the upper lid and its lashes run past the outer corner of the eye, in mm.", 0.0, 12.0),
+    ("Lid end, inner", "Over how many mm the upper lid's inner end narrows back into the face, from its tip, in mm.", 0.5, 16.0),
+    ("Lid end, outer", "Over how many mm the upper lid's outer end narrows back into the face, from its tip, in mm.", 0.5, 18.0),
 ];
 
 impl Shape {
@@ -130,6 +143,8 @@ impl Shape {
         v[23] = self.hinge_depth;
         v[24] = self.reach;
         v[25] = self.reach_outer;
+        v[26] = self.end_cut;
+        v[27] = self.end_cut_outer;
         v
     }
 
@@ -150,6 +165,8 @@ impl Shape {
             hinge_depth: at(23),
             reach: at(24),
             reach_outer: at(25),
+            end_cut: at(26),
+            end_cut_outer: at(27),
         }
     }
 }
@@ -328,39 +345,356 @@ pub fn opening(skin: &[[V3; 3]], ball: &[[V3; 3]]) -> Option<Opening> {
     Some(out)
 }
 
+/// The line the section is placed round, along x: the opening's upper edge across the eye, and past each end of the edge's middle the
+/// straight line that carries on from it. The edge itself dives back into each corner, where KOTOR's piece does not follow it: KOTOR's
+/// lash edge runs on in a nearly straight line past the corners, and its end is a cut back into the face.
+#[derive(Clone, Debug)]
+pub struct Line {
+    xs: Vec<f64>,
+    zs: Vec<f64>,
+    ys: Vec<f64>,
+    /// The straight lines past the inner and the outer part: depth and height, each as a + b x.
+    inner: [[f64; 2]; 2],
+    outer: [[f64; 2]; 2],
+    pub x_in: f64,
+    pub x_out: f64,
+}
+
+/// Where along the opening the straight lines are fitted to the edge, and where the edge has fully turned into them, from the inner
+/// corner (0) to the outer one (1).
+const LINE_FIT_IN: [f64; 2] = [0.15, 0.3];
+const LINE_FIT_OUT: [f64; 2] = [0.7, 0.85];
+const LINE_TURN: [f64; 2] = [0.2, 0.05];
+const LINE_TURN_OUT: [f64; 2] = [0.8, 0.95];
+
+impl Line {
+    pub fn new(op: &Opening) -> Line {
+        let xs: Vec<f64> = op.upper.iter().map(|p| p[0]).collect();
+        let ys: Vec<f64> = op.upper.iter().map(|p| p[1]).collect();
+        let zs: Vec<f64> = op.upper.iter().map(|p| p[2]).collect();
+        let (x_in, x_out) = (xs[0], xs[xs.len() - 1]);
+        // the least squares line through the edge between two places along it
+        let fit = |vs: &[f64], range: [f64; 2]| -> [f64; 2] {
+            let (mut n, mut sx, mut sv, mut sxx, mut sxv) = (0.0, 0.0, 0.0, 0.0, 0.0);
+            for (x, v) in xs.iter().zip(vs) {
+                let t = (x - x_in) / (x_out - x_in);
+                if t >= range[0] && t <= range[1] {
+                    n += 1.0;
+                    sx += x;
+                    sv += v;
+                    sxx += x * x;
+                    sxv += x * v;
+                }
+            }
+            let den = n * sxx - sx * sx;
+            if n < 2.0 || den.abs() < 1e-12 {
+                return [vs.iter().sum::<f64>() / vs.len().max(1) as f64, 0.0];
+            }
+            let b = (n * sxv - sx * sv) / den;
+            [(sv - b * sx) / n, b]
+        };
+        Line { inner: [fit(&zs, LINE_FIT_IN), fit(&ys, LINE_FIT_IN)], outer: [fit(&zs, LINE_FIT_OUT), fit(&ys, LINE_FIT_OUT)], xs, zs, ys, x_in, x_out }
+    }
+
+    /// The line's depth and height at `x`.
+    pub fn at(&self, x: f64) -> [f64; 2] {
+        let t = (x - self.x_in) / (self.x_out - self.x_in);
+        let smooth = |u: f64| {
+            let u = u.clamp(0.0, 1.0);
+            u * u * (3.0 - 2.0 * u)
+        };
+        let (w, l) = if t < 0.5 {
+            (smooth((LINE_TURN[0] - t) / (LINE_TURN[0] - LINE_TURN[1])), self.inner)
+        } else {
+            (smooth((t - LINE_TURN_OUT[0]) / (LINE_TURN_OUT[1] - LINE_TURN_OUT[0])), self.outer)
+        };
+        let edge = [interp(&self.xs, &self.zs, x), interp(&self.xs, &self.ys, x)];
+        let straight = [l[0][0] + l[0][1] * x, l[1][0] + l[1][1] * x];
+        [edge[0] + w * (straight[0] - edge[0]), edge[1] + w * (straight[1] - edge[1])]
+    }
+}
+
 /// Builds one eye's piece from its opening (the eye's frame, mm). Each face of the section is its own strip, so the piece's edges stay
 /// sharp, and each end is closed by its own cap.
 pub fn build(op: &Opening, s: &Shape) -> Lid {
-    let xs: Vec<f64> = op.upper.iter().map(|p| p[0]).collect();
-    let ys: Vec<f64> = op.upper.iter().map(|p| p[1]).collect();
-    let zs: Vec<f64> = op.upper.iter().map(|p| p[2]).collect();
-    let (x_in, x_out) = (xs[0], xs[xs.len() - 1]);
-    // the columns: over the inner reach, across the opening, then over the outer reach
-    let mut cols: Vec<(f64, f64)> = Vec::new();
-    for k in 0..END_COLUMNS {
-        let u = k as f64 / END_COLUMNS as f64;
-        cols.push((x_in - s.reach * (1.0 - u), END_SIZE + (1.0 - END_SIZE) * u));
+    let line = Line::new(op);
+    let (x_in, x_out) = (line.x_in, line.x_out);
+    // the columns: over the inner reach, across the opening, then over the outer reach, with the size of the section in each. Each end
+    // narrows over its last `end_cut` mm, which may start before the corner, so that the piece thins toward its end.
+    let size = |x: f64| {
+        let narrow = |past: f64, reach: f64, cut: f64| 1.0 - (1.0 - END_SIZE) * ((past - (reach - cut)) / cut.max(1e-6)).clamp(0.0, 1.0);
+        narrow(x_in - x, s.reach, s.end_cut).min(narrow(x - x_out, s.reach_outer, s.end_cut_outer))
+    };
+    let mut xs_cols: Vec<f64> = Vec::new();
+    let n_in = (s.reach / END_STEP).ceil() as usize;
+    for k in (1..=n_in).rev() {
+        xs_cols.push(x_in - s.reach * k as f64 / n_in as f64);
     }
     for k in 0..=COLUMNS {
-        cols.push((x_in + (x_out - x_in) * k as f64 / COLUMNS as f64, 1.0));
+        xs_cols.push(x_in + (x_out - x_in) * k as f64 / COLUMNS as f64);
     }
-    for k in 1..=END_COLUMNS {
-        let u = k as f64 / END_COLUMNS as f64;
-        cols.push((x_out + s.reach_outer * u, 1.0 - (1.0 - END_SIZE) * u));
+    let n_out = (s.reach_outer / END_STEP).ceil() as usize;
+    for k in 1..=n_out {
+        xs_cols.push(x_out + s.reach_outer * k as f64 / n_out as f64);
     }
+    let cols: Vec<(f64, f64)> = xs_cols.iter().map(|&x| (x, size(x))).collect();
     let loops: Vec<[V3; POINTS]> = cols
         .iter()
         .map(|&(x, size)| {
             let t = ((x - x_in) / (x_out - x_in)).clamp(0.0, 1.0);
-            let a = [interp(&xs, &zs, x), interp(&xs, &ys, x)];
+            let a = line.at(x);
             let sec = section(s, t);
-            // past the corners the section shrinks toward its lash tip
-            let tip = sec[3];
-            sec.map(|p| [x, a[1] + tip[1] + size * (p[1] - tip[1]), a[0] + tip[0] + size * (p[0] - tip[0])])
+            // at the ends the section narrows toward the middle of its back, inside the face
+            let back = [-DEEP, 0.5 * (sec[0][1] + sec[4][1])];
+            sec.map(|p| [x, a[1] + back[1] + size * (p[1] - back[1]), a[0] + back[0] + size * (p[0] - back[0])])
         })
         .collect();
     let mut lid = Lid { pivot: [0.0, s.hinge_height, s.hinge_depth], closed_turn: CLIP_TURN_DEG, ..Lid::default() };
     // the faces: top, front, the lashes' top, underside and back, each a strip from one loop to the next, facing out
+    for f in 0..POINTS {
+        let base = lid.positions.len() as u32;
+        for l in &loops {
+            lid.positions.push(l[f]);
+            lid.positions.push(l[(f + 1) % POINTS]);
+        }
+        for j in 0..loops.len() as u32 - 1 {
+            let (a, b, c, d) = (base + 2 * j, base + 2 * j + 1, base + 2 * j + 2, base + 2 * j + 3);
+            lid.triangles.push([a, b, c]);
+            lid.triangles.push([b, d, c]);
+        }
+    }
+    for (l, flip) in [(&loops[0], true), (&loops[loops.len() - 1], false)] {
+        let base = lid.positions.len() as u32;
+        lid.positions.extend_from_slice(l);
+        for k in 1..POINTS as u32 - 1 {
+            let t = [base, base + k, base + k + 1];
+            lid.triangles.push(if flip { [t[0], t[2], t[1]] } else { t });
+        }
+    }
+    lid
+}
+
+
+/// A piece built the way KOTOR's are: a few corners joined by flat faces. Three stations along the lid (inner, peak and outer) each
+/// carry the five points of the section (`POINTS`), and a tip closes each end. Each point is placed round the line (`Line`) at its own
+/// x, so the piece follows the head's own opening.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wedge {
+    /// Each station's place along the opening, from the inner corner (0) to the outer one (1).
+    pub places: [f64; 3],
+    /// Each station's five points: how far across from the station's place (toward the temple), how far in front of the line and how
+    /// far above it, in mm.
+    pub points: [[[f64; 3]; POINTS]; 3],
+    /// Each tip: how far past its corner (outward), in front of the line and above it there, in mm.
+    pub tips: [[f64; 3]; 2],
+    /// How far the body of the piece runs on to each tip with its lash, from 0 (only the lash runs on to the tip, and the body ends in
+    /// a flat face) to 1 (the whole end narrows to the tip).
+    pub end_body: [f64; 2],
+    pub hinge_height: f64,
+    pub hinge_depth: f64,
+}
+
+fn add3(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+fn sub3(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn scale3(a: V3, s: f64) -> V3 {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+
+/// Builds a piece from its stations and tips (the eye's frame, mm): each face of the section is a strip of flat quads from one station
+/// to the next, and each end runs on to its tip as `end_body` says.
+pub fn build_wedge(op: &Opening, w: &Wedge) -> Lid {
+    let line = Line::new(op);
+    let (x_in, x_out) = (line.x_in, line.x_out);
+    let place = |x: f64, d: [f64; 2]| -> V3 {
+        let a = line.at(x);
+        [x, a[1] + d[1], a[0] + d[0]]
+    };
+    let stations: Vec<[V3; POINTS]> = (0..3)
+        .map(|k| {
+            let xs = x_in + w.places[k] * (x_out - x_in);
+            w.points[k].map(|p| place(xs + p[0], [p[1], p[2]]))
+        })
+        .collect();
+    let tip = |k: usize| {
+        let x = if k == 0 { x_in - w.tips[0][0] } else { x_out + w.tips[1][0] };
+        place(x, [w.tips[k][1], w.tips[k][2]])
+    };
+    let mut lid = Lid { pivot: [0.0, w.hinge_height, w.hinge_depth], closed_turn: CLIP_TURN_DEG, ..Lid::default() };
+    let mut tri = |lid: &mut Lid, a: V3, b: V3, c: V3| {
+        let n = lid.positions.len() as u32;
+        lid.positions.extend_from_slice(&[a, b, c]);
+        lid.triangles.push([n, n + 1, n + 2]);
+    };
+    for f in 0..POINTS {
+        let g = (f + 1) % POINTS;
+        for k in 0..2 {
+            let (a, b) = (stations[k], stations[k + 1]);
+            tri(&mut lid, a[f], a[g], b[f]);
+            tri(&mut lid, a[g], b[g], b[f]);
+        }
+    }
+    // each end: a ring where the lash tip has reached the tip and the body has gone `end_body` of the way to it, joined to the end
+    // station by flat faces and closed flat
+    for e in 0..2 {
+        let st = if e == 0 { stations[0] } else { stations[2] };
+        let t = tip(e);
+        let mut ring = st.map(|p| add3(p, scale3(sub3(t, p), w.end_body[e])));
+        ring[3] = t;
+        for f in 0..POINTS {
+            let g = (f + 1) % POINTS;
+            let (a, b) = if e == 0 { (ring, st) } else { (st, ring) };
+            tri(&mut lid, a[f], a[g], b[f]);
+            tri(&mut lid, a[g], b[g], b[f]);
+        }
+        for k in 0..POINTS - 2 {
+            let (a, b) = (ring[(4 + k + 1) % POINTS], ring[(4 + k + 2) % POINTS]);
+            if e == 0 {
+                tri(&mut lid, ring[4], a, b);
+            } else {
+                tri(&mut lid, ring[4], b, a);
+            }
+        }
+    }
+    lid
+}
+
+/// A piece described round the eyeball: each corner of the wedge as how far across it lies from its station (toward the temple, mm),
+/// how far up and back over the eyeball it lies from the line (degrees, round the eyeball's centre, seen from the temple), and how far
+/// it stands out from the line's distance to the eyeball's centre (mm). The tips the same, past their corners. At zero, every corner
+/// lies on the line and the piece is nothing; `Shell::zero` is the thin lid our eye alone gives.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shell {
+    pub places: [f64; 3],
+    pub points: [[[f64; 3]; POINTS]; 3],
+    pub tips: [[f64; 3]; 2],
+    pub end_body: [f64; 2],
+    pub hinge_height: f64,
+    pub hinge_depth: f64,
+}
+
+/// How thick the zero lid is over the eyeball, and how far up and back over it its top and its underside run, in mm and degrees.
+pub const ZERO_THICK: f64 = 0.8;
+pub const ZERO_TOP: f64 = 12.0;
+pub const ZERO_BACK: f64 = 50.0;
+
+impl Shell {
+    /// The lid our eye alone gives: a shell `ZERO_THICK` mm thick lying on the eyeball, from the opening's upper edge up and back
+    /// under the brow, with no lash, ending at the corners.
+    pub fn zero() -> Shell {
+        let station = [[0.0, ZERO_BACK, ZERO_THICK], [0.0, ZERO_TOP, ZERO_THICK], [0.0, 0.0, ZERO_THICK], [0.0, 0.0, ZERO_THICK], [0.0, ZERO_BACK, 0.0]];
+        Shell { places: [0.1, 0.5, 0.9], points: [station; 3], tips: [[0.0, 0.0, ZERO_THICK]; 2], end_body: [1.0, 1.0], hinge_height: 0.0, hinge_depth: 1.5 }
+    }
+
+    /// The same piece as a wedge round the opening's line.
+    pub fn wedge(&self, op: &Opening) -> Wedge {
+        let line = Line::new(op);
+        let (x_in, x_out) = (line.x_in, line.x_out);
+        // a corner round the eyeball's centre (the frame's origin) at x, made relative to the line there
+        let corner = |x: f64, c: [f64; 3]| -> [f64; 2] {
+            let a = line.at(x);
+            let (r, ang) = (a[0].hypot(a[1]), a[1].atan2(a[0]));
+            let (rr, aa) = (r + c[2], ang + c[1].to_radians());
+            [rr * aa.cos() - a[0], rr * aa.sin() - a[1]]
+        };
+        let mut w = Wedge { places: self.places, points: [[[0.0; 3]; POINTS]; 3], tips: [[0.0; 3]; 2], end_body: self.end_body, hinge_height: self.hinge_height, hinge_depth: self.hinge_depth };
+        for k in 0..3 {
+            let xs = x_in + self.places[k] * (x_out - x_in);
+            for p in 0..POINTS {
+                let c = self.points[k][p];
+                let d = corner(xs + c[0], c);
+                w.points[k][p] = [c[0], d[0], d[1]];
+            }
+        }
+        for e in 0..2 {
+            let c = self.tips[e];
+            let x = if e == 0 { x_in - c[0] } else { x_out + c[0] };
+            let d = corner(x, c);
+            w.tips[e] = [c[0], d[0], d[1]];
+        }
+        w
+    }
+}
+
+/// A lid in two parts, each from sliders: the body, swept along the line from one corner to the other, and the lash fin along its
+/// front edge. Every value is in mm round the line (forward, up), and the ones in threes are given at the inner part, the peak and the
+/// outer part of the opening (`places`), joined by the parabola through them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lids {
+    /// Where along the opening the inner part, the peak and the outer part lie, from the inner corner (0) to the outer one (1).
+    pub places: [f64; 3],
+    /// How far the lash root stands in front of the line, and above it.
+    pub root_forward: [f64; 3],
+    pub root_height: [f64; 3],
+    /// How high the top of the lid's front stands above the line.
+    pub top_height: [f64; 3],
+    /// How far below the line the body's underside runs into the eye, `DEEP` mm back.
+    pub under_drop: f64,
+    /// How far the lash edge stands in front of the lash root, and above it.
+    pub lash_forward: [f64; 3],
+    pub lash_height: [f64; 3],
+    /// How far the lid runs on past the inner and the outer corner, to a tip where it ends.
+    pub reach: [f64; 2],
+    /// Where each tip lies: how far in front of the line and above it there. Past each corner the whole section closes in on its tip.
+    pub tips: [[f64; 2]; 2],
+    /// Over how many mm before each end of the fin the body narrows into the lash root (0: the body stops flat at the corner).
+    pub body_end: [f64; 2],
+    pub hinge_height: f64,
+    pub hinge_depth: f64,
+}
+
+/// The value at `t` along the opening of a value given at three places: the parabola through them, held past the corners.
+fn through(places: [f64; 3], v: [f64; 3], t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    let [a, b, c] = places;
+    v[0] * (t - b) * (t - c) / ((a - b) * (a - c)) + v[1] * (t - a) * (t - c) / ((b - a) * (b - c)) + v[2] * (t - a) * (t - b) / ((c - a) * (c - b))
+}
+
+/// Builds a lid from its sliders (the eye's frame, mm), as `build` does: the section (top back, top front, lash root, lash edge, under
+/// back) swept along the line, each face its own strip, each end closed by a cap.
+pub fn build_lids(op: &Opening, s: &Lids) -> Lid {
+    let line = Line::new(op);
+    let (x_in, x_out) = (line.x_in, line.x_out);
+    let mut xs: Vec<f64> = Vec::new();
+    let n_in = (s.reach[0] / END_STEP).ceil() as usize;
+    for k in (1..=n_in).rev() {
+        xs.push(x_in - s.reach[0] * k as f64 / n_in as f64);
+    }
+    for k in 0..=COLUMNS {
+        xs.push(x_in + (x_out - x_in) * k as f64 / COLUMNS as f64);
+    }
+    let n_out = (s.reach[1] / END_STEP).ceil() as usize;
+    for k in 1..=n_out {
+        xs.push(x_out + s.reach[1] * k as f64 / n_out as f64);
+    }
+    let loops: Vec<[V3; POINTS]> = xs
+        .iter()
+        .map(|&x| {
+            let t = (x - x_in) / (x_out - x_in);
+            let p = |v: [f64; 3]| through(s.places, v, t);
+            // past a corner: how far along the reach toward the tip (0 at the corner, 1 at the tip)
+            let e = if x < x_in { 0 } else { 1 };
+            let past = if x < x_in { x_in - x } else if x > x_out { x - x_out } else { 0.0 };
+            let u = if past > 0.0 { (past / s.reach[e].max(1e-6)).clamp(0.0, 1.0) } else { 0.0 };
+            // the body is whole inside the opening and narrows into the lash root over `body_end` mm past the corner
+            let body = if past <= 0.0 { 1.0 } else if s.body_end[e] <= 0.0 { 0.0 } else { (1.0 - past / s.body_end[e]).clamp(0.0, 1.0) };
+            let root = [p(s.root_forward), p(s.root_height)];
+            let edge = [root[0] + p(s.lash_forward), root[1] + p(s.lash_height)];
+            let top_front = [0.0, p(s.top_height)];
+            let top_back = [-DEEP, p(s.top_height) + 2.2];
+            let under_back = [-DEEP, -s.under_drop];
+            let shrink = |q: [f64; 2]| [root[0] + body * (q[0] - root[0]), root[1] + body * (q[1] - root[1])];
+            let tip = s.tips[e];
+            let to_tip = |q: [f64; 2]| [q[0] + u * (tip[0] - q[0]), q[1] + u * (tip[1] - q[1])];
+            let sec = [shrink(top_back), shrink(top_front), root, edge, shrink(under_back)].map(to_tip);
+            let a = line.at(x);
+            sec.map(|q| [x, a[1] + q[1], a[0] + q[0]])
+        })
+        .collect();
+    let mut lid = Lid { pivot: [0.0, s.hinge_height, s.hinge_depth], closed_turn: CLIP_TURN_DEG, ..Lid::default() };
     for f in 0..POINTS {
         let base = lid.positions.len() as u32;
         for l in &loops {

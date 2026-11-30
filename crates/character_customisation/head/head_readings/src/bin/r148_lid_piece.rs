@@ -243,7 +243,8 @@ fn main() {
             std::fs::write(&args[1], serde_json::to_vec_pretty(&out).unwrap()).unwrap();
         }
         Some("fit_reach") => {
-            // only the reaches past the corners, against the outlines from the front and from above; the section stays the cut's
+            // only the reaches past the corners and the ends' cuts, against the outlines from the front and from above; the section stays
+            // the cut's
             let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
             let mut out = read_values(&args[1]);
             let fits = par_map(heads.len(), |i| {
@@ -252,14 +253,20 @@ fn main() {
                     return None;
                 }
                 let head = Head::load(&kotor, &kit, h);
-                let cost = |s: &Shape| head.scores(s).iter().map(|(a, _)| a.front.band_mm + a.top.band_mm).sum::<f64>() / 2.0;
+                let a = |x: f64| if x.is_finite() { x } else { 0.0 };
+                let cost = |s: &Shape| {
+                    let sc = head.scores(s);
+                    let up = head.above_scores(s);
+                    (0..2).map(|e| sc[e].0.front.band_mm + up[e][0].band + 0.25 * (a(up[e][0].miss) + a(up[e][2].miss))).sum::<f64>() / 2.0
+                };
                 let mut best = shape_of(&out, h);
                 let mut best_cost = cost(&best);
                 for _ in 0..2 {
-                    for (k, top) in [(25usize, 10.0), (24, 4.0)] {
-                        for step in 0..=(top * 2.0) as usize {
+                    for k in [25usize, 27, 24, 26] {
+                        let (lo, hi) = (SLIDERS[k].2, SLIDERS[k].3);
+                        for step in 0..=((hi - lo) * 2.0) as usize {
                             let mut v = best.values();
-                            v[k] = step as f64 * 0.5;
+                            v[k] = lo + step as f64 * 0.5;
                             let s = Shape::from_values(&v);
                             let c = cost(&s);
                             if c < best_cost - 1e-4 {
@@ -268,7 +275,7 @@ fn main() {
                         }
                     }
                 }
-                eprintln!("{h:22} reach inner {:.1} outer {:.1}, cost {best_cost:.2}", best.reach, best.reach_outer);
+                eprintln!("{h:22} reach inner {:.1} outer {:.1}, ends {:.1} {:.1}, cost {best_cost:.2}", best.reach, best.reach_outer, best.end_cut, best.end_cut_outer);
                 Some(best)
             });
             for (h, f) in heads.iter().zip(&fits) {
@@ -544,6 +551,24 @@ fn proof(kotor: &Kotor, heads: &[String], out: &str) {
         }
         res
     });
+    // the plan from above of KOTOR's left piece against its right, each on its own side: the readings' noise on KOTOR itself
+    let lr: Vec<(f64, f64)> = par_map(heads.len(), |i| {
+        let k = kotor.eyes(&heads[i]);
+        let ups = k.each_ref().map(|e| above(&e.skin_wide, &e.ball, &e.lid));
+        let s = above_score(&ups[0], &ups[1]);
+        (s.miss, s.band)
+    });
+    let mut misses: Vec<f64> = lr.iter().map(|x| x.0).filter(|x| x.is_finite()).collect();
+    misses.sort_by(f64::total_cmp);
+    let q = |f: f64| misses.get(((misses.len() as f64 - 1.0) * f).round() as usize).copied().unwrap_or(f64::NAN);
+    let mut bands: Vec<f64> = lr.iter().map(|x| x.1).filter(|x| x.is_finite()).collect();
+    println!(
+        "KOTOR's left piece against its right, from above: largest miss along the front edge median {:.2} mm, 80% under {:.2} mm, 90% under {:.2} mm; band median {:.2} mm",
+        q(0.5),
+        q(0.8),
+        q(0.9),
+        median(&mut bands)
+    );
     let mut summary = serde_json::Map::new();
     for (ci, c) in cases.iter().enumerate() {
         let (mut flagged, mut counted) = (0, 0);

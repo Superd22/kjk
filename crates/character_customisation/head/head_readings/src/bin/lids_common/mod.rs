@@ -1336,13 +1336,32 @@ pub fn above(skin: &[Tri], ball: &[Tri], lid: &[Tri]) -> Above {
         }
     };
     for t in lid {
-        // every point of the triangle on a PX lattice of its own, which covers faces seen edge on too
-        let len = |a: P3, b: P3| norm(sub(a, b));
-        let k = ((len(t[0], t[1]).max(len(t[0], t[2])) / (0.7 * PX)).ceil() as usize).clamp(1, 4000);
-        for u in 0..=k {
-            for v in 0..=(k - u) {
-                let (a, b) = (u as f64 / k as f64, v as f64 / k as f64);
-                mark(add(t[0], add(scale(sub(t[1], t[0]), a), scale(sub(t[2], t[0]), b))));
+        // the triangle filled in the plan, its height read at each pixel; a face seen edge on from above leaves only its edges, which
+        // are walked too
+        let q = t.map(|p| [(p[0] + PLAN_HALF) / PX - 0.5, (PLAN_HALF - (Z0 - p[2])) / PX - 0.5]);
+        let den = (q[1][1] - q[2][1]) * (q[0][0] - q[2][0]) + (q[2][0] - q[1][0]) * (q[0][1] - q[2][1]);
+        if den.abs() > 1e-9 {
+            let (i0, i1) = (q.iter().map(|p| p[0]).fold(f64::MAX, f64::min).ceil().max(0.0), q.iter().map(|p| p[0]).fold(f64::MIN, f64::max).floor().min(n as f64 - 1.0));
+            let (j0, j1) = (q.iter().map(|p| p[1]).fold(f64::MAX, f64::min).ceil().max(0.0), q.iter().map(|p| p[1]).fold(f64::MIN, f64::max).floor().min(n as f64 - 1.0));
+            if i0 <= i1 && j0 <= j1 {
+                for j in j0 as usize..=j1 as usize {
+                    for i in i0 as usize..=i1 as usize {
+                        let (x, y) = (i as f64, j as f64);
+                        let w0 = ((q[1][1] - q[2][1]) * (x - q[2][0]) + (q[2][0] - q[1][0]) * (y - q[2][1])) / den;
+                        let w1 = ((q[2][1] - q[0][1]) * (x - q[2][0]) + (q[0][0] - q[2][0]) * (y - q[2][1])) / den;
+                        let w2 = 1.0 - w0 - w1;
+                        if w0 >= -1e-9 && w1 >= -1e-9 && w2 >= -1e-9 {
+                            mark(add(add(scale(t[0], w0), scale(t[1], w1)), scale(t[2], w2)));
+                        }
+                    }
+                }
+            }
+        }
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let m = ((norm(sub(a, b)) / (0.7 * PX)).ceil() as usize).max(1);
+            for u in 0..=m {
+                mark(add(a, scale(sub(b, a), u as f64 / m as f64)));
             }
         }
     }

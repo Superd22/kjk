@@ -64,6 +64,7 @@ The comparison sheet is `blink_sheet_v6.png`, with nine heads open, half closed 
 5. **A small dent above the outer corner when closed.** The corner stays still while the lid next to it turns about 30 degrees, and the skin between them is pulled into a wedge.
 6. **The opening is still 1 mm narrow on average.** Both corners stop about 1 mm short of KOTOR's.
 7. **The blink sheet missed Meetra's lid pieces.** This mod head names them differently, so they did not move in the sheet.
+8. **Our lower lid sits too far forward at the outer part of the eye, for the closed lid piece (accepted for now, 2026-11-30).** A lid piece that hangs from our opening's upper edge and closes like KOTOR's lands against our lower lid as KOTOR's does against its own only where our opening matches KOTOR's. On Bastila, at four fifths of the way to the outer corner, our lower lid's skin stands 3.6 mm in front of our upper edge, where KOTOR's sits 1.1 mm behind its own. As a result, our closed piece stands about 3 mm closer to the lower lid there than KOTOR's does (8.5 mm against 11.4 mm). Our opening is also 1 to 3 mm shorter than Bastila's. Neither the hinge's height and depth nor a tilt of its line can make up for it. David accepted this for now. Fix it if the eyes are redone: bring the lower lid back and the opening's height closer to KOTOR's. The closed slab under the lower lid on pfha05 and pfhb04 has the same cause. The numbers come from `r149_lid_cut sit`.
 
 ## Next steps, when the work resumes
 
