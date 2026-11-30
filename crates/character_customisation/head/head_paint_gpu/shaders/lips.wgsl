@@ -15,10 +15,15 @@ struct LipsParams {
     corners: vec4<f32>,
     halves: vec4<f32>,
     extra: vec4<f32>,
+    // "Texture lips", then three unused numbers.
+    texture: vec4<f32>,
 }
 
 @group(0) @binding(14) var<uniform> lips_params: LipsParams;
 @group(0) @binding(15) var<storage, read> lips_data: array<f32>;
+// The skin texture's painted lips in the layout, rows from the top, as 128 + 64 log2 of the ratio of each linear channel to the skin round
+// the lips (`mh_skin_bake`). Alpha 0 means no texture was given.
+@group(0) @binding(31) var lips_texture: texture_2d<f32>;
 
 // How much the lips cover the skin at the pixel, from 0 to 1: the lip colour's share, which is 1 inside the mouth. `lips_apply` sets it,
 // and the paint pass sets it to 0 first and then keeps the pores off the lips by it.
@@ -180,7 +185,21 @@ fn lips_darken(c: vec3<f32>, delta: f32) -> vec3<f32> {
     return decode3(lab_to_srgb(vec3<f32>(l, lab.yz * min((l + 10.0) / (lab.x + 10.0), 1.0))));
 }
 
-fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
+// How much a pixel is the texture's lip, from its ratio to the skin round it: skin within 0.02 of the skin's colour in log2 is no lip, and
+// a change of 0.12 or more is all lip.
+var<private> lips_texture_cover: f32;
+
+// The share of the texture's lips at the pixel, and the texture's lip colour on the colour `c`: `c` times the texture's ratio.
+fn lips_texture_at(c: vec3<f32>, pixel: vec2<f32>) -> vec4<f32> {
+    let dims = textureDimensions(lips_texture);
+    let at = vec2<i32>(min(vec2<u32>(pixel * vec2<f32>(dims) / f32(frame.resolution)), dims - vec2<u32>(1u)));
+    let t = textureLoad(lips_texture, at, 0);
+    let ratio = (t.rgb * 255.0 - 128.0) / 64.0;
+    lips_texture_cover = smooth_step(0.02, 0.12, max(max(abs(ratio.r), abs(ratio.g)), abs(ratio.b)));
+    return vec4<f32>(c * exp2(ratio), lips_params.texture.x * t.a);
+}
+
+fn lips_apply(c: vec3<f32>, pt: Point, pixel: vec2<f32>) -> vec3<f32> {
     if (lips_params.misc.y == 0.0) {
         return c;
     }
@@ -253,6 +272,16 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     let stick = decode3(lab_to_srgb(lips_params.stick.xyz + vec3<f32>(0.5 * shade, 0.0, 0.0)));
     let lip = mix(natural, stick, lips_params.misc.w);
     var out = mix(c, lip, alpha);
+    // The texture's lips replace the natural colour by the share "Texture lips" gives, over their own border, and the lipstick still lies
+    // over them. The painted lines, liner, rim and mottling below fade by the same share, because the texture paints its own.
+    let tex = lips_texture_at(c, pixel);
+    let tex_share = tex.w;
+    let own = 1.0 - tex_share;
+    if (tex_share > 0.0) {
+        out = mix(out, mix(tex.rgb, stick, alpha * lips_params.misc.w), tex_share);
+        // The pores and the skin's layers stop at the texture's lips and not at the painted border, which can lie 2 mm further out.
+        lips_cover = mix(alpha, max(lips_texture_cover, inside), tex_share);
+    }
 
     let lip_shade = lips_params.natural.w;
     var dark = -max(lip_shade, 0.0) * alpha * is_up - max(-lip_shade, 0.0) * alpha * (1.0 - is_up);
@@ -273,14 +302,14 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     dark = dark - (35.0 + 0.4 * lips_params.shades.x) * smooth_step(2.0, 10.0, depth) * between;
     // The liner: a thin dark band just inside the border.
     let liner_w = max(0.3, 0.4 * soft);
-    let liner = lips_params.shades.y * gauss(d - liner_w, liner_w) * front_only;
+    let liner = own * lips_params.shades.y * gauss(d - liner_w, liner_w) * front_only;
     dark = dark - liner;
     relief = relief - liner;
     // The light rim just outside the border, along the upper lip, and a fifth as strong along the lower lip, where KOTOR paints almost
     // none.
     // It fades out over the outer 20% of each side, where the lips thin to a point and a rim would lie over the lip itself.
     let rim = gauss(d + 0.5 * soft + 0.5, 0.45) * select(0.2, 1.0, d_up < d_lo) * taper * (1.0 - smooth_step(0.8, 1.0, out_share));
-    let rim_light = lips_params.shades.z * rim * front_only;
+    let rim_light = own * lips_params.shades.z * rim * front_only;
     dark = dark + rim_light;
     relief = relief + rim_light;
     // The soft shadow under the lower lip.
@@ -290,12 +319,13 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     // The fine lines, stronger on the lower lip, and deeper on a wet lip.
     let gloss = lips_params.extra.x;
     let lines = select(0.6 * lips_lines(u, f_up, false), lips_lines(u, f_lo, true), m < 0.0);
-    let fine = lips_params.shades.w * (1.0 + 0.6 * gloss) * lines * alpha * front_only * (1.0 - smooth_step(0.75, 1.0, share));
+    let fine = own * lips_params.shades.w * (1.0 + 0.6 * gloss) * lines * alpha * front_only * (1.0 - smooth_step(0.75, 1.0, share));
     dark = dark - fine;
     relief = relief - fine;
     // The creases: each a groove with a lighter ridge beside it, on both lips (40% as deep on the upper lip), fading over the outer 20% of each side. `broken` is how much
     // of the lips' light survives at the pixel: the creases and soft patches cut the painted light and the gloss into separate streaks.
-    let crease_depth = lips_params.halves.z;
+    // The texture is too coarse for creases, so they keep 40% of their depth under it.
+    let crease_depth = (1.0 - 0.6 * tex_share) * lips_params.halves.z;
     var broken = 1.0;
     var pad_top = 0.0;
     var crest_band = 0.0;
@@ -373,7 +403,7 @@ fn lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     }
 
     // The mottling: soft patches about 1.5 mm and 0.6 mm across, each a little lighter or darker, and redder or paler by as much.
-    let mottle = lips_params.halves.w;
+    let mottle = own * lips_params.halves.w;
     if (mottle > 0.0) {
         let p = vec2<f32>(u, v);
         let n_l = 0.65 * lips_noise(p, 1.5, 47) + 0.35 * lips_noise(p, 0.6, 53);

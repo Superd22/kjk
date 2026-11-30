@@ -23,6 +23,8 @@ const FINISH_SHADER: &str = include_str!("../shaders/finish.wgsl");
 const MARKS_BINDING: u32 = 9;
 /// The binding of the skin texture's detail in `skin.wgsl`.
 const SKIN_TEXTURE_BINDING: u32 = 30;
+/// The binding of the skin texture's lips in `lips.wgsl`.
+const LIPS_TEXTURE_BINDING: u32 = 31;
 
 /// The uniform binding of layer `k`; its storage buffer is the next binding. Binding 9 is the landmarks', so it is skipped.
 fn layer_binding(k: u32) -> u32 {
@@ -100,6 +102,9 @@ pub struct GpuPainter {
     hair_groups: head_paint::hair_groups::HairGroups,
     /// The skin texture's detail (`set_skin_texture`), a single neutral texel until one is given.
     skin_texture: wgpu::Texture,
+    /// The skin texture's lips (`set_lips_texture`). Until one is given it is a single texel with alpha 0, which `lips.wgsl` reads as no
+    /// texture, so the lips keep their own paint.
+    lips_texture: wgpu::Texture,
 }
 
 fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
@@ -126,12 +131,14 @@ impl GpuPainter {
                 entries.push(storage_entry(layer_binding(k as u32) + 1, fragment, true));
             }
         }
-        entries.push(wgpu::BindGroupLayoutEntry {
-            binding: SKIN_TEXTURE_BINDING,
-            visibility: fragment,
-            ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
-            count: None,
-        });
+        for binding in [SKIN_TEXTURE_BINDING, LIPS_TEXTURE_BINDING] {
+            entries.push(wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: fragment,
+                ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                count: None,
+            });
+        }
         let paint_bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("paint"), entries: &entries });
         let source: String = layers::PAINT_SHADER.join("\n");
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("paint"), source: wgpu::ShaderSource::Wgsl(source.into()) });
@@ -215,6 +222,7 @@ impl GpuPainter {
         let frame = device.create_buffer(&wgpu::BufferDescriptor { label: Some("frame"), size: 64, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let marks = device.create_buffer(&wgpu::BufferDescriptor { label: Some("marks"), size: 176, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let layer_buffers = (0..layer_count).map(|_| LayerBuffers::new(device, 16, 16)).collect();
+        let lips_texture = skin_texture(&gpu, 1, &[128, 128, 128, 0]);
         let skin_texture = skin_texture(&gpu, 1, &[128, 128, 128, 255]);
         GpuPainter {
             index_count: flat.len() as u32,
@@ -241,6 +249,7 @@ impl GpuPainter {
             hair_edit: None,
             hair_groups: Default::default(),
             skin_texture,
+            lips_texture,
         }
     }
 
@@ -249,6 +258,13 @@ impl GpuPainter {
     pub fn set_skin_texture(&mut self, detail: &[u8], size: u32) {
         assert!(detail.len() == (4 * size * size) as usize, "a skin texture must hold 4 bytes per texel");
         self.skin_texture = skin_texture(&self.gpu, size, detail);
+        self.paint_bind = None;
+    }
+
+    /// Gives the skin texture's lips: the RGBA bytes of `mh_skin_bake`'s lips picture, `size` texels square, rows from the top.
+    pub fn set_lips_texture(&mut self, lips: &[u8], size: u32) {
+        assert!(lips.len() == (4 * size * size) as usize, "a lips texture must hold 4 bytes per texel");
+        self.lips_texture = skin_texture(&self.gpu, size, lips);
         self.paint_bind = None;
     }
 
@@ -456,6 +472,8 @@ impl GpuPainter {
             entries.push(wgpu::BindGroupEntry { binding: MARKS_BINDING, resource: self.marks.as_entire_binding() });
             let view = self.skin_texture.create_view(&wgpu::TextureViewDescriptor::default());
             entries.push(wgpu::BindGroupEntry { binding: SKIN_TEXTURE_BINDING, resource: wgpu::BindingResource::TextureView(&view) });
+            let lips_view = self.lips_texture.create_view(&wgpu::TextureViewDescriptor::default());
+            entries.push(wgpu::BindGroupEntry { binding: LIPS_TEXTURE_BINDING, resource: wgpu::BindingResource::TextureView(&lips_view) });
             self.paint_bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("paint"), layout: &self.paint_bind_layout, entries: &entries }));
         }
 

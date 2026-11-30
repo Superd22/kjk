@@ -30,6 +30,11 @@
 //! written as `<out dir>/<name>_detail.png`: 128 + 64 times the detail without the painted light, rows from the top as the GPU painter
 //! writes them. With `--preview`, the tool also writes each skin's detail on a flat grey, the light map on a flat grey, and
 //! `regions_on_layout.png`, which shows the face mask in red and the share of the detail kept in green.
+//!
+//! Each named skin also gets `<out dir>/<name>_lips.png`, the skin's painted lips for the lip paint's "Texture lips": over MPFB's lips
+//! mask, 128 + 64 times log2 of the lips' linear colour divided by the same local mean of the skin round them, with the painted light
+//! kept, because the lips' light is part of their look. It falls to the neutral 128 over `LIPS_EDGE_MM` past the mask, and stays neutral
+//! further than `LIPS_REACH_MM` from MakeHuman's mouth landmark, where a few hidden pieces of the head share the lips' texture points.
 
 use head_paint::pixel_map::{PixelMap, grow_over_seams, nearest_true};
 use std::path::Path;
@@ -50,6 +55,11 @@ const ROBUST_SPREAD: f64 = 0.3;
 /// The region masks and how far each is widened, in millimetres of skin, before it is left out of the mean and the detail. The lids' mask
 /// is widened the most, because MakeHuman paints a dark socket round the eye, which our eye layer paints in its own place.
 const MASKS: [(&str, f64); 3] = [("mpfb_lips.jpg", 2.0), ("mpfb_eyelids.jpg", 5.0), ("mpfb_inside-mouth.jpg", 2.0)];
+/// The mask that makes the lips picture, and how far past it its colour fades out, in millimetres of skin. MPFB's inside of the mouth is
+/// left out: it covers the mouth's hidden pieces, which the lip paint colours by their depth behind the lips.
+const LIPS_MASKS: [&str; 1] = ["mpfb_lips.jpg"];
+const LIPS_EDGE_MM: f64 = 1.0;
+const LIPS_REACH_MM: f64 = 40.0;
 /// The inner faces of the lids and the socket: the vertices within `SOCKET_REACH_MM` of MakeHuman's eye landmark, on the front of the
 /// eye, that lie behind it. From 18 to 22 mm the count of such vertices stays at 184 per eye, because the socket is closed off by the
 /// lids. MPFB's lid mask does not reach these pieces, and MakeHuman paints them red.
@@ -395,6 +405,16 @@ fn main() {
         })
         .collect();
     let source = Source { size: n, px_per_mm, covered, slot, region_keep: region.iter().map(|&r| 1.0 - r).collect() };
+    let mut lips_region = vec![0.0f64; n * n];
+    for file in LIPS_MASKS {
+        let m = image::open(masks.join(file)).expect("mask").to_luma8();
+        // The masks are JPEG pictures, whose faint noise away from the mask would spread the lips' colour over the whole head.
+        let r: Vec<[f64; 3]> = m.pixels().map(|p| [((f64::from(p[0]) / 255.0 - 0.1) / 0.8).clamp(0.0, 1.0); 3]).collect();
+        let grown = masked_blur(&r, &vec![1.0; n * n], n, n, LIPS_EDGE_MM * px_per_mm);
+        for ((out, x), g) in lips_region.iter_mut().zip(&r).zip(&grown) {
+            *out = out.max(x[0].max(2.0 * g[0]).min(1.0));
+        }
+    }
 
     let mut details: Vec<Option<Detail>> = (0..list.len()).map(|_| None).collect();
     for (chunk, slots) in list.chunks(THREADS).zip(details.chunks_mut(THREADS)) {
@@ -442,6 +462,21 @@ fn main() {
                 v += wt * c[1];
             }
             (p.y as usize * RES + p.x as usize, u * n as f64, (1.0 - v) * n as f64)
+        })
+        .collect();
+    let mouth: Vec<f64> = head["landmarks"]["mouth"].as_array().expect("mouth landmark").iter().map(|x| 1000.0 * x.as_f64().unwrap()).collect();
+    let near_mouth: Vec<bool> = map
+        .pixels
+        .iter()
+        .map(|p| {
+            let t = mesh_triangles[p.triangle as usize];
+            let mut q = [0.0; 3];
+            for (&i, w) in t.iter().zip(p.barycentric) {
+                for k in 0..3 {
+                    q[k] += w * pos_mm[i as usize][k];
+                }
+            }
+            ((q[0] - mouth[0]).powi(2) + (q[1] - mouth[1]).powi(2) + (q[2] - mouth[2]).powi(2)).sqrt() < LIPS_REACH_MM
         })
         .collect();
     let mut painted = vec![false; RES * RES];
@@ -493,6 +528,15 @@ fn main() {
         }
         eprintln!("{name}: lightness detail sd {:.3} (log2)", (spread[1] / spread[0]).sqrt());
         save(format!("{name}_detail.png"), detail_out);
+        let lips: Vec<[f32; 4]> = detail.log.iter().zip(&source.covered).map(|(l, &at)| [l[0], l[1], l[2], lips_region[at as usize] as f32]).collect();
+        let mut lips_out = vec![128u8; 3 * RES * RES];
+        for (&(at, x, y), _) in points.iter().zip(&near_mouth).filter(|(_, near)| **near) {
+            let v = source.bilinear(&lips, x, y);
+            for ch in 0..3 {
+                lips_out[3 * at + ch] = (128.0 + DETAIL_SCALE * v[3] * v[ch]).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+        save(format!("{name}_lips.png"), lips_out);
         if preview {
             save(format!("{name}_detail_on_grey.png"), preview_out);
         }

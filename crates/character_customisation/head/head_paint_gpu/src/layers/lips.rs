@@ -45,7 +45,7 @@ impl GpuLayer for LipLayer {
         let Some(head) = head.filter(|_| input.layers.lips && !lips.is_none()) else {
             let storage = (self.key.is_some() || input.new_head).then(|| vec![0; 4]);
             self.key = None;
-            return LayerWords { uniform: vec![0; 48], storage };
+            return LayerWords { uniform: vec![0; 52], storage };
         };
         let key = (head_key(head), [lips.upper_mm, lips.lower_mm, lips.width_mm, lips.bow_mm, lips.lopsided_mm, lips.bow_width_mm, lips.corner_point_mm, lips.taper_up, lips.taper_lo, lips.bow_peaks, lips.softness_mm].map(f64::to_bits));
         let mut storage = None;
@@ -80,6 +80,7 @@ impl GpuLayer for LipLayer {
             f(c[0][0]), f(c[0][1]), f(c[1][0]), f(c[1][1]),
             f(-c[0][0]), f(c[1][0]), f(lips.creases), f(lips.mottle),
             f(lips.gloss.clamp(0.0, 1.0)), f(lips.shadow), f(lips.wet_band), f(lips.painted_light),
+            f(lips.texture.clamp(0.0, 1.0)), 0, 0, 0,
         ];
         LayerWords { uniform, storage }
     }

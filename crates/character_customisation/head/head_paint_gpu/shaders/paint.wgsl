@@ -73,7 +73,7 @@ fn fs_main(v: VertexOut) -> PaintOut {
     // The colour with the light that the shading and the sheen painted, which the pore layer's light grains follow.
     let lit_colour = c;
     lips_cover = 0.0;
-    c = lips_apply(c, pt);
+    c = lips_apply(c, pt, v.clip.xy);
     // The lips lie over every pore, crater, grain and wrinkle, so those layers paint only the share of the pixel that the lips leave.
     let open_skin = 1.0 - lips_cover;
     if (frame.on.x != 0u) {

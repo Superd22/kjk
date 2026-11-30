@@ -3007,13 +3007,13 @@ pub mod tools {
         })
     }
 
-    /// Each head's lip paint values, from the live recipes that viewer 2 paints with (`lips_<id>` keys). The seven controls added
+    /// Each head's lip paint values, from the live recipes that viewer 2 paints with (`lips_<id>` keys). The eight controls added
     /// on 2026-11-22 are left out of the recipes of heads that do not use them, and those take the control's own default, as the
     /// viewer does. Any other missing key stops the run. `LIPS_PAINT_FIT` names a fit file instead (heads, then each control's id).
     fn paint_values() -> &'static std::collections::HashMap<String, head_paint::lips::Lips> {
         static VALUES: std::sync::OnceLock<std::collections::HashMap<String, head_paint::lips::Lips>> = std::sync::OnceLock::new();
         VALUES.get_or_init(|| {
-            const NEW: [&str; 7] = ["wet_band", "painted_light", "taper_up", "taper_lo", "bow_peaks", "creases", "mottle"];
+            const NEW: [&str; 8] = ["wet_band", "painted_light", "taper_up", "taper_lo", "bow_peaks", "creases", "mottle", "texture"];
             let (path, prefix) = match std::env::var("LIPS_PAINT_FIT") {
                 Ok(p) => (p, ""),
                 Err(_) => ("/Users/david/.claude/tools/likeness-fit-data/paint/live/recipes.json".into(), "lips_"),

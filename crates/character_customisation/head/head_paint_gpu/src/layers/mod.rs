@@ -12,7 +12,7 @@
 //! | pores    | `pores.rs`    | `pores.wgsl`    | 7 and 8  | `pore_shift(pt: Point) -> f32`                        |
 //! | lines    | `lines.rs`    | `lines.wgsl`    | 10 and 11 | `lines_shift(pt: Point) -> f32`                      |
 //! | eyes     | `eyes.rs`     | `eyes.wgsl`     | 12 and 13 | `eyes_apply(c: vec3<f32>, pt: Point) -> vec3<f32>`   |
-//! | lips     | `lips.rs`     | `lips.wgsl`     | 14 and 15 | `lips_apply(c: vec3<f32>, pt: Point) -> vec3<f32>`   |
+//! | lips     | `lips.rs`     | `lips.wgsl`     | 14 and 15 | `lips_apply(c: vec3<f32>, pt: Point, pixel: vec2<f32>) -> vec3<f32>` |
 //! | brows    | `brows.rs`    | `brows.wgsl`    | 16 and 17 | `brows_apply(c: vec3<f32>, pt: Point) -> vec3<f32>`  |
 //! | maps     | `maps.rs`     | `maps.wgsl`     | 18        | none: the other layers and the paint pass read it      |
 //! | skin     | `skin.rs`     | `skin.wgsl`     | 20        | `skin_base(pt: Point) -> vec3<f32>`; the shading, the sheen and the paint pass call `skin_shift` |

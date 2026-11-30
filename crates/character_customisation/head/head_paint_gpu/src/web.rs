@@ -104,6 +104,11 @@ impl GpuPainter {
         self.inner.borrow_mut().set_skin_texture(detail, size);
     }
 
+    /// Gives the skin texture's lips: the RGBA bytes of `mh_skin_bake`'s lips picture, `size` texels square, rows from the top.
+    pub fn set_lips_texture(&self, lips: &[u8], size: u32) {
+        self.inner.borrow_mut().set_lips_texture(lips, size);
+    }
+
     /// Makes the eye paint and the irises read each lid's edge from the rim that the eye curve lays on the visible edge of the opening
     /// (`head_paint::eyes::RIMS`), for a head built on the curve, or from the lid edge loop when `rim` is false, as before.
     pub fn set_eye_rim(&self, rim: bool) {
