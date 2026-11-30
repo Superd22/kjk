@@ -267,3 +267,23 @@ wide. With `BROAD_W` 0, reading 141 flags 4 heads on `zb24`; with 1000, 2. On `z
 parameters (`eye_corrections.json`, and reading 136's outline dumps of the third round, `dumps/c3_`). `zb24s` is `scratch.py`'s solve of
 it with its defaults, then `eyeball_lift`, then `head_paint`'s `set_gaze` with the old gaze `sliders/web/eyes/gaze_top23h.json`, keeping
 Kreia's. Two runs give byte-identical files.
+12. **The eye opening's own sliders** (`opening.rs`, `opening` in the parameters). They replace MakeHuman's lid-shaping eye sliders, and
+    `mhonly/scratch.py` then keeps only MakeHuman's "Position (down / up)", "Position (in / out)" and "Size" of the eye. Each eye gets
+    "Eye width", "Outer corner depth", "Outer corner height", "Inner corner height", three heights for each lid (inner, middle and
+    outer), "Inner corner roundness", "Outer corner roundness" and "Under-eye fullness", in `sliders/eyes/sliders_eye_opening.json`.
+    Each value is in mm round the eyeball. Each slider is a fixed push. The lid's edge moves as its angles round the eyeball's centre
+    change. The skin within `carry_mm` of the edge, measured along the skin, moves with its nearest edge vertex. Beyond that the push
+    fades out smoothly by `reach_mm` (above and below the eye), and the eyeball never moves. The controls reproduce KOTOR's 57 eye
+    outlines within 0.11 mm on average (`eye_controls_check`). `ranges` gives each slider's range by name.
+
+The eye step also reads:
+- `eyes.openings`: KOTOR's outlines. `top_face_v4_inputs/link8/targets_w` is traced by `kotor_white` from the white of KOTOR's own
+  eyeball. Link 8's `targets_c` was read from a fitted sphere that poked through KOTOR's skin, and it lies 0.39 mm from the white on
+  average.
+- `eyes.own_ball`: whether each eyeball goes to KOTOR's own eyeball sphere (from `targets_w`) instead of link 8's (`kballs_rim`). It is off,
+  because KOTOR's own spheres are 1.4 mm larger, which moved every opening.
+- `eyes.exceptions`: David's calls (`top_face_v4_inputs/link8/eye_exceptions.json`). The eye step's mean targets leave out the heads
+  that are not learned from (Admiral and Meetra) and the heads with a broken inner corner (Female A, old). The solve gets no targets on
+  the inner quarter of a broken inner corner.
+- `not_learned`: more heads that the eye step's mean targets leave out. The free fits' averages keep every head, because without Admiral
+  the male base's mouth corners fold (reading 134).

@@ -61,6 +61,11 @@ FILES = ["mh/sliders_mh_brow.json", "mh/sliders_mh_cheeks.json", "mh/sliders_mh_
 KEYS = {"mh/sliders_mh_brow.json": "mh_brow", "mh/sliders_mh_cheeks.json": "mh_cheeks", "mh/sliders_mh_chin.json": "mh_chin",
         "mh/sliders_mh_neck.json": "mh_neck", "mh/sliders_mh_asym.json": "mh_asym", "mh/sliders_mh_eyes.json": "mh_eyes", "eyes/sliders_eyeball.json": "eyeball",
         "mh/sliders_mh_head.json": "mh_head", "mouth/sliders_mhnfi.json": "mh_mouth", "nose/sliders_nb2.json": "nose"}
+# the eye opening's own sliders (head_sliders base_build, opening.rs). When the start set has them, they replace MakeHuman's lid-shaping
+# eye sliders, and of MakeHuman's eye sliders only the eye's place and size stay.
+OPENING = "eyes/sliders_eye_opening.json"
+KEYS[OPENING] = "eye_open"
+MH_EYES_KEPT = ("Position (down / up)", "Position (in / out)", "Size (")
 LIDS = os.path.join(DATA, "lids/lid_edges.json")
 LIPS_KOTOR = os.path.join(DATA, "makehuman_test/mouth/values/lips_kotor.json")
 MOUTH_INSIDE = os.environ.get("MOUTH_INSIDE", "drop")
@@ -164,13 +169,16 @@ def sliders(data, own=None):
     """The sliders, each file read from `own` (the start set's sliders/, as base_build writes the files whose movements it changed
     at the mouth corners) when it is there, and from `data` otherwise."""
     out = []
-    for f in FILES:
+    opening = bool(own) and os.path.exists(os.path.join(own, OPENING))
+    for f in FILES + ([OPENING] if opening else []):
         path = os.path.join(own, f) if own and os.path.exists(os.path.join(own, f)) else os.path.join(data, f)
         d = json.load(open(need(path)))
         for s in d["sliders"]:
             if f.startswith("nose/") and s.get("group") not in ("makehuman", "base"):
                 continue
             if s.get("fixed") or s["kind"] != "shape" or (KEYS[f] == "mh_chin" and s["name"] == "Jaw drop"):
+                continue
+            if opening and KEYS[f] == "mh_eyes" and not s["name"].startswith(MH_EYES_KEPT):
                 continue
             up, dn = movement(d, s, 1.0), movement(d, s, -1.0)
             r = EYE_RANGE if KEYS[f] == "mh_eyes" else RANGE

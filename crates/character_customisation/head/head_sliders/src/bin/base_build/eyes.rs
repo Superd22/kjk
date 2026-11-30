@@ -56,6 +56,14 @@ pub struct Params {
     /// Each edge target then moves further by how far our visible white falls short of KOTOR's outline at that vertex.
     #[serde(default)]
     pub correct_from: String,
+    /// Whether each eyeball goes to KOTOR's own eyeball (`kotor_white`'s "ball" in the outlines) instead of link 8's sphere. KOTOR's own
+    /// spheres share link 8's centres within 0.06 mm but are 1.4 mm larger at the median (14.3 mm against 12.8 mm).
+    #[serde(default)]
+    pub own_ball: bool,
+    /// David's calls on KOTOR's eye openings (`link8/eye_exceptions.json`), or empty for none: the eye step's mean targets leave out the
+    /// heads that are not learned from and the heads with a broken inner corner, and the solve gets no targets on a broken inner corner.
+    #[serde(default)]
+    pub exceptions: String,
     /// The eyeball size sliders, one per eye, or none.
     #[serde(default)]
     pub size: Option<Size>,
@@ -219,6 +227,10 @@ pub fn size_sliders(lids: &Value, m: &[P3], f: &[P3], p: &Size, fr: &Frame) -> V
     serde_json::json!({ "vertex_count": m.len(), "fields": {}, "sliders": sliders })
 }
 
+pub fn exceptions(data: &Path, p: &Params) -> Value {
+    if p.exceptions.is_empty() { serde_json::json!({ "not_learned": {}, "inner_corner_broken": {} }) } else { json(&data.join(&p.exceptions)) }
+}
+
 pub fn json(path: &Path) -> Value {
     serde_json::from_slice(&read_bytes(path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
@@ -238,11 +250,18 @@ fn usizes(v: &Value) -> Vec<usize> {
 /// KOTOR's eyeball's centre, with the radius that takes the sphere through KOTOR's painted opening (the mean distance from the centre to
 /// the painted outline), as a scale of our 12.3 mm eyeball. Its radius is 0.78 to 1.64 times ours, 1.04 at the median. On a head whose
 /// fitted sphere does not follow the painted eye, link 8 took the centre from the other eye (Female C2's left eye).
-fn place(base: &[P3], ed: &Value, ball: &Value) -> (P3, &'static str, P3, f64) {
+///
+/// With `own` and outlines that carry KOTOR's own eyeball (`kotor_white`'s "ball": the sphere fitted to its eyeball's triangles), the
+/// target is that sphere instead.
+fn place(base: &[P3], ed: &Value, ball: &Value, opening: &Value, own: bool) -> (P3, &'static str, P3, f64) {
     let ring = usizes(&ed["eyeball_centre_vertices"]);
     let c = scale(ring.iter().fold([0.0; 3], |s, &v| add(s, base[v])), 1.0 / ring.len() as f64);
     let spread = (ring.iter().map(|&v| norm(sub(base[v], c)).powi(2)).sum::<f64>() / ring.len() as f64).sqrt();
     let side = if c[0] > 0.0 { "left" } else { "right" };
+    if let (true, Some(b)) = (own, opening[side].get("ball")) {
+        // the ring's spread is 6.907 mm on an eyeball of 12.3 mm
+        return (c, side, arr(&b["centre"]), b["radius"].as_f64().unwrap() / (12.3 / 6.907 * spread));
+    }
     let kb = ball.as_array().unwrap().iter().find(|e| (e["centre"][0].as_f64().unwrap() > 0.0) == (c[0] > 0.0)).unwrap();
     // the ring's spread is 6.907 mm on an eyeball of 12.3 mm
     let size = kb["scale"].as_f64().unwrap() * 6.907e-3 / spread;
@@ -257,19 +276,24 @@ fn place(base: &[P3], ed: &Value, ball: &Value) -> (P3, &'static str, P3, f64) {
 /// eyeball's radius. So the outline keeps its direction from the eyeball's centre, the corners keep KOTOR's depth (link 8), and the lid
 /// cannot sink into the eyeball. With `inside`, a target is then kept within that share of the eyeball's radius of its centre, seen
 /// from the front.
-pub fn targets(base: &[P3], fr: &Frame, lids: &Value, ball: &Value, opening: &Value, p: &Params, fix: &Value) -> Vec<(usize, P3)> {
+pub fn targets(base: &[P3], fr: &Frame, lids: &Value, ball: &Value, opening: &Value, p: &Params, fix: &Value, skip_inner: bool) -> Vec<(usize, P3)> {
     let mut out = Vec::new();
     for key in ["L", "R"] {
         let ed = &lids["eyes"][key];
         let ring = usizes(&ed["eyeball_centre_vertices"]);
-        let (c, side, centre, size) = place(base, ed, ball);
+        let (c, side, centre, size) = place(base, ed, ball, opening, p.own_ball);
         let radius = 12.3 / 6.907 * (ring.iter().map(|&v| norm(sub(base[v], c)).powi(2)).sum::<f64>() / ring.len() as f64).sqrt();
         let arch = |l: &str| -> Vec<P3> { opening[side][l].as_array().unwrap().iter().map(arr).collect() };
         for &v in &ring {
             out.push((v, add(centre, scale(sub(base[v], c), size))));
         }
         let shares = ed["share_from_inner_corner"].as_array().unwrap();
+        // a head with a broken inner corner (eye_exceptions.json) gets no targets on the inner quarter of its edge
+        let skip = if skip_inner { 0.25 } else { 0.0 };
         for (n, ((v, lid), share)) in usizes(&ed["edge"]).into_iter().zip(ed["lid"].as_array().unwrap()).zip(shares).enumerate() {
+            if share.as_f64().unwrap() < skip {
+                continue;
+            }
             let a = arch(lid.as_str().unwrap());
             let mut s = vec![0.0];
             for w in a.windows(2) {
@@ -302,13 +326,13 @@ pub fn targets(base: &[P3], fr: &Frame, lids: &Value, ball: &Value, opening: &Va
 
 /// One head's targets of the skin round each outer corner (`Corner`): (vertex of the full mesh, target point in metres in the kit's
 /// frame, weight). `edge` holds the head's targets from `targets`. The vertices are chosen on the shared base, so every head has the same.
-pub fn corner_targets(m: &Mesh, fr: &Frame, lids: &Value, ball: &Value, p: &Params, edge: &[(usize, P3)]) -> Vec<(usize, P3, f64)> {
+pub fn corner_targets(m: &Mesh, fr: &Frame, lids: &Value, ball: &Value, opening: &Value, p: &Params, edge: &[(usize, P3)]) -> Vec<(usize, P3, f64)> {
     let Some(cp) = &p.corner else { return Vec::new() };
     let mut out = Vec::new();
     for key in ["L", "R"] {
         let ed = &lids["eyes"][key];
         let ring = usizes(&ed["eyeball_centre_vertices"]);
-        let (c, _, centre, size) = place(&m.base, ed, ball);
+        let (c, _, centre, size) = place(&m.base, ed, ball, opening, p.own_ball);
         let radius = 12.3 / 6.907 * (ring.iter().map(|&v| norm(sub(m.base[v], c)).powi(2)).sum::<f64>() / ring.len() as f64).sqrt();
         let oc = ed["outer_corner"].as_u64().unwrap() as usize;
         let (_, qo) = *edge.iter().find(|(v, _)| *v == oc).expect("the outer corner's target");
@@ -344,14 +368,15 @@ pub fn corner_targets(m: &Mesh, fr: &Frame, lids: &Value, ball: &Value, p: &Para
 
 /// Every head's eye targets, as { head: [[vertex, x, y, z], ...] } in metres in the kit's frame, for the solve. The targets of the
 /// skin round the outer corners carry their weight as a fifth number.
-pub fn all_targets<'a>(m: &Mesh, fr: &Frame, data: &Path, heads: impl Iterator<Item = &'a String>, p: &Params, fix: &Value) -> Value {
+pub fn all_targets<'a>(m: &Mesh, fr: &Frame, data: &Path, heads: impl Iterator<Item = &'a String>, p: &Params, fix: &Value, exceptions: &Value) -> Value {
     let lids = json(&data.join(&p.lids));
     Value::Object(
         heads
             .map(|h| {
                 let ball = json(&data.join(&p.balls).join(format!("{h}.json")));
-                let t = targets(&m.base, fr, &lids, &ball, &json(&data.join(&p.openings).join(format!("{h}.json"))), p, &fix[h.as_str()]);
-                let ct = corner_targets(m, fr, &lids, &ball, p, &t);
+                let opening = json(&data.join(&p.openings).join(format!("{h}.json")));
+                let t = targets(&m.base, fr, &lids, &ball, &opening, p, &fix[h.as_str()], exceptions["inner_corner_broken"].get(h.as_str()).is_some());
+                let ct = corner_targets(m, fr, &lids, &ball, &opening, p, &t);
                 let mut all: Vec<Value> = t.into_iter().map(|(v, q)| serde_json::json!([v, q[0], q[1], q[2]])).collect();
                 all.extend(ct.into_iter().map(|(v, q, w)| serde_json::json!([v, q[0], q[1], q[2], w])));
                 (h.clone(), Value::from(all))
@@ -369,8 +394,9 @@ pub fn step(m: &Mesh, fr: &Frame, data: &Path, heads: &[&String], start: &[P3], 
     let mut csum: Vec<(usize, P3, f64)> = Vec::new();
     for h in heads {
         let ball = json(&data.join(&p.balls).join(format!("{h}.json")));
-        let t = targets(&m.base, fr, &lids, &ball, &json(&data.join(&p.openings).join(format!("{h}.json"))), p, &fix[h.as_str()]);
-        let ct = corner_targets(m, fr, &lids, &ball, p, &t);
+        let opening = json(&data.join(&p.openings).join(format!("{h}.json")));
+        let t = targets(&m.base, fr, &lids, &ball, &opening, p, &fix[h.as_str()], false);
+        let ct = corner_targets(m, fr, &lids, &ball, &opening, p, &t);
         if sum.is_empty() {
             sum = t.iter().map(|&(v, _)| (v, [0.0; 3])).collect();
             csum = ct.iter().map(|&(v, _, w)| (v, [0.0; 3], w)).collect();

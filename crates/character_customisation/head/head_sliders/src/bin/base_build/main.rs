@@ -10,6 +10,7 @@ mod mesh;
 mod mouth;
 mod moves;
 mod nose;
+mod opening;
 #[allow(dead_code)]
 mod sliders;
 mod slit;
@@ -38,8 +39,15 @@ struct Params {
     slit: slit::Params,
     separate: slit::Separate,
     eyes: eyes::Params,
+    /// The eye opening's own sliders, or none.
+    #[serde(default)]
+    opening: Option<opening::Params>,
     gate: Gate,
     sex: BTreeMap<String, String>,
+    /// Heads that the eye step's mean targets leave out, though they keep their eye targets for the solve: Admiral's eyes are a known
+    /// bad case. The averages of the free fits keep every head: without Admiral, the male base's mouth corners fold (reading 134).
+    #[serde(default)]
+    not_learned: Vec<String>,
 }
 
 fn data() -> PathBuf {
@@ -119,12 +127,14 @@ fn main() {
     // the corrections of the edge's targets, and each head's eye targets, which the solve (mhonly/scratch.py) reads
     let fix = eyes::corrections(&d, params.sex.keys(), &params.eyes);
     std::fs::write(out.join("eye_corrections.json"), serde_json::to_string(&fix).unwrap()).expect("eye_corrections.json");
-    let et = eyes::all_targets(&m, &fr, &d, params.sex.keys(), &params.eyes, &fix);
+    let exc = eyes::exceptions(&d, &params.eyes);
+    let et = eyes::all_targets(&m, &fr, &d, params.sex.keys(), &params.eyes, &fix, &exc);
     std::fs::write(out.join("eye_targets.json"), serde_json::to_string(&et).unwrap()).expect("eye_targets.json");
     let mut bases = BTreeMap::new();
     let mut before_eyes = BTreeMap::new();
     for k in ["m", "f"] {
         let names: Vec<&String> = params.sex.iter().filter(|(_, s)| s.as_str() == k).map(|(h, _)| h).collect();
+        let eye_names: Vec<&String> = names.iter().copied().filter(|h| !params.not_learned.contains(h) && exc["not_learned"].get(h.as_str()).is_none() && exc["inner_corner_broken"].get(h.as_str()).is_none()).collect();
         let fits: Vec<Vec<P3>> = names.iter().map(|h| f32s(&d.join(&params.free_fits).join(format!("{h}.bin"))).iter().map(|&v| v as f64).collect::<Vec<_>>().chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect()).collect();
         let avg = kbase::base(&m, &shared, &fits, &params.average);
         let b = if params.slit.after_corners {
@@ -138,7 +148,7 @@ fn main() {
         println!("{k}: the shared base's separation, then the lips moved {apart:.2} mm more apart inside the slit");
         let pre = nose::soften(&m, &b, &params.nose);
         println!("{k}: the average of {} fits", names.len());
-        let (b, before, after) = eyes::step(&m, &fr, &d, &names, &pre, &params.eyes, &fix);
+        let (b, before, after) = eyes::step(&m, &fr, &d, &eye_names, &pre, &params.eyes, &fix);
         println!("{k}: the eye step brings the opening and the eyeball to the sex's mean eye targets within {after:.2} mm (root mean square), from {before:.2} mm");
         let b = as_f32(&b);
         write_f32(&out.join(format!("start_{k}.bin")), &b);
@@ -152,6 +162,14 @@ fn main() {
         let lids = eyes::json(&d.join(&params.eyes.lids));
         std::fs::write(&path, serde_json::to_string(&eyes::size_sliders(&lids, &bases["m"], &bases["f"], size, &fr)).unwrap()).expect("slider file");
         println!("{file}: the eyeball size sliders");
+    }
+    if let Some(op) = &params.opening {
+        let file = "eyes/sliders_eye_opening.json";
+        let path = out.join("sliders").join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).expect("sliders dir");
+        let lids = eyes::json(&d.join(&params.eyes.lids));
+        std::fs::write(&path, serde_json::to_string(&opening::sliders(&m, &fr, &lids, &bases["m"], &bases["f"], op)).unwrap()).expect("slider file");
+        println!("{file}: the eye opening's sliders");
     }
     let note = "the cleaned shared base (base.bin), and each sex's KOTOR-average base on it with its eye step (head_sliders base_build, params.json next to its code)";
     let meta = serde_json::json!({ "note": note, "sex": params.sex, "values": {} });
