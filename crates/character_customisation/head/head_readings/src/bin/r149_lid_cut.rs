@@ -12,6 +12,8 @@
 //!   viewer 2's frame (metres), as a script that sets `window.WEDGE`, for a test copy of viewer 2.
 //! - `r149_lid_cut upper_demo <out dir>`: Bastila's lid from the sliders set by hand, next to the wedge read off her KOTOR corners,
 //!   open and closed (`open.png`, `closed.png`).
+//! - `r149_lid_cut upper_fit <out dir> <head> ...`: the slider lid searched per head against what shows of KOTOR's, with a sheet per head
+//!   and the values in `values.json`.
 //! - `r149_lid_cut cut <values.json> <out.json>`: the cut reading on every head (the module's description below), at `READ_AT`: the
 //!   stations the sliders are fitted at and one near each end.
 //!
@@ -634,6 +636,81 @@ fn main() {
             for (i, (name, ..)) in head_eyes::lid::UPPER_SLIDERS.iter().enumerate() {
                 println!("{name}: {:.2}", u.values()[i]);
             }
+        }
+        Some("upper_fit") => {
+            // the slider lid searched per head against KOTOR's by what shows of the lid (`Seen`), starting from Bastila's values (or the
+            // closest of the heads in env `STARTS`, a values.json) and pulled toward the start (env `PULL`, by default `PULL`), on
+            // KOTOR's head with KOTOR's hinge; then the hinge solved on our head, a sheet per head and the values in `values.json`
+            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+            let out = PathBuf::from(&args[1]);
+            std::fs::create_dir_all(&out).unwrap();
+            let picked: Vec<String> = args[2..].to_vec();
+            let starts: Vec<head_eyes::lid::Upper> = std::env::var("STARTS")
+                .ok()
+                .and_then(|f| std::fs::read(f).ok())
+                .and_then(|b| serde_json::from_slice::<std::collections::BTreeMap<String, Vec<f64>>>(&b).ok())
+                .map(|m| m.values().map(|v| head_eyes::lid::Upper::from_values(v)).collect())
+                .unwrap_or_default();
+            let pull_by: f64 = std::env::var("PULL").ok().and_then(|v| v.parse().ok()).unwrap_or(PULL);
+            let rows = par_map(picked.len(), |i| {
+                let h = &picked[i];
+                let k = &kotor.eyes(h)[0];
+                let o = &our_eyes(&kit, h, &kotor.frame)[0];
+                let ko = head_eyes::lid::opening(&k.skin, &k.ball)?;
+                let oo = o.opening.as_ref()?;
+                let seen = Seen::new(&k.skin, &k.ball);
+                let target = seen.look(&k.lid, &k.lid_closed);
+                let of = |u: &head_eyes::lid::Upper| {
+                    let mut u = *u;
+                    u.hinge_height = k.pivot[1];
+                    u.hinge_depth = k.pivot[2];
+                    let lid = head_eyes::lid::build_upper(&ko, &u);
+                    let tris = |ps: &[P3]| -> Vec<Tri> { lid.triangles.iter().map(|t| t.map(|i| ps[i as usize])).collect() };
+                    seen.miss(&target, &seen.look(&tris(&lid.positions), &tris(&lid.turned(lid.closed_turn))))
+                };
+                let t0 = std::time::Instant::now();
+                let before = of(&bastila_upper());
+                if i == 0 {
+                    eprintln!("one evaluation: {:?}", t0.elapsed());
+                }
+                // the start: Bastila's values, or the closest of the heads in env `STARTS` (a values.json)
+                let start = starts
+                    .iter()
+                    .copied()
+                    .chain([bastila_upper()])
+                    .min_by(|a, b| of(a).iter().sum::<f64>().total_cmp(&of(b).iter().sum::<f64>()))
+                    .unwrap();
+                let prior = start.values();
+                let pull = |u: &head_eyes::lid::Upper| -> f64 {
+                    let v = u.values();
+                    (0..head_eyes::lid::UPPER_COUNT - 2).map(|s| ((v[s] - prior[s]) / (head_eyes::lid::UPPER_SLIDERS[s].3 - head_eyes::lid::UPPER_SLIDERS[s].2)).powi(2)).sum::<f64>()
+                };
+                let (u, after) = fit_upper(&start, &|u| of(u).iter().sum::<f64>() / SEEN_VIEWS as f64 + pull_by * pull(u));
+                let make = |op: &head_eyes::lid::Opening, hh: f64, hd: f64| {
+                    let mut v = u;
+                    v.hinge_height = hh;
+                    v.hinge_depth = hd;
+                    head_eyes::lid::build_upper(op, &v)
+                };
+                let (hinge, ..) = solve_hinge_of(k, &ko, o, oo, &make, [k.pivot[1] + k.frame.c[1] - o.frame.c[1], k.pivot[2] + k.frame.c[2] - o.frame.c[2]]);
+                sheet_of(k, &ko, o, oo, &make, hinge, &out.join(format!("{h}.png")));
+                let mut u = u;
+                u.hinge_height = hinge[0];
+                u.hinge_depth = hinge[1];
+                Some((before, of(&u), after, u))
+            });
+            let mut values = serde_json::Map::new();
+            println!("per view, the band the visible lids disagree on (mm): open from the front, above and the side, closed from the front");
+            for (h, r) in picked.iter().zip(&rows) {
+                let Some((before, now, after, u)) = r else {
+                    println!("{h}: no opening");
+                    continue;
+                };
+                let f = |v: &[f64; SEEN_VIEWS]| v.iter().map(|x| format!("{x:4.2}")).collect::<Vec<_>>().join(" ");
+                println!("{h:16} Bastila's values {}  searched {}  (mean {after:.2})", f(before), f(now));
+                values.insert(h.clone(), json!(u.values().to_vec()));
+            }
+            std::fs::write(out.join("values.json"), serde_json::to_string_pretty(&values).unwrap()).unwrap();
         }
         Some("wedge_demo") => {
             // Bastila's piece as a few-corner wedge: its corners read off KOTOR's piece round KOTOR's line, rebuilt round our line on our
@@ -1628,6 +1705,209 @@ fn bastila_lids() -> head_eyes::lid::Lids {
         hinge_height: 0.0,
         hinge_depth: 1.5,
     }
+}
+
+/// The views of what shows of a lid that are compared: open from the front, from above and from the side, closed from the front.
+const SEEN_VIEWS: usize = 4;
+/// How strongly the search is pulled back toward its start, per slider moved by its whole range.
+const PULL: f64 = 0.3;
+
+/// What shows of a lid on one head: the skin and the eyeball drawn once, with the pixels near the white, then each lid drawn over them
+/// inside the box it covers only, as `look_at` reads it.
+struct Seen {
+    bare: Depth,
+    near: Vec<bool>,
+}
+
+/// What shows of one state of a lid, from the front, from above and from the side, as in `Look`.
+struct Shown {
+    front: Grid,
+    top: Grid,
+    side: Grid,
+}
+
+impl Seen {
+    fn new(skin: &[Tri], ball: &[Tri]) -> Seen {
+        let (bare, white) = white(skin, ball);
+        let near = near_white(bare.n, &white);
+        Seen { bare, near }
+    }
+
+    fn look(&self, open: &[Tri], closed: &[Tri]) -> [Shown; 2] {
+        [open, closed].map(|lid| self.shown(lid))
+    }
+
+    fn shown(&self, lid: &[Tri]) -> Shown {
+        let (n, half) = (self.bare.n, self.bare.half);
+        let col = |x: f64| (x + half) / PX - 0.5;
+        let row = |y: f64| (half - y) / PX - 0.5;
+        let pts = lid.iter().flatten();
+        let i0 = pts.clone().map(|p| col(p[0])).fold(f64::MAX, f64::min).floor().max(0.0) as usize;
+        let i1 = (pts.clone().map(|p| col(p[0])).fold(f64::MIN, f64::max).ceil() as usize + 1).min(n);
+        let j0 = pts.clone().map(|p| row(p[1])).fold(f64::MAX, f64::min).floor().max(0.0) as usize;
+        let j1 = (pts.map(|p| row(p[1])).fold(f64::MIN, f64::max).ceil() as usize + 1).min(n);
+        let (mut front, mut top, mut side) = (Grid::new(CELL, HALF), Grid::new(CELL, HALF), Grid::new(CELL, HALF));
+        if i0 >= i1 || j0 >= j1 {
+            return Shown { front, top, side };
+        }
+        let (w, h) = (i1 - i0, j1 - j0);
+        // the lid drawn over the bare scene inside its box: where it is front-most, and its depth there
+        let mut z: Vec<f64> = (j0..j1).flat_map(|j| self.bare.z[j * n + i0..j * n + i1].iter().copied()).collect();
+        let mut on = vec![false; w * h];
+        for t in lid {
+            let [a, b, c] = *t;
+            let den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+            if den.abs() < 1e-12 {
+                continue;
+            }
+            let x0 = t.iter().map(|p| col(p[0])).fold(f64::MAX, f64::min).ceil().max(i0 as f64) as usize;
+            let x1 = t.iter().map(|p| col(p[0])).fold(f64::MIN, f64::max).floor().min(i1 as f64 - 1.0);
+            let y0 = t.iter().map(|p| row(p[1])).fold(f64::MAX, f64::min).ceil().max(j0 as f64) as usize;
+            let y1 = t.iter().map(|p| row(p[1])).fold(f64::MIN, f64::max).floor().min(j1 as f64 - 1.0);
+            if x1 < x0 as f64 || y1 < y0 as f64 {
+                continue;
+            }
+            for j in y0..=y1 as usize {
+                for i in x0..=x1 as usize {
+                    let [x, y] = self.bare.xy(i, j);
+                    let w0 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / den;
+                    let w1 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / den;
+                    let w2 = 1.0 - w0 - w1;
+                    if w0 >= -1e-9 && w1 >= -1e-9 && w2 >= -1e-9 {
+                        let d = w0 * a[2] + w1 * b[2] + w2 * c[2];
+                        let k = (j - j0) * w + (i - i0);
+                        if d > z[k] {
+                            z[k] = d;
+                            on[k] = true;
+                        }
+                    }
+                }
+            }
+        }
+        // the part that joins the eye, as `lid_shown` keeps it
+        let mut keep = vec![false; w * h];
+        let mut stack: Vec<usize> = (0..w * h).filter(|&k| on[k] && self.near[(j0 + k / w) * n + i0 + k % w]).collect();
+        for &k in &stack {
+            keep[k] = true;
+        }
+        while let Some(k) = stack.pop() {
+            let (i, j) = ((k % w) as i64, (k / w) as i64);
+            for dj in -1..=1 {
+                for di in -1..=1 {
+                    let (ii, jj) = (i + di, j + dj);
+                    if ii < 0 || jj < 0 || ii >= w as i64 || jj >= h as i64 {
+                        continue;
+                    }
+                    let q = jj as usize * w + ii as usize;
+                    if !keep[q] && on[q] {
+                        keep[q] = true;
+                        stack.push(q);
+                    }
+                }
+            }
+        }
+        let mut top_lo = vec![f64::INFINITY; front.n];
+        let mut top_hi = vec![f64::NEG_INFINITY; front.n];
+        let mut side_lo = vec![f64::INFINITY; front.n];
+        let mut side_hi = vec![f64::NEG_INFINITY; front.n];
+        for k in 0..w * h {
+            if !keep[k] {
+                continue;
+            }
+            let [x, y] = self.bare.xy(i0 + k % w, j0 + k / w);
+            if let Some(c) = front.index(x, y) {
+                front.on[c] = true;
+            }
+            let (c, r) = (((x + HALF) / CELL).floor() as usize, ((HALF - y) / CELL).floor() as usize);
+            if c < front.n {
+                top_lo[c] = top_lo[c].min(z[k]);
+                top_hi[c] = top_hi[c].max(z[k]);
+            }
+            if r < front.n {
+                side_lo[r] = side_lo[r].min(z[k]);
+                side_hi[r] = side_hi[r].max(z[k]);
+            }
+        }
+        for c in 0..front.n {
+            let mut zz = top_lo[c];
+            while zz <= top_hi[c] + 1e-9 {
+                if let Some(k) = top.index(-HALF + (c as f64 + 0.5) * CELL, zz - Z0) {
+                    top.on[k] = true;
+                }
+                zz += CELL;
+            }
+            let mut zz = side_lo[c];
+            while zz <= side_hi[c] + 1e-9 {
+                if let Some(k) = side.index(zz - Z0, HALF - (c as f64 + 0.5) * CELL) {
+                    side.on[k] = true;
+                }
+                zz += CELL;
+            }
+        }
+        Shown { front, top, side }
+    }
+
+    /// Per view, the width of the band the two disagree on, in mm.
+    fn miss(&self, a: &[Shown; 2], b: &[Shown; 2]) -> [f64; SEEN_VIEWS] {
+        [compare(&a[0].front, &b[0].front), compare(&a[0].top, &b[0].top), compare(&a[0].side, &b[0].side), compare(&a[1].front, &b[1].front)].map(|c| c.band_mm)
+    }
+}
+
+/// The slider lid moved from `start` to lower `cost`: each slider in turn stepped both ways, from an eighth of its range down to a
+/// 256th, then the whole set nudged at random and searched again, a few times. The hinge is left alone.
+fn fit_upper(start: &head_eyes::lid::Upper, cost: &dyn Fn(&head_eyes::lid::Upper) -> f64) -> (head_eyes::lid::Upper, f64) {
+    use head_eyes::lid::{UPPER_COUNT, UPPER_SLIDERS, Upper};
+    let free = UPPER_COUNT - 2;
+    let span = |k: usize| UPPER_SLIDERS[k].3 - UPPER_SLIDERS[k].2;
+    let descend = |v: &mut Vec<f64>, best: &mut f64| {
+        let mut step = 1.0 / 8.0;
+        while step > 1.0 / 256.0 {
+            loop {
+                let mut moved = false;
+                for k in 0..free {
+                    for d in [1.0, -1.0] {
+                        let mut w = v.clone();
+                        w[k] = (w[k] + d * step * span(k)).clamp(UPPER_SLIDERS[k].2, UPPER_SLIDERS[k].3);
+                        let c = cost(&Upper::from_values(&w));
+                        if c < *best - 1e-4 {
+                            *v = w;
+                            *best = c;
+                            moved = true;
+                            break;
+                        }
+                    }
+                }
+                if !moved {
+                    break;
+                }
+            }
+            step /= 2.0;
+        }
+    };
+    let mut v = start.values().to_vec();
+    let mut best = cost(start);
+    descend(&mut v, &mut best);
+    // a small fixed-seed random walk, so that runs repeat
+    let mut seed = 0x9e3779b97f4a7c15u64;
+    let mut rand = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+    };
+    for _ in 0..6 {
+        let mut w = v.clone();
+        for k in 0..free {
+            w[k] = (w[k] + 0.06 * span(k) * rand()).clamp(UPPER_SLIDERS[k].2, UPPER_SLIDERS[k].3);
+        }
+        let mut c = cost(&Upper::from_values(&w));
+        descend(&mut w, &mut c);
+        if c < best {
+            v = w;
+            best = c;
+        }
+    }
+    (Upper::from_values(&v), best)
 }
 
 /// Bastila's lid from the sliders, set by hand: the values read off her KOTOR piece's corners round KOTOR's line (`bastila_wedge`),

@@ -566,10 +566,8 @@ pub fn white(skin: &[Tri], ball: &[Tri]) -> (Depth, Vec<bool>) {
 /// How far from the white a piece's pixel may lie and still start the part of the piece that counts, in mm.
 pub const REACH: f64 = 3.0;
 
-/// The pixels where the piece shows and that join the eye: the piece's front-most pixels joined, through other such pixels, to one
-/// within REACH of the white. Bits of a piece that show through gaps in KOTOR's face far from the eye (under the brow) are left out.
-pub fn lid_shown(d: &Depth, white_mask: &[bool]) -> Vec<bool> {
-    let n = d.n;
+/// The pixels within about REACH of the white (on a depth map of n by n pixels), where the part of a piece that counts may start.
+pub fn near_white(n: usize, white_mask: &[bool]) -> Vec<bool> {
     let r = (REACH / PX).ceil() as i64;
     // the white grown by REACH, row by row with a square, which is close enough for a seed
     let mut near = vec![false; n * n];
@@ -602,6 +600,14 @@ pub fn lid_shown(d: &Depth, white_mask: &[bool]) -> Vec<bool> {
             }
         }
     }
+    near
+}
+
+/// The pixels where the piece shows and that join the eye: the piece's front-most pixels joined, through other such pixels, to one
+/// within REACH of the white. Bits of a piece that show through gaps in KOTOR's face far from the eye (under the brow) are left out.
+pub fn lid_shown(d: &Depth, white_mask: &[bool]) -> Vec<bool> {
+    let n = d.n;
+    let near = near_white(n, white_mask);
     let mut keep = vec![false; n * n];
     let mut stack: Vec<usize> = (0..n * n).filter(|&k| d.label[k] == LID && near[k]).collect();
     for &k in &stack {
