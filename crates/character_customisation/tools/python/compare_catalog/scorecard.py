@@ -204,22 +204,22 @@ def readings_list(b, ref, tmp, url, base, sexbase, j, lab):
              cwd=HERE, cmd=["corner_pocket", f"set={b}"], env={"OUT": j("corner_pocket.json")}, parse="line", out="corner_pocket.json"),
         dict(n=136, name="Eye openings against KOTOR's", zone="eyes", see="The white of the eye that shows is placed, sized, tilted or shaped unlike KOTOR's painted opening, seen from the front.",
              script="head_readings r136_eye_likeness", mark="off: the mean distance between the outline of our visible white and KOTOR's cleaned painted outline, seen from the front, over 1 mm; broken: over 2 mm",
-             cwd=HERE, cmd=["eye_likeness", f"set={b}"], env={"OUT": j("eye_likeness.json")}, parse="eyelike", out="eye_likeness.json"),
+             cwd=HERE, cmd=["eye_likeness", f"set={b}{PUSH}"], env={"OUT": j("eye_likeness.json")}, parse="eyelike", out="eye_likeness.json"),
         dict(n=137, name="Crumpled skin round the eyes", zone="eyes", see="Small dents, creases and lumps on the lids and under the eye show as dark lines a few millimetres long, and the eye can look like a slit.",
              script="head_readings r137_eye_crumple", mark="the part of the head's change from its base that moves the skin in or out beyond its neighbours, 0.2 mm (root mean square within 18 mm of the eyeballs)",
              cwd=HERE, cmd=["eye_crumple", f"set={b}"], env={"OUT": j("eye_crumple.json"), **({"SEXBASE": sexbase} if sexbase else {"BASE": base} if base else {})}, parse="line", out="eye_crumple.json"),
         dict(n=138, name="Eyeball through the skin", zone="eyes", see="The white of the eyeball pokes out through the skin, as a tail beside the outer corner or a bulge through the lower lid.",
              script="head_readings r138_eye_inside", mark="the area where the eyeball lies more than 0.1 mm in front of the outer skin, outside the opening, seen from the front and from 35 degrees to each side, 0.5 mm²",
-             cwd=HERE, cmd=["eye_inside", f"set={b}"], env={"OUT": j("eye_inside.json")}, parse="line", out="eye_inside.json"),
+             cwd=HERE, cmd=["eye_inside", f"set={b}{PUSH}"], env={"OUT": j("eye_inside.json")}, parse="line", out="eye_inside.json"),
         dict(n=139, name="Bags under the eyes, below the lower lid", zone="eyes", see="A bag or a fold under the eye, seen in profile.",
              script="head_readings r139_bags_below_lid", mark="the median over 26 slices of the deepest trough in the profile from 1.5 mm under the lower lid down to 28 mm under the eyes' line, deeper than KOTOR's by 0.5 mm",
              cwd=HERE, cmd=["bags_below_lid", j("bags_below_lid.json"), f"set={b}"], env={}, parse="line"),
         dict(n=141, name="Bulge under the lower lid", zone="eyes", see="A rounded ridge under the lower lid with a soft groove and rings of shading under it, like a bag.",
              script="head_readings r141_bulge_below_lid", mark="the mean over the slices under the middle 60% of each opening of how far the skin stands forward of the straight line from the lid's edge to the cheek 12 mm under it, larger than KOTOR's by 0.3 mm",
-             cwd=HERE, cmd=["bulge_below_lid", j("bulge_below_lid.json"), f"set={b}"], env={}, parse="line"),
+             cwd=HERE, cmd=["bulge_below_lid", j("bulge_below_lid.json"), f"set={b}{PUSH}"], env={}, parse="line"),
         dict(n=142, name="Outer corner's reach round the eyeball", zone="eyes", see="Seen from the side, the white of the eye stops short of KOTOR's at the outer corner.",
              script="head_readings r142_outer_corner_reach", mark="the angle round the eyeball's centre, seen from above, that the opening's outer corner reaches back toward the temple, short of KOTOR's painted corner by 10 degrees",
-             cwd=HERE, cmd=["outer_corner_reach", j("outer_corner_reach.json"), f"set={b}"], env={}, parse="line"),
+             cwd=HERE, cmd=["outer_corner_reach", j("outer_corner_reach.json"), f"set={b}{PUSH}"], env={}, parse="line"),
         dict(n=83, name="Skull silhouettes", zone="skull", see="The skull's outline differs from KOTOR's from the front, the side, behind or above.",
              script="makehuman_test/skull2_measure.py and skull2_report.py", mark="the gap to the nearest other KOTOR head; the top's height by skull2_report.py's proportion mark", cwd=SKULL,
              cmd=["skull2_measure.py", b, j("q_set.json")], then=["skull2_report.py", os.path.join(R2, "q_kotor3.json"), f"set={j('q_set.json')}"],
@@ -352,6 +352,8 @@ def parse(r, text, tmp, ref_is_set):
 
 
 SETS = os.path.join(DATA, "mhonly", "sets")
+# with no browser, readings 136, 138, 141 and 142 read the pushed eyeballs viewer 2 draws, from the set's own push folder
+PUSH = ""
 # a copy of the served folder can stand in for it (VIEWER_ROOT), for a set whose slider files the served page does not list yet
 VIEWER = os.environ.get("VIEWER_ROOT", "/private/tmp/claude-501/-Users-david-perso-kjk/10035d93-2b63-4fbe-8d90-9e81fd5ef380/scratchpad/viewer-local")
 
@@ -405,6 +407,9 @@ def main():
     if offline:
         served_set = re.search(r'const SET = "([^"]*)";', open(os.path.join(VIEWER, "viewer2", "sliders.js")).read()).group(1)
         set_name = a.set or (a.name if os.path.isdir(os.path.join(SETS, a.name)) else served_set)
+        global PUSH
+        if os.path.isdir(os.path.join(SETS, set_name, "eyeballs")):
+            PUSH = ":" + os.path.join(SETS, set_name, "eyeballs")
         subprocess.run([os.path.join(RUST_BIN, "scorecard_builds"), base, set_name, "--root", VIEWER, *(["--raw"] if a.raw else [])], check=True)
         a.url, server = own_page(set_name, base)
         print(f"builds of the set {set_name} written with no browser; readings 117, 127 and 118 read the scorecard's own page {a.url}")
