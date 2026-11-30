@@ -26,7 +26,7 @@ struct SkinParams {
     under_b: vec4<f32>,
     // Whether the colours under the skin act, and three unused numbers.
     under_on: vec4<u32>,
-    // The painted light and shade's strength and the strength of its colour, and two unused numbers.
+    // The painted light and shade's strength, the strength of its colour and its ridge highlights, and one unused number.
     light_shade: vec4<f32>,
     points: array<vec4<f32>, 18>,
     table: array<vec4<f32>, 117>,
@@ -266,21 +266,32 @@ fn under_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
 
 // How a* and b* change for each L* of painted shade, measured on the 14 KOTOR player heads on 2026-11-30 (`shade_measure`). On the 11
 // light heads the median shade gains 0.213 a* and 0.032 b* per L* darker. On the darkest heads it loses 0.156 a* and 0.15 b* per L*
-// darker. The painted light follows the same line the other way, so it is paler on light skin.
+// darker. The painted light has its own ramp, measured on the skin lighter than the cheek: on the 12 light heads the median light loses
+// 0.525 a* and 0.286 b* per L* lighter, so it turns pale fast, and on the 2 darkest heads it loses 0.06 a* and 0.10 b*.
 const SHADE_RAMP_LIGHT: vec2<f32> = vec2<f32>(0.213, 0.032);
 const SHADE_RAMP_DARK: vec2<f32> = vec2<f32>(-0.156, -0.15);
+const LIGHT_RAMP_LIGHT: vec2<f32> = vec2<f32>(0.525, 0.286);
+const LIGHT_RAMP_DARK: vec2<f32> = vec2<f32>(0.06, 0.10);
+// The ridge highlights' L* per millimetre that a ridge stands out at the 3 mm scale.
+const RIDGE_GAIN: f32 = 6.0;
 
 // The painted light and shade (`head_paint::light_shade`) over the coloured skin `c`: its L* change at the point, with the colour ramp
 // chosen by how light the skin is before the shade. KOTOR's light heads have cheeks of L* 61 to 84 in their textures and its dark heads
-// 40 to 45. Our skin before the shade lies about 15 L* under its cheek, so the ramp turns from dark to light between L* 30 and 45.
+// 40 to 45, and our cheeks keep the skin's colour, so the ramp turns from dark to light between L* 46 and 60.
 fn light_shade_apply(c: vec3<f32>, pt: Point) -> vec3<f32> {
     let ls = skin_params.light_shade;
-    let d = ls.x * pt.light_shade;
+    var d = ls.x * pt.light_shade;
+    // Ridge highlights: lighter where the skin stands out of the skin round it at the 3 mm scale.
+    d = d + ls.z * RIDGE_GAIN * max(pt.form_mm.x, 0.0);
     if (d == 0.0) {
         return c;
     }
     let lab = srgb_to_lab(encode3(c));
-    let ramp = ls.y * mix(SHADE_RAMP_DARK, SHADE_RAMP_LIGHT, smooth_step(30.0, 45.0, lab.x));
+    let light_skin = smooth_step(46.0, 60.0, lab.x);
+    var ramp = ls.y * mix(SHADE_RAMP_DARK, SHADE_RAMP_LIGHT, light_skin);
+    if (d > 0.0) {
+        ramp = ls.y * mix(LIGHT_RAMP_DARK, LIGHT_RAMP_LIGHT, light_skin);
+    }
     let out = vec3<f32>(lab.x + d, lab.y - d * ramp.x, lab.z - d * ramp.y);
     return clamp(decode3(lab_to_srgb(out)), vec3<f32>(0.0), vec3<f32>(1.0));
 }

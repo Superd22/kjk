@@ -239,8 +239,8 @@ pub fn terms(positions: &[[f64; 3]], normals: &[[f64; 3]], maps: &ShapeMaps, lm:
 pub const GAINS: [f64; TERMS] = [-9.019, 1.833, 0.928, -1.512, -8.335, 3.41, 16.71, 0.0, 0.0, -25.952, 20.154, -5.583, 1.484, -3.66, 1.935, 28.5];
 
 /// The painted light and shade at every vertex, in L*, at the layer's strength of 1. The pattern was measured on the face only, so it fades
-/// out over 15 mm past the face: above the forehead, behind the cheeks and under the jaw. Its zero is the median of the face's border, so
-/// the fade has no step and the skin outside the face keeps the base tone.
+/// out over 15 mm past the face: above the forehead, behind the cheeks and under the jaw. Outside the face the skin takes the median shade
+/// of the face's border, so the fade has no step. The middle of the cheeks is at 0, so the cheeks keep the base tone.
 pub fn pattern(positions: &[[f64; 3]], triangles: &[[u32; 3]], maps: &ShapeMaps, lm: &ShadeLandmarks) -> Vec<f64> {
     let normals = vertex_normals(positions, triangles, lm);
     let raw: Vec<f64> = terms(positions, &normals, maps, lm, &Places::MEASURED).iter().map(|t| t.iter().zip(GAINS).map(|(x, g)| x * g).sum()).collect();
@@ -256,6 +256,11 @@ pub fn pattern(positions: &[[f64; 3]], triangles: &[[u32; 3]], maps: &ShapeMaps,
         .collect();
     let mut border: Vec<f64> = raw.iter().zip(&face).filter(|(_, w)| (0.2..0.8).contains(*w)).map(|(v, _)| *v).collect();
     border.sort_by(f64::total_cmp);
-    let zero = border.get(border.len() / 2).copied().unwrap_or(0.0);
-    raw.iter().zip(&face).map(|(v, w)| w * (v - zero)).collect()
+    let edge = border.get(border.len() / 2).copied().unwrap_or(0.0);
+    let cheeks = [0, 1].map(|s| add(add(lm.lower_lid[s], f.up, -17.0), f.out(s), 4.0));
+    let mut at_cheeks: Vec<f64> =
+        positions.iter().zip(&raw).filter(|(p, _)| cheeks.iter().any(|c| length(sub(p.map(|x| 1000.0 * x), *c)) < 12.0)).map(|(_, v)| *v).collect();
+    at_cheeks.sort_by(f64::total_cmp);
+    let zero = at_cheeks.get(at_cheeks.len() / 2).copied().unwrap_or(edge);
+    raw.iter().zip(&face).map(|(v, w)| w * (v - zero) + (1.0 - w) * (edge - zero)).collect()
 }

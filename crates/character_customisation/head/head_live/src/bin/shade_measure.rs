@@ -506,6 +506,10 @@ fn main() {
         let a: Vec<(f64, f64)> = d.iter().map(|d| (d[0], d[1])).collect();
         let b: Vec<(f64, f64)> = d.iter().map(|d| (d[0], d[2])).collect();
         println!("colour of shade {n}: per L* darker, a* {:+.3} b* {:+.3}", -slope(&a), -slope(&b));
+        let lit: Vec<[f64; 3]> = d.iter().copied().filter(|d| d[0] > -3.0).collect();
+        let la: Vec<(f64, f64)> = lit.iter().map(|d| (d[0], d[1])).collect();
+        let lb: Vec<(f64, f64)> = lit.iter().map(|d| (d[0], d[2])).collect();
+        println!("colour of light {n}: per L* lighter, a* {:+.3} b* {:+.3} over {} points", slope(&la), slope(&lb), lit.len());
     }
     let d: Vec<[f64; 3]> = (0..vertices).filter(|&m| first.skin[m]).filter_map(|m| target[m]).filter(|d| d[0] > -30.0).collect();
     println!("colour of shade, median: per L* darker, a* {:+.3} b* {:+.3}", -slope(&d.iter().map(|d| (d[0], d[1])).collect::<Vec<_>>()), -slope(&d.iter().map(|d| (d[0], d[2])).collect::<Vec<_>>()));

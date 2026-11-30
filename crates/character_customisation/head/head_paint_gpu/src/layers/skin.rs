@@ -13,7 +13,8 @@
 //! 6. whether the skin texture acts (1 or 0), "Texture detail", "Detail in colour", and one unused number;
 //! 7. and 8. the colours under the skin (`head_paint::zones`), in the order of their sliders;
 //! 9. whether the colours under the skin act (1 or 0), and three unused numbers;
-//! 10. the painted light and shade's strength and the strength of its colour (`head_paint::light_shade`), and two unused numbers;
+//! 10. the painted light and shade's strength, the strength of its colour and its ridge highlights (`head_paint::light_shade`), and
+//!     one unused number;
 //! 11. to 28. the points: the two cheeks, the two ears, the chin, the forehead, the nose's root and tip, the two mouth corners, the inner
 //!    and outer corner of the first eye, then of the second, the middle of the eyes, and the face's across, up and forward directions;
 //! 29. onward: the table, `TABLE_U` colours per row of blood, `TABLE_B` rows.
@@ -101,7 +102,7 @@ impl GpuLayer for SkinLayer {
         words.push(f(z[7].max(0.05)));
         let under_on = input.layers.base_tone && !input.recipe.zones.is_none() && self.points.is_some();
         words.extend([u32::from(under_on), 0, 0, 0]);
-        words.extend([f(z[8]), f(z[9]), 0, 0]);
+        words.extend([f(z[8]), f(z[9]), f(z[10]), 0]);
         let points = self.points.clone().unwrap_or_else(|| vec![[0.0; 3]; 18]);
         for p in &points {
             words.extend([f(p[0]), f(p[1]), f(p[2]), 0]);
