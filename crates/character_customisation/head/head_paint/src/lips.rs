@@ -83,11 +83,11 @@ pub const SLIDERS: [Slider; 36] = [
     Slider { id: "creases", label: "Lip creases", min: 0.0, max: 20.0, default: 0.0, step: 0.1, unit: "L*", help: "How deep the lips' fine vertical creases are, in L*. The creases are narrow grooves about 0.95 mm apart that run up each lip and lean in toward the middle of the mouth. Each groove bends a little and is broken into lengths of 2 to 4 mm. Between two grooves lies a pad that catches the light, and in a band across the middle of the lower lip the pads take a whitish sheen that grows with the gloss. The creases are a third as deep on the upper lip. At 0 the lips have none." },
     Slider { id: "mottle", label: "Lip mottling", min: 0.0, max: 10.0, default: 0.0, step: 0.1, unit: "L*", help: "How much the lips' colour varies in soft patches about 1.5 mm and 0.6 mm across, in L*. Each patch is a little lighter or darker, and redder or paler by as much. At 0 the lips' colour is even." },
     Slider { id: "texture", label: "Texture lips", min: 0.0, max: 1.0, default: 1.0, step: 0.01, unit: "", help: "How much of the lips' colour comes from the skin texture's own painted lips, measured against the skin round them, so they follow the skin tone. The texture brings the lips' uneven colour, their fine creases and a soft border that follows the lips' shape. At 1 the lip colour, fine lines, liner, mottling and creases above are replaced by the texture's, and at 0 the lips are painted from those sliders alone. The mouth line, the shadows, the light and the lipstick act at any value." },
-    Slider { id: "upper_light", label: "Upper lip lightness", min: -25.0, max: 25.0, default: 0.0, step: 0.1, unit: "L*", help: "Makes the skin texture's painted upper lip lighter by this many L*, or darker for a negative value. At 0 the texture's own lightness is kept." },
-    Slider { id: "lower_light", label: "Lower lip lightness", min: -25.0, max: 25.0, default: 0.0, step: 0.1, unit: "L*", help: "Makes the skin texture's painted lower lip lighter by this many L*, or darker for a negative value. At 0 the texture's own lightness is kept." },
-    Slider { id: "upper_edge", label: "Upper lip border shade", min: -15.0, max: 25.0, default: 0.0, step: 0.1, unit: "L*", help: "How much darker the top half of the upper lip is made, in L*, most at the border. The skin texture's upper lip is lighter along its top, and this evens it out so the border reads as a clear step from skin to lip. A negative value makes the top of the upper lip lighter." },
-    Slider { id: "border", label: "Painted border", min: 0.0, max: 1.0, default: 0.0, step: 0.01, unit: "", help: "How much the painted border, and not the skin texture's own soft edge, sets where the lips end. At 1 the texture's lip colour stops at the painted border, with the border softness, and the natural lip colour fills the lips wherever the texture's lips are weak, so the lips take the painted border's shape: its Cupid's bow, its size and its pointed corners. At 0 the texture's own edge is kept." },
-    Slider { id: "roll_hold", label: "Border follows the lip's roll", min: 0.0, max: 1.0, default: 1.0, step: 0.01, unit: "", help: "How firmly the painted borders keep the whole roll of each lip inside the lip colour. At 1 the upper border never sits under the top of the upper lip's roll, nor the lower border over the bottom of the lower lip's roll. At 0 the borders go where the size, bow and corner sliders put them, so the painted lips can be thinner than the lips' shape, as KOTOR paints them." },
+    Slider { id: "upper_light", label: "Upper lip lightness", min: -25.0, max: 25.0, default: 6.0, step: 0.1, unit: "L*", help: "Makes the skin texture's painted upper lip lighter by this many L*, or darker for a negative value. At 0 the texture's own lightness is kept." },
+    Slider { id: "lower_light", label: "Lower lip lightness", min: -25.0, max: 25.0, default: -5.0, step: 0.1, unit: "L*", help: "Makes the skin texture's painted lower lip lighter by this many L*, or darker for a negative value. At 0 the texture's own lightness is kept." },
+    Slider { id: "upper_edge", label: "Upper lip border shade", min: -15.0, max: 25.0, default: 4.5, step: 0.1, unit: "L*", help: "How much darker the top half of the upper lip is made, in L*, most at the border. The skin texture's upper lip is lighter along its top, and this evens it out so the border reads as a clear step from skin to lip. A negative value makes the top of the upper lip lighter." },
+    Slider { id: "border", label: "Painted border", min: 0.0, max: 1.0, default: 1.0, step: 0.01, unit: "", help: "How much the painted border, and not the skin texture's own soft edge, sets where the lips end. At 1 the texture's lip colour stops at the painted border, with the border softness, and the natural lip colour fills the lips wherever the texture's lips are weak, so the lips take the painted border's shape: its Cupid's bow, its size and its pointed corners. At 0 the texture's own edge is kept." },
+    Slider { id: "roll_hold", label: "Border follows the lip's roll", min: 0.0, max: 1.0, default: 0.0, step: 0.01, unit: "", help: "How firmly the painted borders keep the whole roll of each lip inside the lip colour. At 1 the upper border never sits under the top of the upper lip's roll, nor the lower border over the bottom of the lower lip's roll. At 0 the borders go where the size, bow and corner sliders put them, so the painted lips can be thinner than the lips' shape, as KOTOR paints them." },
 ];
 
 /// The lip sliders. Their meaning, ranges and defaults are in `SLIDERS`.
@@ -165,11 +165,11 @@ impl Lips {
         creases: 0.0,
         mottle: 0.0,
         texture: 1.0,
-        upper_light: 0.0,
-        lower_light: 0.0,
-        upper_edge: 0.0,
-        border: 0.0,
-        roll_hold: 1.0,
+        upper_light: 6.0,
+        lower_light: -5.0,
+        upper_edge: 4.5,
+        border: 1.0,
+        roll_hold: 0.0,
     };
 
     /// Lips that paint nothing: no extra colour and no light or shade. The shape sliders keep their defaults.
@@ -985,12 +985,14 @@ mod tests {
         let line = |v: f64| (0..43).map(|i| [-25.0 + 50.0 * i as f64 / 42.0, v]).collect::<Vec<_>>();
         let frame = MouthFrame { origin: [0.0; 3], across: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], forward: [0.0, 0.0, 1.0] };
         let head = |edge: f64| LipHead { frame, upper: line(5.0), lower: line(-5.0), opening: line(0.0), front: vec![], front_dims: [0, 0], top_edge: line(edge), bottom_edge: line(f64::NAN) };
-        let thin = Lips { upper_mm: -3.0, ..Lips::DEFAULT };
+        let thin = Lips { upper_mm: -3.0, roll_hold: 1.0, ..Lips::DEFAULT };
         let mid = |s: &LipShape| s.upper[s.upper.len() / 2];
         assert!((mid(&LipShape::new(&thin, &head(f64::NAN))) - 2.0).abs() < 0.05);
         assert!((mid(&LipShape::new(&thin, &head(7.0))) - 7.25).abs() < 0.05);
+        // Without the hold the border goes where the slider puts it.
+        assert!((mid(&LipShape::new(&Lips { roll_hold: 0.0, ..thin }, &head(7.0))) - 2.0).abs() < 0.05);
         // Above the edge the slider still moves the border.
-        let full = Lips { upper_mm: 3.0, ..Lips::DEFAULT };
+        let full = Lips { upper_mm: 3.0, roll_hold: 1.0, ..Lips::DEFAULT };
         assert!((mid(&LipShape::new(&full, &head(7.0))) - 8.0).abs() < 0.05);
     }
 
@@ -1000,10 +1002,11 @@ mod tests {
         let frame = MouthFrame { origin: [0.0; 3], across: [1.0, 0.0, 0.0], up: [0.0, 1.0, 0.0], forward: [0.0, 0.0, 1.0] };
         let head = |edge: f64| LipHead { frame, upper: line(5.0), lower: line(-5.0), opening: line(0.0), front: vec![], front_dims: [0, 0], top_edge: line(f64::NAN), bottom_edge: line(edge) };
         let mid = |s: &LipShape| s.lower[s.lower.len() / 2];
-        assert!((mid(&LipShape::new(&Lips::DEFAULT, &head(f64::NAN))) + 7.5).abs() < 0.05);
-        assert!((mid(&LipShape::new(&Lips::DEFAULT, &head(-10.0))) + 10.25).abs() < 0.05);
+        let held = Lips { roll_hold: 1.0, ..Lips::DEFAULT };
+        assert!((mid(&LipShape::new(&held, &head(f64::NAN))) + 7.5).abs() < 0.05);
+        assert!((mid(&LipShape::new(&held, &head(-10.0))) + 10.25).abs() < 0.05);
         // Under the edge the slider still moves the border.
-        let full = Lips { lower_mm: 6.0, ..Lips::DEFAULT };
+        let full = Lips { lower_mm: 6.0, ..held };
         assert!((mid(&LipShape::new(&full, &head(-10.0))) + 11.0).abs() < 0.05);
     }
 }
