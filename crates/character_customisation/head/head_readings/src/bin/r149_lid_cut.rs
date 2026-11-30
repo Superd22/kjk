@@ -22,7 +22,7 @@
 //! - the front face's height: how far the piece rises above its lash tip within 1.5 mm behind it, ours and KOTOR's.
 //!
 //! With env `FACE`, the cut reading and the pictures put both cuts where they stand in the face: ours is read round the place of
-//! KOTOR's opening's edge, not round our own.
+//! KOTOR's opening's edge, not round our own, and both are cut by KOTOR's eyeball.
 //!
 //! Env `HEADS` (a comma list).
 
@@ -226,7 +226,15 @@ fn cuts(k: &KotorEye, ko: &head_eyes::lid::Opening, o: &Other, oo: &head_eyes::l
         _ => ao,
     };
     let kv = visible(&section(&k.lid, xk), &section(&k.ball, xk), ak);
-    let ov = visible(&section(lid, xo), &section(o_ball(o), xo), ao);
+    // in the face, both pieces are cut by KOTOR's eyeball, so that where our eyeball sits does not count
+    let ov = match (o, std::env::var("FACE").is_ok()) {
+        (Other::Ours(e), true) => {
+            let d = [e.frame.c[2] - k.frame.c[2], e.frame.c[1] - k.frame.c[1]];
+            let moved: Vec<[[f64; 2]; 2]> = section(lid, xo).into_iter().map(|g| g.map(|p| [p[0] + d[0], p[1] + d[1]])).collect();
+            visible(&moved, &section(&k.ball, xk), ak)
+        }
+        _ => visible(&section(lid, xo), &section(o_ball(o), xo), ao),
+    };
     Some((ov, kv))
 }
 
