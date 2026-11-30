@@ -8,7 +8,7 @@
 // was solved on ("start"). Loading a newer set is changing SET and committing (../README.md, "The heads in viewer 2"). Going back is checking out an
 // older commit of this file.
 window.HeadSliders = (function () {
-  const SET = "e2q5s";
+  const SET = "k2s";
   const SETS = "/sets/";
   // the shared slider files, which a set of bases overrides with its own copy in <bases>/sliders/ when base_build changed them
   const D = "/nose/data/";
@@ -26,11 +26,11 @@ window.HeadSliders = (function () {
     { key: "mh_chin", title: "Jaw and chin", file: "mh/sliders_mh_chin.json", hide: ["Jaw drop"] },
     { key: "mh_neck", title: "Neck", file: "mh/sliders_mh_neck.json", tab: "mh_chin" },
     { key: "mh_asym", title: "Jaw asymmetry", file: "mh/sliders_mh_asym.json", tab: "mh_chin" },
-    { key: "mh_eyes", title: "Eyes", file: "mh/sliders_mh_eyes.json" },
+    { key: "mh_eyes", title: "Eyes", file: "mh/sliders_mh_eyes.json", hide: ["Corner1 (down / up) (left)", "Corner1 (down / up) (right)", "Height1 (left)", "Height1 (right)", "Push1 (in / out) (left)", "Push1 (in / out) (right)", "Eye fold (down / up) (left)", "Eye fold (down / up) (right)", "Height3 (left)", "Height3 (right)", "Height2 (left)", "Height2 (right)", "Bags (left)", "Bags (right)", "Push2 (in / out) (left)", "Push2 (in / out) (right)", "Bags height (left)", "Bags height (right)", "Epicanthus (in / out) (left)", "Epicanthus (in / out) (right)", "Eye fold angle (down / up) (left)", "Eye fold angle (down / up) (right)", "Bags (in / out) (left)", "Bags (in / out) (right)", "Corner2 (down / up) (left)", "Corner2 (down / up) (right)", "Eye fold (concave / convex) (left)", "Eye fold (concave / convex) (right)"] },
     { key: "mh_head", title: "Skull and cheeks", file: "mh/sliders_mh_head.json" },
     { key: "mh_mouth", title: "Mouth", file: "mouth/sliders_mhnfi.json" },
     { key: "nose", title: "Nose", file: "nose/sliders_nb2.json", groups: ["makehuman", "base"] },
-    { key: "eyeball", title: "Eyeball size", file: "eyes/sliders_eyeball.json", tab: "mh_eyes" },
+    { key: "eye_open", title: "Eye opening", file: "eyes/sliders_eye_opening.json", tab: "mh_eyes" },
   ];
   // Each head's eye texture is KOTOR's eye seen from the front round KOTOR's eye centre, at the scale of the head's eyeball radius before
   // link 8 (eye_texture.py). The eyeballs read their texture at that radius (eyes/oldballs_top23h.json: the old centre and radius in
@@ -39,15 +39,14 @@ window.HeadSliders = (function () {
   const oldBalls = fetch(D + "eyes/oldballs_top23h.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   let OLD_BALLS = null, OLD_SHIFT = null;
   oldBalls.then((j) => { OLD_BALLS = j && j.heads; OLD_SHIFT = j && j.shift_in_mm; });
-  // Each head's eyeballs are pushed out to meet its lids (head_sliders' eyeball_lift with head_eyes' ball.rs), because the lids stand off
-  // the plain eyeball. <set>/eyeballs/<head>.bin holds, for each eye, how far every point of the eyeball's front rings moves, as uint16
-  // values in units of 1/10,000 of the eyeball's radius. On the front a point moves straight forward, so the paint, read by each point's
-  // place seen from the front, stays where it was seen from the front. Toward the outline seen from the front, the way a point moves turns
-  // to straight out from the centre, between the angles in `turn`. BALL is ball.rs's grid and must match it: rings round the forward axis
-  // from the front pole, ringDeg apart, then the back rings at the given angles, each with cols points. The push is used only while the
-  // head has its solved values.
-  const PUSHES = "eyeballs";
-  const BALL = { ringDeg: 0.75, front: 147, back: [120, 130, 140, 150, 160, 170, 180], cols: 240, unit: 1e-4, turn: [72, 86] };
+  // Each eyeball is an ellipsoid computed from the eye's opening every time the head's shape changes (head_eyes' ellipsoid.rs, through
+  // EyeballFitter): it spans the opening from corner to corner just behind the lids. It has no slider and no per-point push. Its points
+  // lie on ball.rs's grid, and BALL must match it: rings round the forward axis from the front pole, ringDeg apart, then the back rings
+  // at the given angles, each with cols points.
+  const BALL = { ringDeg: 0.75, front: 147, back: [120, 130, 140, 150, 160, 170, 180], cols: 240 };
+  const ELLIPSOID_MODULE = { root: "/wasm/ell", ver: "1" };
+  // the directions round the forward axis in which the fitter gives the cap's reach (ellipsoid.rs's SECTORS)
+  const CAP_SECTORS = 24;
   const GROUPS = { makehuman: "MakeHuman", base: "Our own" };
   const fetchOk = async (u) => { const r = await fetch(u, { cache: "no-cache" }); if (!r.ok) throw new Error(`${u}: ${r.status}`); return r; };
   const getJSON = async (u) => (await fetchOk(u)).json();
@@ -181,11 +180,8 @@ window.HeadSliders = (function () {
       };
       // The head built here at its solved values must be the head the solve wrote (<set>/<head>.bin). A shared slider file changed since
       // the solve, or a values file that does not match its bases, makes them differ, and the page stops instead of showing another head.
-      const checked = {}, pushes = {};
+      const checked = {};
       const check = (name) => checked[name] || (checked[name] = (async () => {
-        const push = await typed(SETS + SET + "/" + PUSHES + "/" + name + ".bin", Uint16Array);
-        if (push.length !== 2 * BALL.front * BALL.cols) throw new Error(`${SET}/${PUSHES}/${name}.bin holds ${push.length} pushes, not ${2 * BALL.front * BALL.cols}`);
-        pushes[name] = push;
         const want = await typed(SETS + SET + "/" + name + ".bin", Float32Array);
         const got = raw(name, solved(name));
         if (want.length !== got.length) throw new Error(`${SET}/${name}.bin holds ${want.length / 3} vertices, the bases ${got.length / 3}`);
@@ -193,12 +189,7 @@ window.HeadSliders = (function () {
         for (let i = 0; i < got.length; i++) far = Math.max(far, Math.abs(got[i] - want[i]));
         if (far > 1e-5) throw new Error(`${name} built from the sliders lies up to ${(far * 1000).toFixed(3)} mm from the head the solve wrote (${SET}/${name}.bin). A slider file changed since the set was solved.`);
       })());
-      // the head's eyeball pushes while it has its solved values, else none
-      const push = (name, values) => {
-        const want = solved(name);
-        return pushes[name] && want && values && values.length === want.length && values.every((v, k) => v === want[k]) ? pushes[name] : null;
-      };
-      return { set: SET, bases, meta, parts, solved, build, check, push, names: Object.keys(set.values), current: () => ({ name: lastName, values: lastValues }), has: (name) => name in set.values, base, tris, VC, vmap, loadMs: performance.now() - t0 };
+      return { set: SET, bases, meta, parts, solved, build, check, names: Object.keys(set.values), current: () => ({ name: lastName, values: lastValues }), has: (name) => name in set.values, base, tris, VC, vmap, loadMs: performance.now() - t0 };
     })());
   }
 
@@ -215,13 +206,18 @@ window.HeadSliders = (function () {
     return eyeP || (eyeP = (async () => {
       const k = await kit();
       const L = await loader();
-      const [m, edges] = await Promise.all([L.loadCrate("head_eyes", MOD_ROOT, EYES_MODULE_VER + "c" + EYE_CURVE_VER), getJSON("/lids/data/lid_edges.json")]);
+      const [m, em, edges, hidden, group] = await Promise.all([
+        L.loadCrate("head_eyes", MOD_ROOT, EYES_MODULE_VER + "c" + EYE_CURVE_VER), L.loadCrate("head_eyes", ELLIPSOID_MODULE.root, ELLIPSOID_MODULE.ver), getJSON("/lids/data/lid_edges.json"),
+        typed(CD + "hidden.bin?v=" + EYE_CURVE_VER, Uint8Array), typed(CD + "group.bin?v=" + EYE_CURVE_VER, Uint32Array),
+      ]);
       const maker = new m.LidMaker(k.tris, k.base.subarray(0, 3 * edges.vertices));
+      const fitter = new em.EyeballFitter(k.tris, Uint8Array.from(group, (g) => hidden[g]));
       for (const key of ["L", "R"]) {
         const e = edges.eyes[key];
         maker.add_eye(new Uint32Array(e.edge), new Uint8Array(e.lid.map((l) => (l === "upper" ? 1 : 0))), e.inner_corner, e.outer_corner, new Uint32Array(e.eyeball_centre_vertices), e.temple_is_plus_x);
+        fitter.add_eye(new Uint32Array(e.edge), e.inner_corner, e.outer_corner);
       }
-      return { maker, edges, uv: uv4750, tris: k.tris, VC: k.VC, kit: k };
+      return { maker, fitter, edges, uv: uv4750, tris: k.tris, VC: k.VC, kit: k };
     })());
   }
   // the eye's picture used when the head has no eye texture of its own: a white eye, a brown iris and a black pupil, one eye in each half
@@ -256,54 +252,92 @@ window.HeadSliders = (function () {
     for (const v of ids) for (let k = 0; k < 3; k++) s += (world[3 * v + k] - c[k]) ** 2;
     return 0.0123 * Math.sqrt(s / ids.length) / 0.006907;
   }
-  // the two eyeballs round the eyeball-centre vertices at each eye's own radius, as one mesh, on ball.rs's grid, each point moved by its
-  // push when `push` is given. Their texture coordinates are laid out as viewer 2's eye textures expect: a point made from the unit point
-  // (x, y, z) reads (x / 4 + 0.25 + half, y / 2 + 0.5). Each point keeps the plain sphere's normal, so the pushed eyeball is lit as the
-  // plain one. The mesh keeps its points without the push (userData.sphere), so the blink can take the push away as the lid closes.
-  function eyeballMesh(edges, world, map, clay, head, push) {
+  // Both eyes' ellipsoids on a head (positions of our 4,750 vertices in metres), from the fitter: per eye its centre, its across, up and
+  // forward axes, its three radii, in metres, and its cap's reach in each sector. An eye whose opening shows no hole falls back to the plain sphere round its 8
+  // eyeball-centre vertices.
+  function ellipsoids(fitter, edges, world) {
+    const f = fitter.fit(world);
+    return ["L", "R"].map((key, e) => {
+      const o = (15 + CAP_SECTORS) * e;
+      if (Number.isNaN(f[o])) {
+        const r = eyeRadiusOf(edges, world, key);
+        return { c: eyeCentreOf(edges, world, key), axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], radii: [r, r, r], cap: new Array(CAP_SECTORS).fill(1) };
+      }
+      return { c: [f[o], f[o + 1], f[o + 2]], axes: [0, 1, 2].map((a) => [f[o + 3 + 3 * a], f[o + 4 + 3 * a], f[o + 5 + 3 * a]]), radii: [f[o + 12], f[o + 13], f[o + 14]], cap: Array.from(f.subarray(o + 15, o + 15 + CAP_SECTORS)) };
+    });
+  }
+  // The two eyeballs as one mesh, on ball.rs's grid: each grid direction (x across, y up, z forward) stretched by its eye's three radii.
+  // Only the front cap is drawn as the ellipsoid: in each direction round the forward axis, out to the cap's reach there of the way to
+  // its outline seen from the front, read straight between the middles of the sectors. Directions past the cap's rim lie on a cone from
+  // the rim back to the back pole (ellipsoid.rs's `capped` and `reach`).
+  // The paint does not follow the ellipsoid. Each point reads the eye's texture by its place seen from the front round the eye's 8
+  // eyeball-centre vertices, as the paint lays the eye out: a point at (x, y) from their mean, at the radius r those vertices give, reads
+  // (x / r / 4 + 0.25 + half, y / r / 2 + 0.5), or, for a head's baked eye texture, its place at the old radius and shift
+  // (eyes/oldballs_top23h.json). Points beyond the texture's outline take its rim. userData.front keeps each point's place on the
+  // texture before that limit, so the eye bones' turn can slide the paint (viewer2.js).
+  function eyeballMesh(edges, world, map, clay, head, ells) {
     const old = OLD_BALLS && head && OLD_BALLS[head];
     const cs = ["L", "R"].map((key) => eyeCentreOf(edges, world, key)), shift = old && OLD_SHIFT && OLD_SHIFT[head] ? OLD_SHIFT[head] / 1000 : 0;
     const rings = BALL.front + BALL.back.length, C = BALL.cols, per = rings * C, ringDeg = (i) => (i < BALL.front ? i * BALL.ringDeg : BALL.back[i - BALL.front]);
-    const P = new Float32Array(3 * 2 * per), S = new Float32Array(3 * 2 * per), UV = new Float32Array(2 * 2 * per), idx = [];
+    const P = new Float32Array(3 * 2 * per), N = new Float32Array(3 * 2 * per), UV = new Float32Array(2 * 2 * per), F = new Float32Array(2 * 2 * per), idx = [];
     ["L", "R"].forEach((key, e) => {
-      const c = eyeCentreOf(edges, world, key), r = eyeRadiusOf(edges, world, key);
+      const { c, axes, radii, cap } = ells[e], r = eyeRadiusOf(edges, world, key), o = old && old[key];
+      const reachAt = (a) => {
+        const x = (((a / (2 * Math.PI)) % 1) + 1) % 1 * CAP_SECTORS - 0.5, k = Math.floor(x), f = x - k, i = ((k % CAP_SECTORS) + CAP_SECTORS) % CAP_SECTORS;
+        return cap[i] * (1 - f) + cap[(i + 1) % CAP_SECTORS] * f;
+      };
+      const inward = cs[e][0] > cs[1 - e][0] ? -1 : 1;
       for (let j = 0; j < per; j++) {
         const ring = Math.floor(j / C), a = ringDeg(ring) * Math.PI / 180, b = (j % C) * 2 * Math.PI / C;
-        const u = [Math.sin(a) * Math.cos(b), Math.sin(a) * Math.sin(b), Math.cos(a)];
-        const i = e * per + j, f = push && ring < BALL.front ? push[e * BALL.front * C + j] * BALL.unit : 0;
-        // the way a point moves: straight forward on the front, turning to straight out from the centre toward the outline (ball.rs's way)
-        const tw = Math.min(1, Math.max(0, (ringDeg(ring) - BALL.turn[0]) / (BALL.turn[1] - BALL.turn[0]))), w = tw * tw * (3 - 2 * tw);
-        const v = [w * u[0], w * u[1], 1 - w + w * u[2]], l = Math.hypot(v[0], v[1], v[2]);
-        for (let k = 0; k < 3; k++) { S[3 * i + k] = c[k] + r * u[k]; P[3 * i + k] = S[3 * i + k] + r * f * v[k] / l; }
-        let t = u;
-        if (old && old[key]) {
-          // the point seen from the front at the old radius; points beyond the texture's outline take its rim
-          const o = old[key], inward = cs[e][0] > cs[1 - e][0] ? -1 : 1, x = (u[0] * r - inward * shift) / o[3], y = u[1] * r / o[3], q = Math.hypot(x, y);
-          t = q > 0.999 ? [0.999 * x / q, 0.999 * y / q] : [x, y];
+        let u = [Math.sin(a) * Math.cos(b), Math.sin(a) * Math.sin(b), Math.cos(a)];
+        const q = Math.hypot(u[0], u[1]), cx = q > 1e-12 ? u[0] / q : 1, cy = q > 1e-12 ? u[1] / q : 0, reach = reachAt(Math.atan2(cy, cx)), rim = Math.asin(reach);
+        if (a > rim) {
+          const s = (a - rim) / (Math.PI - rim);
+          u = [reach * (1 - s) * cx, reach * (1 - s) * cy, Math.cos(rim) * (1 - s) - s];
         }
-        UV[2 * i] = t[0] / 4 + 0.25 + 0.5 * e; UV[2 * i + 1] = t[1] / 2 + 0.5;
+        const i = e * per + j, g = [u[0] / radii[0], u[1] / radii[1], u[2] / radii[2]];
+        let gl = 0;
+        for (let k = 0; k < 3; k++) {
+          P[3 * i + k] = c[k] + radii[0] * u[0] * axes[0][k] + radii[1] * u[1] * axes[1][k] + radii[2] * u[2] * axes[2][k];
+          N[3 * i + k] = g[0] * axes[0][k] + g[1] * axes[1][k] + g[2] * axes[2][k];
+          gl += N[3 * i + k] ** 2;
+        }
+        gl = Math.sqrt(gl) || 1;
+        for (let k = 0; k < 3; k++) N[3 * i + k] /= gl;
+        const dx = P[3 * i] - cs[e][0], dy = P[3 * i + 1] - cs[e][1];
+        const t = o ? [(dx - inward * shift) / o[3], dy / o[3]] : [dx / r, dy / r];
+        F[2 * i] = t[0]; F[2 * i + 1] = t[1];
       }
       for (let ra = 0; ra < rings - 1; ra++) for (let b = 0; b < C; b++) {
         const i0 = e * per + ra * C + b, i1 = e * per + ra * C + ((b + 1) % C);
         idx.push(i0, i0 + C, i1 + C, i0, i1 + C, i1);
       }
     });
+    eyeballUV(F, UV, [[0, 0], [0, 0]]);
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(P, 3));
     g.setAttribute("uv", new THREE.BufferAttribute(UV, 2));
-    g.setIndex(idx);
-    const N = new Float32Array(P.length);
-    for (let i = 0; i < N.length / 3; i++) {
-      const e = i < per ? 0 : 1, c = cs[e], l = Math.hypot(S[3 * i] - c[0], S[3 * i + 1] - c[1], S[3 * i + 2] - c[2]) || 1;
-      for (let k = 0; k < 3; k++) N[3 * i + k] = (S[3 * i + k] - c[k]) / l;
-    }
     g.setAttribute("normal", new THREE.BufferAttribute(N, 3));
-    if (push) g.userData.sphere = S;
+    g.setIndex(idx);
+    g.userData.front = F;
+    g.userData.ellipsoids = ells;
     const mat = clay ? new THREE.MeshStandardMaterial({ color: new THREE.Color(0.72, 0.64, 0.58), roughness: 0.75, metalness: 0 })
       : new THREE.MeshStandardMaterial({ color: 0xffffff, map: map || drawnEyeMap(), roughness: 0.4, metalness: 0 });
     const mesh = new THREE.Mesh(g, mat);
     mesh.frustumCulled = false;
     return mesh;
+  }
+  // The eyeballs' texture coordinates from each point's place on the texture (`front`), with each eye's paint slid by `slide` (in the
+  // texture's units, left eye then right eye). A place beyond the texture's outline takes its rim.
+  function eyeballUV(front, uv, slide) {
+    const half = front.length / 4;
+    for (let i = 0; i < front.length / 2; i++) {
+      const e = i < half ? 0 : 1;
+      let x = front[2 * i] - slide[e][0], y = front[2 * i + 1] - slide[e][1];
+      const q = Math.hypot(x, y);
+      if (q > 0.999) { x *= 0.999 / q; y *= 0.999 / q; }
+      uv[2 * i] = x / 4 + 0.25 + 0.5 * e; uv[2 * i + 1] = y / 2 + 0.5;
+    }
   }
   const pixelCache = new WeakMap();
   function pixelsOf(t) {
@@ -385,10 +419,11 @@ window.HeadSliders = (function () {
     const hidden = [...kit.maker.hidden_faces(0), ...kit.maker.hidden_faces(1)];
     const root = new THREE.Group();
     root.matrixAutoUpdate = false;
-    const now = kit.kit.current();
-    root.add(eyeballMesh(kit.edges, world, o.eyeMap, o.clay, o.head, o.closed ? null : kit.kit.push(now.name, now.values)));
+    const ells = ellipsoids(kit.fitter, kit.edges, world);
+    root.add(eyeballMesh(kit.edges, world, o.eyeMap, o.clay, o.head, ells));
     for (const e of [0, 1]) root.add(pieceGroup(kit, e, o.clay ? null : o.map, o.closed));
-    const balls = ["L", "R"].map((key) => ({ c: eyeCentreOf(kit.edges, world, key), r: eyeRadiusOf(kit.edges, world, key) }));
+    // each eyeball as a sphere for the rig's keep-out of the skin: its centre and its smallest radius
+    const balls = ells.map((l) => ({ c: l.c, r: Math.min(...l.radii) }));
     return { root, hidden, balls };
   }
   const dispose = (root) => root.traverse((x) => { if (x.geometry) x.geometry.dispose(); if (x.material) x.material.dispose(); });
@@ -434,11 +469,12 @@ window.HeadSliders = (function () {
     const sections = {};
     const notes = [];
     let tab = "look";
-    // MakeHuman's eye sliders come in a left and a right copy ("<name> (left)", "<name> (right)"). With "Both eyes the same" on, only the
-    // left one shows, without its side, and it moves both. A head whose two sides differ loads with it off.
+    // The eye sliders (MakeHuman's and the opening's) come in a left and a right copy ("<name> (left)", "<name> (right)").
+    // With "Both eyes the same" on, only the left one shows, without its side, and it moves both. A head whose two sides differ loads
+    // with it off.
     const mirrorOf = {};
     K.meta.forEach((s, k) => {
-      if (s.feature !== "mh_eyes" || !/ \(left\)$/.test(s.name)) return;
+      if (!["mh_eyes", "eyeball", "eye_open"].includes(s.feature) || !/ \(left\)$/.test(s.name)) return;
       const j = K.meta.findIndex((t) => t.feature === s.feature && t.name === s.name.replace(/ \(left\)$/, " (right)"));
       if (j >= 0) mirrorOf[k] = j;
     });
@@ -602,5 +638,5 @@ window.HeadSliders = (function () {
     };
   }
 
-  return { kit, eyeKit, toViewer, eyes, dispose, skinCutter, panel, set: SET };
+  return { kit, eyeKit, toViewer, eyes, eyeballUV, dispose, skinCutter, panel, set: SET };
 })();

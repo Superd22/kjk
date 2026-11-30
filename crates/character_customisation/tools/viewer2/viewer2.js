@@ -74,7 +74,7 @@
   // ours with the lash strip), our caruncle, and the eye's paint (the eyeballs then take one plain light colour). ?eyes=shape starts
   // with all three hidden. kotor_eye_tris.json lists, per KOTOR head and per material, the triangles of its lid pieces and eyeballs
   // (matched to sliders/eyes/kotor_eyes.json by the eye shape session).
-  const eyeParts = { lids: true, caruncle: true, paint: true };
+  const eyeParts = { lids: false, caruncle: true, paint: true };
   if (new URLSearchParams(location.search).get("eyes") === "shape") Object.assign(eyeParts, { lids: false, caruncle: false, paint: false });
   const PLAIN_EYE = new THREE.Color(0.86, 0.87, 0.9);
   let kotorEyeTris = null;
@@ -335,12 +335,15 @@
     if (!(name in boneAt)) boneAt[name] = common.bones.findIndex((b) => b.name === name);
     return boneAt[name];
   }
-  // The slider head's eyeballs are pushed out to meet the lids (sliders.js); the push goes as the lid closes, so the closing lid piece,
-  // made for the plain eyeball, always passes over it. They keep the plain sphere's normals, turned with the eye.
+  // The slider head's eyeballs are ellipsoids fitted to the opening (sliders.js) and do not turn: the eye bone's turn slides the paint
+  // across them instead, by the sine of the turn in the texture's units, whose 1 is the eyeball's radius, so the iris moves as far as on
+  // a turning eyeball. KOTOR's clips turn the eyes up to 25 degrees to the side, 8 degrees up and 20 degrees down.
   function turnEyes(h, mats, pose) {
     const balls = h.sliderEyes ? h.sliderBalls : h.eyes.userData.balls;
     const geo = h.sliderEyes ? h.sliderEyes.children[0].geometry : h.eyes.geometry;
     if (!balls || !geo) return;
+    const front = h.sliderEyes && geo.userData.front;
+    const slide = [[0, 0], [0, 0]];
     const p = geo.attributes.position.array, rest = geo.userData.rest || (geo.userData.rest = p.slice()), half = rest.length / 6;
     const n = geo.attributes.normal.array, nrest = geo.userData.nrest || (geo.userData.nrest = n.slice()), sphere = geo.userData.sphere;
     const headInv = new THREE.Matrix4().fromArray(mats[common.headBone]).invert();
@@ -354,7 +357,8 @@
       }
       const keep = 1 - (piece && piece.userData.closed ? 1 : shut);
       const m = new THREE.Matrix4().multiplyMatrices(headInv, new THREE.Matrix4().fromArray(mats[boneIndex(eye)])).elements, c = balls[e].c;
-      for (let i = e * half; i < (e + 1) * half; i++) {
+      if (front) slide[e] = [m[8], m[9]];
+      for (let i = e * half; i < (e + 1) * half && !front; i++) {
         const at = (k) => (sphere ? sphere[3 * i + k] + keep * (rest[3 * i + k] - sphere[3 * i + k]) : rest[3 * i + k]) - c[k];
         const x = at(0), y = at(1), z = at(2), a = nrest[3 * i], b = nrest[3 * i + 1], d = nrest[3 * i + 2];
         p[3 * i] = c[0] + m[0] * x + m[4] * y + m[8] * z;
@@ -368,6 +372,10 @@
       const turn = (piece.userData.closedAngle * Math.PI / 180) * (piece.userData.closed ? 1 : shut);
       piece.quaternion.setFromAxisAngle(piece.userData.axis, turn);
     });
+    if (front) {
+      window.HeadSliders.eyeballUV(front, geo.attributes.uv.array, slide);
+      geo.attributes.uv.needsUpdate = true;
+    }
     geo.attributes.position.needsUpdate = true;
     geo.attributes.normal.needsUpdate = true;
   }
@@ -1530,7 +1538,7 @@
     // puts the earlier skin back.
     for (const b of document.querySelectorAll("[data-eye-preset]")) b.addEventListener("click", () => {
       const on = b.dataset.eyePreset === "all";
-      Object.assign(eyeParts, { lids: on, caruncle: on, paint: on });
+      Object.assign(eyeParts, { lids: false, caruncle: on, paint: on });
       if (!on && skin !== "none") { eyeParts.skinBefore = skin; skin = "none"; }
       if (on && eyeParts.skinBefore) { skin = eyeParts.skinBefore; eyeParts.skinBefore = null; }
       applySkin();
