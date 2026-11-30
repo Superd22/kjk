@@ -22,7 +22,9 @@
 //!
 //! Usage: `r148_lip_front <label=build dir> ...`, env `TRACED` (KOTOR's traced painted lips), `KOTOR_UV` (the folder of KOTOR's faces
 //! with their texture coordinates, written by the scratchpad tool `kotor_uv.py`, for the front pictures `PICS`), `KITS` (a folder of kjk kits
-//! whose lip paint values replace viewer 2's recipe for their head), `OUT` (json with every curve, for pictures), `HEADS`, `MARK_SHAPE`, `MARK_PAINT`. With the label
+//! whose lip paint values replace viewer 2's recipe for their head), `OUT` (json with every curve, for pictures), `HEADS`, `MARK_SHAPE`, `MARK_PAINT`,
+//! `FIT_PAINT` (a file: the painted border's sliders of each `KITS` head are fitted to KOTOR's traced outline on the first build and
+//! written there, and the build is read with them). With the label
 //! `kotor`, KOTOR's left half is read as "ours" against its mirrored right half (check 1), and each head's right half is matched
 //! against every head's left half (check 3).
 
@@ -499,30 +501,73 @@ fn our_outline(frame: &Frame, opening: &Opening, tris: &[[u32; 3]], lay: &(Vec<[
     let mut pts_sorted = pts.clone();
     pts_sorted.sort_by(|a, b| a[0].total_cmp(&b[0]));
     let line = pts_sorted.iter().map(|q| [q[0], q[1]]).collect();
-    let mut paint = [Vec::new(), Vec::new()];
-    if let Some(head) = head_paint::lips::LipHead::new(&raw, &lay.0, &lay.1) {
-        let shape = head_paint::lips::LipShape::new(lips, &head);
-        let m = head.frame;
-        let r = head_paint::lips::RADIUS_MM;
-        for (b, c) in [&shape.upper, &shape.lower].into_iter().enumerate() {
-            let mut curve: Curve = c
-                .iter()
-                .enumerate()
-                .filter_map(|(i, &v)| {
-                    let u = shape.u0 + i as f64 * head_paint::lips::STEP_MM;
-                    if u < shape.corners[0][0] || u > shape.corners[1][0] {
-                        return None;
+    let paint = head_paint::lips::LipHead::new(&raw, &lay.0, &lay.1).map_or([Vec::new(), Vec::new()], |head| painted(frame, &head, lips));
+    Outline { shape, paint, line }
+}
+
+/// The painted upper and lower borders the lip paint draws on `head` with `lips`, from one corner to the other, in the head frame.
+fn painted(frame: &Frame, head: &head_paint::lips::LipHead, lips: &head_paint::lips::Lips) -> [Curve; 2] {
+    let shape = head_paint::lips::LipShape::new(lips, head);
+    let m = head.frame;
+    let r = head_paint::lips::RADIUS_MM;
+    [&shape.upper, &shape.lower].map(|c| {
+        let mut curve: Curve = c
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &v)| {
+                let u = shape.u0 + i as f64 * head_paint::lips::STEP_MM;
+                if u < shape.corners[0][0] || u > shape.corners[1][0] {
+                    return None;
+                }
+                let (x, z) = (r * (u / r).sin(), r * (u / r).cos() - r);
+                let q = frame.local([0, 1, 2].map(|k| (m.origin[k] + m.across[k] * x + m.forward[k] * z + m.up[k] * v) / 1000.0));
+                Some([q[0], q[1]])
+            })
+            .collect();
+        curve.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        curve
+    })
+}
+
+/// The painted border's sliders that `FIT_PAINT` moves.
+const BORDER_SLIDERS: [&str; 10] = ["upper_mm", "lower_mm", "width_mm", "bow_mm", "bow_width_mm", "bow_peaks", "corner_point_mm", "taper_up", "taper_lo", "roll_hold"];
+
+/// The painted border's sliders fitted on one head's shape to KOTOR's traced outline: each slider is stepped up and down in turn, from
+/// a quarter of its range down to a fiftieth, keeping what lowers the paint's largest miss plus twice its median miss.
+fn fit_border(frame: &Frame, raw: &[V3], lay: &(Vec<[u32; 3]>, Vec<usize>), kotor: &[Curve; 2], start: head_paint::lips::Lips) -> (head_paint::lips::Lips, f64, f64) {
+    let Some(head) = head_paint::lips::LipHead::new(raw, &lay.0, &lay.1) else { return (start, f64::NAN, f64::NAN) };
+    let cost = |l: &head_paint::lips::Lips| -> f64 {
+        let c = compare(kotor, &painted(frame, &head, l));
+        let (a, b) = (c["largest"].as_f64().unwrap_or(1e3), c["median"].as_f64().unwrap_or(1e3));
+        a + 2.0 * b
+    };
+    let ks: Vec<usize> = BORDER_SLIDERS.iter().map(|id| head_paint::lips::SLIDERS.iter().position(|s| s.id == *id).expect("slider")).collect();
+    let mut l = start;
+    let before = cost(&l);
+    let mut best = before;
+    for frac in [0.25, 0.1, 0.05, 0.02] {
+        for _ in 0..30 {
+            let mut moved = false;
+            for &k in &ks {
+                let s = &head_paint::lips::SLIDERS[k];
+                for d in [1.0, -1.0] {
+                    let old = *l.field(k);
+                    *l.field(k) = (old + d * frac * (s.max - s.min)).clamp(s.min, s.max);
+                    let c = cost(&l);
+                    if c < best - 1e-6 {
+                        best = c;
+                        moved = true;
+                        break;
                     }
-                    let (x, z) = (r * (u / r).sin(), r * (u / r).cos() - r);
-                    let q = frame.local([0, 1, 2].map(|k| (m.origin[k] + m.across[k] * x + m.forward[k] * z + m.up[k] * v) / 1000.0));
-                    Some([q[0], q[1]])
-                })
-                .collect();
-            curve.sort_by(|a, b| a[0].total_cmp(&b[0]));
-            paint[b] = curve;
+                    *l.field(k) = old;
+                }
+            }
+            if !moved {
+                break;
+            }
         }
     }
-    Outline { shape, paint, line }
+    (l, before, best)
 }
 
 fn mirrored(o: &Outline) -> Outline {
@@ -588,6 +633,28 @@ fn main() {
         let k = KLips::of(&kotor_lips[name.as_str()])?;
         kotor_outline(&frame, uv_dir.as_ref(), &traced, name, &k)
     });
+    // FIT_PAINT=<file> with one build dir: fits each KITS head's painted border to KOTOR's traced outline on that build, writes the
+    // fitted values as "fit <head> before -> after: id=v,..." lines, and reads the build with them
+    let mut fitted: std::collections::HashMap<String, head_paint::lips::Lips> = std::collections::HashMap::new();
+    if let (Ok(file), Some(dir)) = (std::env::var("FIT_PAINT"), args.first().and_then(|a| a.split_once('=')).map(|(_, d)| PathBuf::from(d))) {
+        let mut lines = Vec::new();
+        for (name, k) in names.iter().zip(&kotor) {
+            let Some(k) = k else { continue };
+            if !kits.as_ref().is_some_and(|d| d.join(name).join("kit.json").exists()) {
+                continue;
+            }
+            let raw = common::triples_f32(&dir.join(format!("{name}.bin")));
+            let (l, before, after) = fit_border(&frame, &raw, &lay, &k.paint, paint_values(name, &recipes, kits.as_ref()));
+            let vals: Vec<String> = BORDER_SLIDERS.iter().map(|id| {
+                let i = head_paint::lips::SLIDERS.iter().position(|s| s.id == *id).unwrap();
+                format!("lips_{id}={:.3}", l.values()[i])
+            }).collect();
+            lines.push(format!("fit {name} {before:.2} -> {after:.2}: {}", vals.join(",")));
+            fitted.insert(name.clone(), l);
+        }
+        println!("{}", lines.join("\n"));
+        std::fs::write(&file, lines.join("\n") + "\n").unwrap();
+    }
     let mut out = serde_json::Map::new();
     let mut curves = serde_json::Map::new();
     for (name, k) in names.iter().zip(&kotor) {
@@ -600,7 +667,7 @@ fn main() {
         let is_kotor = dir.to_str() == Some("kotor");
         let rows: Vec<(String, Option<(Outline, Value)>)> = common::par_map(&names.iter().cloned().zip(kotor.iter()).collect::<Vec<_>>(), |(name, k)| {
             let Some(k) = k else { return (name.clone(), None) };
-            let ours = if is_kotor { mirrored(k) } else { our_outline(&frame, &opening, &tris, &lay, &dir, name, &paint_values(name, &recipes, kits.as_ref())) };
+            let ours = if is_kotor { mirrored(k) } else { our_outline(&frame, &opening, &tris, &lay, &dir, name, &fitted.get(name).copied().unwrap_or_else(|| paint_values(name, &recipes, kits.as_ref()))) };
             let line_miss: Vec<f64> = k.line.iter().filter_map(|p| Some(at(&ours.line, p[0]) - p[1]).filter(|m| m.is_finite())).collect();
             let line_largest = line_miss.iter().cloned().fold(0.0f64, |m, x| if x.abs() > m.abs() { x } else { m });
             let paint_on_shape = compare(&ours.shape, &ours.paint);

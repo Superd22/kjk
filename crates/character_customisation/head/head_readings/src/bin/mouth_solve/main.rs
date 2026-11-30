@@ -4,7 +4,8 @@
 //! On a head whose lips are tall, such as Female C2, our line between the lips can slide up KOTOR's lip front and still lie on its
 //! surface (reading 145). This solve adds point targets for the lips, read from the scorecard's file of KOTOR's lips:
 //! - the line between the lips (the middle of the lip paint's two opening curves) at KOTOR's line, column by column;
-//! - the lip paint's upper and lower borders at KOTOR's painted borders, so the 3D lip and its paint draw the same curve;
+//! - the lip paint's upper and lower borders at KOTOR's painted borders, so the 3D lip and its paint draw the same curve (with `TRACED`,
+//!   KOTOR's painted lips traced by eye, as reading 148 reads them, which also give the corners);
 //! - the two ends of the opening at KOTOR's mouth corners, which sets the mouth's width.
 //! The skin from the base of KOTOR's nose to the fold over its chin is matched point to plane, as in the set's solve, so the lips take
 //! KOTOR's shape in depth (the lower lip's reach and roll, the upper lip's height).
@@ -16,7 +17,7 @@
 //! `RIDGE` (mm² per unit squared). The surface counts its mean squared gap, the targets `LM_W` times theirs.
 //!
 //! Usage: `mouth_solve <served folder> <set> <out set dir>`, env `FREE` (comma list of slider id prefixes to solve, `mh_mouth:` by
-//! default), `HEADS`, `LM_W` (1.0), `RIDGE` (0.05), `ITER` (8), `BASES` (the out set's bases, the set's own by default). It writes the out
+//! default), `TRACED`, `HEADS`, `LM_W` (1.0), `RIDGE` (0.05), `ITER` (8), `BASES` (the out set's bases, the set's own by default). It writes the out
 //! set's `values.json`, each head's `<head>.bin` and `report.json`, and prints each head's numbers before and after.
 
 #[path = "../lowlip_common/mod.rs"]
@@ -89,6 +90,9 @@ struct KLips {
     halves: [f64; 2],
     nose: f64,
     fold: f64,
+    /// KOTOR's painted borders traced by eye (upper, lower), as (x, height) from corner to corner, when `TRACED` has the head. They
+    /// replace the file's borders and its corners.
+    traced: Option<[Vec<[f64; 2]>; 2]>,
 }
 
 impl KLips {
@@ -108,11 +112,32 @@ impl KLips {
             halves: [v["halves"][0].as_f64()?, v["halves"][1].as_f64()?],
             nose: v["nose"][1].as_f64()?,
             fold: v["fold"][1].as_f64()?,
+            traced: None,
         })
+    }
+
+    /// The traced outline of `t` replaces the borders and sets the half widths from its corners.
+    fn with_traced(mut self, t: &Value) -> KLips {
+        let curve = |key: &str| -> Vec<[f64; 2]> { t[key].as_array().into_iter().flatten().filter_map(|p| Some([p[0].as_f64()?, p[1].as_f64()?])).collect() };
+        let (up, lo) = (curve("upper"), curve("lower"));
+        if up.len() > 4 && lo.len() > 4 {
+            self.halves = [up.iter().map(|p| p[0]).fold(f64::NEG_INFINITY, f64::max), -up.iter().map(|p| p[0]).fold(f64::INFINITY, f64::min)];
+            self.traced = Some([up, lo]);
+        }
+        self
     }
 
     /// The value of column field `f` at `x`, interpolated between the two nearest columns that have it.
     fn get(&self, x: f64, f: usize) -> Option<f64> {
+        if f > 0
+            && let Some(t) = &self.traced
+        {
+            let c = &t[f - 1];
+            return c.windows(2).find(|w| w[0][0] <= x && x <= w[1][0]).map(|w| {
+                let s = if w[1][0] > w[0][0] { (x - w[0][0]) / (w[1][0] - w[0][0]) } else { 0.0 };
+                w[0][1] + s * (w[1][1] - w[0][1])
+            });
+        }
         let cols = &self.cols[if x >= 0.0 { 0 } else { 1 }];
         let ax = x.abs();
         let val = |c: &(f64, Option<f64>, Option<f64>, Option<f64>)| match f {
@@ -227,6 +252,7 @@ fn main() {
     eprintln!("{} free sliders: {}", cols.len(), cols.iter().map(|&k| kit.sliders[k].id.as_str()).collect::<Vec<_>>().join(", "));
     let frame = Frame::load();
     let kotor_lips = common::json_tolerant(&common::data().join("makehuman_test/mouth/mouth13/values/lips_kotor_m13.json"));
+    let traced = std::env::var("TRACED").ok().map(|p| common::json_tolerant(std::path::Path::new(&p)));
     let (ou, ol) = (curve("OPENING_UPPER"), curve("OPENING_LOWER"));
     let line = mean_curve(&ou, &ol);
     let (upper, lower) = (curve("UPPER"), curve("LOWER"));
@@ -268,9 +294,14 @@ fn main() {
     let dns: Vec<Option<Vec<(usize, V3)>>> = cols.iter().map(|&k| kit.sliders[k].dn.as_ref().map(|d| local_move(d))).collect();
 
     let results = common::par_map(&names, |name| {
-        let Some(k) = KLips::of(&kotor_lips[name.as_str()]) else {
+        let Some(mut k) = KLips::of(&kotor_lips[name.as_str()]) else {
             return (name.clone(), None, json!({ "skipped": "no KOTOR lips" }));
         };
+        if let Some(t) = traced.as_ref().and_then(|t| t.get(name.as_str())) {
+            k = k.with_traced(t);
+        } else if traced.is_some() {
+            return (name.clone(), None, json!({ "skipped": "no traced KOTOR lips" }));
+        }
         let start = match kit.values["sex"][name.as_str()].as_str() {
             Some("m") => &kit.starts[0],
             _ => &kit.starts[1],
