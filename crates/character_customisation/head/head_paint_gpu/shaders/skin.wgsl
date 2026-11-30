@@ -18,11 +18,16 @@ struct SkinParams {
     zones_c: vec4<f32>,
     // The standard deviations of the lightness grain in L*, the red grain in a* and the yellow grain in b*, and the grain's size in mm.
     grain: vec4<f32>,
+    // Whether the skin texture acts, its detail's strength, the detail's share that changes colour, and one unused number.
+    texture: vec4<f32>,
     points: array<vec4<f32>, 18>,
     table: array<vec4<f32>, 117>,
 }
 
 @group(0) @binding(20) var<uniform> skin_params: SkinParams;
+// The skin texture's detail in the layout, rows from the top, as 128 + 64 log2 of the ratio of each linear channel to the texture's local
+// mean, without the light painted into the texture (`mh_skin_bake`). Before a texture is given it is a single texel.
+@group(0) @binding(30) var skin_texture_detail: texture_2d<f32>;
 
 // The colour under the shading at the pixel being painted, which `skin_shift` takes its tint from. The paint pass sets it.
 var<private> skin_tint: vec3<f32>;
@@ -79,6 +84,34 @@ fn skin_base(pt: Point) -> vec3<f32> {
     let low = mix(skin_table(i0, j0), skin_table(i0 + 1u, j0), tu);
     let high = mix(skin_table(i0, j0 + 1u), skin_table(i0 + 1u, j0 + 1u), tu);
     return skin_grain(mix(low, high, tb), p);
+}
+
+// How far the skin texture's detail may lighten, darken and change the colour of a texel, as log2 ratios, after "Texture detail" scales
+// it. A spot well inside the limits keeps its strength, and a stronger one bends toward the limit, so no strength turns a spot grey, raw or
+// green. The light and dark limits are three times those `mh_skin_bake` holds the texture's own detail within, so at the default of 3 they
+// hardly act. The colour limit is closer, because doubling a spot's colour shows sooner than doubling its lightness.
+const SKIN_TEXTURE_LIGHTER: f32 = 0.3;
+const SKIN_TEXTURE_DARKER: f32 = 0.54;
+const SKIN_TEXTURE_COLOUR: f32 = 0.09;
+
+fn soft_limit(x: f32, limit: f32) -> f32 {
+    return limit * tanh(x / limit);
+}
+
+// The skin texture's detail at the texel being painted, under every other layer: the base colour multiplied by the detail. `pixel` is the
+// fragment's position in the paint target, whose size is `frame.resolution`.
+fn skin_texture_apply(c: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+    let t = skin_params.texture;
+    if (t.x == 0.0) {
+        return c;
+    }
+    let dims = textureDimensions(skin_texture_detail);
+    let at = vec2<i32>(min(vec2<u32>(pixel * vec2<f32>(dims) / f32(frame.resolution)), dims - vec2<u32>(1u)));
+    let d = (textureLoad(skin_texture_detail, at, 0).rgb * 255.0 - 128.0) / 64.0;
+    let grey = dot(d, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let light = select(soft_limit(t.y * grey, SKIN_TEXTURE_DARKER), soft_limit(t.y * grey, SKIN_TEXTURE_LIGHTER), grey >= 0.0);
+    let colour = vec3<f32>(soft_limit(t.y * t.z * (d.r - grey), SKIN_TEXTURE_COLOUR), soft_limit(t.y * t.z * (d.g - grey), SKIN_TEXTURE_COLOUR), soft_limit(t.y * t.z * (d.b - grey), SKIN_TEXTURE_COLOUR));
+    return c * exp2(vec3<f32>(light) + colour);
 }
 
 // The skin grain: three independent band-limited noises, one each for L*, a* and b*, with specks of the grain size and of half and a

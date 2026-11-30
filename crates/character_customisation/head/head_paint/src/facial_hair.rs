@@ -477,10 +477,15 @@ const LOOKUP_SIZE: usize = 512;
 const LOWER_LIP_GAP_MM: f64 = 3.0;
 
 /// The signed distance from a point to the lips' border, in millimetres, positive off the lips. Below the opening, no root grows within
-/// 3 mm of the lower lip's border, as on a real face. Above it the moustache may start half a millimetre from the upper lip.
+/// 3 mm of the lower lip's border, as on a real face. Above it the moustache may start half a millimetre from the upper lip. Toward
+/// each mouth corner the 3 mm gap narrows to half a millimetre, from 2.5 mm inside the corner to 1 mm past it, because there the lip
+/// paint thins to a point and the gap left a bare wedge of skin beside the corner. It showed as a pale spot wherever the corner caught
+/// the light (comm_b_m with the mouth set ma31i).
 fn lip_distance(lips: &LipHead, lip_poly: &[[f64; 2]], p: [f64; 3], scale: f64) -> f64 {
     let uvw = lips.frame.uvw(p);
-    let margin = if uvw[1] < curve_at(&lips.opening, uvw[0]) { LOWER_LIP_GAP_MM * scale } else { 0.5 };
+    let past = (lips.upper[0][0] - uvw[0]).max(uvw[0] - lips.upper[lips.upper.len() - 1][0]);
+    let gap = 0.5 + (LOWER_LIP_GAP_MM * scale - 0.5) * (1.0 - smooth(-2.5, 1.0, past));
+    let margin = if uvw[1] < curve_at(&lips.opening, uvw[0]) { gap } else { 0.5 };
     if uvw[2] > -6.0 { polygon_distance([uvw[0], uvw[1]], lip_poly) - margin } else { 1e3 }
 }
 
@@ -501,8 +506,10 @@ fn curve_at(c: &[[f64; 2]], u: f64) -> f64 {
 /// How far the neck's hair reaches below the jaw's edge, along the skin, in millimetres, before the neck line slider moves it.
 const NECK_DEPTH_MM: f64 = 45.0;
 
-/// The jaw's edge in each column of the grid, as a row with a fraction. Going down a column from above the jaw row, the edge is where
-/// the skin first faces more than 30 degrees below the face's forward direction. The rows do not follow the jaw's edge out to the
+/// The jaw's edge in each column of the grid, as a row with a fraction. Going up a column from below the jaw row, the edge is where the
+/// skin stops facing more than 30 degrees below the face's forward direction. The search goes up so that it finds the jaw before the
+/// underside of a full lower lip, which also faces down: on pmha05 with the mouth set ma31i, a search going down stopped under the lip,
+/// 11 rows above the jaw, and the chin's and the jaw's hair moved onto the neck. The rows do not follow the jaw's edge out to the
 /// ears, so each column finds its own. The edges are then moved together so that the middle column's is the grid's jaw row. A column
 /// where the skin never turns down near the jaw row, as behind the ear, takes the edge of the nearest column that has one.
 fn jaw_edges(grid: &FaceGrid) -> Vec<f64> {
@@ -512,7 +519,7 @@ fn jaw_edges(grid: &FaceGrid) -> Vec<f64> {
         .map(|i| {
             let top = (jr + JAW_SEARCH_ROWS[1]).min(grid.rows - 1);
             let bottom = jr.saturating_sub(JAW_SEARCH_ROWS[0]);
-            (bottom..top).rev().find_map(|j| match (facing(i, j), facing(i, j + 1)) {
+            (bottom..top).find_map(|j| match (facing(i, j), facing(i, j + 1)) {
                 (Some(a), Some(b)) if a < -0.5 && b >= -0.5 => Some(j as f64 + (-0.5 - a) / (b - a)),
                 _ => None,
             })

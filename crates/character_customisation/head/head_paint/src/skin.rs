@@ -11,8 +11,44 @@
 //! **Colour zones.** Each zone adds blood or multiplies the melanin over a soft area placed from the head's landmarks, so the zones follow
 //! the shape sliders. The colour of the changed amounts is read from the same pigment model as the base tone, with the base tone's colour
 //! strength and hue controls applied.
+//!
+//! **Skin texture.** The detail of a real skin texture, one of the CC0 skins of MakeHuman and its community packs, baked into our layout by
+//! `mh_skin_bake`. "Texture detail" multiplies the base tone by the texture's colour divided by its own local mean, with the light and shade
+//! painted into the texture taken out, so the base tone and the zones stay and only the texture's blotches and spots come through. The
+//! viewer loads the baked picture that `texture_pick` or the "Texture" slider names and gives it to the GPU painter. The skins with
+//! stubble painted in, which are all the men's skins, are not baked, because the facial hair layer paints the stubble.
 
 use crate::lips::Slider;
+
+/// The baked skin textures, by the name of their picture (`<name>_detail.png`) and a label. The slider "Texture" counts them from 1.
+pub const TEXTURES: [(&str, &str); 8] = [
+    ("ycf", "Young light skin (MakeHuman young_caucasian_female)"),
+    ("yasf", "Young light skin, a second one (MakeHuman young_asian_female)"),
+    ("harv", "Young mid-toned skin (callharvey3d_midtoned_female)"),
+    ("ind2", "Young brown skin (cutoff3d_indian_female_skin)"),
+    ("mcf", "Middle-aged light skin (MakeHuman middleage_caucasian_female)"),
+    ("masf", "Middle-aged light skin, a second one (MakeHuman middleage_asian_female)"),
+    ("emf", "Middle-aged mid-toned skin (onlytheghosts_middle_aged_eurasian_female)"),
+    ("uni", "Even skin with few features (blindsaypatten_uniform_skin_texture)"),
+];
+
+/// The melanosome fractions from which a head's texture is mid-toned and then brown.
+pub const TEXTURE_MID_MELANIN: f64 = 0.09;
+pub const TEXTURE_BROWN_MELANIN: f64 = 0.16;
+/// The age in years from which a head gets a middle-aged texture.
+pub const TEXTURE_MIDDLE_AGE: f64 = 60.0;
+
+/// The texture a head gets with "Texture" at 0, counted from 1 as the slider counts, from its melanin and its age (the wrinkles' "Age").
+pub fn texture_pick(melanin: f64, age: f64) -> usize {
+    let name = match (age >= TEXTURE_MIDDLE_AGE, melanin >= TEXTURE_BROWN_MELANIN, melanin >= TEXTURE_MID_MELANIN) {
+        (_, true, _) => "ind2",
+        (false, false, true) => "harv",
+        (false, false, false) => "ycf",
+        (true, false, true) => "emf",
+        (true, false, false) => "mcf",
+    };
+    1 + TEXTURES.iter().position(|(n, _)| *n == name).expect("listed")
+}
 
 /// The skin's light and zones, in the order of `SLIDERS`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,6 +72,9 @@ pub struct SkinColour {
     pub grain_red: f64,
     pub grain_yellow: f64,
     pub grain_size: f64,
+    pub texture_detail: f64,
+    pub texture_detail_colour: f64,
+    pub texture_choice: f64,
 }
 
 /// The blood volume fraction a zone slider adds at 1 in the middle of its zone.
@@ -49,7 +88,7 @@ pub const TABLE_B: usize = 13;
 pub const TABLE_BLOOD: [f64; 2] = [-0.04, 0.08];
 
 /// The sliders, with the id of the group each one sits in and its part inside the group.
-pub const SLIDERS: [(Slider, &str, &str); 19] = [
+pub const SLIDERS: [(Slider, &str, &str); 22] = [
     (Slider { id: "skin_linear_shade", label: "Shade in linear light", min: 0.0, max: 1.0, default: 0.0, step: 0.01, unit: "", help: "How the painted shade darkens the skin. At 0 the shade keeps the skin's colour strength, as before. At 1 it dims the light that reaches the skin, as a real shadow does, so the skin in shade is darker and less colourful and the lit skin stands out warmer." }, "shading", "Light in the skin"),
     (Slider { id: "skin_red_shade", label: "Red in the shade", min: 0.0, max: 1.0, default: 0.0, step: 0.01, unit: "", help: "How much the shade takes the colour of light that travelled under the skin. The shade turns toward the skin's own reddest hue, red-brown on dark skin and pink-red on pale skin, without changing how dark it is." }, "shading", "Light in the skin"),
     (Slider { id: "skin_warm_light", label: "Warm light", min: 0.0, max: 1.0, default: 0.0, step: 0.01, unit: "", help: "How much more colourful the lit skin gets, in its own hue, without changing how light it is. At 1 a lightening that doubles the light gives the skin 1.5 times its colour strength." }, "shading", "Light in the skin"),
@@ -69,6 +108,9 @@ pub const SLIDERS: [(Slider, &str, &str); 19] = [
     (Slider { id: "skin_grain_red", label: "Red grain", min: 0.0, max: 3.0, default: 0.0, step: 0.01, unit: "a*", help: "Small specks of redder and less red skin, the same size as the lightness grain but placed independently of it. The number is the standard deviation of the change of a*, the red to green axis of the colour." }, "base_tone", "Skin grain"),
     (Slider { id: "skin_grain_yellow", label: "Yellow grain", min: 0.0, max: 3.0, default: 0.0, step: 0.01, unit: "b*", help: "Small specks of yellower and less yellow skin, the same size as the lightness grain but placed independently of it. The number is the standard deviation of the change of b*, the yellow to blue axis of the colour. KOTOR's player heads have about as much of this grain as of the lightness grain." }, "base_tone", "Skin grain"),
     (Slider { id: "skin_grain_size", label: "Grain size", min: 0.3, max: 3.0, default: 1.2, step: 0.01, unit: "mm", help: "How large the largest specks of the three grains are. Each grain also has specks of half and a quarter of this size, each weaker than the one before." }, "base_tone", "Skin grain"),
+    (Slider { id: "skin_texture_detail", label: "Texture detail", min: 0.0, max: 4.0, default: 3.0, step: 0.01, unit: "", help: "Lays the detail of a real skin texture over the base tone: how much lighter, darker, redder or browner each spot of the texture is than the texture around it, within about 6 mm. The light and shade that the texture's artist painted in are taken out first, because our shading paints the light, and the strongest spots are held softly, so a strong detail never turns the skin grey, raw or green. The base tone and the colour zones stay, so every skin colour slider still works. At 1 the detail is as strong as in the texture, and at 3, the default, three times as strong. At 0 the paint is as it was without a texture." }, "base_tone", "Skin texture"),
+    (Slider { id: "skin_texture_detail_colour", label: "Detail in colour", min: 0.0, max: 1.0, default: 1.0, step: 0.01, unit: "", help: "How much of the texture's detail changes the skin's colour and not only its lightness. At 0 the detail only makes spots lighter or darker. At 1 a redder spot of the texture is also redder on the head." }, "base_tone", "Skin texture"),
+    (Slider { id: "skin_texture_choice", label: "Texture", min: 0.0, max: TEXTURES.len() as f64, default: 0.0, step: 1.0, unit: "", help: "Which real skin texture \"Texture detail\" reads. At 0 the texture is chosen from the head's melanin and age: a young skin below 60 years and a middle-aged skin from 60 years, light, mid-toned or brown by the melanin. From 1 on, the number picks one texture of the list by hand." }, "base_tone", "Skin texture"),
 ];
 
 impl SkinColour {
@@ -93,9 +135,12 @@ impl SkinColour {
         grain_red: 0.0,
         grain_yellow: 0.0,
         grain_size: 1.2,
+        texture_detail: 3.0,
+        texture_detail_colour: 1.0,
+        texture_choice: 0.0,
     };
 
-    pub fn values(&self) -> [f64; 19] {
+    pub fn values(&self) -> [f64; 22] {
         [
             self.linear_shade,
             self.red_shade,
@@ -116,6 +161,9 @@ impl SkinColour {
             self.grain_red,
             self.grain_yellow,
             self.grain_size,
+            self.texture_detail,
+            self.texture_detail_colour,
+            self.texture_choice,
         ]
     }
 
@@ -139,7 +187,10 @@ impl SkinColour {
             15 => &mut self.grain_light,
             16 => &mut self.grain_red,
             17 => &mut self.grain_yellow,
-            _ => &mut self.grain_size,
+            18 => &mut self.grain_size,
+            19 => &mut self.texture_detail,
+            20 => &mut self.texture_detail_colour,
+            _ => &mut self.texture_choice,
         }
     }
 
@@ -151,6 +202,11 @@ impl SkinColour {
     /// Whether the zone sliders and the grain sliders change nothing.
     pub fn zones_are_none(&self) -> bool {
         self.values()[4..13].iter().all(|&v| v == 0.0) && self.grain_light == 0.0 && self.grain_red == 0.0 && self.grain_yellow == 0.0
+    }
+
+    /// Whether the texture sliders change nothing.
+    pub fn texture_is_none(&self) -> bool {
+        self.texture_detail == 0.0
     }
 
     /// The linear sRGB colours of the zones' table for a base tone, entry (i, j) at melanin factor 2^(-1 + 2 i / (TABLE_U - 1)) and
