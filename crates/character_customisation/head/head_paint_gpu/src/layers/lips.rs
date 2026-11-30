@@ -80,7 +80,7 @@ impl GpuLayer for LipLayer {
             f(c[0][0]), f(c[0][1]), f(c[1][0]), f(c[1][1]),
             f(-c[0][0]), f(c[1][0]), f(lips.creases), f(lips.mottle),
             f(lips.gloss.clamp(0.0, 1.0)), f(lips.shadow), f(lips.wet_band), f(lips.painted_light),
-            f(lips.texture.clamp(0.0, 1.0)), 0, 0, 0,
+            f(lips.texture.clamp(0.0, 1.0)), f(lips.upper_light), f(lips.lower_light), f(lips.upper_edge),
         ];
         LayerWords { uniform, storage }
     }

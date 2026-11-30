@@ -3013,7 +3013,7 @@ pub mod tools {
     fn paint_values() -> &'static std::collections::HashMap<String, head_paint::lips::Lips> {
         static VALUES: std::sync::OnceLock<std::collections::HashMap<String, head_paint::lips::Lips>> = std::sync::OnceLock::new();
         VALUES.get_or_init(|| {
-            const NEW: [&str; 8] = ["wet_band", "painted_light", "taper_up", "taper_lo", "bow_peaks", "creases", "mottle", "texture"];
+            const NEW: [&str; 11] = ["wet_band", "painted_light", "taper_up", "taper_lo", "bow_peaks", "creases", "mottle", "texture", "upper_light", "lower_light", "upper_edge"];
             let (path, prefix) = match std::env::var("LIPS_PAINT_FIT") {
                 Ok(p) => (p, ""),
                 Err(_) => ("/Users/david/.claude/tools/likeness-fit-data/paint/live/recipes.json".into(), "lips_"),

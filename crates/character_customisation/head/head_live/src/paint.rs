@@ -1,6 +1,6 @@
 //! The head's skin and eyeballs painted from its kit for kjk. The skin's paint starts again from scratch, in the order of the plan
 //! `docs/research/2026-11-30-skin-look-in-kjk-plan.md`, and only its finished steps are painted (`fresh`). Today these are the base tone,
-//! the skin picture's detail and the colours under the skin. The eyeballs are painted as viewer 2's live paint paints them
+//! the skin picture's detail, the colours under the skin and the lips. The eyeballs are painted as viewer 2's live paint paints them
 //! (`paint_live.js`), from the head's recipe, with the lid edges read from the eye curve's rim.
 //!
 //! The light from maps stays off because kjk does not read the maps yet. While they are on, each layer paints less of its own light into
@@ -37,9 +37,10 @@ pub struct Painted {
     pub eye_size: u32,
 }
 
-/// The layers of the paint from scratch. The base tone holds the tone, the skin picture's detail and the colours under the skin.
+/// The layers of the paint from scratch. The base tone holds the tone, the skin picture's detail and the colours under the skin. The lips
+/// start from the skin picture's own painted lips (`head_paint::lips`, "Texture lips").
 const LAYERS: Layers =
-    Layers { base_tone: true, shading: false, sheen: false, wrinkles: false, pores: false, eyes: false, lips: false, brows: false, facial_hair: false, maps: false };
+    Layers { base_tone: true, shading: false, sheen: false, wrinkles: false, pores: false, eyes: false, lips: true, brows: false, facial_hair: false, maps: false };
 
 /// The value a control takes when the kit gives none: the colours under the skin start at `ColourZones::START`, and every other control
 /// at its default.
@@ -103,6 +104,13 @@ impl Painter {
         let values = controls().iter().map(|c| own(&c.id).unwrap_or_else(|| start(c))).collect();
         let balls = EyeballPainter::new(&gpu);
         Ok(Painter { gpu, painter, balls, values, prepared: false })
+    }
+
+    /// Sets the paint control `id` to `value` for the next paint. It returns false when no control has that id.
+    pub fn set_control(&mut self, id: &str, value: f64) -> bool {
+        let Some(k) = controls().iter().position(|c| c.id == id) else { return false };
+        self.values[k] = value;
+        true
     }
 
     /// The skin and the eyeballs of the head whose vertices, in viewer 2's frame, are `world` (`Kit::world`).

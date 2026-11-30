@@ -15,7 +15,7 @@ struct LipsParams {
     corners: vec4<f32>,
     halves: vec4<f32>,
     extra: vec4<f32>,
-    // "Texture lips", then three unused numbers.
+    // "Texture lips", "Upper lip lightness", "Lower lip lightness" and "Upper lip border shade".
     texture: vec4<f32>,
 }
 
@@ -188,6 +188,8 @@ fn lips_darken(c: vec3<f32>, delta: f32) -> vec3<f32> {
 // How much a pixel is the texture's lip, from its ratio to the skin round it: skin within 0.02 of the skin's colour in log2 is no lip, and
 // a change of 0.12 or more is all lip.
 var<private> lips_texture_cover: f32;
+// How strongly the pixel is the texture's lip, from 0 where the texture's lip colour starts to fade in to 1 at its full strength.
+var<private> lips_texture_strength: f32;
 
 // The share of the texture's lips at the pixel, and the texture's lip colour on the colour `c`: `c` times the texture's ratio.
 fn lips_texture_at(c: vec3<f32>, pixel: vec2<f32>) -> vec4<f32> {
@@ -195,6 +197,7 @@ fn lips_texture_at(c: vec3<f32>, pixel: vec2<f32>) -> vec4<f32> {
     let at = vec2<i32>(min(vec2<u32>(pixel * vec2<f32>(dims) / f32(frame.resolution)), dims - vec2<u32>(1u)));
     let t = textureLoad(lips_texture, at, 0);
     let ratio = (t.rgb * 255.0 - 128.0) / 64.0;
+    lips_texture_strength = smooth_step(0.1, 0.8, max(max(abs(ratio.r), abs(ratio.g)), abs(ratio.b)));
     lips_texture_cover = smooth_step(0.02, 0.12, max(max(abs(ratio.r), abs(ratio.g)), abs(ratio.b)));
     return vec4<f32>(c * exp2(ratio), lips_params.texture.x * t.a);
 }
@@ -285,6 +288,10 @@ fn lips_apply(c: vec3<f32>, pt: Point, pixel: vec2<f32>) -> vec3<f32> {
 
     let lip_shade = lips_params.natural.w;
     var dark = -max(lip_shade, 0.0) * alpha * is_up - max(-lip_shade, 0.0) * alpha * (1.0 - is_up);
+    // Each of the texture's lips made lighter or darker, in step with the texture's own lip colour, so the change fades out with it.
+    dark = dark + mix(lips_params.texture.z, lips_params.texture.y, is_up) * tex_share * max(lips_texture_strength, inside);
+    // The top half of the upper lip darkened toward its border, over whatever lip colour lies there.
+    dark = dark - lips_params.texture.w * smooth_step(0.4, 0.9, f_up) * is_up * lips_cover * front_only;
     // The share of `dark` that is a crease or a ridge of the lips and not a broad shade: the mouth line, the liner, the light rim of the
     // border, the shadow under the lower lip and the fine lines. With the lips' roll it is the lips' relief in the maps.
     var relief = 0.0;
