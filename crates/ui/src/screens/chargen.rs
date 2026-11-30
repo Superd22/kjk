@@ -597,6 +597,7 @@ impl Chargen {
             head,
             centred: false,
             ours: false,
+            clip: None,
         })
     }
 

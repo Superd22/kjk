@@ -847,7 +847,7 @@ fn placed_body(
 fn made_figure(
     resolver: Resolver,
     game: Game,
-    (portrait, class, head, centred, ours): (String, u8, bool, bool, bool),
+    (portrait, class, head, centred, ours, clip): (String, u8, bool, bool, bool, Option<String>),
 ) -> Task<Result<Ready, String>> {
     AsyncComputeTaskPool::get().spawn(async move {
         let persona = persona_of(&resolver, &portrait, class)?;
@@ -888,6 +888,16 @@ fn made_figure(
             .iter()
             .map(|light| posed_light(&stage, light, None))
             .collect();
+        // The head plays the expression asked for, found along its own
+        // model's chain, as the game finds a talking clip.
+        if let Some(name) = &clip
+            && let Some(worn) = models.iter_mut().find(|model| model.hook.is_some())
+        {
+            let found = viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, name)?;
+            if found.is_some() {
+                worn.clip = found;
+            }
+        }
         let mut textures = BTreeMap::new();
         if ours {
             crate::our_head::put_on(&crate::our_head::folder(), &mut models, &mut textures)?;
@@ -1471,10 +1481,18 @@ fn want_views(
                     head,
                     centred,
                     ours,
+                    clip,
                 } => State::Loading(made_figure(
                     gui.resolver().clone(),
                     gui.game,
-                    (portrait.clone(), *class, *head, *centred, *ours),
+                    (
+                        portrait.clone(),
+                        *class,
+                        *head,
+                        *centred,
+                        *ours,
+                        clip.clone(),
+                    ),
                 )),
                 SceneView::Member { nth, alignment } => member(*nth, *alignment),
             };
@@ -1813,7 +1831,13 @@ fn pose_views(
 fn design_views(
     scenes: Res<GuiScenes>,
     mut parts: Query<crate::our_head::Parts>,
+    mut models: Query<(
+        &crate::our_head::OurHeadModel,
+        Option<&mut crate::scene::Animator>,
+    )>,
+    mut transforms: Query<&mut Transform>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut binds: ResMut<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
     materials: Res<Assets<crate::material::OdysseyMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut repaint: Local<Option<crate::our_head::Repaint>>,
@@ -1822,7 +1846,12 @@ fn design_views(
         return;
     };
     let repaint = repaint.get_or_insert_with(crate::our_head::Repaint::default);
-    crate::our_head::follow(Some(design), &mut parts, &mut meshes, repaint);
+    crate::our_head::follow(
+        Some(design),
+        (&mut parts, &mut models, &mut transforms),
+        (&mut meshes, &mut binds),
+        repaint,
+    );
     crate::our_head::repainted(repaint, &parts, &materials, &mut images);
 }
 

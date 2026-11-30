@@ -35,7 +35,7 @@ top = 104
 width = 360
 height = 268
 
-# The tools under the head: turn, zoom and turn.
+# The tools under the head: turn, zoom, the expression and turn.
 [[control]]
 tag = "BTN_TURN_L"
 part = "portcust:BTN_ARRL"
@@ -49,9 +49,18 @@ tag = "BTN_ZOOM"
 part = "optionsmain:BTN_GAMEPLAY"
 left = 98
 top = 378
-width = 316
+width = 156
 height = 28
 text = "Zoom: Face"
+
+[[control]]
+tag = "BTN_FACE"
+part = "optionsmain:BTN_GAMEPLAY"
+left = 258
+top = 378
+width = 156
+height = 28
+text = "Face: Still"
 
 [[control]]
 tag = "BTN_TURN_R"

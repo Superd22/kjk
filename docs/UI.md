@@ -291,7 +291,20 @@ and the log says why. KOTOR 2 is read as installed, `override/` included
     paints only the last shape asked for. One paint takes about 0.3 to
     0.5 s. `kjk_game::our_head::repainted` puts the new skin and
     eyeballs on our meshes. `paint_check` in `head_live` paints the head
-    at a slider's two ends and writes where the skin changed. The tool
+    at a slider's two ends and writes where the skin changed.
+  - Each new shape also gets its face rig, as viewer 2's live rig
+    computes it (`head_live::rig`, from `head_rig`). The regressor places
+    the face bones on our face, the weights rule gives the face's skin
+    weights, and the lip line is opened. `our_head::follow` moves the
+    KOTOR head's face bones to those places, in the model and in its
+    clip, scales the clip's offsets by the rig's key scale, rewrites the
+    skin's weights and the meshes' binds. The eyes' bones sit at our
+    eyeballs' centres, and the eyeballs hang from them. One build with
+    its rig takes about 6 ms.
+  - The face button under the head plays one of KOTOR's clips on the
+    head: still (the body's idle), talking (`talk`), laughing
+    (`tlklaugh`) or sad (`tlksad`). The view loads again for each.
+  - The tool
     that writes the kit is now `cargo run --release -p head_live
     --features export --bin kjk_head kjk-artifacts/designer-head`.
   - The head takes most of the left side. The player turns it by dragging

@@ -1630,6 +1630,9 @@ impl<'t> Spawner<'t> {
         {
             commands.entity(model_root).insert(bones);
         }
+        if let Some(ours) = crate::our_head::model_of(placed, &nodes) {
+            commands.entity(model_root).insert(ours);
+        }
         if let Some(clip) = &placed.clip
             && let Some(animator) = animator(placed, clip, &nodes)
         {
@@ -3729,6 +3732,18 @@ impl Animator {
     }
 
     /// Poses the bound nodes as the clip has them `at` seconds in.
+    /// Node `entity`'s rest place moved to `place`, and the position keys
+    /// scaled by `scale`: a head whose face bones move with its shape
+    /// (`our_head`).
+    pub(crate) fn rest_at(&mut self, entity: Entity, place: Vec3, scale: f32) {
+        self.scale = scale;
+        for binding in &mut self.bindings {
+            if binding.0 == entity {
+                binding.1 = place;
+            }
+        }
+    }
+
     pub(crate) fn pose(&self, at: f32, transforms: &mut impl Transforms) {
         for &(entity, rest_t, rest_r, track) in &self.bindings {
             let (translation, rotation) = self.local(at, (rest_t, rest_r, track));

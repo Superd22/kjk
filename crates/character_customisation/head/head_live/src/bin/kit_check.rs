@@ -1,6 +1,8 @@
 //! Checks a kit that `kjk_head` wrote: the head built from the kit at the head's own values must lie on the meshes of its `head.json`.
 //! It prints the farthest a vertex lies from its place there, for the skin and the eyeballs, and how long one build takes.
 //!
+//! With the feature `rig`, it also builds the head with its face rig, and prints how long that takes and where each bone is placed.
+//!
 //! `kit_check [<kit folder>]`, by default `kjk-artifacts/designer-head`.
 
 use std::path::PathBuf;
@@ -23,4 +25,14 @@ fn main() {
     println!("skin: {:.4} mm from head.json at most", 1000.0 * far(&built.skin, &mesh(0)));
     println!("eyeballs: {:.4} mm from head.json at most", 1000.0 * far(&built.eyes, &mesh(1)));
     println!("one build: {:.1} ms", took.as_secs_f64() * 1000.0);
+    #[cfg(feature = "rig")]
+    {
+        let rig = head_live::rig::FaceRig::read(&folder, &kit).unwrap_or_else(|e| panic!("{e}"));
+        let started = Instant::now();
+        let rigged = kit.build_rigged(&values, &rig);
+        println!("one build with the rig: {:.1} ms, key scale {:.3}", started.elapsed().as_secs_f64() * 1000.0, rigged.key_scale);
+        for (name, place) in kit.meta.bones.iter().zip(rigged.bones.iter().flatten()) {
+            println!("  {name}: {:+.4} {:+.4} {:+.4}", place[0], place[1], place[2]);
+        }
+    }
 }

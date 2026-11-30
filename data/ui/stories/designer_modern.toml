@@ -55,3 +55,8 @@ steps = ["press BTN_PRESET2", "press BTN_TAB1", "hover SLI_ROW3"]
 name = "A woman, the mouth's width"
 screen = "designer_modern:female"
 steps = ["press BTN_PRESET2", "press BTN_TAB4", "hover SLI_ROW1"]
+
+[[story]]
+name = "A woman, talking"
+screen = "designer_modern:female"
+steps = ["press BTN_PRESET2", "press BTN_FACE"]

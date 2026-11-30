@@ -11,10 +11,14 @@
 //! and follow their eye's centre vertices.
 //!
 //! With the feature `paint`, `paint::Painter` paints the head's skin and eyeballs as viewer 2's live paint does, from the paint's inputs
-//! the kit also holds: the paint's layout, the head's recipe, the skin and lips pictures and the head's hair groups.
+//! the kit also holds: the paint's layout, the head's recipe, the skin and lips pictures and the head's hair groups. With the feature
+//! `rig`, `rig::FaceRig` places the face bones on each new shape and gives its face weights, and `Kit::build_rigged` builds the head
+//! with them.
 
 #[cfg(feature = "paint")]
 pub mod paint;
+#[cfg(feature = "rig")]
+pub mod rig;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -63,6 +67,11 @@ pub struct Meta {
     /// The head's paint recipe: each paint control's id and value (`head_paint::controls`).
     #[serde(default)]
     pub paint: Vec<(String, f64)>,
+    /// The bones the skin hangs from, by name, and each one's parent among them (-1 for none), as viewer 2's `common.json` lists them.
+    #[serde(default)]
+    pub bones: Vec<String>,
+    #[serde(default)]
+    pub bone_parents: Vec<i64>,
 }
 
 impl Meta {
@@ -147,13 +156,53 @@ pub struct Movement {
     pub down: Option<Vec<(u32, f32)>>,
 }
 
+/// One rig of the head, in viewer 2's frame.
+pub struct Rigged {
+    /// Each bone's place, in the order of the kit's bones.
+    pub places: Vec<[f64; 3]>,
+    /// The factor KOTOR's clip offsets are scaled by on this head.
+    pub key_scale: f64,
+    /// The face's weights: a vertex of viewer 2's drawn mesh, its four bones and their weights.
+    pub skin: Vec<(usize, [u8; 4], [f32; 4])>,
+    /// The lip line opened: a vertex of the drawn mesh and how far it moves up, in metres.
+    pub lift: Vec<(usize, f64)>,
+}
+
 /// The head built from a kit's values (`Kit::build`), in the KOTOR head model's space.
 pub struct Built {
     /// The head's vertices in viewer 2's frame, in metres, for the paint.
     pub world: Vec<[f64; 3]>,
     pub skin: Vec<[f32; 3]>,
     pub skin_normals: Vec<[f32; 3]>,
+    /// Each skin vertex's four bones, by their place in `Meta::bones`, and their weights.
+    pub joints: Vec<[u16; 4]>,
+    pub weights: Vec<[f32; 4]>,
     pub eyes: Vec<[f32; 3]>,
+    /// Each bone's place when the head has a rig, in the order of `Meta::bones`. The eyes' bones sit at the eyeballs' centres.
+    pub bones: Option<Vec<[f32; 3]>>,
+    /// The factor KOTOR's clip offsets are scaled by on this head, 1 without a rig.
+    pub key_scale: f32,
+}
+
+/// The weights of a midpoint: its two ends' weights, half each, the four largest kept and summing to 1.
+fn between(a: ([u16; 4], [f32; 4]), b: ([u16; 4], [f32; 4])) -> ([u16; 4], [f32; 4]) {
+    let mut sum: Vec<(u16, f32)> = Vec::new();
+    for (bone, w) in a.0.into_iter().zip(a.1).chain(b.0.into_iter().zip(b.1)).filter(|(_, w)| *w > 0.0) {
+        match sum.iter_mut().find(|s| s.0 == bone) {
+            Some(s) => s.1 += w / 2.0,
+            None => sum.push((bone, w / 2.0)),
+        }
+    }
+    sum.sort_by(|x, y| y.1.total_cmp(&x.1));
+    sum.truncate(4);
+    let total: f32 = sum.iter().map(|s| s.1).sum::<f32>().max(1e-6);
+    let mut joints = [0u16; 4];
+    let mut shares = [0.0f32; 4];
+    for (k, (bone, w)) in sum.into_iter().enumerate() {
+        joints[k] = bone;
+        shares[k] = w / total;
+    }
+    (joints, shares)
 }
 
 /// Everything kjk needs to build the head from its slider values.
@@ -186,6 +235,11 @@ pub struct Kit {
     pub paint_triangles: Vec<u32>,
     pub paint_to_head: Vec<u32>,
     pub head_triangles: Vec<u32>,
+    /// Each bone's place and turn before the rig's regressor moves it, seven numbers per bone, in KOTOR's axes in viewer 2's frame.
+    pub rig_base: Vec<f32>,
+    /// The drawn mesh's own weights for its vertices before their midpoints: four bones (255 for none) and four weights per vertex.
+    pub weight_bones: Vec<u32>,
+    pub weight_shares: Vec<f32>,
 }
 
 fn triples(v: Vec<f32>) -> Vec<[f32; 3]> {
@@ -247,6 +301,9 @@ impl Kit {
         a.put_u32("paint_triangles", &self.paint_triangles);
         a.put_u32("paint_to_head", &self.paint_to_head);
         a.put_u32("head_triangles", &self.head_triangles);
+        a.put_f32("rig_base", &self.rig_base);
+        a.put_u32("weight_bones", &self.weight_bones);
+        a.put_f32("weight_shares", &self.weight_shares);
         a.write(&folder.join("kit.bin"))
     }
 
@@ -291,6 +348,9 @@ impl Kit {
             paint_triangles: a.u32s("paint_triangles")?,
             paint_to_head: a.u32s("paint_to_head")?,
             head_triangles: a.u32s("head_triangles")?,
+            rig_base: a.f32s("rig_base")?,
+            weight_bones: a.u32s("weight_bones")?,
+            weight_shares: a.f32s("weight_shares")?,
         };
         let own = kit.world(&kit.meta.values());
         kit.own_eyes = [kit.eye(&own, 0), kit.eye(&own, 1)];
@@ -353,27 +413,81 @@ impl Kit {
         (self.point(c), 0.0123 * (spread / ring.len() as f64).sqrt() / 0.006907)
     }
 
-    /// The head at `values`, one per slider: the skin of viewer 2's drawn mesh and its normals, and the eyeballs moved and scaled with
-    /// their eyes' centre vertices from where the head's own values put them.
+    /// The head at `values`, one per slider, without a rig: the skin of viewer 2's drawn mesh with its normals and its own weights, and
+    /// the eyeballs moved and scaled with their eyes' centre vertices from where the head's own values put them.
     pub fn build(&self, values: &[f32]) -> Built {
-        let world = self.world(values);
+        self.assemble(self.world(values), |_| None)
+    }
+
+    /// The head at `values` with the face rig of its shape: the bones placed on it, the face's weights and the lip line opened.
+    #[cfg(feature = "rig")]
+    pub fn build_rigged(&self, values: &[f32], rig: &rig::FaceRig) -> Built {
+        self.assemble(self.world(values), |drawn| rig.rig(drawn))
+    }
+
+    fn assemble(&self, world: Vec<[f64; 3]>, rig: impl FnOnce(&[[f64; 3]]) -> Option<Rigged>) -> Built {
         let n = self.viewer_map.len();
         let mut fit: Vec<[f64; 3]> = self.viewer_map.iter().map(|&v| world[v as usize]).collect();
+        let rigged = rig(&fit);
+        let mut base: Vec<([u16; 4], [f32; 4])> = (0..n)
+            .map(|v| {
+                let mut joints = [0u16; 4];
+                let mut shares = [0.0f32; 4];
+                for k in 0..4 {
+                    let bone = self.weight_bones.get(4 * v + k).copied().unwrap_or(255);
+                    if bone != 255 {
+                        joints[k] = bone as u16;
+                        shares[k] = self.weight_shares[4 * v + k];
+                    }
+                }
+                (joints, shares)
+            })
+            .collect();
+        if let Some(rigged) = &rigged {
+            for &(v, d) in &rigged.lift {
+                fit[v][1] += d;
+            }
+            for &(v, bones, shares) in &rigged.skin {
+                base[v] = (bones.map(u16::from), shares);
+            }
+        }
+        let mut weighted = base.clone();
         for &[a, b] in &self.edges {
             fit.push([0, 1, 2].map(|k| (fit[a as usize][k] + fit[b as usize][k]) / 2.0));
+            weighted.push(between(base[a as usize], base[b as usize]));
         }
         let skin: Vec<[f32; 3]> = fit.iter().map(|p| self.point(*p)).collect();
         let skin_normals = self.normals(&skin, n);
         let mut eyes = self.eyes.clone();
-        for e in 0..2 {
+        let mut centres = [[0.0; 3]; 2];
+        for (e, centre) in centres.iter_mut().enumerate() {
             let ((was, r0), (now, r1)) = (self.own_eyes[e], self.eye(&world, e));
+            *centre = now;
             let scale = (r1 / r0.max(1e-9)) as f32;
             let range = if e == 0 { 0..self.first_eye } else { self.first_eye..eyes.len() };
             for p in &mut eyes[range] {
                 *p = [0, 1, 2].map(|k| now[k] + (p[k] - was[k]) * scale);
             }
         }
-        Built { world, skin, skin_normals, eyes }
+        let bones = rigged.as_ref().map(|rigged| {
+            (rigged.places.iter().zip(&self.meta.bones))
+                .map(|(p, name)| match name.as_str() {
+                    "eyela" => centres[0],
+                    "eyera" => centres[1],
+                    _ => self.point(*p),
+                })
+                .collect()
+        });
+        Built {
+            world,
+            skin,
+            skin_normals,
+            joints: weighted.iter().map(|w| w.0).collect(),
+            weights: weighted.iter().map(|w| w.1).collect(),
+            eyes,
+            bones,
+            key_scale: rigged.map_or(1.0, |r| r.key_scale as f32),
+        }
     }
 
     /// The skin's normals: the sum of the faces round every vertex that is the same head vertex, or the midpoint of the same two, so that

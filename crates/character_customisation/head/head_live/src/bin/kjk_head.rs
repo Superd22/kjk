@@ -9,7 +9,7 @@
 //! - The skin is viewer 2's drawn mesh (`common.json` in its data): the head's vertices in the viewer's order, each triangle cut in four
 //!   at its edges' midpoints, the triangles below the neck's cut left out, with the viewer's texture coordinates and its weights on
 //!   KOTOR's 23 face bones. A midpoint takes the mean of its two ends' weights.
-//! - The eyeballs are the ellipsoids viewer 2 fits to each opening (`head_eyes::ellipsoid`), on every fourth ring and column of
+//! - The eyeballs hang from the eyes' bones, `eyela` and `eyera`. They are the ellipsoids viewer 2 fits to each opening (`head_eyes::ellipsoid`), on every fourth ring and column of
 //!   `head_eyes::ball`'s grid, and they read their paint as viewer 2's `eyeballMesh` lays it out.
 //! - The meshes are moved from the head's frame to the space of the KOTOR head model `--as` (the head's own by default), through that
 //!   model's `toFit` in viewer 2's data and the turn of axes between them. That space has +Y forward, +Z up and the character's left at -X.
@@ -245,7 +245,15 @@ fn live_kit(
         .flat_map(|turn: &[f64; 3]| (0..3).map(move |c| (0..3).map(|k| turn[k] * inverse_t(k, c)).sum::<f64>() as f32))
         .collect();
     head_live::Kit {
-        meta: head_live::Meta { head: name.to_string(), set: kit.set.clone(), tabs, sliders, paint },
+        meta: head_live::Meta {
+            head: name.to_string(),
+            set: kit.set.clone(),
+            tabs,
+            sliders,
+            paint,
+            bones: common["bones"].as_array().expect("common.json's bones").iter().map(|b| b["name"].as_str().expect("a bone's name").to_string()).collect(),
+            bone_parents: common["bones"].as_array().expect("common.json's bones").iter().map(|b| b["parent"].as_i64().unwrap_or(-1)).collect(),
+        },
         start: kit.starts[usize::from(female)].clone(),
         movements,
         ear_first: kit.ear.iter().map(|g| kit.first[*g as usize]).collect(),
@@ -263,9 +271,16 @@ fn live_kit(
         normal_to_kotor: normal_to_kotor.try_into().expect("9 numbers"),
         own_eyes: [([0.0; 3], 1.0); 2],
         paint_uv: layout.uv.concat(),
-        paint_triangles: layout.triangles.iter().flat_map(|t| t.map(|v| v)).collect(),
+        paint_triangles: layout.triangles.concat(),
         paint_to_head: layout.layout_to_mesh.iter().map(|&v| v as u32).collect(),
-        head_triangles: layout.mesh_triangles.iter().flat_map(|t| t.map(|v| v)).collect(),
+        head_triangles: layout.mesh_triangles.concat(),
+        rig_base: (json_at(&root.join(format!("viewer2/data/heads/{name}.json")))["ours"]["bones"].as_array())
+            .expect("the head's bones")
+            .iter()
+            .flat_map(|b| b["local"].as_array().expect("a bone's place").iter().chain(b["rot"].as_array().expect("a bone's turn")).map(|x| x.as_f64().unwrap_or(0.0) as f32).collect::<Vec<_>>())
+            .collect(),
+        weight_bones: bytes(common, "skinIndex").into_iter().map(u32::from).collect(),
+        weight_shares: bytes(common, "skinWeight").as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect(),
     }
 }
 
@@ -304,7 +319,7 @@ fn main() {
     let viewer_map = u32s(&read(&root.join("viewer2/viewer_map.bin")));
     let skin = viewer_skin(&common, &viewer_map, &world);
     let bones: Vec<String> = common["bones"].as_array().expect("common.json's bones").iter().map(|b| b["name"].as_str().or(b.as_str()).expect("a bone's name").to_string()).collect();
-    let head_bone = bones.iter().position(|b| b == "head_g").expect("the bone head_g") as u8;
+    let eye_bones = ["eyela", "eyera"].map(|eye| bones.iter().position(|b| b == eye).unwrap_or_else(|| panic!("the bone {eye}")) as u8);
 
     // The paint's inputs go into the kit: the head's recipe, the skin and lips pictures it picks, and its hair groups.
     let values = values_of(&root, &name);
@@ -319,6 +334,9 @@ fn main() {
         copy(skins.join(format!("{own}_detail.png")), head_live::paint::SKIN_DETAIL);
     }
     copy(skins.join(format!("{}_lips.png", if own == "uni" { "ycf" } else { own })), head_live::paint::SKIN_LIPS);
+    for (file, to) in [("weights_model", head_live::rig::WEIGHTS), ("regressor", head_live::rig::REGRESSOR), ("lips", head_live::rig::LIPS)] {
+        copy(root.join(format!("viewer2/data/calibration/{file}.json")), to);
+    }
     let groups = root.join(format!("paint/live/groups/{name}.json"));
     let groups_out = out.join(head_live::paint::HAIR_GROUPS);
     if groups.exists() {
@@ -349,7 +367,7 @@ fn main() {
                 }
                 positions.push(p);
                 normals_.push(ellipsoid.normal(u));
-                weights.push(vec![(head_bone, 1.0)]);
+                weights.push(vec![(eye_bones[e], 1.0)]);
                 uv.push([x / 4.0 + 0.25 + 0.5 * e as f64, y / 2.0 + 0.5]);
             }
         }

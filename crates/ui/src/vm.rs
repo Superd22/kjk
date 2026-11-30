@@ -279,13 +279,16 @@ pub enum SceneView {
     /// middle of the view (the character designer's). Otherwise it sits
     /// where KOTOR 2's portrait picker shows it, right of the middle, beside
     /// the portrait. With `ours`, the head is our own head in place of the
-    /// KOTOR head (`kjk_game::our_head`), when one has been written.
+    /// KOTOR head (`kjk_game::our_head`), when one has been written. With
+    /// `clip`, the head plays that clip of its model's chain in place of
+    /// the body's idle (the designer's expressions: `talk` moves the mouth).
     Made {
         portrait: String,
         class: u8,
         head: bool,
         centred: bool,
         ours: bool,
+        clip: Option<String>,
     },
     /// A model by name, looping its `default` clip (the galaxy map's
     /// planet, and its galaxy behind the planets).

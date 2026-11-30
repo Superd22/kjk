@@ -3834,6 +3834,7 @@ dependencies = [
  "head_paint",
  "head_paint_gpu",
  "head_readings",
+ "head_rig",
  "image",
  "pollster",
  "serde",

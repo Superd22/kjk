@@ -7,7 +7,8 @@
 //! - The head takes most of the left side. Dragging it with the mouse, the
 //!   arrows under it and the triggers turn it. The zoom button, the pad's X
 //!   and the wheel over it go from the face to the head and shoulders and
-//!   to the whole body.
+//!   to the whole body. The face button plays one of KOTOR's expressions on
+//!   the head: still, talking, laughing or sad.
 //! - Under it, the KOTOR heads of the sex are presets, as portraits. The
 //!   design starts from the one chosen.
 //! - On the right, a row of icons names the groups of sliders. The bumpers
@@ -71,6 +72,15 @@ const ZOOMS: [(&str, bool, f32, f32); 3] = [
     ("Face", true, 1.2, -0.08),
     ("Head and shoulders", true, 1.7, 0.2),
     ("Whole body", false, 1.0, 0.0),
+];
+
+/// The expressions the head shows, and the clip of KOTOR's that plays each
+/// on the head (none: the body's idle).
+const FACES: [(&str, Option<&str>); 4] = [
+    ("Still", None),
+    ("Talking", Some("talk")),
+    ("Laughing", Some("tlklaugh")),
+    ("Sad", Some("tlksad")),
 ];
 
 /// The colours the swatches of the colouring group's choices show, by
@@ -153,6 +163,8 @@ pub struct DesignerModern {
     /// The slider the last change moved, so that a drag is one change.
     moving: Option<(Line, Side)>,
     zoom: usize,
+    /// The expression the head shows (`FACES`).
+    face: usize,
     turn: f32,
     /// Where a drag on the head began: the pointer's x and the turn then.
     drag: Option<(f32, f32)>,
@@ -190,6 +202,7 @@ impl DesignerModern {
             redo: Vec::new(),
             moving: None,
             zoom: 0,
+            face: 0,
             turn: 0.0,
             drag: None,
             head_rect: [0.0; 4],
@@ -553,6 +566,9 @@ impl DesignerModern {
             "BTN_ZOOM" => "Shows the face, the head and shoulders, or the whole body. The \
                            wheel over the head zooms too."
                 .into(),
+            "BTN_FACE" => "Plays one of KOTOR's expressions on the head, to see the face \
+                           move: still, talking, laughing or sad."
+                .into(),
             "BTN_PRE_L" | "BTN_PRE_R" => "Shows the other KOTOR heads.".into(),
             "BTN_UNDO" => "Takes back the last change.".into(),
             "BTN_REDO" => "Makes the last change that Undo took back again.".into(),
@@ -633,6 +649,7 @@ impl DesignerModern {
             head: ZOOMS[self.zoom].1,
             centred: true,
             ours: true,
+            clip: FACES[self.face].1.map(String::from),
         })
     }
 
@@ -718,6 +735,7 @@ impl Screen for DesignerModern {
         match tag {
             "LBL_HEAD" => self.head_view(vm),
             "BTN_ZOOM" => text(format!("Zoom: {}", ZOOMS[self.zoom].0)),
+            "BTN_FACE" => text(format!("Face: {}", FACES[self.face].0)),
             "LBL_PRESETS" => text(format!(
                 "Start from a KOTOR head ({} of {count})",
                 self.head + 1
@@ -781,6 +799,7 @@ impl Screen for DesignerModern {
             "BTN_TURN_L" => self.turn_by(-TURN_STEP),
             "BTN_TURN_R" => self.turn_by(TURN_STEP),
             "BTN_ZOOM" => self.zoom = (self.zoom + 1) % ZOOMS.len(),
+            "BTN_FACE" => self.face = (self.face + 1) % FACES.len(),
             "BTN_PRE_L" => self.first_preset = self.first_preset.saturating_sub(PRESETS.count),
             "BTN_PRE_R" => {
                 self.first_preset =

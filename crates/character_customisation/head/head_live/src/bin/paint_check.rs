@@ -29,7 +29,7 @@ fn main() {
     let _ = paint(kit.meta.sliders[at].value);
     let low = paint(kit.meta.sliders[at].low);
     let high = paint(kit.meta.sliders[at].high);
-    let change: Vec<u8> = low.as_chunks::<4>().0.iter().zip(high.chunks_exact(4)).flat_map(|(a, b)| {
+    let change: Vec<u8> = low.as_chunks::<4>().0.iter().zip(high.as_chunks::<4>().0).flat_map(|(a, b)| {
         let d = (0..3).map(|k| a[k].abs_diff(b[k])).max().unwrap_or(0);
         let v = d.saturating_mul(8);
         [v, v, v, 255]
