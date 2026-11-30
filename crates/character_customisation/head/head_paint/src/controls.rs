@@ -377,7 +377,7 @@ pub fn controls() -> Vec<Control> {
     }
     // The colours under the skin come last, so that a page that leaves them out still sends every other control at its place.
     for (k, s) in crate::zones::SLIDERS.iter().enumerate() {
-        list.push(Control { gpu_only: true, ..row(Zone(k), s.id.to_string(), s.label.to_string(), "base_tone", "Colours under the skin".to_string(), s.min, s.max, s.step, s.unit, s.help) });
+        list.push(Control { gpu_only: true, ..row(Zone(k), s.id.to_string(), s.label.to_string(), "base_tone", crate::zones::part(k).to_string(), s.min, s.max, s.step, s.unit, s.help) });
     }
     list
 }

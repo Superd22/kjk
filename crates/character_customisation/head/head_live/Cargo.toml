@@ -37,3 +37,7 @@ required-features = ["export"]
 [[bin]]
 name = "paint_check"
 required-features = ["paint"]
+
+[[bin]]
+name = "shade_measure"
+required-features = ["paint"]

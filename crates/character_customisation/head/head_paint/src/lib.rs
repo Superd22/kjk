@@ -29,6 +29,7 @@ pub mod eyeball;
 pub mod lips;
 pub mod brows;
 pub mod zones;
+pub mod light_shade;
 pub mod maps;
 pub mod skin;
 pub mod hair_grid;

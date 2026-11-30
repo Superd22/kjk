@@ -24,6 +24,10 @@ pub struct ColourZones {
     pub eyes_blue: f64,
     pub jaw_blue: f64,
     pub size: f64,
+    /// The strength of the painted light and shade (`crate::light_shade`), which sits with the colours because it is painted with them.
+    pub light_shade: f64,
+    /// How strongly the painted light and shade changes the skin's colour as well as its lightness. 1 is KOTOR's measured colour ramp.
+    pub shade_colour: f64,
 }
 
 /// What each colour zone does to the skin's linear red, green and blue at a slider of 1 in its middle, as powers of two.
@@ -37,7 +41,7 @@ pub const BLUE: [f64; 3] = [-0.10, -0.15, -0.02];
 pub const BLUE_GREY: [f64; 3] = [-0.10, -0.06, 0.0];
 
 /// The sliders, with the part of the base tone group each one sits in.
-pub const SLIDERS: [Slider; 8] = [
+pub const SLIDERS: [Slider; 10] = [
     Slider { id: "skin_under_cheeks_red", label: "Red cheeks", min: 0.0, max: 3.0, default: 0.0, step: 0.01, unit: "", help: "Red from the blood under the skin of the cheeks and the wings of the nose. At 1 the middle of each cheek keeps 0.93 times its green and blue light and gains 4% red." },
     Slider { id: "skin_under_nose_red", label: "Red nose", min: 0.0, max: 3.0, default: 0.0, step: 0.01, unit: "", help: "Red along the nose, most at its tip. At 1 the tip of the nose is as red as the middle of a cheek at 1." },
     Slider { id: "skin_under_ears_red", label: "Red ears", min: 0.0, max: 3.0, default: 0.0, step: 0.01, unit: "", help: "Red in the ears, which are thin and show the blood under them. At 1 the middle of each ear is as red as the middle of a cheek at 1." },
@@ -46,21 +50,28 @@ pub const SLIDERS: [Slider; 8] = [
     Slider { id: "skin_under_eyes_blue", label: "Blue under the eyes", min: 0.0, max: 3.0, default: 0.0, step: 0.01, unit: "", help: "Blue and purple from the veins under the thin skin below the eyes and at their inner corners. At 1 that skin keeps 0.93 times its red light, 0.90 times its green and 0.99 times its blue, so it is darker and cooler." },
     Slider { id: "skin_under_jaw_blue", label: "Blue-grey jaw", min: 0.0, max: 3.0, default: 0.0, step: 0.01, unit: "", help: "The blue-grey of a shaved beard under the skin, over the upper lip, the chin and the jaw. At 1 that skin keeps 0.93 times its red light and 0.96 times its green." },
     Slider { id: "skin_under_size", label: "Colour zone size", min: 0.5, max: 2.0, default: 1.0, step: 0.01, unit: "", help: "Multiplies the size of every colour zone under the skin. A larger size spreads each colour over more of the face with a softer border." },
+    Slider { id: "skin_light_shade", label: "Painted light and shade", min: 0.0, max: 2.0, default: 0.0, step: 0.01, unit: "", help: "Paints light and shade into the skin the way KOTOR's artists did: lighter on the nose's ridge, the cheekbones and the skin under the eyes, darker under the brows, along the jaw and at the sides of the face. At 1 it matches the median of KOTOR's 14 player heads. It follows the head's shape." },
+    Slider { id: "skin_shade_colour", label: "Colour of the light and shade", min: 0.0, max: 2.0, default: 0.0, step: 0.01, unit: "", help: "How the painted light and shade changes the skin's colour. At 1 it follows KOTOR's player heads: on light skin each step of shade is redder and each step of light paler, and on dark skin the shade is duller. At 0 the shade only changes the lightness." },
 ];
+
+/// The part of the base tone group each slider sits in.
+pub fn part(k: usize) -> &'static str {
+    if k >= 8 { "Painted light and shade" } else { "Colours under the skin" }
+}
 
 impl ColourZones {
     /// Every zone off.
-    pub const NONE: ColourZones = ColourZones { cheeks_red: 0.0, nose_red: 0.0, ears_red: 0.0, mouth_chin_red: 0.0, bone_yellow: 0.0, eyes_blue: 0.0, jaw_blue: 0.0, size: 1.0 };
+    pub const NONE: ColourZones = ColourZones { cheeks_red: 0.0, nose_red: 0.0, ears_red: 0.0, mouth_chin_red: 0.0, bone_yellow: 0.0, eyes_blue: 0.0, jaw_blue: 0.0, size: 1.0, light_shade: 0.0, shade_colour: 0.0 };
 
     /// The zones kjk's from-scratch paint starts from. They were chosen by eye on 2026-11-30, then raised by about 40% after two judges
     /// found them too weak on five heads in kjk. A man also takes `JAW_BLUE_MAN` of the blue-grey jaw.
-    pub const START: ColourZones = ColourZones { cheeks_red: 1.4, nose_red: 1.4, ears_red: 1.6, mouth_chin_red: 0.85, bone_yellow: 1.4, eyes_blue: 1.3, jaw_blue: 0.0, size: 1.0 };
+    pub const START: ColourZones = ColourZones { cheeks_red: 1.4, nose_red: 1.4, ears_red: 1.6, mouth_chin_red: 0.85, bone_yellow: 1.4, eyes_blue: 1.3, jaw_blue: 0.0, size: 1.0, light_shade: 1.0, shade_colour: 1.0 };
 
     /// The blue-grey jaw a man's head starts with. At 1 it turned a pale man's whole lower face mauve.
     pub const JAW_BLUE_MAN: f64 = 0.5;
 
-    pub fn values(&self) -> [f64; 8] {
-        [self.cheeks_red, self.nose_red, self.ears_red, self.mouth_chin_red, self.bone_yellow, self.eyes_blue, self.jaw_blue, self.size]
+    pub fn values(&self) -> [f64; 10] {
+        [self.cheeks_red, self.nose_red, self.ears_red, self.mouth_chin_red, self.bone_yellow, self.eyes_blue, self.jaw_blue, self.size, self.light_shade, self.shade_colour]
     }
 
     pub fn field(&mut self, k: usize) -> &mut f64 {
@@ -72,13 +83,15 @@ impl ColourZones {
             4 => &mut self.bone_yellow,
             5 => &mut self.eyes_blue,
             6 => &mut self.jaw_blue,
-            _ => &mut self.size,
+            7 => &mut self.size,
+            8 => &mut self.light_shade,
+            _ => &mut self.shade_colour,
         }
     }
 
-    /// Whether every zone is off.
+    /// Whether every zone and the painted light and shade are off.
     pub fn is_none(&self) -> bool {
-        self.values()[..7].iter().all(|&v| v == 0.0)
+        self.values()[..7].iter().all(|&v| v == 0.0) && self.light_shade == 0.0
     }
 }
 
