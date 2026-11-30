@@ -1,4 +1,5 @@
-//! Reading 144, how the upper lid piece fits the opening. Viewer 2 draws a 3D upper lid piece (`head_eyes::piece`) over each opening,
+//! Reading 144, how the upper lid piece fits the opening. Since the lid piece is off in viewer 2, the reading draws it only with
+//! `PIECE=1`; without it, the band, the flap and the hole read the skin and the eyeball alone. Viewer 2 draws a 3D upper lid piece (`head_eyes::piece`) over each opening,
 //! and leaves out the skin faces it hides. When the piece does not fit the opening, a painted close-up shows a dark band between the
 //! white and the skin, a black slit beside the white, or a flap of piece out past the opening.
 //!
@@ -292,9 +293,10 @@ fn pockets(rig: &LidRig, fr: &Frame, q_m: &[P3]) -> ([f64; 2], [f64; 2]) {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn read_head(ed: &[EyeEdge], tris: &[[u32; 3]], ring: &[u8], rig: &LidRig, fr: &Frame, p: &[P3], lift: &Option<[Vec<i16>; 2]>, png: Option<(&Path, &str)>, marks: (f64, f64)) -> [[Read; 3]; 2] {
+fn read_head(ed: &[EyeEdge], tris: &[[u32; 3]], ring: &[u8], rig: &LidRig, fr: &Frame, p: &[P3], balls: &[Vec<P3>; 2], png: Option<(&Path, &str)>, marks: (f64, f64)) -> [[Read; 3]; 2] {
     let (reach, flap_mm) = marks;
-    let pieces = build(rig, p, &Settings::default());
+    // the lid piece is off unless PIECE=1, as in viewer 2 since 2026-11-30 (David's decision); then no skin face is hidden either
+    let pieces = if std::env::var("PIECE").is_ok_and(|v| v == "1") { build(rig, p, &Settings::default()) } else { Vec::new() };
     let mut hidden = vec![false; tris.len()];
     for pc in pieces.iter().filter(|_| std::env::var("NOHIDE").is_err()) {
         for &f in &pc.hidden_faces {
@@ -310,8 +312,8 @@ fn read_head(ed: &[EyeEdge], tris: &[[u32; 3]], ring: &[u8], rig: &LidRig, fr: &
         let k = eye.centre.len() as f64;
         let c = eye.centre.iter().fold([0.0; 3], |s, &v| { let x = q[v as usize]; [s[0] + x[0] / k, s[1] + x[1] / k, s[2] + x[2] / k] });
         let cm = eye.centre.iter().fold([0.0; 3], |s, &v| { let x = p[v as usize]; [s[0] + x[0] / k, s[1] + x[1] / k, s[2] + x[2] / k] });
-        let rm = head_eyes::piece::eyeball_radius(p, &eye.centre) / 1000.0;
-        let ball_pts: Vec<P3> = ball::points(cm, rm, lift.as_ref().map_or(&[][..], |l| &l[e][..]))
+        let _ = cm;
+        let ball_pts: Vec<P3> = balls[e]
         .iter()
         .map(|x| fr.local(*x))
         .collect();
@@ -576,9 +578,9 @@ fn main() {
                         ch.into_iter()
                             .map(|h| {
                                 let p: Vec<P3> = io::f32s(&d.join(format!("{h}.bin"))).as_chunks::<3>().0.iter().map(|c| [c[0] as f64, c[1] as f64, c[2] as f64]).collect();
-                                let lift = lifts.as_ref().map(|l: &PathBuf| ball::read(&std::fs::read(l.join(format!("{h}.bin"))).unwrap_or_else(|e| panic!("{}: {e}", l.display()))));
+                                let balls = head_readings::eyeballs::points(&p, &h, lifts.as_deref());
                                 let tag = format!("{lab}_{h}");
-                                let r = read_head(ed, tris, ring, rig, fr, &p, &lift, png.as_deref().map(|x| (x, tag.as_str())), (reach, flap));
+                                let r = read_head(ed, tris, ring, rig, fr, &p, &balls, png.as_deref().map(|x| (x, tag.as_str())), (reach, flap));
                                 let pk = pockets(rig, fr, &p);
                                 (h, (r, pk))
                             })

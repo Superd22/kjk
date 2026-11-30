@@ -138,3 +138,46 @@ impl LidMaker {
         crate::piece::info_json(&self.last[eye])
     }
 }
+
+/// Fits both eyeballs to a head's opening (`ellipsoid`), for any head of the default mesh.
+#[wasm_bindgen]
+pub struct EyeballFitter {
+    triangles: Vec<[u32; 3]>,
+    seen: Vec<bool>,
+    eyes: Vec<(Vec<u32>, Vec<u32>)>,
+}
+
+#[wasm_bindgen]
+impl EyeballFitter {
+    /// `triangles` holds three indices per triangle and `hidden` 1 for each vertex of the hidden insides (the lids' lining).
+    #[wasm_bindgen(constructor)]
+    pub fn new(triangles: &[u32], hidden: &[u8]) -> EyeballFitter {
+        let triangles: Vec<[u32; 3]> = triangles.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+        let seen = crate::ellipsoid::seen(&triangles, hidden);
+        EyeballFitter { triangles, seen, eyes: Vec::new() }
+    }
+
+    /// Adds one eye from `lid_edges.json`: its edge loop and its eyeball-centre vertices.
+    pub fn add_eye(&mut self, edge: &[u32], eyeball_centre_vertices: &[u32]) {
+        self.eyes.push((edge.to_vec(), eyeball_centre_vertices.to_vec()));
+    }
+
+    /// Each eye's ellipsoid on a head (positions in metres), as 15 + `ellipsoid::SECTORS` numbers per eye: the centre, the across, up
+    /// and forward axes, the three radii, in metres, and the cap's reach in each sector. An eye whose opening shows no hole gives NaN.
+    pub fn fit(&self, head: &[f32]) -> Vec<f64> {
+        let head = points(head);
+        let mut out = Vec::new();
+        for (edge, ring) in &self.eyes {
+            match crate::ellipsoid::fit(&head, &self.triangles, &self.seen, edge, ring, &crate::ellipsoid::Fit::default()) {
+                Some((e, _)) => {
+                    out.extend(e.centre);
+                    e.axes.iter().for_each(|a| out.extend(a));
+                    out.extend(e.radii);
+                    out.extend(e.cap);
+                }
+                None => out.extend([f64::NAN; 15 + crate::ellipsoid::SECTORS]),
+            }
+        }
+        out
+    }
+}

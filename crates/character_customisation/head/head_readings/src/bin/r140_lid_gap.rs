@@ -153,7 +153,7 @@ impl Map {
 type Hit = (usize, usize, f64, f64, f64, usize);
 
 /// The margin pixels of one head. `p` is the head in metres, `lift` the stored pushes or none.
-fn read(ey: &Eyes, rig: &LidRig, fr: &Frame, p: &[P3], lift: &Option<[Vec<i16>; 2]>) -> Vec<Hit> {
+fn read(ey: &Eyes, rig: &LidRig, fr: &Frame, p: &[P3], lift: &Option<[Vec<P3>; 2]>) -> Vec<Hit> {
     let pieces = build(rig, p, &Settings::default());
     let mut hidden = vec![false; ey.tris.len()];
     for pc in &pieces {
@@ -173,11 +173,7 @@ fn read(ey: &Eyes, rig: &LidRig, fr: &Frame, p: &[P3], lift: &Option<[Vec<i16>; 
         let spread = (ed.centre.iter().map(|&v| len(sub(q[v as usize], c)).powi(2)).sum::<f64>() / k).sqrt();
         let r = BALL_MM * spread / RING_MM;
         // the pushed eyeball, made in metres round the eyeball as the viewer makes it, then taken to the head frame
-        let ball_pts: Option<Vec<P3>> = lift.as_ref().map(|l| {
-            let cm = ed.centre.iter().fold([0.0; 3], |s, &v| { let x = p[v as usize]; [s[0] + x[0] / k, s[1] + x[1] / k, s[2] + x[2] / k] });
-            let rm = head_eyes::piece::eyeball_radius(p, &ed.centre) / 1000.0;
-            ball::points(cm, rm, &l[e]).iter().map(|x| fr.local(*x)).collect()
-        });
+        let ball_pts: Option<Vec<P3>> = lift.as_ref().map(|l| l[e].iter().map(|x| fr.local(*x)).collect());
         let ball_tris = ball::triangles();
         // the inner corner lies toward the other eye
         let inner_sign = if c[0] > 0.0 { -1.0 } else { 1.0 };
@@ -341,7 +337,7 @@ fn main() {
                 continue;
             }
             let p: Vec<P3> = io::f32s(&d.join(format!("{h}.bin"))).as_chunks::<3>().0.iter().map(|c| [c[0] as f64, c[1] as f64, c[2] as f64]).collect();
-            let lift = lifts.as_ref().map(|l: &PathBuf| ball::read(&std::fs::read(l.join(format!("{h}.bin"))).unwrap_or_else(|e| panic!("{}: {e}", l.display()))));
+            let lift = lifts.as_ref().map(|l: &PathBuf| head_readings::eyeballs::points(&p, &h, Some(l)));
             let hits = read(&ey, &rig, &fr, &p, &lift);
             // per eye, the view with the largest mean gap
             let mut value = 0.0;

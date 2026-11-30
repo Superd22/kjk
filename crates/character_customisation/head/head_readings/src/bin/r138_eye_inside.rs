@@ -279,13 +279,10 @@ fn raster(zb: &mut [f64], n: usize, a: P3, b: P3, c: P3) {
 
 /// Each eye's pushed eyeball as triangles in the head frame, from a head in metres and its file of pushes.
 fn pushed_balls(m: &Mesh, fr: &Frame, raw: &[P3], file: &std::path::Path) -> [Vec<[P3; 3]>; 2] {
-    let push = head_eyes::ball::read(&std::fs::read(file).unwrap_or_else(|e| panic!("{}: {e}", file.display())));
+    let _ = m;
     let tris = head_eyes::ball::triangles();
-    [0, 1].map(|e| {
-        let ring: Vec<u32> = m.balls[e].iter().map(|&v| v as u32).collect();
-        let k = ring.len() as f64;
-        let c = ring.iter().fold([0.0; 3], |s, &v| [0, 1, 2].map(|a| s[a] + raw[v as usize][a] / k));
-        let pts: Vec<P3> = head_eyes::ball::points(c, head_eyes::piece::eyeball_radius(raw, &ring) / 1000.0, &push[e]).iter().map(|x| fr.local(*x)).collect();
+    head_readings::eyeballs::points_for_file(raw, Some(file)).map(|pts| {
+        let pts: Vec<P3> = pts.iter().map(|x| fr.local(*x)).collect();
         tris.iter().map(|t| t.map(|v| pts[v as usize])).collect()
     })
 }

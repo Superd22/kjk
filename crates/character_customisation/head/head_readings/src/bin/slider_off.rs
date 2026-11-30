@@ -1,7 +1,7 @@
 //! A diagnosis tool: a solved set's heads rebuilt as viewer 2 builds them, with some sliders at 0, written as a new set for the
 //! readings. A slider is set to 0 when its id ("feature:name") contains any of the comma list's parts; `ALL` sets every slider to 0, so
 //! each head is its sex's base. `SCALE=<x>` multiplies the chosen sliders' values by x instead of setting them to 0. The new set gets
-//! the set's values.json and a link to its eyeball pushes.
+//! the set's values.json and a link to its eyeball pushes, when it has them.
 //!
 //! Usage: `slider_off <served folder> <set> <out set dir> <parts>`.
 
@@ -20,7 +20,7 @@ fn main() {
     let from = root.join("sets").join(set);
     std::fs::copy(from.join("values.json"), out.join("values.json")).unwrap();
     let link = out.join("eyeballs");
-    if !link.exists() {
+    if !link.exists() && from.join("eyeballs").exists() {
         std::os::unix::fs::symlink(std::fs::canonicalize(from.join("eyeballs")).unwrap(), &link).unwrap();
     }
     for name in kit.names() {

@@ -163,7 +163,7 @@ fn main() {
         let raw: Vec<P3> = io::f32s(&set.join(format!("{h}.bin"))).as_chunks::<3>().0.iter().map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
         let v: Vec<P3> = raw.iter().map(|q| frame.local(*q)).collect();
         let pf = pushes.join(format!("{h}.bin"));
-        let push = if pf.exists() { head_eyes::ball::read(&std::fs::read(pf).unwrap()) } else { [Vec::new(), Vec::new()] };
+        let balls = head_readings::eyeballs::points(&raw, h, (pf.exists() || head_readings::eyeballs::is_ellipsoid(&pushes)).then_some(pushes.as_path()));
         let mut eyes = Vec::new();
         for side in ["left", "right"] {
             let upper: Vec<P3> = o[side]["upper"].as_array().unwrap().iter().map(|q| frame.local(w(q))).collect();
@@ -187,7 +187,7 @@ fn main() {
             let ours_near: Vec<[P3; 3]> =
                 tris.iter().map(|t| t.map(|i| v[i as usize])).filter(|t| t.iter().any(|q| norm(sub(*q, c)) < 30.0)).collect();
             let k_near: Vec<[P3; 3]> = kt.iter().map(|t| t.map(|i| kv[i as usize])).filter(|t| t.iter().any(|q| norm(sub(*q, k)) < 30.0)).collect();
-            let ball: Vec<P3> = head_eyes::ball::points(cw, rmm / 1000.0, &push[e]).iter().map(|q| frame.local(*q)).collect();
+            let ball: Vec<P3> = balls[e].iter().map(|q| frame.local(*q)).collect();
             let plain: Vec<P3> = head_eyes::ball::points(cw, rmm / 1000.0, &[]).iter().map(|q| frame.local(*q)).collect();
             let kball: Vec<P3> = head_eyes::ball::points(kw, rk / 1000.0, &[]).iter().map(|q| frame.local(*q)).collect();
             let ours = open_corner(&ours_near, &ball, c, reach);

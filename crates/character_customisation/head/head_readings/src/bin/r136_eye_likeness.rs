@@ -141,6 +141,35 @@ fn tilt(ang: f64, left: bool) -> f64 {
     if left { a } else { -a }
 }
 
+/// The white's width along the axis at `ang`: how far the opening runs along that axis where it is at least `min_h` mm tall across it.
+/// The thin slivers at the corners, under `min_h`, do not count.
+fn white_width(o: &Opening, ang: f64, min_h: f64) -> f64 {
+    let (u, v) = ([ang.cos(), ang.sin()], [-ang.sin(), ang.cos()]);
+    let q: Vec<[f64; 2]> = outline(o).iter().map(|p| [p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1]]).collect();
+    let (lo, hi) = q.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p[0]), b.max(p[0])));
+    let (mut first, mut last) = (f64::NAN, f64::NAN);
+    let mut t = lo + 0.5 * STEP;
+    while t < hi {
+        let (mut top, mut bottom) = (f64::MIN, f64::MAX);
+        for i in 0..q.len() {
+            let (a, b) = (q[i], q[(i + 1) % q.len()]);
+            if (a[0] - t) * (b[0] - t) < 0.0 {
+                let y = a[1] + (t - a[0]) / (b[0] - a[0]) * (b[1] - a[1]);
+                top = top.max(y);
+                bottom = bottom.min(y);
+            }
+        }
+        if top - bottom >= min_h {
+            if first.is_nan() {
+                first = t;
+            }
+            last = t;
+        }
+        t += STEP;
+    }
+    if first.is_nan() { 0.0 } else { last - first + STEP }
+}
+
 fn compare(ours: &Opening, kotor: &Opening, left: bool) -> (Parts, [f64; 3]) {
     let (co, ao, wo, ho) = moments(&outline(ours));
     let (ck, ak, wk, hk) = moments(&outline(kotor));
@@ -295,6 +324,7 @@ fn visible(p: &[P3], tris: &[[usize; 3]], ring: &[usize], ball: Option<&[[P3; 3]
 
 fn main() {
     let (miss, broken) = (env_f64("MISS", 1.0), env_f64("BROKEN", 2.0));
+    let (size_mark, size_h) = (env_f64("SIZE", 3.0), env_f64("SIZE_H", 1.0));
     let broken_inner: Vec<String> = std::fs::read(data_dir().join("top_face_v4_inputs/link8/eye_exceptions.json"))
         .ok()
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
@@ -356,6 +386,7 @@ fn main() {
         let mut all: Vec<Parts> = Vec::new();
         let (mut missed, mut bad) = (Vec::new(), Vec::new());
         let mut counts = [0usize; 7];
+        let mut sized = Vec::new();
         for (hi, h) in heads.iter().enumerate() {
             let path = dir.join(format!("{h}.bin"));
             if !path.exists() {
@@ -365,13 +396,9 @@ fn main() {
             let p: Vec<P3> = raw.iter().map(|q| frame.local(*q)).collect();
             // each eye's pushed eyeball, made in metres as viewer 2 makes it and taken to the head frame
             let balls: Option<[Vec<[P3; 3]>; 2]> = pushes.as_ref().map(|l| {
-                let push = head_eyes::ball::read(&std::fs::read(l.join(format!("{h}.bin"))).expect("push file"));
                 let bt = head_eyes::ball::triangles();
-                [("L", 0), ("R", 1)].map(|(key, e)| {
-                    let ring: Vec<u32> = lids["eyes"][key]["eyeball_centre_vertices"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
-                    let k = ring.len() as f64;
-                    let c = ring.iter().fold([0.0; 3], |s, &v| [0, 1, 2].map(|a| s[a] + raw[v as usize][a] / k));
-                    let pts: Vec<P3> = head_eyes::ball::points(c, head_eyes::piece::eyeball_radius(&raw, &ring) / 1000.0, &push[e]).iter().map(|q| frame.local(*q)).collect();
+                head_readings::eyeballs::points(&raw, h, Some(l)).map(|pts| {
+                    let pts: Vec<P3> = pts.iter().map(|q| frame.local(*q)).collect();
                     bt.iter().map(|t| t.map(|v| pts[v as usize])).collect()
                 })
             });
@@ -393,6 +420,13 @@ fn main() {
                 std::fs::write(format!("{d}/{lab}_{h}.json"), t).expect("DUMP");
             }
             let eyes = [compare(&ol, &kotor[hi][0], true), compare(&or, &kotor[hi][1], false)];
+            // the white's width where it is at least size_h tall, ours less KOTOR's, and KOTOR's, along KOTOR's own axis
+            let sizes = [(&ol, &kotor[hi][0]), (&or, &kotor[hi][1])].map(|(o, k)| {
+                let ang = moments(&outline(k)).1;
+                let kw = white_width(k, ang, size_h);
+                [white_width(o, ang, size_h) - kw, kw]
+            });
+            let size = if sizes[0][0].abs() >= sizes[1][0].abs() { sizes[0][0] } else { sizes[1][0] };
             let m = |f: fn(&Parts) -> f64| 0.5 * (f(&eyes[0].0).abs() + f(&eyes[1].0).abs());
             let v = Parts {
                 gap: m(|p| p.gap),
@@ -418,22 +452,26 @@ fn main() {
             for (c, o) in counts.iter_mut().zip(over) {
                 *c += usize::from(o);
             }
-            if v.gap > broken {
+            let size_off = !broken_inner.contains(h) && size.abs() > size_mark;
+            if size_off {
+                sized.push(format!("{h} ({size:+.1} mm)"));
+            }
+            if v.gap > broken || size_off {
                 bad.push(h.clone());
             } else if v.gap > miss {
                 missed.push(h.clone());
             }
-            let side = |e: &(Parts, [f64; 3])| {
+            let side = |e: &(Parts, [f64; 3]), s: [f64; 2]| {
                 format!(
-                    "{{\"gap\": {:.3}, \"upper\": {:.3}, \"lower\": {:.3}, \"place\": {:.3}, \"width\": {:.3}, \"height\": {:.3}, \"tilt\": {:.2}, \"kotor_width\": {:.2}, \"kotor_height\": {:.2}, \"kotor_tilt\": {:.1}}}",
-                    e.0.gap, e.0.upper, e.0.lower, e.0.place, e.0.width, e.0.height, e.0.tilt, e.1[0], e.1[1], e.1[2]
+                    "{{\"gap\": {:.3}, \"upper\": {:.3}, \"lower\": {:.3}, \"place\": {:.3}, \"width\": {:.3}, \"height\": {:.3}, \"tilt\": {:.2}, \"size\": {:.2}, \"kotor_width\": {:.2}, \"kotor_height\": {:.2}, \"kotor_tilt\": {:.1}, \"kotor_size\": {:.2}}}",
+                    e.0.gap, e.0.upper, e.0.lower, e.0.place, e.0.width, e.0.height, e.0.tilt, s[0], e.1[0], e.1[1], e.1[2], s[1]
                 )
             };
             let _ = write!(
                 json,
-                "{}\"{h}\": {{\"gap\": {:.3}, \"upper\": {:.3}, \"lower\": {:.3}, \"place\": {:.3}, \"width\": {:.3}, \"height\": {:.3}, \"tilt\": {:.2}, \"left\": {}, \"right\": {}}}",
+                "{}\"{h}\": {{\"gap\": {:.3}, \"upper\": {:.3}, \"lower\": {:.3}, \"place\": {:.3}, \"width\": {:.3}, \"height\": {:.3}, \"tilt\": {:.2}, \"size\": {:.2}, \"left\": {}, \"right\": {}}}",
                 if all.is_empty() { "" } else { ", " },
-                v.gap, v.upper, v.lower, v.place, v.width, v.height, v.tilt, side(&eyes[0]), side(&eyes[1])
+                v.gap, v.upper, v.lower, v.place, v.width, v.height, v.tilt, size, side(&eyes[0], sizes[0]), side(&eyes[1], sizes[1])
             );
             all.push(v);
         }
@@ -456,6 +494,7 @@ fn main() {
             "  past the mark: outline gap {}, upper lid {}, lower lid {}, place {}, width {}, height {}, tilt {}",
             counts[0], counts[1], counts[2], counts[3], counts[4], counts[5], counts[6]
         );
+        println!("  white more than {size_mark} mm narrower or wider than KOTOR's (where at least {size_h} mm tall): {}", sized.join(", "));
         println!("  broken: {}", bad.join(" "));
         println!("  off: {}", missed.join(" "));
     }

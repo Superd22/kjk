@@ -152,14 +152,13 @@ fn main() {
             };
             let raw: Vec<P3> = io::f32s(&dir.join(format!("{h}.bin"))).as_chunks::<3>().0.iter().map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
             let v: Vec<P3> = raw.iter().map(|q| frame.local(*q)).collect();
-            let push = pushes.map(|l| head_eyes::ball::read(&std::fs::read(l.join(format!("{h}.bin"))).expect("push file")));
+            let balls = head_readings::eyeballs::points(&raw, h, pushes.as_deref());
             let mut e2 = [None, None];
             for (key, e) in [("L", 0), ("R", 1)] {
                 let ring: Vec<u32> = lids["eyes"][key]["eyeball_centre_vertices"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
                 let n = ring.len() as f64;
                 let cw = ring.iter().fold([0.0; 3], |s, &i| [0, 1, 2].map(|a| s[a] + raw[i as usize][a] / n));
-                let pu = push.as_ref().map_or(&[][..], |p| p[e].as_slice());
-                let ball: Vec<P3> = head_eyes::ball::points(cw, head_eyes::piece::eyeball_radius(&raw, &ring) / 1000.0, pu).iter().map(|q| frame.local(*q)).collect();
+                let ball: Vec<P3> = balls[e].iter().map(|q| frame.local(*q)).collect();
                 let c = frame.local(cw);
                 e2[usize::from(c[0] < 0.0)] = ours(&v, &tris, &ball, c, reach);
             }

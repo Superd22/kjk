@@ -24,3 +24,7 @@ wasm-bindgen = "0.2.129"
 [[bin]]
 name = "lid_piece"
 path = "src/bin/lid_piece.rs"
+
+[[bin]]
+name = "ellipsoid_probe"
+path = "src/bin/ellipsoid_probe.rs"
