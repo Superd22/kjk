@@ -10,7 +10,8 @@
 //!   both eyes at once, starting from `extract`'s values.
 //! - `r149_lid_cut export <values.json> <out.js> [<head> ...]`: each head's two pieces, open, with their hinge and closing turn, in
 //!   viewer 2's frame (metres), as a script that sets `window.WEDGE`, for a test copy of viewer 2.
-//! - `r149_lid_cut cut <values.json> <out.json>`: the cut reading on every head (the module's description below).
+//! - `r149_lid_cut cut <values.json> <out.json>`: the cut reading on every head (the module's description below), at `READ_AT`: the
+//!   stations the sliders are fitted at and one near each end.
 //!
 //! The cut reading. At each station along the opening, both pieces are cut by the plane across the eye, in each eye's own frame. Each
 //! cut is moved so that its own opening's upper edge at that station (the white's top edge seen from the front, with no piece) is the
@@ -55,37 +56,37 @@ fn par_map<T: Send>(n: usize, job: impl Fn(usize) -> T + Sync) -> Vec<T> {
 }
 
 /// Each eye's stations, and KOTOR's own left eye against its right per station (the head's noise).
-type Row = ([Option<[Station; 5]>; 2], [f64; 5]);
+type Row = ([Option<[Station; NR]>; 2], [f64; NR]);
 
 /// How much more than the head's own left and right difference a station may miss and still pass, in mm.
 const SLACK: f64 = 0.3;
 
-fn noise_of(k: &[KotorEye; 2]) -> [f64; 5] {
+fn noise_of(k: &[KotorEye; 2]) -> [f64; NR] {
     let (Some(a), Some(b)) = (head_eyes::lid::opening(&k[0].skin, &k[0].ball), head_eyes::lid::opening(&k[1].skin, &k[1].ball)) else {
-        return [0.0; 5];
+        return [0.0; NR];
     };
-    CUT_AT.map(|t| cuts(&k[0], &a, &Other::Kotor(&k[1]), &b, &k[1].lid, t).map(|(x, y)| station(&x, &y).miss).unwrap_or(0.0)).map(|x| if x.is_finite() { x } else { 0.0 })
+    READ_AT.map(|t| cuts(&k[0], &a, &Other::Kotor(&k[1]), &b, &k[1].lid, t).map(|(x, y)| station(&x, &y).miss).unwrap_or(0.0)).map(|x| if x.is_finite() { x } else { 0.0 })
 }
 
 /// Prints each head's miss per station (the mean of its eyes) and writes every number.
 fn report(kotor: &Kotor, heads: &[String], rows: &[Row], out: &str) {
     println!("{:22} | {:>27} | {:>27} | {:>11} | fails", "head", "cut miss per station (mm)", "lash tip miss per station", "face O / K");
     let mut all = serde_json::Map::new();
-    let mut per: [Vec<f64>; 5] = Default::default();
+    let mut per: [Vec<f64>; NR] = Default::default();
     let mut failing = Vec::new();
     for (h, (r, noise)) in heads.iter().zip(rows) {
-        let eyes: Vec<&[Station; 5]> = r.iter().flatten().collect();
+        let eyes: Vec<&[Station; NR]> = r.iter().flatten().collect();
         if eyes.is_empty() {
             println!("{h:22} | no opening");
             continue;
         }
         let m = |k: usize, f: &dyn Fn(&Station) -> f64| eyes.iter().map(|e| f(&e[k])).sum::<f64>() / eyes.len() as f64;
-        let miss: Vec<f64> = (0..5).map(|k| m(k, &|s| s.miss)).collect();
-        let tips: Vec<f64> = (0..5).map(|k| m(k, &|s| s.tip)).collect();
+        let miss: Vec<f64> = (0..NR).map(|k| m(k, &|s| s.miss)).collect();
+        let tips: Vec<f64> = (0..NR).map(|k| m(k, &|s| s.tip)).collect();
         let skip = kotor.is_not_learned(h) || eyes.iter().all(|e| e.iter().all(|s| s.tip.is_infinite()));
-        let fails: Vec<usize> = (0..5).filter(|&k| eyes.iter().any(|e| e[k].miss > MARK_CUT.max(noise[k] + SLACK))).collect();
+        let fails: Vec<usize> = (0..NR).filter(|&k| eyes.iter().any(|e| e[k].miss > MARK_CUT.max(noise[k] + SLACK))).collect();
         if !skip {
-            for k in 0..5 {
+            for k in 0..NR {
                 per[k].push(miss[k]);
             }
             if !fails.is_empty() {
@@ -99,23 +100,23 @@ fn report(kotor: &Kotor, heads: &[String], rows: &[Row], out: &str) {
             f(&tips),
             m(2, &|s| s.face_ours),
             m(2, &|s| s.face_kotor),
-            fails.iter().map(|k| CUT_AT[*k].to_string()).collect::<Vec<_>>().join(","),
+            fails.iter().map(|k| READ_AT[*k].to_string()).collect::<Vec<_>>().join(","),
             if skip { " (not learned)" } else { "" }
         );
         all.insert(
             h.clone(),
             json!({
                 "eyes": r.iter().map(|e| e.map(|st| st.iter().map(|s| json!({"miss": s.miss, "tip": s.tip, "face": [s.face_ours, s.face_kotor]})).collect::<Vec<_>>())).collect::<Vec<_>>(),
-                "noise": noise, "fails_at": fails.iter().map(|k| CUT_AT[*k]).collect::<Vec<_>>(),
+                "noise": noise, "fails_at": fails.iter().map(|k| READ_AT[*k]).collect::<Vec<_>>(),
             }),
         );
     }
     let mut summary = Vec::new();
-    for k in 0..5 {
+    for k in 0..NR {
         let med = median(&mut per[k].clone());
         let worst = per[k].iter().copied().fold(0.0, f64::max);
-        println!("station {:4.2}: median miss {med:.2} mm, worst {worst:.2} mm", CUT_AT[k]);
-        summary.push(json!({"station": CUT_AT[k], "median": med, "worst": worst}));
+        println!("station {:4.2}: median miss {med:.2} mm, worst {worst:.2} mm", READ_AT[k]);
+        summary.push(json!({"station": READ_AT[k], "median": med, "worst": worst}));
     }
     println!("{} heads fail: {}", failing.len(), failing.join(" "));
     write_json(&PathBuf::from(out), &json!({"heads": all, "summary": summary, "failing": failing}));
@@ -126,6 +127,9 @@ const STATIONS: [f64; 5] = [0.15, 0.3, 0.5, 0.7, 0.85];
 const PIC: u32 = 420;
 /// The stations the cut reading uses.
 const CUT_AT: [f64; 5] = [0.2, 0.35, 0.5, 0.65, 0.8];
+/// The stations the cut reading reads, near both ends too.
+const NR: usize = 7;
+const READ_AT: [f64; NR] = [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95];
 /// The window of a cut that counts, round the opening's edge, in mm.
 const BACK: f64 = 6.0;
 const WINDOW: f64 = 8.0;
@@ -316,7 +320,7 @@ fn main() {
                     let (Some(ko), Some(oo)) = (head_eyes::lid::opening(&k[e].skin, &k[e].ball), o[e].opening.as_ref()) else { return None };
                     let lid = build(oo, &s);
                     let tris: Vec<Tri> = lid.triangles.iter().map(|t| t.map(|i| lid.positions[i as usize])).collect();
-                    Some(CUT_AT.map(|t| cuts(&k[e], &ko, &Other::Ours(&o[e]), oo, &tris, t).map(|(a, b)| station(&a, &b)).unwrap_or_default()))
+                    Some(READ_AT.map(|t| cuts(&k[e], &ko, &Other::Ours(&o[e]), oo, &tris, t).map(|(a, b)| station(&a, &b)).unwrap_or_default()))
                 });
                 (st, noise_of(&k))
             });
@@ -329,7 +333,7 @@ fn main() {
             std::fs::create_dir_all(&out).unwrap();
             let picked: Vec<String> = args[3..].to_vec();
             let sheets = par_map(picked.len(), |i| cut_sheet(&kotor, &kit, &picked[i], &shape_of(&values, &picked[i])));
-            let mut all = image::RgbImage::from_pixel(CUT_AT.len() as u32 * PIC, picked.len() as u32 * PIC, image::Rgb([255, 255, 255]));
+            let mut all = image::RgbImage::from_pixel(READ_AT.len() as u32 * PIC, picked.len() as u32 * PIC, image::Rgb([255, 255, 255]));
             for (row, (h, sh)) in picked.iter().zip(&sheets).enumerate() {
                 sh.save(out.join(format!("cut_{h}.png"))).unwrap();
                 image::imageops::overlay(&mut all, sh, 0, (row as u32 * PIC) as i64);
@@ -528,9 +532,9 @@ fn main() {
             let rows = par_map(heads.len(), |i| {
                 let k = kotor.eyes(&heads[i]);
                 let (Some(a), Some(b)) = (head_eyes::lid::opening(&k[0].skin, &k[0].ball), head_eyes::lid::opening(&k[1].skin, &k[1].ball)) else {
-                    return ([None, None], [0.0; 5]);
+                    return ([None, None], [0.0; NR]);
                 };
-                ([Some(CUT_AT.map(|t| cuts(&k[0], &a, &Other::Kotor(&k[1]), &b, &k[1].lid, t).map(|(x, y)| station(&x, &y)).unwrap_or_default())), None], [0.0; 5])
+                ([Some(READ_AT.map(|t| cuts(&k[0], &a, &Other::Kotor(&k[1]), &b, &k[1].lid, t).map(|(x, y)| station(&x, &y)).unwrap_or_default())), None], [0.0; NR])
             });
             report(&kotor, &heads, &rows, &args[1]);
         }
@@ -550,13 +554,13 @@ fn shape_of(values: &serde_json::Value, h: &str) -> Shape {
 fn cut_sheet(kotor: &Kotor, kit: &head_readings::viewer2::Kit, h: &str, s: &Shape) -> image::RgbImage {
     let k = &kotor.eyes(h)[0];
     let o = &our_eyes(kit, h, &kotor.frame)[0];
-    let mut sheet = image::RgbImage::from_pixel(CUT_AT.len() as u32 * PIC, PIC, image::Rgb([255, 255, 255]));
+    let mut sheet = image::RgbImage::from_pixel(READ_AT.len() as u32 * PIC, PIC, image::Rgb([255, 255, 255]));
     let (Some(ko), Some(oo)) = (head_eyes::lid::opening(&k.skin, &k.ball), o.opening.as_ref()) else { return sheet };
     let lid = build(oo, s);
     let tris: Vec<Tri> = lid.triangles.iter().map(|t| t.map(|i| lid.positions[i as usize])).collect();
     let closed: Vec<Tri> = { let c = lid.turned(lid.closed_turn); lid.triangles.iter().map(|t| t.map(|i| c[i as usize])).collect() };
     let shift = |segs: Vec<[[f64; 2]; 2]>, a: [f64; 2]| -> Vec<[[f64; 2]; 2]> { segs.into_iter().map(|g| g.map(|p| [p[0] - a[0], p[1] - a[1]])).collect() };
-    for (n, t) in CUT_AT.iter().enumerate() {
+    for (n, t) in READ_AT.iter().enumerate() {
         let xk = ko.upper[0][0] + t * (ko.upper[ko.upper.len() - 1][0] - ko.upper[0][0]) + 1.3e-4;
         let xo = oo.upper[0][0] + t * (oo.upper[oo.upper.len() - 1][0] - oo.upper[0][0]) + 1.3e-4;
         let (Some(ak), Some(ao)) = (arch_at(&ko, xk), arch_at(oo, xo)) else { continue };

@@ -24,6 +24,16 @@
 //!   grey, eyeball blue, piece red, KOTOR's piece dashed in green in our rows). KOTOR has its textures; ours is clay, with the piece in
 //!   purple and its lash tip darker.
 //!
+//! - `r148_lid_piece above <values.json> <out dir> <head> ...`: `<head>.png`, the eye on the character's left seen from above, the front at
+//!   the bottom. Rows: KOTOR open, ours open, KOTOR closed, ours closed (skin clay, KOTOR's piece red, ours purple). Columns: straight
+//!   down, 50 degrees down, the piece alone straight down, and the plans of the reading from above (`lids_common::above`): ours in red
+//!   against KOTOR's in blue on the open and closed rows, KOTOR's piece on our head against KOTOR's below them, grey where both.
+//!
+//! The reading from above is the plan of the part of the piece that stands in front of the skin and the eyeball, from one end of the
+//! piece to the other. It is read against KOTOR's piece on KOTOR's head and against KOTOR's piece on our head. An eye fails it when the
+//! plans' band is wider than `MARK_TOP`, or when the largest miss along the front edge, ends included, is over `MARK_ABOVE_MISS`; against
+//! KOTOR's own head, KOTOR's piece on our head may do as badly plus the slack.
+//!
 //! - `r148_lid_piece outlines <values.json> <out dir> <head> ...`: `<head>.png`, the outlines of the eye on the character's left: front,
 //!   from above, from the side and front closed. Top row, ours in red against KOTOR's in blue; bottom row, KOTOR's piece on our head in
 //!   red against KOTOR's in blue. Grey where both, on a 5 mm grid.
@@ -69,6 +79,10 @@ fn score_json(s: &Score) -> Value {
     })
 }
 
+fn above_json(a: &AboveScore) -> Value {
+    json!({ "band": a.band, "miss": a.miss, "miss_x": a.miss_x, "miss_outline": a.miss_outline, "span": a.span })
+}
+
 /// One head ready to measure: KOTOR's eyes measured, and ours with their whites.
 struct Head {
 
@@ -80,8 +94,13 @@ struct Head {
     base: [Score; 2],
     /// Our skin and eyeball moved into KOTOR's eye frame, and the white they leave.
     skin: [Vec<Tri>; 2],
+    skin_wide: [Vec<Tri>; 2],
     ball: [Vec<Tri>; 2],
     white: [White; 2],
+    /// Seen from above, open and closed: KOTOR's piece on KOTOR's head, and KOTOR's piece on our head against it.
+    kotor_above: [[Above; 2]; 2],
+    on_ours_above: [Above; 2],
+    base_above: [[AboveScore; 2]; 2],
 }
 
 impl Head {
@@ -94,11 +113,33 @@ impl Head {
         let white = [0, 1].map(|e| White::new(&skin[e], &ball[e]));
         let on_ours = [0, 1].map(|e| white[e].measure(&skin[e], &ball[e], &k[e].lid, &k[e].lid_closed));
         let base = [0, 1].map(|e| score(&on_ours[e], &km[e]));
-        Head { on_ours, base, kotor: k, kotor_m: km, ours, skin, ball, white }
+        let skin_wide = [0, 1].map(|e| ours[e].moved(&ours[e].skin_wide, &k[e].frame));
+        let kotor_above = [0, 1].map(|e| [above(&k[e].skin_wide, &k[e].ball, &k[e].lid), above(&k[e].skin_wide, &k[e].ball, &k[e].lid_closed)]);
+        let on_ours_above = [0, 1].map(|e| above(&skin_wide[e], &ball[e], &k[e].lid));
+        let base_above = [0, 1].map(|e| [above_score(&on_ours_above[e], &kotor_above[e][0]), above_score(&above(&skin_wide[e], &ball[e], &k[e].lid_closed), &kotor_above[e][1])]);
+        Head { on_ours, base, kotor: k, kotor_m: km, ours, skin, skin_wide, ball, white, kotor_above, on_ours_above, base_above }
     }
 
     fn lids(&self, s: &Shape) -> [Option<Lid>; 2] {
         [0, 1].map(|e| self.ours[e].opening.as_ref().map(|op| build(op, s)))
+    }
+
+    /// Our piece seen from above per eye: open and closed against KOTOR's piece on KOTOR's head, and open against KOTOR's piece on our
+    /// head.
+    fn above_scores(&self, s: &Shape) -> [[AboveScore; 3]; 2] {
+        let lids = self.lids(s);
+        [0, 1].map(|e| {
+            let (open, closed) = match &lids[e] {
+                Some(l) => self.ours[e].lid_in(l, &self.kotor[e].frame),
+                None => (Vec::new(), Vec::new()),
+            };
+            let up = above(&self.skin_wide[e], &self.ball[e], &open);
+            [
+                above_score(&up, &self.kotor_above[e][0]),
+                above_score(&above(&self.skin_wide[e], &self.ball[e], &closed), &self.kotor_above[e][1]),
+                above_score(&up, &self.on_ours_above[e]),
+            ]
+        })
     }
 
     /// Our piece's scores per eye: against KOTOR's piece on KOTOR's head, and against KOTOR's piece on our head.
@@ -245,7 +286,7 @@ fn main() {
                 let head = Head::load(&kotor, &kit, &heads[i]);
                 let s = shape_of(&values, &heads[i]);
                 let lids = head.lids(&s);
-                (head.scores(&s), head.base.clone(), lids.each_ref().map(|l| l.as_ref().map(|l| (l.pivot[2], l.closed_turn))))
+                (head.scores(&s), head.base.clone(), lids.each_ref().map(|l| l.as_ref().map(|l| (l.pivot[2], l.closed_turn))), head.above_scores(&s), head.base_above)
             });
             report(&heads, &kotor, &rows, &PathBuf::from(&args[2]));
         }
@@ -313,27 +354,50 @@ fn main() {
             let picked: Vec<String> = args[3..].to_vec();
             par_map(picked.len(), |i| pictures(&kotor, &kit, &picked[i], &shape_of(&values, &picked[i]), &out));
         }
+        Some("above") => {
+            let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+            let values = read_values(&args[1]);
+            let out = PathBuf::from(&args[2]);
+            std::fs::create_dir_all(&out).unwrap();
+            let picked: Vec<String> = args[3..].to_vec();
+            par_map(picked.len(), |i| above_sheet(&kotor, &kit, &picked[i], &shape_of(&values, &picked[i]), &out));
+        }
         _ => panic!("usage: r148_lid_piece proof <out.json> | fit <values.json> | score <values.json> <out.json> | pictures <values.json> <out dir> <head> ..."),
     }
 }
 
-type Row = ([(Score, Score); 2], [Score; 2], [Option<(f64, f64)>; 2]);
+type Row = ([(Score, Score); 2], [Score; 2], [Option<(f64, f64)>; 2], [[AboveScore; 3]; 2], [[AboveScore; 2]; 2]);
+
+/// The reasons an eye fails seen from above at rest. Against KOTOR's piece on KOTOR's head (`a`), a band wider than `MARK_TOP`, or a
+/// largest miss along the front edge over `MARK_ABOVE_MISS`, unless KOTOR's own piece on our head does as badly (`base`, within `SLACK`
+/// and `SLACK_ABOVE_MISS`). Against KOTOR's piece on our head (`rel`), where both stand out of the same skin, the same marks.
+fn above_fails(a: &AboveScore, rel: &AboveScore, base: &AboveScore) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    if a.band > MARK_TOP.max(base.band + SLACK) || rel.band > MARK_TOP {
+        out.push("above");
+    }
+    if a.miss > MARK_ABOVE_MISS.max(base.miss + SLACK_ABOVE_MISS) || rel.miss > MARK_ABOVE_MISS {
+        out.push("above miss");
+    }
+    out
+}
 
 fn report(heads: &[String], kotor: &Kotor, rows: &[Row], out: &std::path::Path) {
     println!(
-        "{:22} | {:>11} {:>11} {:>11} {:>11} | {:>5} {:>5} {:>5} | {:>4} {:>4} | {:>5} | fails",
-        "head", "front", "top", "side", "edge", "aheO", "aheKo", "aheK", "covO", "covK", "pivB"
+        "{:22} | {:>11} {:>11} {:>11} {:>11} | {:>5} {:>5} {:>5} | {:>4} {:>4} | {:>5} | {:>11} {:>11} {:>11} {:>11} {:>5} {:>5} | fails",
+        "head", "front", "top", "side", "edge", "aheO", "aheKo", "aheK", "covO", "covK", "pivB", "plan band", "plan miss", "rel miss", "span O/K", "at x", "shut"
     );
     let mut all = serde_json::Map::new();
     let mut failing = Vec::new();
     let mut cols: [Vec<f64>; 8] = Default::default();
-    for (h, (sc, base, piv)) in heads.iter().zip(rows) {
+    let mut up_cols: [Vec<f64>; 10] = Default::default();
+    for (h, (sc, base, piv, up, up_base)) in heads.iter().zip(rows) {
         let m = |f: &dyn Fn(&Score) -> f64| 0.5 * (f(&sc[0].0) + f(&sc[1].0));
         let r = |f: &dyn Fn(&Score) -> f64| 0.5 * (f(&sc[0].1) + f(&sc[1].1));
         let b = |f: &dyn Fn(&Score) -> f64| 0.5 * (f(&base[0]) + f(&base[1]));
         let mut fails: Vec<&str> = Vec::new();
         for e in 0..2 {
-            for f in fails_against(&sc[e].0, &sc[e].1, &base[e]) {
+            for f in fails_against(&sc[e].0, &sc[e].1, &base[e]).into_iter().chain(above_fails(&up[e][0], &up[e][2], &up_base[e][0])) {
                 if !fails.contains(&f) {
                     fails.push(f);
                 }
@@ -352,8 +416,27 @@ fn report(heads: &[String], kotor: &Kotor, rows: &[Row], out: &std::path::Path) 
         }
         let cell = |g: &dyn Fn(&Score) -> f64| format!("{:4.2} ({:4.2})", m(g), b(g));
         let pv = |e: usize| piv[e].map_or(f64::NAN, |p| -p.0);
+        let um = |f: &dyn Fn(&AboveScore) -> f64| 0.5 * (f(&up[0][0]) + f(&up[1][0]));
+        let ub = |f: &dyn Fn(&AboveScore) -> f64| 0.5 * (f(&up_base[0][0]) + f(&up_base[1][0]));
+        let up_getters: [&dyn Fn(&AboveScore) -> f64; 3] = [&|a| a.band, &|a| a.miss, &|a| a.miss_outline];
+        let ucell = |g: &dyn Fn(&AboveScore) -> f64| format!("{:4.2} ({:4.2})", um(g), ub(g));
+        let rel_miss = 0.5 * (up[0][2].miss + up[1][2].miss);
+        // where the worse eye's largest miss along the front edge lies across the eye (x, mm, toward the temple)
+        let worst_x = if up[0][0].miss >= up[1][0].miss { up[0][0].miss_x } else { up[1][0].miss_x };
+        let span = format!("{:4.1}/{:4.1}", um(&|a| a.span[0]), um(&|a| a.span[1]));
+        let shut = 0.5 * (up[0][1].miss + up[1][1].miss);
+        if !skip {
+            for (k, g) in up_getters.iter().enumerate() {
+                up_cols[k].push(um(g));
+                up_cols[4 + k].push(ub(g));
+            }
+            up_cols[2].pop();
+            up_cols[2].push(rel_miss);
+            up_cols[8].push(shut);
+            up_cols[9].push(0.5 * (up_base[0][1].miss + up_base[1][1].miss));
+        }
         println!(
-            "{:22} | {} {} {} {} | {:5.2} {:5.2} {:5.2} | {:4.2} {:4.2} | {:5.1} | {}{}",
+            "{:22} | {} {} {} {} | {:5.2} {:5.2} {:5.2} | {:4.2} {:4.2} | {:5.1} | {} {} {} {} {:5.1} {:5.2} | {}{}",
             h,
             cell(getters[0]),
             cell(getters[1]),
@@ -365,6 +448,12 @@ fn report(heads: &[String], kotor: &Kotor, rows: &[Row], out: &std::path::Path) 
             m(&|s| s.cover_ours),
             m(&|s| s.cover_kotor),
             pv(0),
+            ucell(up_getters[0]),
+            ucell(up_getters[1]),
+            format!("{rel_miss:11.2}"),
+            format!("{span:>11}"),
+            worst_x,
+            shut,
             fails.join(","),
             if skip { " (not learned)" } else { "" }
         );
@@ -375,6 +464,8 @@ fn report(heads: &[String], kotor: &Kotor, rows: &[Row], out: &std::path::Path) 
                 "left_on_kotor_on_ours": score_json(&sc[0].1), "right_on_kotor_on_ours": score_json(&sc[1].1),
                 "kotor_on_ours": [score_json(&base[0]), score_json(&base[1])],
                 "fails": fails, "pivot_back": [pv(0), pv(1)],
+                "above": up.iter().map(|e| e.iter().map(above_json).collect::<Vec<_>>()).collect::<Vec<_>>(),
+                "kotor_on_ours_above": up_base.iter().map(|e| e.iter().map(above_json).collect::<Vec<_>>()).collect::<Vec<_>>(),
             }),
         );
     }
@@ -387,19 +478,43 @@ fn report(heads: &[String], kotor: &Kotor, rows: &[Row], out: &std::path::Path) 
         println!("{n:6}: median {med:.2} mm, worst {worst:.2} mm; KOTOR's own piece on our head: median {base:.2} mm");
         summary.insert(n.to_string(), json!({ "median": med, "worst": worst, "kotor_on_ours_median": base }));
     }
+    for (k, n) in ["plan band", "plan largest miss along the front edge", "plan largest miss along the front edge against KOTOR's piece on our head"].iter().enumerate() {
+        let fin = |v: &[f64]| -> Vec<f64> { v.iter().copied().filter(|x| x.is_finite()).collect() };
+        let med = median(&mut fin(&up_cols[k]));
+        let worst = fin(&up_cols[k]).into_iter().fold(0.0, f64::max);
+        let base = median(&mut fin(&up_cols[4 + k]));
+        println!("above, {n}: median {med:.2} mm, worst {worst:.2} mm; KOTOR's own piece on our head: median {base:.2} mm");
+        summary.insert(format!("above {n}"), json!({ "median": med, "worst": worst, "kotor_on_ours_median": base }));
+    }
+    let fin = |v: &[f64]| -> Vec<f64> { v.iter().copied().filter(|x| x.is_finite()).collect() };
+    let (med, worst, base) = (median(&mut fin(&up_cols[8])), fin(&up_cols[8]).into_iter().fold(0.0, f64::max), median(&mut fin(&up_cols[9])));
+    println!("above, closed, plan largest miss along the front edge: median {med:.2} mm, worst {worst:.2} mm; KOTOR's own piece on our head: median {base:.2} mm");
+    summary.insert("above closed plan largest miss".into(), json!({ "median": med, "worst": worst, "kotor_on_ours_median": base }));
     println!("{} heads fail: {}", failing.len(), failing.join(" "));
     write_json(out, &json!({ "heads": all, "summary": summary, "failing": failing }));
 }
 
+/// The proof's block: a wedge 6 mm long stuck on the front of the piece's outer end, the fault a strip with a block on its end shows.
+fn block(lid: &[Tri]) -> Vec<Tri> {
+    let pts: Vec<P3> = lid.iter().flat_map(|t| t.iter().copied()).collect();
+    let x_out = pts.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+    let x_in = pts.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
+    let near_end = x_out - 0.25 * (x_out - x_in);
+    let Some(p) = pts.iter().filter(|p| p[0] > near_end).copied().max_by(|a, b| a[2].total_cmp(&b[2])) else { return Vec::new() };
+    let (a, b, c, d) = (p, add(p, [-5.0, 0.0, 0.0]), add(p, [-2.5, -1.5, 0.0]), add(p, [-2.5, 0.0, 6.0]));
+    vec![[a, b, c], [a, b, d], [b, c, d], [c, a, d]]
+}
+
 /// The proof: KOTOR's own pieces against broken copies of themselves.
 fn proof(kotor: &Kotor, heads: &[String], out: &str) {
-    let cases = ["same", "cone", "float", "no close"];
+    let cases = ["same", "cone", "float", "no close", "block"];
     let rows = par_map(heads.len(), |i| {
         let k = kotor.eyes(&heads[i]);
         let mut res = Vec::new();
         for e in &k {
             let w = White::new(&e.skin, &e.ball);
             let base = w.measure(&e.skin, &e.ball, &e.lid, &e.lid_closed);
+            let base_up = above(&e.skin_wide, &e.ball, &e.lid);
             let cone = |t: &Tri| t.map(|p| [p[0], p[1], p[2] + 4.0 * (1.0 - (p[0] / 9.0).abs()).max(0.0)]);
             let float = |t: &Tri| t.map(|p| [p[0], p[1], p[2] + 3.0]);
             let per_case: Vec<Score> = cases
@@ -409,9 +524,20 @@ fn proof(kotor: &Kotor, heads: &[String], out: &str) {
                         "same" => (e.lid.clone(), e.lid_closed.clone()),
                         "cone" => (e.lid.iter().map(cone).collect(), e.lid_closed.iter().map(cone).collect()),
                         "float" => (e.lid.iter().map(float).collect(), e.lid_closed.iter().map(float).collect()),
+                        "block" => {
+                            let mut open = e.lid.clone();
+                            open.extend(block(&e.lid));
+                            (open, e.lid_closed.clone())
+                        }
                         _ => (e.lid.clone(), e.lid.clone()),
                     };
-                    score(&w.measure(&e.skin, &e.ball, &open, &closed), &base)
+                    let mut sc = score(&w.measure(&e.skin, &e.ball, &open, &closed), &base);
+                    let up = above_score(&above(&e.skin_wide, &e.ball, &open), &base_up);
+                    if !above_fails(&up, &up, &AboveScore::default()).is_empty() {
+                        sc.above_flag = true;
+                    }
+                    sc.above_miss = up.miss;
+                    sc
                 })
                 .collect();
             res.push(per_case);
@@ -439,6 +565,10 @@ fn proof(kotor: &Kotor, heads: &[String], out: &str) {
                 bands[3].push(s.edge_mm);
                 for f in s.fails() {
                     *by.entry(f).or_default() += 1;
+                    any = true;
+                }
+                if s.above_flag {
+                    *by.entry("above").or_default() += 1;
                     any = true;
                 }
             }
@@ -514,6 +644,46 @@ fn pictures(kotor: &Kotor, kit: &head_readings::viewer2::Kit, h: &str, s: &Shape
         );
         image::imageops::overlay(&mut sheet, &kpic, (views.len() as u32 * PIC) as i64, (2 * row as u32 * PIC) as i64);
         image::imageops::overlay(&mut sheet, &opic, (views.len() as u32 * PIC) as i64, ((2 * row as u32 + 1) * PIC) as i64);
+    }
+    sheet.save(out.join(format!("{h}.png"))).unwrap();
+}
+
+/// `<head>.png`, the eye on the character's left seen from above, the front at the bottom. Rows: KOTOR open, ours open, KOTOR closed,
+/// ours closed, each with its skin (clay) and its piece (red for KOTOR, purple for ours). Columns: straight down, 65 degrees down, and the
+/// whole piece alone straight down. The last column is both pieces' outlines straight down, with the skin (KOTOR's blue, ours red, grey
+/// where both).
+fn above_sheet(kotor: &Kotor, kit: &head_readings::viewer2::Kit, h: &str, s: &Shape, out: &std::path::Path) {
+    let head = Head::load(kotor, kit, h);
+    let e = &head.kotor[0];
+    let lid = head.lids(s)[0].clone();
+    let (open_l, closed_l) = lid.as_ref().map_or((Vec::new(), Vec::new()), |l| head.ours[0].lid_in(l, &e.frame));
+    let mut sheet = image::RgbImage::from_pixel(PIC * 4, 4 * PIC, image::Rgb([255, 255, 255]));
+    let flat = |tris: &[Tri], colour: [f64; 3]| -> Vec<Paint> { tris.iter().map(|t| Paint { t: *t, uv: [[0.0; 2]; 3], tex: None, colour }).collect() };
+    let cams = [90.0, 50.0].map(|pitch: f64| Camera { yaw: 0.0, pitch, centre: [0.0, 0.0, Z0], half: HALF, near: 60.0 });
+    let skin_c = [205.0, 170.0, 150.0];
+    for (row, closed) in [false, true].into_iter().enumerate() {
+        let kl = if closed { &e.lid_closed } else { &e.lid };
+        let ol = if closed { &closed_l } else { &open_l };
+        for (k, (skin, ball, piece, colour)) in [(&e.skin_wide, &e.ball, kl, [220.0, 60.0, 60.0]), (&head.skin_wide[0], &head.ball[0], ol, [150.0, 80.0, 170.0])].into_iter().enumerate() {
+            let mut tris = flat(skin, skin_c);
+            tris.extend(flat(ball, [235.0, 235.0, 235.0]));
+            tris.extend(flat(piece, colour));
+            let y = ((2 * row + k) as u32 * PIC) as i64;
+            for (c, cam) in cams.iter().enumerate() {
+                let img = render(&tris, &[], *cam, PIC);
+                image::imageops::overlay(&mut sheet, &img, c as i64 * PIC as i64, y);
+            }
+            image::imageops::overlay(&mut sheet, &render(&flat(piece, colour), &[], cams[0], PIC), 2 * PIC as i64, y);
+        }
+        // the reading's outlines straight down: ours (red) against KOTOR's (blue), and KOTOR's piece on our head against KOTOR's
+        let y = (2 * row as u32 * PIC) as i64;
+        let ours_up = above(&head.skin_wide[0], &head.ball[0], ol);
+        let base_up = above(&head.skin_wide[0], &head.ball[0], kl);
+        let k_up = &head.kotor_above[0][row];
+        let crop = [2.0, -4.0];
+        image::imageops::overlay(&mut sheet, &picture(&ours_up.mask, &k_up.mask, crop, 19.0, PIC), 3 * PIC as i64, y);
+        image::imageops::overlay(&mut sheet, &picture(&base_up.mask, &k_up.mask, crop, 19.0, PIC), 3 * PIC as i64, y + PIC as i64);
+
     }
     sheet.save(out.join(format!("{h}.png"))).unwrap();
 }

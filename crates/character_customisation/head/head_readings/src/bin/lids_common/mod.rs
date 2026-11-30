@@ -32,6 +32,8 @@ pub const CELL: f64 = 0.1;
 pub const Z0: f64 = 10.0;
 /// The turn of KOTOR's lid bone from rest to closed in the body clips, in degrees (`head_eyes::piece::CLIP_TURN_DEG`).
 pub const CLIP_TURN_DEG: f64 = 34.0;
+/// How far from the eyeball's centre a face triangle's corner may lie for the views from above, in mm.
+pub const WIDE: f64 = 40.0;
 /// A lid pivot further than this from its eyeball's centre, in mm, is a mesh fault: the game swings that lid off the eye.
 pub const PIVOT_FAULT_MM: f64 = 10.0;
 
@@ -139,6 +141,9 @@ pub struct KotorEye {
     pub frame: EyeFrame,
     /// The face's triangles round the eye (the connected piece with most triangles within 30 mm), its eyeball and its lid piece at rest.
     pub skin: Vec<Tri>,
+    /// The face's triangles with any corner within `WIDE` mm of the eyeball's centre: the brow's large triangles, which `skin` leaves
+    /// out, hide the piece seen from above.
+    pub skin_wide: Vec<Tri>,
     pub ball: Vec<Tri>,
     pub lid: Vec<Tri>,
     /// The lid piece closed: turned by `CLIP_TURN_DEG` about its pivot, the front going down.
@@ -248,6 +253,8 @@ impl Kotor {
             };
             let near = |t: &Tri| norm(sub(centroid(t), centre)) < 32.0;
             let eye_skin: Vec<Tri> = skin.iter().zip(&piece).filter(|(t, pc)| **pc == face && near(t)).map(|(t, _)| ef.tri(t)).collect();
+            let wide = |t: &Tri| t.iter().any(|p| norm(sub(*p, centre)) < WIDE);
+            let skin_wide: Vec<Tri> = skin.iter().zip(&piece).filter(|(t, pc)| **pc == face && wide(t)).map(|(t, _)| ef.tri(t)).collect();
             let eye_ball: Vec<Tri> = ball.iter().filter(|t| on_side(t)).map(|t| ef.tri(t)).collect();
             let mut lid: Vec<Tri> = lids.iter().filter(|t| on_side(t)).copied().collect();
             if lid_pieces {
@@ -276,6 +283,7 @@ impl Kotor {
             KotorEye {
                 frame: ef,
                 skin: eye_skin,
+                skin_wide,
                 ball: eye_ball,
                 lid: lid.iter().map(|t| ef.tri(t)).collect(),
                 lid_closed: closed.iter().map(|t| ef.tri(t)).collect(),
@@ -337,24 +345,31 @@ pub fn pieces(tris: &[Tri]) -> Vec<usize> {
 /// A depth map seen from the front over x and y in [-HALF, HALF], keeping each pixel's front-most surface and its label.
 pub struct Depth {
     pub n: usize,
+    pub half: f64,
     pub z: Vec<f64>,
     pub label: Vec<u8>,
 }
 
 impl Depth {
     pub fn new() -> Depth {
-        let n = (2.0 * HALF / PX) as usize;
-        Depth { n, z: vec![f64::NEG_INFINITY; n * n], label: vec![NONE; n * n] }
+        Depth::wide(HALF)
+    }
+
+    /// A depth map over [-half, half].
+    pub fn wide(half: f64) -> Depth {
+        let n = (2.0 * half / PX) as usize;
+        Depth { n, half, z: vec![f64::NEG_INFINITY; n * n], label: vec![NONE; n * n] }
     }
 
     /// The pixel's centre: column i from the left (x), row j from the top (y down).
     pub fn xy(&self, i: usize, j: usize) -> [f64; 2] {
-        [-HALF + (i as f64 + 0.5) * PX, HALF - (j as f64 + 0.5) * PX]
+        [-self.half + (i as f64 + 0.5) * PX, self.half - (j as f64 + 0.5) * PX]
     }
 
     pub fn tri(&mut self, t: &Tri, label: u8) {
-        let col = |x: f64| (x + HALF) / PX - 0.5;
-        let row = |y: f64| (HALF - y) / PX - 0.5;
+        let half = self.half;
+        let col = |x: f64| (x + half) / PX - 0.5;
+        let row = |y: f64| (half - y) / PX - 0.5;
         let x0 = t.iter().map(|p| col(p[0])).fold(f64::MAX, f64::min);
         let x1 = t.iter().map(|p| col(p[0])).fold(f64::MIN, f64::max);
         let y0 = t.iter().map(|p| row(p[1])).fold(f64::MAX, f64::min);
@@ -1070,6 +1085,8 @@ pub fn section_picture(parts: &[(Vec<[[f64; 2]; 2]>, [u8; 3])], centre: [f64; 2]
 pub struct OurEye {
     pub frame: EyeFrame,
     pub skin: Vec<Tri>,
+    /// The skin with any corner within `WIDE` mm, for the views from above.
+    pub skin_wide: Vec<Tri>,
     pub ball: Vec<Tri>,
     pub ball_points: Vec<P3>,
     pub opening: Option<head_eyes::lid::Opening>,
@@ -1110,6 +1127,12 @@ pub fn our_eyes(kit: &head_readings::viewer2::Kit, h: &str, fr: &Frame) -> [OurE
                 .filter(|t| t.iter().all(|p| norm(sub(*p, centre)) < 34.0))
                 .map(|t| ef.tri(&t))
                 .collect();
+            let skin_wide: Vec<Tri> = tris
+                .iter()
+                .map(|t| t.map(|i| local[i as usize]))
+                .filter(|t| t.iter().any(|p| norm(sub(*p, centre)) < WIDE))
+                .map(|t| ef.tri(&t))
+                .collect();
             let pts: Vec<P3> = el.points().iter().map(|&p| ef.to(fr.local(p))).collect();
             let rings = head_eyes::ball::rings();
             let cols = head_eyes::ball::COLUMNS;
@@ -1126,7 +1149,7 @@ pub fn our_eyes(kit: &head_readings::viewer2::Kit, h: &str, fr: &Frame) -> [OurE
             }
             let ball_points: Vec<P3> = pts.iter().step_by(2).copied().collect();
             let opening = head_eyes::lid::opening(&skin, &ball);
-            OurEye { frame: ef, skin, ball, ball_points, opening }
+            OurEye { frame: ef, skin, skin_wide, ball, ball_points, opening }
         })
         .collect();
     if eyes[0].frame.mx < 0.0 {
@@ -1152,6 +1175,9 @@ pub struct Score {
     /// The share of the white each closed piece covers, ours and KOTOR's.
     pub cover_ours: f64,
     pub cover_kotor: f64,
+    /// For the proof: whether the plan seen from above fails, and its largest miss along the front edge, in mm.
+    pub above_flag: bool,
+    pub above_miss: f64,
 }
 
 pub fn score(ours: &Measured, kotor: &Measured) -> Score {
@@ -1168,6 +1194,8 @@ pub fn score(ours: &Measured, kotor: &Measured) -> Score {
         ahead_kotor: kotor.rest.ahead_of_rim,
         cover_ours: 1.0 - ours.closed.white_left,
         cover_kotor: 1.0 - kotor.closed.white_left,
+        above_flag: false,
+        above_miss: f64::NAN,
     }
 }
 
@@ -1180,6 +1208,10 @@ pub const MARK_SIDE: f64 = 1.0;
 pub const MARK_EDGE: f64 = 1.0;
 pub const MARK_AHEAD: f64 = 1.0;
 pub const MARK_COVER: f64 = 0.1;
+/// The largest miss along the outline seen from above that passes, in mm, and how much more than KOTOR's own piece on our head it may
+/// miss by.
+pub const MARK_ABOVE_MISS: f64 = 1.5;
+pub const SLACK_ABOVE_MISS: f64 = 0.75;
 
 /// How much wider than KOTOR's own piece on our head an outline's band may be and still pass, in mm: about the readings' noise.
 pub const SLACK: f64 = 0.35;
@@ -1254,4 +1286,202 @@ impl Score {
             + 0.5 * (a(self.ahead_ours) - a(self.ahead_kotor)).abs()
             + 10.0 * (self.cover_kotor - self.cover_ours).max(0.0)
     }
+}
+
+/// The plan's half width, in mm: the widest pieces run about 25 mm toward the temple.
+pub const PLAN_HALF: f64 = 30.0;
+/// A patch of the piece seen from above smaller than this, in mm², is a speck, and is left out.
+const ABOVE_SPECK: f64 = 0.25;
+
+/// A piece seen from above: its plan, straight down, of the part that stands in front of the face's skin. Seen straight down with the
+/// whole head, the skull hides the eye, so the plan leaves the skin out and keeps the piece where it stands out of the face, which is the
+/// piece's own shape and where it leaves the skin.
+#[derive(Clone)]
+pub struct Above {
+    /// The plan on CELL mm cells: x across toward the temple, Z0 - z up the picture, so that the front of the face is at the bottom, as
+    /// a camera above the head sees it.
+    pub mask: Grid,
+    /// Per CELL column across the eye, the plan's lowest Z0 - z (its front edge), NaN where the piece does not stand out.
+    pub edge: Vec<f64>,
+}
+
+/// The plan of the part of a piece that stands in front of the skin and the eyeball, drawn from the front.
+pub fn above(skin: &[Tri], ball: &[Tri], lid: &[Tri]) -> Above {
+    let mut front = Depth::wide(PLAN_HALF);
+    for t in skin {
+        front.tri(t, SKIN);
+    }
+    for t in ball {
+        front.tri(t, BALL);
+    }
+    let n = front.n;
+    let skin_z = |x: f64, y: f64| -> f64 {
+        let i = ((x + PLAN_HALF) / PX).floor();
+        let j = ((PLAN_HALF - y) / PX).floor();
+        if i < 0.0 || j < 0.0 || i >= n as f64 || j >= n as f64 {
+            return f64::NEG_INFINITY;
+        }
+        front.z[j as usize * n + i as usize]
+    };
+    // the plan on PX pixels: x across, Z0 - z up
+    let mut on = vec![false; n * n];
+    let mut mark = |p: P3| {
+        if p[2] <= skin_z(p[0], p[1]) {
+            return;
+        }
+        let i = ((p[0] + PLAN_HALF) / PX).floor();
+        let j = ((PLAN_HALF - (Z0 - p[2])) / PX).floor();
+        if i >= 0.0 && j >= 0.0 && i < n as f64 && j < n as f64 {
+            on[j as usize * n + i as usize] = true;
+        }
+    };
+    for t in lid {
+        // every point of the triangle on a PX lattice of its own, which covers faces seen edge on too
+        let len = |a: P3, b: P3| norm(sub(a, b));
+        let k = ((len(t[0], t[1]).max(len(t[0], t[2])) / (0.7 * PX)).ceil() as usize).clamp(1, 4000);
+        for u in 0..=k {
+            for v in 0..=(k - u) {
+                let (a, b) = (u as f64 / k as f64, v as f64 / k as f64);
+                mark(add(t[0], add(scale(sub(t[1], t[0]), a), scale(sub(t[2], t[0]), b))));
+            }
+        }
+    }
+    // without the specks
+    let mut keep = vec![false; n * n];
+    let mut seen = vec![false; n * n];
+    let speck = (ABOVE_SPECK / (PX * PX)) as usize;
+    for s in 0..n * n {
+        if !on[s] || seen[s] {
+            continue;
+        }
+        seen[s] = true;
+        let mut stack = vec![s];
+        let mut patch = Vec::new();
+        while let Some(k) = stack.pop() {
+            patch.push(k);
+            let (i, j) = ((k % n) as i64, (k / n) as i64);
+            for dj in -1..=1 {
+                for di in -1..=1 {
+                    let (ii, jj) = (i + di, j + dj);
+                    if ii < 0 || jj < 0 || ii >= n as i64 || jj >= n as i64 {
+                        continue;
+                    }
+                    let q = jj as usize * n + ii as usize;
+                    if !seen[q] && on[q] {
+                        seen[q] = true;
+                        stack.push(q);
+                    }
+                }
+            }
+        }
+        if patch.len() >= speck {
+            for k in patch {
+                keep[k] = true;
+            }
+        }
+    }
+    let mut mask = Grid::new(CELL, PLAN_HALF);
+    let mut edge = vec![f64::NAN; mask.n];
+    for k in 0..n * n {
+        if !keep[k] {
+            continue;
+        }
+        let [x, b] = front.xy(k % n, k / n);
+        if let Some(c) = mask.index(x, b) {
+            mask.on[c] = true;
+        }
+        let col = ((x + PLAN_HALF) / CELL).floor() as usize;
+        if col < edge.len() && !(edge[col] <= b) {
+            edge[col] = b;
+        }
+    }
+    Above { mask, edge }
+}
+
+/// The cells of a mask on its outline: on, with a 4-neighbour off.
+fn outline_cells(g: &Grid) -> Vec<usize> {
+    let n = g.n;
+    (0..n * n)
+        .filter(|&k| {
+            if !g.on[k] {
+                return false;
+            }
+            let (i, j) = (k % n, k / n);
+            i == 0 || j == 0 || i == n - 1 || j == n - 1 || !g.on[k - 1] || !g.on[k + 1] || !g.on[k - n] || !g.on[k + n]
+        })
+        .collect()
+}
+
+/// The largest miss between two masks' outlines, in mm: the largest distance from a cell of one mask's outline lying outside the other
+/// mask to the other mask, taken both ways. Also where it is across the eye (x, mm). Zero when both are empty, and infinite when only
+/// one is.
+pub fn largest_miss(a: &Grid, b: &Grid) -> (f64, f64) {
+    let (oa, ob) = (outline_cells(a), outline_cells(b));
+    if oa.is_empty() && ob.is_empty() {
+        return (0.0, f64::NAN);
+    }
+    if oa.is_empty() || ob.is_empty() {
+        return (f64::NAN, f64::NAN);
+    }
+    let mut worst = (0.0, f64::NAN);
+    for (from, other, to) in [(&oa, b, &ob), (&ob, a, &oa)] {
+        let to_pts: Vec<[f64; 2]> = to.iter().map(|&k| other.centre(k)).collect();
+        for &k in from.iter() {
+            if other.on[k] {
+                continue;
+            }
+            let p = a.centre(k);
+            let d = to_pts.iter().map(|q| (p[0] - q[0]).hypot(p[1] - q[1])).fold(f64::INFINITY, f64::min);
+            if d > worst.0 {
+                worst = (d, p[0]);
+            }
+        }
+    }
+    worst
+}
+
+/// The largest miss between two front edges (per CELL column, NaN where the piece does not show), in mm: the largest distance from a
+/// point of one edge to the nearest point of the other, taken both ways, so that an end that runs on past the other's counts. Also where
+/// it is across the eye (x, mm).
+pub fn edge_miss(a: &[f64], b: &[f64]) -> (f64, f64) {
+    let half = a.len() as f64 * CELL / 2.0;
+    let pts = |e: &[f64]| -> Vec<[f64; 2]> { e.iter().enumerate().filter(|(_, v)| v.is_finite()).map(|(c, v)| [-half + (c as f64 + 0.5) * CELL, *v]).collect() };
+    let (pa, pb) = (pts(a), pts(b));
+    if pa.is_empty() && pb.is_empty() {
+        return (0.0, f64::NAN);
+    }
+    // when only one piece stands out of the face, the band says how much
+    if pa.is_empty() || pb.is_empty() {
+        return (f64::NAN, f64::NAN);
+    }
+    let mut worst = (0.0, f64::NAN);
+    for (from, to) in [(&pa, &pb), (&pb, &pa)] {
+        for p in from.iter() {
+            let d = to.iter().map(|q| (p[0] - q[0]).hypot(p[1] - q[1])).fold(f64::INFINITY, f64::min);
+            if d > worst.0 {
+                worst = (d, p[0]);
+            }
+        }
+    }
+    worst
+}
+
+/// How two pieces compare seen from above.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct AboveScore {
+    /// The band the plans disagree on, in mm.
+    pub band: f64,
+    /// The largest miss along the front edges, from one end of the piece to the other, in mm, and where it is across the eye (x, mm).
+    pub miss: f64,
+    pub miss_x: f64,
+    /// The largest miss along the whole outlines, back included, in mm.
+    pub miss_outline: f64,
+    /// The plans' widths across the eye, from end to end, in mm.
+    pub span: [f64; 2],
+}
+
+pub fn above_score(a: &Above, b: &Above) -> AboveScore {
+    let (miss, miss_x) = edge_miss(&a.edge, &b.edge);
+    let span = |e: &[f64]| e.iter().filter(|v| v.is_finite()).count() as f64 * CELL;
+    AboveScore { band: compare(&a.mask, &b.mask).band_mm, miss, miss_x, miss_outline: largest_miss(&a.mask, &b.mask).0, span: [span(&a.edge), span(&b.edge)] }
 }
