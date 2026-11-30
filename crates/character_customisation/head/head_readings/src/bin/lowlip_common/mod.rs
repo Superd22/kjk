@@ -7,6 +7,7 @@
 #![allow(dead_code)]
 
 pub mod json_out;
+pub mod lip_cuts;
 pub mod stats;
 
 use head_readings::io;

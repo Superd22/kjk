@@ -12,6 +12,10 @@
 //! A head is flagged when its value is over MARK (0.5 mm). The shared base mesh reads 1.40 mm at the head's left corner and 0 at its
 //! right corner. The shared base after the clean-up of the base-building command (head_sliders' `base_build`) reads 0 at both.
 //!
+//! Since 2026-12-01 the reading also reads KOTOR's own corners the same way, from the scorecard's file of KOTOR's lips, and a head is
+//! flagged only when its value is over KOTOR's own by MARK, because KOTOR's corners do have folds and pockets of their own (set
+//! `AGAINST_KOTOR=0` for the old absolute mark).
+//!
 //! Usage: `r134_corner_fold <label=build dir> ...`, env `OUT` (json { "flagged": { label: [heads] }, "values": { label: { head: value } } }), `MARK`, `NEAR`, `YAW`.
 
 #[path = "../mouth_a_common/mod.rs"]
@@ -59,7 +63,10 @@ fn triangles() -> Vec<[usize; 3]> {
 
 /// The length of folded edges within `near` of each corner (mm).
 fn read(tris: &[[usize; 3]], corner: [&Curve; 2], p: &[P3], near: f64, yaw: f64) -> [f64; 2] {
-    let c = corner.map(|k| dot(&k[0], p));
+    read_at(tris, corner.map(|k| dot(&k[0], p)), p, near, yaw)
+}
+
+fn read_at(tris: &[[usize; 3]], c: [P3; 2], p: &[P3], near: f64, yaw: f64) -> [f64; 2] {
     let mut edges: std::collections::BTreeMap<(usize, usize), Vec<P3>> = Default::default();
     for t in tris {
         let n = cross(sub(p[t[1]], p[t[0]]), sub(p[t[2]], p[t[0]]));
@@ -89,6 +96,26 @@ fn read(tris: &[[usize; 3]], corner: [&Curve; 2], p: &[P3], near: f64, yaw: f64)
     out
 }
 
+/// KOTOR's own mouth corners of a head, from the scorecard's file of KOTOR's lips: at each half width, at the line's height there, on
+/// the front-most skin of KOTOR's mesh within 1.5 mm.
+fn kotor_corners(lips: &serde_json::Value, h: &str, fr: &Frame) -> Option<([P3; 2], Vec<P3>, Vec<[usize; 3]>)> {
+    let k = &lips[h];
+    let halves = [k["halves"][0].as_f64()?, k["halves"][1].as_f64()?];
+    let (v, f) = kotor_mesh(fr, h);
+    let mut out = [[0.0; 3]; 2];
+    for s in 0..2 {
+        let cols = k["columns"][s].as_array()?;
+        let last = cols.iter().filter(|c| c["line"][1].as_f64().is_some()).max_by(|a, b| a["x"].as_f64().unwrap().total_cmp(&b["x"].as_f64().unwrap()))?;
+        let (x, y) = ([1.0, -1.0][s] * halves[s], last["line"][1].as_f64()?);
+        let z = v.iter().filter(|p| (p[0] - x).abs() < 1.5 && (p[1] - y).abs() < 1.5).map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max);
+        if !z.is_finite() {
+            return None;
+        }
+        out[s] = [x, y, z];
+    }
+    Some((out, v, f))
+}
+
 fn main() {
     let mark = env_f64("MARK", 0.5);
     let near = env_f64("NEAR", 4.0);
@@ -99,6 +126,17 @@ fn main() {
     let ends: Curve = vec![op.upper[0].clone(), op.upper[42].clone()];
     let (c0, c1): (Curve, Curve) = (vec![ends[0].clone()], vec![ends[1].clone()]);
     let heads = heads();
+    let kl = lips(&data().join("makehuman_test/mouth/mouth13/values/lips_kotor_m13.json"));
+    let against_kotor = std::env::var("AGAINST_KOTOR").map(|v| v != "0").unwrap_or(true);
+    // KOTOR's own value per head: its corners read the same way on its own mesh
+    let kotor: std::collections::HashMap<String, f64> = heads
+        .iter()
+        .filter_map(|h| {
+            let (c, v, f) = kotor_corners(&kl, h, &fr)?;
+            let r = read_at(&f, c, &v, near, yaw);
+            Some((h.clone(), r[0].max(r[1])))
+        })
+        .collect();
     let mut out = serde_json::Map::new();
     let mut flagged = serde_json::Map::new();
     for a in std::env::args().skip(1) {
@@ -110,13 +148,14 @@ fn main() {
             let r = read(&tris, [&c0, &c1], &p, near, yaw);
             let v = r[0].max(r[1]);
             vals.push(v);
-            if v > mark {
-                flags.push(format!("{h} ({:.2} mm at the head's right corner, {:.2} mm at its left)", r[0], r[1]));
+            let k = kotor.get(h).copied().unwrap_or(0.0);
+            if v > mark + if against_kotor { k } else { 0.0 } {
+                flags.push(format!("{h} ({:.2} mm at the head's right corner, {:.2} mm at its left; KOTOR {k:.2})", r[0], r[1]));
                 names.push(h.clone());
             }
             per.insert(h.clone(), serde_json::json!(v));
         }
-        println!("{lab}: folded skin at the mouth corners {:.2} mm on a typical head; {} heads flagged: {}", median(&vals), flags.len(), flags.join(", "));
+        println!("{lab}: folded skin at the mouth corners {:.2} mm on a typical head (KOTOR {:.2}); {} heads flagged{}: {}", median(&vals), median(&kotor.values().copied().collect::<Vec<_>>()), flags.len(), if against_kotor { " beyond KOTOR's own corners" } else { "" }, flags.join(", "));
         flagged.insert(lab.clone(), serde_json::json!(names));
         out.insert(lab, serde_json::Value::Object(per));
     }
