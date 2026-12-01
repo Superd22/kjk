@@ -200,6 +200,7 @@ fn main() {
                 for e in 0..2 {
                     let o = &open[e];
                     let pts: Vec<P3> = raw.iter().map(|&q| o.frame.to(kotor.frame.local(q))).collect();
+            let pts = head_eyes::lid_close::hooded(&Rings::both()[e], &pts, o.radii);
                     let rig = rig(&all[e], &|i| pts[i], o.radii);
                     let whites = white_from(&pts, &tris, &o.ball, rig.span, 0.0, 0.0);
                     let mut line = format!("{h:16} {e}  hinge {:5.1} {:5.1}  most {:.2}  behind {:4.2} front {:4.2} sunk {:4.2}  ", rig.hinge[0], rig.hinge[1], rig.most, rig.behind, rig.front, rig.sunk);
@@ -253,6 +254,7 @@ fn main() {
             let open = our_eyes_of(&kit, &raw, &raw, &kotor.frame);
             let o = &open[e];
             let pts: Vec<P3> = raw.iter().map(|&q| o.frame.to(kotor.frame.local(q))).collect();
+            let pts = head_eyes::lid_close::hooded(&Rings::both()[e], &pts, o.radii);
             let r = &all[e];
             let rig = rig(r, &|i| pts[i], o.radii);
             let lining: std::collections::HashSet<u32> = r.at[..MARGIN].iter().flatten().flatten().map(|&i| i as u32).collect();
@@ -280,6 +282,7 @@ fn main() {
             let open = our_eyes_of(&kit, &raw, &raw, &kotor.frame);
             let o = &open[e];
             let pts: Vec<P3> = raw.iter().map(|&q| o.frame.to(kotor.frame.local(q))).collect();
+            let pts = head_eyes::lid_close::hooded(&Rings::both()[e], &pts, o.radii);
             let r = &all[e];
             let rig = rig(r, &|i| pts[i], o.radii);
             let now = turned(&pts, &rig, CLIP_TURN_DEG);
@@ -322,6 +325,7 @@ fn main() {
                 let raw = tidied(&kit, &raw, &kotor.frame);
                 let o = &our_eyes_of(&kit, &raw, &raw, &kotor.frame)[0];
                 let pts: Vec<P3> = raw.iter().map(|&q| o.frame.to(kotor.frame.local(q))).collect();
+            let pts = head_eyes::lid_close::hooded(&Rings::both()[0], &pts, o.radii);
                 let rig = rig(&all[0], &|i| pts[i], o.radii);
                 for (frame, by) in frames.iter_mut().zip(&turns) {
                     let now = turned(&pts, &rig, by * CLIP_TURN_DEG);

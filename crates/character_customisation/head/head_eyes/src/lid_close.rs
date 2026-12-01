@@ -83,8 +83,6 @@ const HINGE_UP: [f64; 2] = [-12.0, 3.0];
 const HINGE_DEEP: [f64; 2] = [-25.0, -3.0];
 /// How far in front of the eyeball the lid's skin stays, in mm.
 const CLEAR: f64 = 0.3;
-/// How far in front of the lower lid's edge, in mm, a closed edge must end for its lining to turn as much as the edge itself.
-const FLAP_FROM: f64 = 0.5;
 /// The largest weight a vertex may carry on the lid bone.
 const MOST: f64 = 0.92;
 
@@ -163,6 +161,66 @@ pub fn height_at(line: &[V3], x: f64) -> f64 {
 pub fn upper_edge(r: &Rings, at: &dyn Fn(usize) -> V3) -> Vec<usize> {
     let (inner, outer, up, _) = runs(r, at);
     std::iter::once(inner).chain(up).chain(std::iter::once(outer)).collect()
+}
+
+/// How far in front of the lower lid's edge the upper lid's edge may stand open, in mm. One bone's turn moves the edge down and barely
+/// back, so an edge further in front closes into a shelf that hangs over the lower lid.
+const HOOD: f64 = 1.0;
+/// Over how many rings above the edge the move back fades out, and over how many mm across the face it spreads to the spokes beside.
+const HOOD_RINGS: usize = 3;
+const HOOD_SPREAD: f64 = 3.0;
+/// How far in front of the eyeball the lining stays when it moves back, in mm.
+const HOOD_ON_BALL: f64 = 0.3;
+
+/// The moves that bring a hooded upper lid back over the lower one: where the upper lid's edge stands more than `HOOD` in front of
+/// the lower lid's edge, the edge and its lining move back by the difference, and the skin above follows less and less over
+/// `HOOD_RINGS` rings. `at` gives a head vertex's place in the eye's frame, and `radii` are the eyeball's. Each moved vertex comes
+/// with its new place.
+pub fn hood(r: &Rings, at: &dyn Fn(usize) -> V3, radii: V3) -> Vec<(usize, V3)> {
+    let p = |k: usize, s: usize| at(r.at[k][s][0]);
+    let (inner, outer, up, low) = runs(r, at);
+    let line = lower_line(r, at, inner, outer, &low);
+    let past: Vec<(usize, f64, f64)> = up.iter().map(|&s| { let e = p(MARGIN, s); (s, e[0], (e[2] - on_line(&line, e[0])[2] - HOOD).max(0.0)) }).collect();
+    let corner = |s: usize| { let e = p(MARGIN, s); (s, e[0], 0.0) };
+    let mut out = Vec::new();
+    for &(s, x, _) in past.iter().chain(&[corner(inner), corner(outer)]) {
+        // the move spreads to the spokes beside, falling off smoothly across the face
+        let back = past
+            .iter()
+            .map(|&(_, x2, b)| {
+                let t = (1.0 - (x - x2).abs() / HOOD_SPREAD).max(0.0);
+                b * t * t * (3.0 - 2.0 * t)
+            })
+            .fold(0.0, f64::max);
+        if back <= 1e-3 {
+            continue;
+        }
+        for k in 1..(MARGIN + HOOD_RINGS).min(r.at.len()) {
+            let share = if k <= MARGIN { 1.0 } else { 1.0 - (k - MARGIN) as f64 / HOOD_RINGS as f64 };
+            let share = share * share * (3.0 - 2.0 * share);
+            for &i in &r.at[k][s] {
+                let q = at(i);
+                let mut z = q[2] - back * share;
+                if k < MARGIN {
+                    // the lining stays in front of the eyeball
+                    let flat = (q[0] / radii[0]).powi(2) + (q[1] / radii[1]).powi(2);
+                    let least = radii[2] * (1.0 - flat).max(0.0).sqrt() + HOOD_ON_BALL;
+                    z = z.max(least.min(q[2]));
+                }
+                out.push((i, [q[0], q[1], z]));
+            }
+        }
+    }
+    out
+}
+
+/// `pts` with the hood's moves (`hood`) made.
+pub fn hooded(r: &Rings, pts: &[V3], radii: V3) -> Vec<V3> {
+    let mut out = pts.to_vec();
+    for (i, q) in hood(r, &|i| pts[i], radii) {
+        out[i] = q;
+    }
+    out
 }
 
 /// The rig of one eye. `at` gives a head vertex's place in the eye's frame (mm), and `radii` are the eyeball's.
@@ -250,16 +308,15 @@ pub fn rig(r: &Rings, at: &dyn Fn(usize) -> V3, radii: V3) -> Rig {
         let pivot = [0.0, h[0], h[1]];
         let feet = feet(h)?;
         let mut out = Vec::new();
-        for (sp, (need, miss)) in spokes.iter().zip(&feet) {
-            // the edge's own share of the turn; where the edge ends in front of the lower lid's edge, the lining behind it turns as
-            // much, so that the lid turns as one flap and its underside keeps its shape
-            let edge = turn_of(pivot, sp.foot);
-            let flap = need / -edge[1].min(-1e-6) * (miss / FLAP_FROM).clamp(0.0, 1.0);
+        for (sp, (need, _)) in spokes.iter().zip(&feet) {
+            // the lining ends no lower than the closed edge: where the edge ends in front of the lower lid, a lining hanging under it
+            // would show as a pouch below the lash
+            let closed = sp.foot[1] - need;
             for k in (1..r.at.len()).filter(|&k| k < MARGIN || r.down[k][sp.s] > 0.0) {
                 let down = match k {
                     MARGIN => *need,
                     k if k > MARGIN => (r.down[k][sp.s] / r.down[MARGIN][sp.s]).min(1.0) * need,
-                    k => sp.back[k - 1],
+                    k => sp.back[k - 1].min(p(k, sp.s)[1] - closed).max(0.0),
                 };
                 for &i in &r.at[k][sp.s] {
                     let a = turn_of(pivot, at(i));
@@ -267,7 +324,7 @@ pub fn rig(r: &Rings, at: &dyn Fn(usize) -> V3, radii: V3) -> Rig {
                         return None;
                     }
                     let w = down / -a[1];
-                    out.push((i, if k < MARGIN { w.max(flap) } else { w }, k));
+                    out.push((i, w, k));
                 }
             }
         }

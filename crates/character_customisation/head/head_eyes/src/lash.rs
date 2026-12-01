@@ -19,8 +19,8 @@
 //!    loaf. Where the guide bends tightly seen from the front, the section shrinks so that no two sections meet: no point of a section
 //!    lies further toward the bend's centre than `BEND` of the bend's radius.
 //! 6. Each ring of the band hangs from the lid bone like the edge where it grows, so the band closes with the lid and has no hinge of
-//!    its own. The edge goes on past the lower lid and tucks in behind it, where a band would pass behind the lower lid's skin, so the
-//!    band takes a little less of the bone's turn: closed, no part of it goes below the lower lid's edge.
+//!    its own. The band's root follows the edge down to the lower lid's edge. A point of a section that would then end below the lower
+//!    lid's edge and behind its skin takes less of the turn, so the band presses up against the lower lid instead of passing behind it.
 //! 7. Between the corners, a section that would come within `CLEAR` mm of the eyeball, open or at any step of the closing turn, is
 //!    pushed out of the lid until it clears it.
 //!
@@ -105,6 +105,12 @@ const SMOOTH: f64 = 1.0;
 /// How far in front of the eyeball the band stands between the corners, in mm, checked at this many steps of the closing turn.
 const CLEAR: f64 = 0.2;
 const TURN_STEPS: usize = 6;
+/// Closed, each point of a section stays at least this share of its open way ahead of the same point of the section before it, and
+/// the weights are moved toward each other over at most this many passes.
+const AHEAD: f64 = 0.15;
+/// Closed, a point of the band below the lower lid's edge stays at least this far in front of the lower lid's skin, in mm.
+const IN_FRONT: f64 = 0.1;
+const UNTANGLE_PASSES: usize = 400;
 /// Over how many mm on each side the band's weights on the lid bone are spread: the edge's weights fall to nothing within a few mm
 /// of each corner, which would twist a thick band.
 const WEIGHT_SPREAD: f64 = 3.0;
@@ -342,6 +348,40 @@ impl Skirt {
     }
 }
 
+/// The weights on the lid bone of each section's points, the weights of a point and of the same point of the next section moved toward
+/// each other's where that point would not stay `AHEAD` of its open way ahead of the one before it, at any of `TURN_STEPS` steps of
+/// the closing turn about `pivot`, and never above `most`. `sections` are round `places`.
+fn untangled(places: &[V3], sections: &[Vec<V3>], mut weights: Vec<Vec<f64>>, most: &[Vec<f64>], pivot: V3) -> Vec<Vec<f64>> {
+    let n = places.len();
+    let pts: Vec<Vec<V3>> = (0..n).map(|i| sections[i].iter().map(|q| add(places[i], *q)).collect()).collect();
+    let moves: Vec<Vec<Vec<V3>>> = (1..=TURN_STEPS)
+        .map(|k| pts.iter().map(|ps| ps.iter().map(|&p| sub(turn(p, pivot, CLIP_TURN_DEG * k as f64 / TURN_STEPS as f64), p)).collect()).collect())
+        .collect();
+    // the way along the guide seen from the front, square to the sections
+    let centre = |ps: &[V3]| { let c = mean3(ps); [c[0], c[1], 0.0] };
+    for _ in 0..UNTANGLE_PASSES {
+        let mut tangled = false;
+        for i in 0..n.saturating_sub(1) {
+            let Some(d) = unit(sub(centre(&pts[i + 1]), centre(&pts[i]))) else { continue };
+            for j in 0..pts[i].len().min(pts[i + 1].len()) {
+                let open = dot(sub(pts[i + 1][j], pts[i][j]), d);
+                let behind = open > 0.0
+                    && moves.iter().any(|m| dot(sub(add(pts[i + 1][j], scale(m[i + 1][j], weights[i + 1][j])), add(pts[i][j], scale(m[i][j], weights[i][j]))), d) < AHEAD * open);
+                if behind {
+                    tangled = true;
+                    let mid = 0.5 * (weights[i][j] + weights[i + 1][j]);
+                    weights[i][j] = (weights[i][j] + 0.5 * (mid - weights[i][j])).min(most[i][j]);
+                    weights[i + 1][j] = (weights[i + 1][j] + 0.5 * (mid - weights[i + 1][j])).min(most[i + 1][j]);
+                }
+            }
+        }
+        if !tangled {
+            break;
+        }
+    }
+    weights
+}
+
 /// The band of the eye whose edge is `edge`, shaped by `s`.
 pub fn build(edge: &Edge, s: &Sliders) -> Lash {
     if s.thickness < LEAST {
@@ -460,26 +500,9 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
             pts
         })
         .collect();
-    // closed, no part of a section goes below the lower lid's edge: it would pass behind the lower lid
+    // each section hangs from the lid bone like the edge where it grows, so its root stays on the closing edge
     let pivot = [0.0, edge.hinge[0], edge.hinge[1]];
-    let lowest = |i: usize, w: f64| {
-        sections[i].iter().map(|q| { let p = add(places[i], *q); p[1] + w * (turn(p, pivot, CLIP_TURN_DEG)[1] - p[1]) - height_at(&edge.lower, p[0]) }).fold(f64::MAX, f64::min)
-    };
-    let held: Vec<f64> = (0..n)
-        .map(|i| {
-            let w = guide[i].1;
-            if lowest(i, w) >= 0.0 || lowest(i, 0.0) < 0.0 {
-                return w;
-            }
-            let (mut lo, mut hi) = (0.0, w);
-            for _ in 0..20 {
-                let mid = 0.5 * (lo + hi);
-                if lowest(i, mid) >= 0.0 { lo = mid } else { hi = mid }
-            }
-            lo
-        })
-        .collect();
-    let weights = smoothed(&held, ((WEIGHT_SPREAD / STEP).round() as usize).max(1), 4, |w: &[f64]| w.iter().sum::<f64>() / w.len() as f64);
+    let weights: Vec<f64> = guide.iter().map(|g| g.1).collect();
     // no point of a section lies more than SINK behind the front-most skin: where the skin comes forward above the edge, or in front of
     // the wing, the section comes forward with it
     let spread = ((BEND_SPREAD / STEP).round() as usize).max(1);
@@ -575,6 +598,42 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
             *q = scale(*q, *f);
         }
     }
+    // closed and at every step of the closing turn, each section stays ahead of the one before it: where the two take different
+    // shares of the turn they would pass through each other, so their weights move toward each other until they do not
+    // closed, a point of a section that would end below the lower lid's edge and behind the lower lid's skin takes less of the turn,
+    // so that the band presses up against the lower lid instead of passing behind it
+    let behind = |p: V3, w: f64| {
+        let q = add(p, scale(sub(turn(p, pivot, CLIP_TURN_DEG), p), w));
+        q[1] < height_at(&edge.lower, q[0]) && edge.skin_depth(q[0], q[1]).is_some_and(|z| q[2] < z + IN_FRONT)
+    };
+    let caps: Vec<Vec<f64>> = (0..n)
+        .map(|i| {
+            sections[i]
+                .iter()
+                .map(|q| {
+                    let p = add(places[i], *q);
+                    if !behind(p, weights[i]) {
+                        return weights[i];
+                    }
+                    let (mut lo, mut hi) = (0.0, weights[i]);
+                    for _ in 0..20 {
+                        let mid = 0.5 * (lo + hi);
+                        if behind(p, mid) { hi = mid } else { lo = mid }
+                    }
+                    lo
+                })
+                .collect()
+        })
+        .collect();
+    // along the band the points' weights are smoothed under their own: the least over twice the spread, then the mean over the spread
+    let spread = ((WEIGHT_SPREAD / STEP).round() as usize).max(1);
+    let least = |w: &[f64]| w.iter().fold(f64::MAX, |m, x| m.min(*x));
+    let mean = |w: &[f64]| w.iter().sum::<f64>() / w.len() as f64;
+    let per_point: Vec<Vec<f64>> = (0..SECTION).map(|j| smoothed(&smoothed(&caps.iter().map(|c| c[j]).collect::<Vec<_>>(), spread, 2, least), spread, 1, mean)).collect();
+    let point_weights: Vec<Vec<f64>> = (0..n).map(|i| (0..SECTION).map(|j| per_point[j][i].min(caps[i][j])).collect()).collect();
+    // closed and at every step of the closing turn, each point stays ahead of the same point of the section before it: where the two
+    // take different shares of the turn they would pass through each other, so their weights move toward each other until they do not
+    let point_weights = untangled(&places, &sections, point_weights.clone(), &point_weights, pivot);
     // the mesh: one ring per section, an end that has shrunk to nothing is one point
     let mut out = Lash { along: length.clone(), ..Lash::default() };
     let mut rings: Vec<Vec<u32>> = Vec::new();
@@ -586,7 +645,7 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
         for (j, q) in pts.iter().enumerate() {
             ring.push(out.positions.len() as u32);
             out.positions.push(add(places[i], *q));
-            out.weights.push(weights[i]);
+            out.weights.push(point_weights[i][j]);
             out.strands.push([length[i], if pts.len() == 1 { 0.5 } else { 0.5 * (1.0 + outline[j][0]) }]);
         }
         rings.push(ring);

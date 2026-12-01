@@ -19,7 +19,7 @@
 //!
 //! The check of one band counts four faults. A crossing is a pair of its triangles that cut through each other, open or closed. A fold
 //! is a place where the band runs back on itself: a point of a section that lies behind the same point of the section before it,
-//! along the guide. A point in the eyeball is a point of the band between the eye's corners inside the eyeball, at rest or at any of 12
+//! along the guide seen from the front, the way the sections stand square to. A point in the eyeball is a point of the band between the eye's corners inside the eyeball, at rest or at any of 12
 //! steps of the closing turn: past the corners the eyeball lies under the skin, and so does the wing.
 //! A point through the skin is a point of the band more than `THROUGH` mm behind a second layer of skin seen from the front, open or
 //! closed: the band's root lies inside the lid, under its front, and a point behind the lid's back has gone through it.
@@ -81,6 +81,7 @@ fn eyes(kit: &head_readings::viewer2::Kit, fr: &Frame, h: &str) -> [Eye; 2] {
         .enumerate()
         .map(|(e, (o, pts))| {
             let r = &all[e];
+            *pts = head_eyes::lid_close::hooded(r, pts, o.radii);
             let rig = rig(r, &|i| pts[i], o.radii);
             let near: Vec<[u32; 3]> = tris.iter().copied().filter(|t| t.iter().all(|&i| norm(pts[i as usize]) < WIDE)).collect();
             let shut = turned(pts, &rig, CLIP_TURN_DEG);
@@ -291,14 +292,16 @@ fn check(eye: &Eye, fronts: &[Front; 2], l: &Lash) -> Check {
             }
         }
     }
-    // a fold: a section's point behind the same point of the section before it, along the guide
+    // a fold: a section's point behind the same point of the section before it, along the guide seen from the front
     let centre = |r: &std::ops::Range<usize>| scale(l.positions[r.clone()].iter().fold([0.0; 3], |acc, q| add(acc, *q)), 1.0 / r.len() as f64);
     for w in l.rings.windows(3) {
         let [a, b, c] = [&w[0], &w[1], &w[2]];
         if a.len() != b.len() || b.len() != c.len() {
             continue;
         }
+        // the sections stand square to the guide seen from the front, so the way along it is read from the front
         let ahead = sub(centre(c), centre(a));
+        let ahead = [ahead[0], ahead[1], 0.0];
         let ahead = scale(ahead, 1.0 / dot(ahead, ahead).sqrt().max(1e-12));
         let back = (0..b.len())
             .map(|j| dot(sub(l.positions[b.start + j], l.positions[a.start + j]), ahead).min(dot(sub(l.positions[c.start + j], l.positions[b.start + j]), ahead)))
@@ -639,6 +642,7 @@ fn main() {
             let eye = &es[0];
             let raw: Vec<P3> = kit.build(&args[1]).chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
             let pts: Vec<P3> = raw.iter().map(|&q| eye.o.frame.to(fr.local(q))).collect();
+            let pts = head_eyes::lid_close::hooded(&Rings::both()[0], &pts, eye.o.radii);
             let r = &Rings::both()[0];
             let op = head_eyes::lid::opening(&eye.o.skin, &eye.o.ball).expect("an opening");
             let edge_y = |x: f64| op.upper.iter().min_by(|a, b| (a[0] - x).abs().total_cmp(&(b[0] - x).abs())).map_or(f64::NAN, |q| q[1]);

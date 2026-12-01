@@ -296,6 +296,8 @@ struct LashEye {
     pts: Vec<V3>,
     rig: crate::lid_close::Rig,
     edge: crate::lash::Edge,
+    /// The vertices that `lid_close::hood` moved, already moved in `pts`.
+    hood: Vec<(usize, V3)>,
 }
 
 #[wasm_bindgen]
@@ -342,12 +344,17 @@ impl LashMaker {
                 if r.at.iter().flatten().flatten().any(|&i| i >= pts.len()) {
                     return None;
                 }
+                let hood = crate::lid_close::hood(r, &|i| pts[i], radii);
+                let mut pts = pts;
+                for &(i, q) in &hood {
+                    pts[i] = q;
+                }
                 let rig = crate::lid_close::rig(r, &|i| pts[i], radii);
                 let near = |p: &V3| p[0] * p[0] + p[1] * p[1] + p[2] * p[2] < 40.0 * 40.0;
                 let skin: Vec<[V3; 3]> =
                     self.triangles.iter().map(|t| t.map(|i| pts[i as usize])).filter(|t| t.iter().all(near)).collect();
                 let edge = crate::lash::Edge::read(r, &|i| pts[i], &rig, &skin, radii);
-                Some(LashEye { centre, mx, pts, rig, edge })
+                Some(LashEye { centre, mx, pts, rig, edge, hood })
             })
             .collect()
     }
@@ -412,12 +419,13 @@ impl LashMaker {
         [0, 1, 2].map(|k| (0..3).map(|a| self.rows[a][k] * l[a]).sum::<f64>() as f32)
     }
 
-    /// The head with both upper lids' skin closed by `closed` of the lid's turn, metres.
+    /// The head with both upper lids' skin closed by `closed` of the lid's turn, metres, with hooded lids brought back over the lower
+    /// lids (`lid_close::hood`) open and closed.
     pub fn skin(&self, head: &[f32], balls: &[f64], closed: f64) -> Vec<f32> {
         let mut out = head.to_vec();
         for eye in self.eyes(head, balls) {
             let shut = crate::lid_close::turned(&eye.pts, &eye.rig, crate::lid::CLIP_TURN_DEG * closed);
-            for &(i, _) in &eye.rig.weights {
+            for &i in eye.hood.iter().map(|(i, _)| i).chain(eye.rig.weights.iter().map(|(i, _)| i)) {
                 out[3 * i..3 * i + 3].copy_from_slice(&self.back(&eye, shut[i]));
             }
         }
