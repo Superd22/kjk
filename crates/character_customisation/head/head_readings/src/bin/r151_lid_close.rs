@@ -15,6 +15,7 @@
 mod common;
 
 use common::*;
+use head_eyes::lid_close::{MARGIN, Rig, Rings, rig, turned};
 use std::path::PathBuf;
 
 fn flat(tris: &[Tri], colour: [f64; 3]) -> Vec<Paint> {
@@ -36,265 +37,6 @@ fn row(skin: &[Tri], ball: &[Tri], lid: &[Tri]) -> image::RgbImage {
         image::imageops::overlay(&mut img, &render(&all, &[], cam, PIC), (c as u32 * PIC) as i64, 0);
     }
     img
-}
-
-/// The rings of skin round one eye (`lids/mh_lid_rings.json`, written by `likeness-fit/mh_lid_rings.py`). Ring 0 is the edge of the
-/// opening on the eyeball, ring `MARGIN` the front edge of the lids. The spokes run round the opening, the upper lid's from the inner
-/// corner to the outer one and then the lower lid's back.
-struct Rings {
-    upper: Vec<bool>,
-    /// Per ring, per spoke, the vertex there as its copies in the head's vertices.
-    at: Vec<Vec<Vec<usize>>>,
-    /// Per ring, per spoke, how far MakeHuman's closing shape moves the vertex down, in mm on MakeHuman's own head.
-    down: Vec<Vec<f64>>,
-}
-
-const MARGIN: usize = 3;
-
-fn rings() -> [Rings; 2] {
-    let all: serde_json::Value = serde_json::from_slice(&std::fs::read(data_dir().join("lids/mh_lid_rings.json")).expect("lids/mh_lid_rings.json")).unwrap();
-    ["L", "R"].map(|side| {
-        let eye = &all[side];
-        Rings {
-            upper: eye["lid"].as_array().unwrap().iter().map(|l| l == "upper").collect(),
-            at: eye["rings"].as_array().unwrap().iter().map(|ring| ring.as_array().unwrap().iter().map(|v| v.as_array().unwrap().iter().map(|i| i.as_u64().unwrap() as usize).collect()).collect()).collect(),
-            down: eye["travel_mm"].as_array().unwrap().iter().map(|ring| ring.as_array().unwrap().iter().map(|t| -t[1].as_f64().unwrap()).collect()).collect(),
-        }
-    })
-}
-
-/// How far below the lower lid's edge the upper lid's edge ends, in mm, where the opening is at least twice as tall.
-const OVERLAP: f64 = 0.5;
-/// How far behind the lower lid's edge the closed upper edge should end, in mm: the upper lid tucks in behind the lower one.
-const TUCK: f64 = 0.5;
-/// How far below the lower lid's edge the upper edge ends where it ends in front of it, in mm.
-const FLUSH: f64 = 0.15;
-/// How much further down the upper edge travels per mm that it ends behind the lower edge.
-const DEEPER: f64 = 0.6;
-/// How far from a corner, in mm, the upper edge ends as far past the lower edge as in the middle of the eye.
-const EASE: f64 = 3.0;
-/// The furthest in front of the lower edge that an upper edge's end still steers the hinge, in mm.
-const FAR: f64 = 1.5;
-/// Where the hinge may lie from the eyeball's centre, in mm: its height and its depth.
-const HINGE_UP: [f64; 2] = [-12.0, 3.0];
-const HINGE_DEEP: [f64; 2] = [-25.0, -3.0];
-/// How far in front of the eyeball the lid's skin stays, in mm.
-const CLEAR: f64 = 0.3;
-/// The largest weight a vertex may carry on the lid bone.
-const MOST: f64 = 0.92;
-
-/// What closes one eye's upper lid in kjk: the lid bone's hinge and each skin vertex's weight on that bone.
-struct Rig {
-    /// The hinge's height and depth from the eyeball's centre, in mm.
-    hinge: [f64; 2],
-    /// Each moved vertex of the head and its weight.
-    weights: Vec<(usize, f64)>,
-    /// How far behind the lower lid's edge the closed upper edge ends at most, and how far in front of it at most, in mm.
-    behind: f64,
-    front: f64,
-    most: f64,
-    /// How deep the lid's skin sinks into the eyeball, half closed and closed: the sum over its vertices, in mm.
-    sunk: f64,
-    /// Where the inner and the outer corner lie across the face, in mm.
-    span: [f64; 2],
-}
-
-/// The point of the line `line` (sorted by x) at `x`, held past its ends.
-fn on_line(line: &[P3], x: f64) -> P3 {
-    let i = line.partition_point(|q| q[0] < x);
-    if i == 0 {
-        return line[0];
-    }
-    if i == line.len() {
-        return line[i - 1];
-    }
-    let (a, b) = (line[i - 1], line[i]);
-    add(a, scale(sub(b, a), (x - a[0]) / (b[0] - a[0]).max(1e-9)))
-}
-
-/// The rig of one eye. `at` gives a head vertex's place in the eye's frame (mm), and `radii` are the eyeball's.
-///
-/// Each spoke of the upper lid has a foot, the front of the lid's edge there. The foot travels down to the lower lid's edge and
-/// `OVERLAP` past it, and so do the back of the edge and the lining behind it, which close the gap under a lid that ends in front
-/// of the lower one. The vertices further up the lid travel the share of the foot's distance that MakeHuman's closing shape gives
-/// them. The hinge is the one for which the feet end `TUCK` behind the lower lid's edge, as nearly as one hinge allows.
-fn rig(r: &Rings, at: &dyn Fn(usize) -> P3, radii: P3) -> Rig {
-    let n = r.upper.len();
-    let p = |k: usize, s: usize| at(r.at[k][s][0]);
-    // the corners are the ends of the lids' edge across the face; the upper lid is the higher of the two runs between them
-    let by_x = |a: &usize, b: &usize| p(MARGIN, *a)[0].total_cmp(&p(MARGIN, *b)[0]);
-    let (inner, outer) = ((0..n).min_by(by_x).unwrap(), (0..n).max_by(by_x).unwrap());
-    let run = |from: usize, to: usize| -> Vec<usize> { (0..n).map(|k| (from + k) % n).take_while(|&s| s != to).skip(1).collect() };
-    let height = |run: &[usize]| run.iter().map(|&s| p(MARGIN, s)[1]).sum::<f64>() / run.len().max(1) as f64;
-    let (up, low) = match (run(inner, outer), run(outer, inner)) {
-        (a, b) if height(&a) > height(&b) => (a, b),
-        (a, b) => (b, a),
-    };
-    // the lower lid's edge seen from the front, from corner to corner
-    let top = |s: usize| if r.upper[s] { p(MARGIN, s) } else { (2..=4).map(|k| p(k, s)).fold([0.0, f64::MIN, 0.0], |a, b| if b[1] > a[1] { b } else { a }) };
-    let mut line: Vec<P3> = low.iter().map(|&s| top(s)).collect();
-    line.push(p(MARGIN, inner));
-    line.push(p(MARGIN, outer));
-    line.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    struct Spoke {
-        s: usize,
-        /// The front of the lid's edge and how far down it must travel.
-        foot: P3,
-        need: f64,
-        /// How far down the lining behind the edge (ring 1) and the back of the edge (ring 2) must travel.
-        back: [f64; 2],
-    }
-    // at a corner the upper edge ends level with the lower edge, not past it
-    let span = [p(MARGIN, inner)[0], p(MARGIN, outer)[0]];
-    let near = |x: f64| (x - span[0]).min(span[1] - x).max(0.0);
-    let ease = |x: f64| {
-        let t = (near(x) / EASE).min(1.0);
-        t * t * (3.0 - 2.0 * t)
-    };
-    let over = |height: f64, x: f64| height.max(0.0) + ease(x) * OVERLAP.min(0.5 * height.max(0.0));
-    let mut spokes: Vec<Spoke> = up
-        .iter()
-        .filter(|&&s| r.down[MARGIN][s] > 0.05)
-        .map(|&s| {
-            let foot = p(MARGIN, s);
-            let land = |q: P3| over(q[1] - on_line(&line, q[0])[1], foot[0]);
-            Spoke { s, foot, need: land(foot), back: [land(p(1, s)), land(p(2, s))] }
-        })
-        .collect();
-    // between two spokes the upper edge is straight and the lower edge is not: travel further where the lower edge dips under it
-    let mut more = vec![0.0f64; spokes.len()];
-    for i in 0..spokes.len().saturating_sub(1) {
-        let (a, b) = (&spokes[i], &spokes[i + 1]);
-        if (b.foot[0] - a.foot[0]).abs() < 0.05 {
-            continue;
-        }
-        for q in &line {
-            let t = (q[0] - a.foot[0]) / (b.foot[0] - a.foot[0]);
-            if t <= 0.0 || t >= 1.0 {
-                continue;
-            }
-            let open = a.foot[1] + t * (b.foot[1] - a.foot[1]);
-            let short = over(open - q[1], q[0]) - (a.need + t * (b.need - a.need));
-            more[i] = more[i].max(short);
-            more[i + 1] = more[i + 1].max(short);
-        }
-    }
-    for (sp, m) in spokes.iter_mut().zip(&more) {
-        sp.need += m;
-    }
-    let turn_of = |pivot: P3, q: P3| sub(head_eyes::lid::turn(q, pivot, CLIP_TURN_DEG), q);
-    // per spoke for a hinge: how far down the foot travels, and how far in front of the lower lid's edge it ends. A foot that ends
-    // away from the lower edge in depth travels further down, so that no white shows between the two from above or from below.
-    let feet = |h: [f64; 2]| -> Option<Vec<(f64, f64)>> {
-        let pivot = [0.0, h[0], h[1]];
-        spokes
-            .iter()
-            .map(|sp| {
-                let a = turn_of(pivot, sp.foot);
-                if a[1] > -1e-6 {
-                    return None;
-                }
-                let edge = on_line(&line, sp.foot[0])[2];
-                let (mut need, mut miss) = (sp.need, 0.0);
-                for _ in 0..4 {
-                    miss = sp.foot[2] + need / -a[1] * a[2] - edge;
-                    // behind the lower edge the foot sinks out of sight; in front of it, it would hang over the lower lid
-                    let past = if miss < 0.0 { DEEPER * -miss } else { -(OVERLAP - FLUSH) * (miss / 0.3).min(1.0) };
-                    need = (sp.need + past * ease(sp.foot[0])).max(0.0);
-                }
-                Some((need, miss))
-            })
-            .collect()
-    };
-    // every moved vertex and its weight
-    let weights = |h: [f64; 2]| -> Option<Vec<(usize, f64, usize)>> {
-        let pivot = [0.0, h[0], h[1]];
-        let feet = feet(h)?;
-        let mut out = Vec::new();
-        for (sp, (need, _)) in spokes.iter().zip(&feet) {
-            for k in (1..r.at.len()).filter(|&k| k < MARGIN || r.down[k][sp.s] > 0.0) {
-                let down = match k {
-                    MARGIN => *need,
-                    k if k > MARGIN => (r.down[k][sp.s] / r.down[MARGIN][sp.s]).min(1.0) * need,
-                    k => sp.back[k - 1],
-                };
-                for &i in &r.at[k][sp.s] {
-                    let a = turn_of(pivot, at(i));
-                    if a[1] > -1e-6 {
-                        return None;
-                    }
-                    out.push((i, down / -a[1], k));
-                }
-            }
-        }
-        Some(out)
-    };
-    let landing = |h: [f64; 2]| -> (f64, f64) {
-        let (Some(feet), Some(weights)) = (feet(h), weights(h)) else { return (f64::MAX, f64::MAX) };
-        let (mut sum, mut total) = (0.0, 0.0);
-        for (sp, (_, miss)) in spokes.iter().zip(&feet) {
-            // an edge that ends in front of the lower lid hangs over it: that counts three times as far. Past `FAR` a miss counts no
-            // more: no hinge brings a hooded corner back onto the lower lid, and it must not pull the hinge away from the rest
-            let miss = (miss + TUCK).min(FAR);
-            let miss = if miss > 0.0 { 3.0 * miss } else { miss };
-            sum += sp.need * sp.need * miss * miss;
-            total += sp.need * sp.need;
-        }
-        ((sum / f64::max(total, 1e-9)).sqrt(), weights.iter().map(|w| w.1).fold(0.0, f64::max))
-    };
-    // how deep the lid's skin from its edge up sinks into the eyeball, half closed and closed: the sum over its vertices, in mm
-    let sunk = |h: [f64; 2]| -> f64 {
-        let pivot = [0.0, h[0], h[1]];
-        let Some(weights) = weights(h) else { return f64::MAX };
-        let mean = (radii[0] + radii[1] + radii[2]) / 3.0;
-        weights
-            .iter()
-            .filter(|w| w.2 >= MARGIN)
-            .flat_map(|&(i, w, _)| [0.5, 1.0].map(|by| add(at(i), scale(sub(head_eyes::lid::turn(at(i), pivot, by * CLIP_TURN_DEG), at(i)), w))))
-            .map(|q| (CLEAR / mean + 1.0 - ((q[0] / radii[0]).powi(2) + (q[1] / radii[1]).powi(2) + (q[2] / radii[2]).powi(2)).sqrt()).max(0.0) * mean)
-            .sum()
-    };
-    let cost = |h: [f64; 2]| {
-        let (miss, most) = landing(h);
-        if most > MOST { f64::MAX } else { miss + 3.0 * sunk(h) + 0.01 * h[0].hypot(h[1]) }
-    };
-    let mut best = ([0.0, -10.0], f64::MAX);
-    for (step, reach) in [(1.0, 30), (0.25, 4), (0.0625, 4)] {
-        let centre = best.0;
-        for i in -reach..=reach {
-            for j in -reach..=reach {
-                let h = [centre[0] + f64::from(i) * step, centre[1] + f64::from(j) * step];
-                if h[0] < HINGE_UP[0] || h[0] > HINGE_UP[1] || h[1] < HINGE_DEEP[0] || h[1] > HINGE_DEEP[1] {
-                    continue;
-                }
-                let c = cost(h);
-                if c < best.1 {
-                    best = (h, c);
-                }
-            }
-        }
-    }
-    let feet = feet(best.0).expect("no hinge closes the lid");
-    if std::env::var("SPOKES_OUT").is_ok() {
-        for (sp, (need, miss)) in spokes.iter().zip(&feet) {
-            eprintln!("  spoke {:2}  foot {:5.1} {:5.1} {:5.1}  travels {need:4.1} mm down  ends {miss:5.2} mm in front of the lower edge", sp.s, sp.foot[0], sp.foot[1], sp.foot[2]);
-        }
-    }
-    let weights = weights(best.0).unwrap();
-    let most = weights.iter().map(|w| w.1).fold(0.0, f64::max);
-    let sunk = sunk(best.0);
-    let reach = feet.iter().map(|f| f.1).fold((f64::MAX, f64::MIN), |a, m| (a.0.min(m), a.1.max(m)));
-    Rig { hinge: best.0, weights: weights.into_iter().map(|(i, w, _)| (i, w.clamp(0.0, 1.0))).collect(), behind: -reach.0, front: reach.1, most, sunk, span }
-}
-
-/// The head's skin in the eye's frame with the rig's bone turned by `deg` degrees.
-fn turned(pts: &[P3], rig: &Rig, deg: f64) -> Vec<P3> {
-    let mut out = pts.to_vec();
-    let pivot = [0.0, rig.hinge[0], rig.hinge[1]];
-    for &(i, w) in &rig.weights {
-        out[i] = add(pts[i], scale(sub(head_eyes::lid::turn(pts[i], pivot, deg), pts[i]), w));
-    }
-    out
 }
 
 fn key(p: P3) -> [i64; 3] {
@@ -400,7 +142,7 @@ fn main() {
         Some("rig") => {
             let out = PathBuf::from(&args[1]);
             std::fs::create_dir_all(&out).unwrap();
-            let all = rings();
+            let all = Rings::both();
             let tris: Vec<[u32; 3]> = kit.triangles().chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
             const LOOKS: [(f64, f64); 4] = [(0.0, 0.0), (35.0, 20.0), (-35.0, 0.0), (0.0, -25.0)];
             const FROM: [(f64, f64); 5] = [(0.0, 0.0), (35.0, 0.0), (-35.0, 0.0), (0.0, 25.0), (0.0, -25.0)];
@@ -461,7 +203,7 @@ fn main() {
             overview.save(out.join("all.png")).unwrap();
         }
         Some("grid") => {
-            let all = rings();
+            let all = Rings::both();
             let raw: Vec<P3> = kit.build(&args[1]).chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
             let open = our_eyes_of(&kit, &raw, &raw, &kotor.frame);
             for e in 0..2 {

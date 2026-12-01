@@ -16,6 +16,7 @@
 //! with them.
 
 pub mod lids;
+pub mod skin_lids;
 #[cfg(feature = "paint")]
 pub mod paint;
 #[cfg(feature = "rig")]
@@ -183,7 +184,8 @@ pub struct Built {
     pub joints: Vec<[u16; 4]>,
     pub weights: Vec<[f32; 4]>,
     pub eyes: Vec<[f32; 3]>,
-    /// Each bone's place when the head has a rig, in the order of `Meta::bones`. The eyes' bones sit at the eyeballs' centres.
+    /// Each bone's place when the head has a rig, in the order of `Meta::bones`. The eyes' bones sit at the eyeballs' centres, and
+    /// the lids' bones at the hinges that close the upper lids' skin (`skin_lids`).
     pub bones: Option<Vec<[f32; 3]>>,
     /// The factor KOTOR's clip offsets are scaled by on this head, 1 without a rig.
     pub key_scale: f32,
@@ -254,6 +256,8 @@ pub struct Kit {
     pub eye_triangles: Vec<u32>,
     /// Each eyeball's centre at the head's own values, in the KOTOR head model's space, "L" then "R".
     pub eyeball_centres: Vec<f32>,
+    /// Each eyeball's radii across, up and forward at the head's own values, in viewer 2's units, three numbers per eye.
+    pub eyeball_radii: Vec<f32>,
 }
 
 fn triples(v: Vec<f32>) -> Vec<[f32; 3]> {
@@ -321,6 +325,7 @@ impl Kit {
         a.put_f64("lid_frame", &self.lid_frame);
         a.put_u32("eye_triangles", &self.eye_triangles);
         a.put_f32("eyeball_centres", &self.eyeball_centres);
+        a.put_f32("eyeball_radii", &self.eyeball_radii);
         a.write(&folder.join("kit.bin"))
     }
 
@@ -371,6 +376,7 @@ impl Kit {
             lid_frame: a.f64s("lid_frame").unwrap_or_default(),
             eye_triangles: a.u32s("eye_triangles").unwrap_or_default(),
             eyeball_centres: a.f32s("eyeball_centres").unwrap_or_default(),
+            eyeball_radii: a.f32s("eyeball_radii").unwrap_or_default(),
         };
         let own = kit.world(&kit.meta.values());
         kit.own_eyes = [kit.eye(&own, 0), kit.eye(&own, 1)];
@@ -486,13 +492,6 @@ impl Kit {
                 base[v] = (bones.map(u16::from), shares);
             }
         }
-        let mut weighted = base.clone();
-        for &[a, b] in &self.edges {
-            fit.push([0, 1, 2].map(|k| (fit[a as usize][k] + fit[b as usize][k]) / 2.0));
-            weighted.push(between(base[a as usize], base[b as usize]));
-        }
-        let skin: Vec<[f32; 3]> = fit.iter().map(|p| self.point(*p)).collect();
-        let skin_normals = self.normals(&skin, n);
         let mut eyes = self.eyes.clone();
         let mut centres = [[0.0; 3]; 2];
         for (e, centre) in centres.iter_mut().enumerate() {
@@ -504,11 +503,34 @@ impl Kit {
                 *p = [0, 1, 2].map(|k| now[k] + (p[k] - was[k]) * scale);
             }
         }
+        let mut weighted = base.clone();
+        for &[a, b] in &self.edges {
+            fit.push([0, 1, 2].map(|k| (fit[a as usize][k] + fit[b as usize][k]) / 2.0));
+            weighted.push(between(base[a as usize], base[b as usize]));
+        }
+        // the upper lids' skin hangs from the lid bones: a midpoint by the mean of its two ends' shares, so that it stays between them
+        let lids = self.skin_lids(&world);
+        if let Some(lids) = &lids {
+            for (e, name) in ["eyellid", "eyerlid"].into_iter().enumerate() {
+                let Some(bone) = self.meta.bones.iter().position(|b| b == name) else { continue };
+                let of: BTreeMap<usize, f32> = lids.weights[e].iter().copied().collect();
+                let mut share: Vec<f32> = self.viewer_map.iter().map(|v| of.get(&(*v as usize)).copied().unwrap_or(0.0)).collect();
+                let between: Vec<f32> = self.edges.iter().map(|&[a, b]| (share[a as usize] + share[b as usize]) / 2.0).collect();
+                share.extend(between);
+                for (own, &w) in weighted.iter_mut().zip(&share) {
+                    *own = skin_lids::hung(*own, bone as u16, w);
+                }
+            }
+        }
+        let skin: Vec<[f32; 3]> = fit.iter().map(|p| self.point(*p)).collect();
+        let skin_normals = self.normals(&skin, n);
         let bones = rigged.as_ref().map(|rigged| {
             (rigged.places.iter().zip(&self.meta.bones))
-                .map(|(p, name)| match name.as_str() {
-                    "eyela" => centres[0],
-                    "eyera" => centres[1],
+                .map(|(p, name)| match (name.as_str(), &lids) {
+                    ("eyela", _) => centres[0],
+                    ("eyera", _) => centres[1],
+                    ("eyellid", Some(lids)) => lids.pivots[0],
+                    ("eyerlid", Some(lids)) => lids.pivots[1],
                     _ => self.point(*p),
                 })
                 .collect()
