@@ -341,6 +341,39 @@ const LIGHT_COMBAT: u32 = 1u;
 // How strong a fight's light is on what it lights. Rooms and characters
 // take the same strength.
 const COMBAT_WRAP: f32 = 0.3;
+// How far a lamp's light reaches past the edge between light and shadow
+// on our head's skin under Enhanced lighting, as a cosine, by colour. Red
+// light scatters farthest under the skin, green and blue less far. With
+// the warm band and the zones' shadow colours, a reach of 0.8 in red
+// turned the side of the head orange in viewer 2.
+const SKIN_WRAP: vec3<f32> = vec3<f32>(0.35, 0.1, 0.05);
+// Our head's skin under Enhanced lighting is lit as a painter shades a
+// face: its lit side rises to whole light by a cosine of `SKIN_LIT_FROM`
+// and keeps `SKIN_FORM` of the plain Lambert change across it, so it reads
+// as a few broad planes and not as a slow grey falloff.
+const SKIN_LIT_FROM: f32 = 0.35;
+const SKIN_FORM: f32 = 0.45;
+// A warm band along the edge between a lamp's light and its shadow, by
+// colour, at its middle, and how wide it is as a cosine.
+const SKIN_BAND: vec3<f32> = vec3<f32>(0.07, 0.025, 0.01);
+const SKIN_BAND_WIDTH: f32 = 0.15;
+// How much sooner the jaw and the skin under it turn into shadow, as a
+// cosine, so the jaw line reads.
+const SKIN_JAW_SHIFT: f32 = 0.1;
+// The colour each zone of the face moves the skin's shadow toward, as a
+// factor on the light that reaches the shadow (`skin_shadow_colour`): a
+// warm brown on all the skin, rose on the cheeks, the nose and the ears,
+// mauve round the eyes, deep red on the lips and olive on the jaw.
+const SKIN_SHADE: vec3<f32> = vec3<f32>(1.06, 0.97, 0.92);
+const SKIN_SHADE_RED: vec3<f32> = vec3<f32>(1.14, 0.9, 0.9);
+const SKIN_SHADE_SOCKETS: vec3<f32> = vec3<f32>(1.02, 0.9, 1.06);
+const SKIN_SHADE_LIPS: vec3<f32> = vec3<f32>(1.22, 0.8, 0.84);
+const SKIN_SHADE_JAW: vec3<f32> = vec3<f32>(0.97, 1.01, 0.9);
+// How much darker the skin turns at the face's outline, by colour, as a
+// painter darkens a face's edge with a deeper skin colour, and how fast
+// the darkening falls off toward the middle of the face.
+const SKIN_RIM: vec3<f32> = vec3<f32>(0.22, 0.3, 0.34);
+const SKIN_RIM_POWER: f32 = 3.0;
 const FIGHT_CORE: f32 = 0.45;
 const FIGHT_GAIN: f32 = 1.5;
 // The same under Enhanced lighting. It is lower, because the bolt, the
@@ -668,6 +701,35 @@ fn sanitize_hdr(c: vec3<f32>) -> vec3<f32> {
 
 fn safe_normalize(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
     return select(fallback, normalize(v), dot(v, v) > 1e-8);
+}
+
+// How much of a lamp's light our head's skin takes, by colour, where the
+// cosine between its normal and the lamp's direction is `cosine`, and the
+// skin's zones are `zones` (`skin_shadow_colour`). Near the edge the light
+// falls off along a parabola that reaches zero at `-SKIN_WRAP`, so the
+// edge is soft and red. The lit side rises to a broad plateau, and a warm
+// band runs along the edge. The light that falls off toward the shadow
+// takes the zone's shadow colour, which matters on a stage with no
+// ambient light, such as the character designer's.
+fn skin_facing(cosine: f32, zones: vec4<f32>) -> vec3<f32> {
+    let c = cosine - SKIN_JAW_SHIFT * zones.a;
+    let soft = max(vec3<f32>(c) + SKIN_WRAP, vec3<f32>(0.0));
+    let wrapped = select(soft * soft / (4.0 * SKIN_WRAP), vec3<f32>(c), vec3<f32>(c) >= SKIN_WRAP);
+    let plateau = smoothstep(-0.05, SKIN_LIT_FROM, c) * ((1.0 - SKIN_FORM) + SKIN_FORM * saturate(c));
+    let band = SKIN_BAND * exp(-(c * c) / (2.0 * SKIN_BAND_WIDTH * SKIN_BAND_WIDTH));
+    let shade = mix(skin_shadow_colour(zones), vec3<f32>(1.0), smoothstep(-0.1, SKIN_LIT_FROM - 0.1, c));
+    return (max(wrapped, vec3<f32>(plateau)) + band) * shade;
+}
+
+// The factor on the light that reaches our head's skin's shadow, from its
+// zones (`our_head::ZONES`): red for the cheeks, the nose and the ears,
+// green for the sockets round the eyes, blue for the lips, alpha for the
+// jaw.
+fn skin_shadow_colour(zones: vec4<f32>) -> vec3<f32> {
+    var shade = mix(SKIN_SHADE, SKIN_SHADE_RED, zones.r);
+    shade = mix(shade, SKIN_SHADE_SOCKETS, zones.g);
+    shade = mix(shade, SKIN_SHADE_JAW, zones.a);
+    return mix(shade, SKIN_SHADE_LIPS, zones.b);
 }
 
 fn max3(v: vec3<f32>) -> f32 {
@@ -3919,6 +3981,11 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     if (params.flags & HAS_LIGHTMAP) != 0u {
         lightmap_texel = textureSample(lightmap_texture, lightmap_sampler, uv2);
     }
+#ifdef OUR_SKIN
+    // Our head's skin binds its zones in place of a lightmap, read on the
+    // first UV set.
+    lightmap_texel = textureSample(lightmap_texture, lightmap_sampler, uv);
+#endif
     var dir_lm_texel = vec4<f32>(0.5, 0.5, 1.0, 0.0);
 #ifdef HAS_BUMP_OR_NORMAL
     var bump_texel = vec4<f32>(0.5, 0.5, 1.0, 1.0);
@@ -4338,7 +4405,13 @@ fn shade(in: VertexOutput) -> vec4<f32> {
             // The fragment's own distance sets only the falloff and the
             // direction: there is no cut-off but the reach above.
             let direction = to_light / max(1e-4, distance);
-            let facing = select(max(0.0, dot(normal, direction)), 1.0, even);
+            let cosine = dot(normal, direction);
+            var facing = vec3<f32>(select(max(0.0, cosine), 1.0, even));
+#ifdef OUR_SKIN
+            if enhanced {
+                facing = skin_facing(cosine, lightmap_texel);
+            }
+#endif
             let falloff = (radius * radius) / ((radius + distance) * (radius + distance));
             let strength = ((reach * light.color_multiplier.w) * falloff) * light.color_multiplier.rgb;
             if light.kind.x != 0u {
@@ -4349,7 +4422,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
                 // that faces it.
                 var kept = 1.0;
 #ifndef TRANSPARENT_SURFACE
-                if facing > 0.0 {
+                if max3(facing) > 0.0 {
                     kept = light_visibility(i, light, position, surface_normal, near);
                 }
 #endif
@@ -4436,7 +4509,19 @@ fn shade(in: VertexOutput) -> vec4<f32> {
             }
         } else {
             // The diffuse sum never goes below black; the total stops at full.
+#ifdef OUR_SKIN
+            if enhanced {
+                ambient_sum = ambient_sum * skin_shadow_colour(lightmap_texel);
+            }
+#endif
             lighting = min(vec3<f32>(1.0), ambient_sum + max(vec3<f32>(0.0), diffuse_sum));
+#ifdef OUR_SKIN
+            if enhanced && has_normal {
+                let to_eye = normalize(view.world_position - in.world_position.xyz);
+                let rim = pow(1.0 - saturate(dot(normal, to_eye)), SKIN_RIM_POWER);
+                lighting = lighting * (vec3<f32>(1.0) - rim * SKIN_RIM);
+            }
+#endif
             if trial {
                 // Under the trial a placeable, a door or a creature keeps half of
                 // the light that the area's ambient and lamps give it, as a

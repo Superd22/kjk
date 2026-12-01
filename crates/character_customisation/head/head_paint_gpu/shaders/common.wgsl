@@ -29,6 +29,8 @@ struct Point {
     form_mm: vec2<f32>,
     // KOTOR's painted structure at the point: the change of L*, a* and b* (`head.rs`).
     structure: vec3<f32>,
+    // The painted light and shade at the point at strength 1, in L* (`head_paint::light_shade`).
+    light_shade: f32,
 }
 
 // ---- 64-bit unsigned numbers as two 32-bit halves: x is the low half, y the high half ----

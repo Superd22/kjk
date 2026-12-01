@@ -11,9 +11,13 @@
 //! 4. "Lighter middle of the face", "Zone size", "Light from the front" (0 on a mesh without the landmarks), and one unused number;
 //! 5. the three grain sliders and the grain size;
 //! 6. whether the skin texture acts (1 or 0), "Texture detail", "Detail in colour", and one unused number;
-//! 7. to 24. the points: the two cheeks, the two ears, the chin, the forehead, the nose's root and tip, the two mouth corners, the inner
+//! 7. and 8. the colours under the skin (`head_paint::zones`), in the order of their sliders;
+//! 9. whether the colours under the skin act (1 or 0), and three unused numbers;
+//! 10. the painted light and shade's strength, the strength of its colour and its ridge highlights (`head_paint::light_shade`), and
+//!     one unused number;
+//! 11. to 28. the points: the two cheeks, the two ears, the chin, the forehead, the nose's root and tip, the two mouth corners, the inner
 //!    and outer corner of the first eye, then of the second, the middle of the eyes, and the face's across, up and forward directions;
-//! 25. onward: the table, `TABLE_U` colours per row of blood, `TABLE_B` rows.
+//! 29. onward: the table, `TABLE_U` colours per row of blood, `TABLE_B` rows.
 
 use super::{GpuLayer, LayerInput, LayerWords};
 use head_paint::pigment::{PigmentTable, SpectralModel};
@@ -93,6 +97,12 @@ impl GpuLayer for SkinLayer {
         words.extend([f(v[15]), f(v[16]), f(v[17]), f(v[18].max(0.1))]);
         let texture_on = input.layers.base_tone && !s.texture_is_none();
         words.extend([f(f64::from(u8::from(texture_on))), f(v[19]), f(v[20]), 0]);
+        let z = input.recipe.zones.values();
+        words.extend(z[0..7].iter().map(|&x| f(x)));
+        words.push(f(z[7].max(0.05)));
+        let under_on = input.layers.base_tone && !input.recipe.zones.is_none() && self.points.is_some();
+        words.extend([u32::from(under_on), 0, 0, 0]);
+        words.extend([f(z[8]), f(z[9]), f(z[10]), 0]);
         let points = self.points.clone().unwrap_or_else(|| vec![[0.0; 3]; 18]);
         for p in &points {
             words.extend([f(p[0]), f(p[1]), f(p[2]), 0]);

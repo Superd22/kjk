@@ -1,0 +1,946 @@
+//! The modern character designer, the screen that takes the place of
+//! character creation's portrait picker when the setting
+//! `ui.character_designer` is `modern`. It keeps KOTOR 2's frame, colours,
+//! fonts and sounds, and lays them out as a character creator of 2026
+//! would. Its layout is `data/ui/layouts/designer_modern.toml`.
+//!
+//! - The head takes most of the left side. Dragging it with the mouse, the
+//!   arrows under it and the triggers turn it. The zoom button, the pad's X
+//!   and the wheel over it go from the face to the head and shoulders and
+//!   to the whole body. The face button plays one of KOTOR's expressions on
+//!   the head: still, talking, laughing or sad.
+//! - Under it, the KOTOR heads of the sex are presets, as portraits. The
+//!   design starts from the one chosen.
+//! - On the right, a row of icons names the groups of sliders. The bumpers
+//!   step through them. Typing anywhere searches every group's sliders by
+//!   name.
+//! - Each row is a slider's name, its slider and its value. The rows
+//!   scroll past their first and last, with the wheel and the right stick,
+//!   and a bar beside them shows where they are.
+//! - In a group with a left and a right side, three buttons choose whether
+//!   a slider moves both sides or one of them.
+//!
+//! The design is shown as our own head, when the tool `kjk_head` has
+//! written one (`kjk_game::our_head`). With the head's kit, the panel lists
+//! its sliders (`sliders::panel`), and each change of a value rebuilds the
+//! head in the view (`ControlState::design`).
+
+mod sliders;
+
+use fmt_odyssey::gui::{Control, Gui};
+
+use crate::draw::{DrawList, Quad, Textures};
+use crate::edit::EditBox;
+use crate::input::Key;
+use crate::intent::Intent;
+use crate::layout_files::{Numbered, copy_of};
+use crate::paint::{ControlState, Painter};
+use crate::screen::{Pointer, Screen, ScreenId};
+use crate::screens::tab::{enabled, hidden, image, shown, text};
+use crate::skin::Source;
+use crate::vm::{Pose, SceneView, ViewModel};
+use sliders::{CHOICES, COLOURING, RANDOM_REACH, SKIN_ABOUT, SKIN_SLIDERS, Tab, Values, splitmix};
+
+/// The rows the page shows at once.
+const ROWS: usize = 10;
+const LABELS: Numbered = Numbered::new("LBL_ROW#", ROWS);
+const SLIDES: Numbered = Numbered::new("SLI_ROW#", ROWS);
+const VALUES: Numbered = Numbered::new("LBL_VAL#", ROWS);
+const CHOOSES: Numbered = Numbered::new("BTN_ROW#", ROWS);
+/// The swatch of a colour choice's colour, over its button's left end.
+const SWATCH_ROWS: Numbered = Numbered::new("SWATCH_ROW#", ROWS);
+
+/// The group tabs, in the panel's order, the colouring group's last. Each
+/// shows its tab's icon. The tabs past the colouring group's are hidden.
+const TABS: Numbered = Numbered::new("BTN_TAB#", 11);
+
+/// The KOTOR heads shown at once as presets.
+const PRESETS: Numbered = Numbered::new("BTN_PRESET#", 6);
+
+/// The side buttons: both sides, the left one, the right one.
+const SIDES: [&str; 3] = ["BTN_SIDE0", "BTN_SIDE1", "BTN_SIDE2"];
+const SIDE_WORDS: [&str; 3] = ["Both sides", "Left", "Right"];
+
+/// How far the arrows and the triggers turn the head (degrees), and how
+/// far a drag turns it for each layout pixel.
+const TURN_STEP: f32 = 30.0;
+const TURN_PER_PIXEL: f32 = 1.2;
+
+/// The zooms, closest first: the words, whether the view is the head's,
+/// and its pose's span and lowering.
+const ZOOMS: [(&str, bool, f32, f32); 3] = [
+    ("Face", true, 1.2, -0.08),
+    ("Head and shoulders", true, 1.7, 0.2),
+    ("Whole body", false, 1.0, 0.0),
+];
+
+/// The expressions the head shows, and the clip of KOTOR's that plays each
+/// on the head (none: the body's idle).
+const FACES: [(&str, Option<&str>); 4] = [
+    ("Still", None),
+    ("Talking", Some("talk")),
+    ("Laughing", Some("tlklaugh")),
+    ("Sad", Some("tlksad")),
+];
+
+/// The colours the swatches of the colouring group's choices show, by
+/// choice and option (`CHOICES`). The hair's style has none. They are the
+/// colours themselves, so they are not recoloured for KOTOR 1.
+const SWATCHES: [&[[f32; 3]]; 4] = [
+    &[
+        [0.96, 0.84, 0.76],
+        [0.93, 0.76, 0.64],
+        [0.87, 0.68, 0.53],
+        [0.76, 0.58, 0.42],
+        [0.65, 0.47, 0.32],
+        [0.47, 0.32, 0.21],
+        [0.30, 0.20, 0.14],
+    ],
+    &[
+        [0.40, 0.24, 0.12],
+        [0.55, 0.45, 0.22],
+        [0.30, 0.50, 0.28],
+        [0.30, 0.48, 0.72],
+        [0.55, 0.58, 0.62],
+        [0.78, 0.55, 0.18],
+    ],
+    &[],
+    &[
+        [0.08, 0.07, 0.07],
+        [0.23, 0.15, 0.10],
+        [0.40, 0.27, 0.16],
+        [0.52, 0.24, 0.13],
+        [0.85, 0.72, 0.45],
+        [0.62, 0.62, 0.62],
+        [0.92, 0.92, 0.90],
+    ],
+];
+
+/// The longest search.
+const SEARCH_LONGEST: usize = 24;
+
+/// What one line of the rows shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Line {
+    /// Slider `slider` of group `group`.
+    Slider { group: usize, slider: usize },
+    /// Choice `choice` of the colouring group.
+    Choice(usize),
+    /// Slider `slider` of the colouring group.
+    Skin(usize),
+}
+
+/// Which side of a paired group's sliders a slider moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Both,
+    Left,
+    Right,
+}
+
+pub struct DesignerModern {
+    female: bool,
+    /// The KOTOR head the design starts from, among the sex's portraits.
+    head: usize,
+    /// The first KOTOR head the presets show.
+    first_preset: usize,
+    /// The panel's tabs (`sliders::panel`).
+    tabs: Vec<Tab>,
+    /// Our head's kit's own values, one per slider, when there is a kit.
+    kit: Option<Vec<f32>>,
+    /// The group the rows show: one of `tabs`, or `tabs.len()` for the
+    /// colouring group. A search shows every group's.
+    group: usize,
+    search: EditBox,
+    /// The first line the rows show.
+    first: usize,
+    side: Side,
+    values: Values,
+    /// The values Reset and Random start from: the KOTOR head's.
+    start: Values,
+    undo: Vec<Values>,
+    redo: Vec<Values>,
+    /// The slider the last change moved, so that a drag is one change.
+    moving: Option<(Line, Side)>,
+    zoom: usize,
+    /// The expression the head shows (`FACES`).
+    face: usize,
+    turn: f32,
+    /// Where a drag on the head began: the pointer's x and the turn then.
+    drag: Option<(f32, f32)>,
+    /// The head's view and the rows' area as drawn (layout pixels).
+    head_rect: [f32; 4],
+    rows_rect: [f32; 4],
+    focus: Option<String>,
+    draws: u64,
+}
+
+impl DesignerModern {
+    /// `""` or `male` for a man, `female` for a woman.
+    pub fn new(then: &str) -> DesignerModern {
+        DesignerModern::starting(then == "female", 0)
+    }
+
+    /// A design of a woman's head or a man's, from KOTOR head `head` of the
+    /// sex's portraits.
+    pub fn starting(female: bool, head: usize) -> DesignerModern {
+        let (tabs, kit) = sliders::panel(&crate::catalogue::root().join(head_live::FOLDER));
+        let values = Values::of(&tabs, kit.as_deref());
+        DesignerModern {
+            values: values.clone(),
+            start: values,
+            tabs,
+            kit,
+            female,
+            head,
+            first_preset: head.saturating_sub(PRESETS.count / 2),
+            group: 0,
+            search: EditBox::new(SEARCH_LONGEST),
+            first: 0,
+            side: Side::Both,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            moving: None,
+            zoom: 0,
+            face: 0,
+            turn: 0.0,
+            drag: None,
+            head_rect: [0.0; 4],
+            rows_rect: [0.0; 4],
+            focus: None,
+            draws: 0,
+        }
+    }
+
+    /// The KOTOR head the design starts from, among the sex's portraits.
+    pub fn head(&self) -> usize {
+        self.head
+    }
+
+    fn portraits(&self, vm: &ViewModel) -> Vec<String> {
+        crate::screens::chargen::portraits_of(vm, self.female)
+    }
+
+    fn searching(&self) -> bool {
+        !self.search.text.is_empty()
+    }
+
+    fn query(&self) -> String {
+        self.search.as_str().trim().to_lowercase()
+    }
+
+    fn group_name(&self, group: usize) -> &str {
+        self.tabs
+            .get(group)
+            .map_or(COLOURING, |tab| tab.name.as_str())
+    }
+
+    /// Every line of the chosen group, or every line the search finds.
+    fn lines(&self) -> Vec<Line> {
+        let colouring = (0..CHOICES.len())
+            .map(Line::Choice)
+            .chain((0..SKIN_SLIDERS.len()).map(Line::Skin));
+        if !self.searching() {
+            return match self.tabs.get(self.group) {
+                Some(tab) => (0..tab.rows.len())
+                    .map(|slider| Line::Slider {
+                        group: self.group,
+                        slider,
+                    })
+                    .collect(),
+                None => colouring.collect(),
+            };
+        }
+        let query = self.query();
+        let found = |words: &str| words.to_lowercase().contains(&query);
+        (self.tabs.iter())
+            .enumerate()
+            .flat_map(|(at, tab)| {
+                (0..tab.rows.len()).map(move |slider| Line::Slider { group: at, slider })
+            })
+            .chain(colouring)
+            .filter(|line| found(&self.label_of(*line)))
+            .collect()
+    }
+
+    /// The line row `row` shows, if it shows one.
+    fn line(&self, row: usize) -> Option<Line> {
+        self.lines().get(self.first + row).copied()
+    }
+
+    fn row_of(tag: &str) -> Option<usize> {
+        copy_of(tag, &[LABELS, SLIDES, VALUES, CHOOSES, SWATCH_ROWS]).map(|(row, _)| row)
+    }
+
+    fn paired(&self, line: Line) -> bool {
+        matches!(line, Line::Slider { group, slider } if self.tabs[group].rows[slider].paired)
+    }
+
+    /// Whether the side buttons apply: a line shown has two sides.
+    fn sided(&self) -> bool {
+        self.lines().into_iter().any(|line| self.paired(line))
+    }
+
+    /// A slider line's range, from its lowest value to its highest.
+    fn range_of(&self, line: Line) -> Option<(f32, f32)> {
+        match line {
+            Line::Slider { group, slider } => {
+                let row = self.tabs.get(group)?.rows.get(slider)?;
+                Some((row.low, row.high))
+            }
+            Line::Skin(at) => SKIN_SLIDERS.get(at).map(|s| (s.low, s.high)),
+            Line::Choice(_) => None,
+        }
+    }
+
+    /// The value of a slider line on the side the side buttons choose (the
+    /// left one for both sides), in its own range.
+    fn value(&self, line: Line) -> Option<f32> {
+        match line {
+            Line::Slider { group, slider } => {
+                let pair = self.values.sliders[group][slider];
+                Some(if self.side == Side::Right && self.paired(line) {
+                    pair[1]
+                } else {
+                    pair[0]
+                })
+            }
+            Line::Skin(at) => Some(self.values.skin[at]),
+            Line::Choice(_) => None,
+        }
+    }
+
+    fn share(&self, line: Line) -> Option<f32> {
+        let (low, high) = self.range_of(line)?;
+        let value = self.value(line)?;
+        Some((value - low) / (high - low).max(f32::EPSILON))
+    }
+
+    fn remember(&mut self) {
+        self.undo.push(self.values.clone());
+        self.redo.clear();
+        self.moving = None;
+    }
+
+    fn set(&mut self, line: Line, share: f32) {
+        let Some((low, high)) = self.range_of(line) else {
+            return;
+        };
+        let value = low + share.clamp(0.0, 1.0) * (high - low);
+        let paired = self.paired(line);
+        if self.moving != Some((line, self.side)) {
+            self.remember();
+            self.moving = Some((line, self.side));
+        }
+        match line {
+            Line::Slider { group, slider } => {
+                let pair = &mut self.values.sliders[group][slider];
+                match self.side {
+                    _ if !paired => *pair = [value; 2],
+                    Side::Both => *pair = [value; 2],
+                    Side::Left => pair[0] = value,
+                    Side::Right => pair[1] = value,
+                }
+            }
+            Line::Skin(at) => self.values.skin[at] = value,
+            Line::Choice(_) => {}
+        }
+    }
+
+    fn undo(&mut self) {
+        if let Some(values) = self.undo.pop() {
+            self.redo.push(std::mem::replace(&mut self.values, values));
+            self.moving = None;
+        }
+    }
+
+    fn redo(&mut self) {
+        if let Some(values) = self.redo.pop() {
+            self.undo.push(std::mem::replace(&mut self.values, values));
+            self.moving = None;
+        }
+    }
+
+    fn step_choice(&mut self, choice: usize, by: isize) {
+        let count = CHOICES[choice].options.len() as isize;
+        let was = self.values.choices[choice];
+        self.remember();
+        self.values.choices[choice] = (was as isize + by).rem_euclid(count) as usize;
+    }
+
+    /// The group shown, or every slider the search shows, back to the
+    /// KOTOR head's.
+    fn reset(&mut self) {
+        self.remember();
+        for line in self.lines() {
+            match line {
+                Line::Slider { group, slider } => {
+                    self.values.sliders[group][slider] = self.start.sliders[group][slider];
+                }
+                Line::Skin(at) => self.values.skin[at] = self.start.skin[at],
+                Line::Choice(at) => self.values.choices[at] = self.start.choices[at],
+            }
+        }
+    }
+
+    /// A new face near the KOTOR head: every slider moved by up to
+    /// `RANDOM_REACH` of its range, both sides alike.
+    fn randomise(&mut self) {
+        self.remember();
+        let mut state = 0x5eed_u64 ^ self.draws.wrapping_mul(0x9e37_79b9);
+        self.draws += 1;
+        for (at, tab) in self.tabs.iter().enumerate() {
+            for (row, (pair, start)) in tab.rows.iter().zip(
+                self.values.sliders[at]
+                    .iter_mut()
+                    .zip(&self.start.sliders[at]),
+            ) {
+                let draw = (splitmix(&mut state) >> 11) as f32 / (1u64 << 53) as f32;
+                let by = (draw * 2.0 - 1.0) * RANDOM_REACH * (row.high - row.low);
+                *pair = [(start[0] + by).clamp(row.low, row.high); 2];
+            }
+        }
+    }
+
+    fn choose_group(&mut self, group: usize) {
+        self.search.clear();
+        if group != self.group {
+            self.group = group;
+            self.first = 0;
+        }
+    }
+
+    fn choose_head(&mut self, head: usize, count: usize) {
+        self.head = head % count.max(1);
+        let shown = PRESETS.count.min(count);
+        if self.head < self.first_preset {
+            self.first_preset = self.head;
+        } else if self.head >= self.first_preset + shown {
+            self.first_preset = self.head + 1 - shown;
+        }
+        self.values = self.start.clone();
+        self.undo.clear();
+        self.redo.clear();
+        self.moving = None;
+    }
+
+    /// Scrolls the rows by `by` lines, as far as there are lines.
+    fn scroll(&mut self, by: isize) -> bool {
+        let most = self.lines().len().saturating_sub(ROWS);
+        let to = (self.first as isize + by).clamp(0, most as isize) as usize;
+        let moved = to != self.first;
+        self.first = to;
+        moved
+    }
+
+    fn step_zoom(&mut self, by: isize) {
+        self.zoom = (self.zoom as isize + by).clamp(0, ZOOMS.len() as isize - 1) as usize;
+    }
+
+    fn turn_by(&mut self, by: f32) {
+        self.turn = (self.turn + by + 180.0).rem_euclid(360.0) - 180.0;
+    }
+
+    fn label_of(&self, line: Line) -> String {
+        match line {
+            Line::Slider { group, slider } => {
+                let label = &self.tabs[group].rows[slider].label;
+                if self.searching() {
+                    format!("{} {}", self.tabs[group].name, label.to_lowercase())
+                } else {
+                    label.clone()
+                }
+            }
+            Line::Choice(at) => CHOICES[at].label.into(),
+            Line::Skin(at) => SKIN_SLIDERS[at].label.into(),
+        }
+    }
+
+    /// A slider line's value as its row shows it.
+    fn value_words(&self, line: Line) -> String {
+        match line {
+            Line::Skin(at) => format!("{:.0}%", self.values.skin[at] * 100.0),
+            _ => format!("{:+.2}", self.value(line).unwrap_or(0.0)),
+        }
+    }
+
+    /// A slider line's unit after its numbers, such as " mm", or nothing.
+    fn unit_of(&self, line: Line) -> String {
+        match line {
+            Line::Slider { group, slider } => match self.tabs[group].rows[slider].unit.as_str() {
+                "" => String::new(),
+                unit => format!(" {unit}"),
+            },
+            _ => String::new(),
+        }
+    }
+
+    fn side_words(&self, line: Line) -> String {
+        match (self.paired(line), self.side) {
+            (false, _) => String::new(),
+            (true, Side::Both) => " Both sides move together.".into(),
+            (true, Side::Left) => " Only the left side moves.".into(),
+            (true, Side::Right) => " Only the right side moves.".into(),
+        }
+    }
+
+    /// What the description says of the focused control.
+    fn description(&self, vm: &ViewModel) -> String {
+        let focus = self.focus.as_deref().unwrap_or("");
+        if let Some(line) = DesignerModern::row_of(focus).and_then(|row| self.line(row)) {
+            return match line {
+                Line::Choice(at) => {
+                    let choice = &CHOICES[at];
+                    format!(
+                        "{}: {}. {} Left and right step through the {} choices.",
+                        choice.label,
+                        choice.options[self.values.choices[at]],
+                        choice.about,
+                        choice.options.len()
+                    )
+                }
+                Line::Skin(at) => format!(
+                    "{}: {:.0}%. {}",
+                    SKIN_SLIDERS[at].label,
+                    self.values.skin[at] * 100.0,
+                    SKIN_ABOUT[at]
+                ),
+                Line::Slider { group, slider } => {
+                    let row = &self.tabs[group].rows[slider];
+                    let about = if row.about.is_empty() {
+                        "At 0 the head keeps the KOTOR head's shape."
+                    } else {
+                        row.about.as_str()
+                    };
+                    let unit = self.unit_of(line);
+                    format!(
+                        "{} {}: {:+.2}{unit}, from {:+.2}{unit} to {:+.2}{unit}. {about}{}",
+                        self.tabs[group].name,
+                        row.label.to_lowercase(),
+                        self.value(line).unwrap_or(0.0),
+                        row.low,
+                        row.high,
+                        self.side_words(line)
+                    )
+                }
+            };
+        }
+        if let Some(group) = TABS.copy(focus) {
+            return match self.tabs.get(group) {
+                Some(tab) if tab.about.is_empty() => {
+                    format!("{}. The group has {} sliders.", tab.name, tab.rows.len())
+                }
+                Some(tab) => format!(
+                    "{}. {} The group has {} sliders.",
+                    tab.name,
+                    tab.about,
+                    tab.rows.len()
+                ),
+                None => {
+                    "The colours of the skin, the eyes and the hair, and the skin's surface.".into()
+                }
+            };
+        }
+        if let Some(at) = PRESETS.copy(focus) {
+            return format!(
+                "KOTOR head {} of {}. Choosing a head starts the design again from it, \
+                 and every slider goes back to 0.",
+                self.first_preset + at + 1,
+                self.portraits(vm).len().max(1)
+            );
+        }
+        match focus {
+            "EDIT_SEARCH" => "Type a word to find the sliders whose names hold it, in every \
+                              group. Back empties the search."
+                .into(),
+            "BTN_SIDE0" => "Each slider moves the left and the right side together.".into(),
+            "BTN_SIDE1" => "Each slider moves the left side only. The value shown is the \
+                            left side's."
+                .into(),
+            "BTN_SIDE2" => "Each slider moves the right side only. The value shown is the \
+                            right side's."
+                .into(),
+            "BTN_TURN_L" | "BTN_TURN_R" => "Turns the head. Dragging the head with the mouse \
+                                            turns it too, and so do the triggers."
+                .into(),
+            "BTN_ZOOM" => "Shows the face, the head and shoulders, or the whole body. The \
+                           wheel over the head zooms too."
+                .into(),
+            "BTN_FACE" => "Plays one of KOTOR's expressions on the head, to see the face \
+                           move: still, talking, laughing or sad."
+                .into(),
+            "BTN_PRE_L" | "BTN_PRE_R" => "Shows the other KOTOR heads.".into(),
+            "BTN_UNDO" => "Takes back the last change.".into(),
+            "BTN_REDO" => "Makes the last change that Undo took back again.".into(),
+            "BTN_RESET" if self.searching() => {
+                "Puts the sliders found back to the KOTOR head's shape.".into()
+            }
+            "BTN_RESET" => "Puts this group's sliders back to the KOTOR head's shape.".into(),
+            "BTN_RANDOM" => "Makes a new face near the KOTOR head's.".into(),
+            "BTN_ACCEPT" => "Keeps this face and goes on to the next step.".into(),
+            "BTN_BACK" => "Leaves the designer without keeping the changes.".into(),
+            _ => String::new(),
+        }
+    }
+
+    fn row_state(&self, tag: &str, row: usize) -> ControlState {
+        let Some(line) = self.line(row) else {
+            return hidden();
+        };
+        let is = |tags: &Numbered| tags.tag(row) == tag;
+        // The focused row's name is lit, as a modern list lights its row.
+        let lit =
+            [SLIDES.tag(row), CHOOSES.tag(row)].contains(&self.focus.as_deref().unwrap_or(""));
+        if is(&LABELS) {
+            return ControlState {
+                tint: lit.then_some(crate::paint::Palette::TSL.hilight),
+                ..text(self.label_of(line))
+            };
+        }
+        let slider = !matches!(line, Line::Choice(_));
+        if is(&SLIDES) {
+            return match self.share(line) {
+                Some(share) => ControlState {
+                    value: Some(share),
+                    ..ControlState::default()
+                },
+                None => hidden(),
+            };
+        }
+        if is(&VALUES) {
+            return if slider {
+                ControlState {
+                    tint: lit.then_some(crate::paint::Palette::TSL.hilight),
+                    ..text(self.value_words(line))
+                }
+            } else {
+                hidden()
+            };
+        }
+        if is(&SWATCH_ROWS) {
+            let shown = match line {
+                Line::Choice(at) => SWATCHES[at].get(self.values.choices[at]).copied(),
+                _ => None,
+            };
+            return match shown {
+                Some(colour) => ControlState {
+                    shown_colour: Some(colour),
+                    ..ControlState::default()
+                },
+                None => hidden(),
+            };
+        }
+        match line {
+            Line::Choice(at) => text(format!(
+                "< {} >",
+                CHOICES[at].options[self.values.choices[at]]
+            )),
+            _ => hidden(),
+        }
+    }
+
+    /// The head's 3D view: our head, on the body of the KOTOR head the
+    /// design started from.
+    fn view(&self, vm: &ViewModel) -> Option<SceneView> {
+        let portrait = self.portraits(vm).get(self.head).cloned()?;
+        Some(SceneView::Made {
+            portrait,
+            class: 0,
+            head: ZOOMS[self.zoom].1,
+            centred: true,
+            ours: true,
+            clip: FACES[self.face].1.map(String::from),
+        })
+    }
+
+    fn pose(&self) -> Pose {
+        let (_, _, span, lower) = ZOOMS[self.zoom];
+        Pose {
+            turn: self.turn,
+            span,
+            lower,
+        }
+    }
+
+    fn head_view(&self, vm: &ViewModel) -> ControlState {
+        ControlState {
+            scene: self.view(vm),
+            pose: Some(self.pose()),
+            design: (self.kit.as_ref()).map(|kit| self.values.kit(&self.tabs, kit.len())),
+            ..ControlState::default()
+        }
+    }
+}
+
+fn rect_of(control: &Control) -> [f32; 4] {
+    let extent = &control.extent;
+    [
+        extent.left as f32,
+        extent.top as f32,
+        extent.width as f32,
+        extent.height as f32,
+    ]
+}
+
+fn inside(rect: [f32; 4], at: [f32; 2]) -> bool {
+    at[0] >= rect[0] && at[0] < rect[0] + rect[2] && at[1] >= rect[1] && at[1] < rect[1] + rect[3]
+}
+
+impl Screen for DesignerModern {
+    fn id(&self) -> ScreenId {
+        ScreenId("designer_modern")
+    }
+
+    fn layout(&self) -> &str {
+        "kjk:designer_modern"
+    }
+
+    fn state(&self, control: &Control, vm: &ViewModel) -> ControlState {
+        let tag = control.tag.as_str();
+        if let Some(row) = DesignerModern::row_of(tag) {
+            return self.row_state(tag, row);
+        }
+        if let Some(at) = TABS.copy(tag) {
+            let icon = match self.tabs.get(at) {
+                Some(tab) => tab.icon.as_str(),
+                None if at == self.tabs.len() => "colouring",
+                None => return hidden(),
+            };
+            let chosen = !self.searching() && at == self.group;
+            let lit = chosen || self.focus.as_deref() == Some(tag);
+            return ControlState {
+                selected: chosen,
+                ..image(Some(crate::icons::face_texture(icon, lit)))
+            };
+        }
+        if let Some(at) = PRESETS.copy(tag) {
+            let head = self.first_preset + at;
+            return match self.portraits(vm).get(head) {
+                Some(portrait) => ControlState {
+                    selected: head == self.head,
+                    ..image(Some(portrait.clone()))
+                },
+                None => hidden(),
+            };
+        }
+        if let Some(at) = SIDES.iter().position(|side| *side == tag) {
+            let side = [Side::Both, Side::Left, Side::Right][at];
+            return ControlState {
+                selected: self.side == side && self.sided(),
+                disabled: !self.sided(),
+                ..text(SIDE_WORDS[at])
+            };
+        }
+        let count = self.portraits(vm).len().max(1);
+        match tag {
+            "LBL_HEAD" => self.head_view(vm),
+            "BTN_ZOOM" => text(format!("Zoom: {}", ZOOMS[self.zoom].0)),
+            "BTN_FACE" => text(format!("Face: {}", FACES[self.face].0)),
+            "LBL_PRESETS" => text(format!(
+                "Start from a KOTOR head ({} of {count})",
+                self.head + 1
+            )),
+            "BTN_PRE_L" => enabled(self.first_preset > 0),
+            "BTN_PRE_R" => enabled(self.first_preset + PRESETS.count < count),
+            "LBL_GROUP" if self.searching() => text("Search"),
+            "LBL_GROUP" => text(self.group_name(self.group)),
+            "LBL_COUNT" => {
+                let count = self.lines().len();
+                if count == 0 {
+                    text("Nothing found")
+                } else if count <= ROWS {
+                    text(format!("{count} sliders"))
+                } else {
+                    text(format!(
+                        "{} to {} of {count}",
+                        self.first + 1,
+                        (self.first + ROWS).min(count)
+                    ))
+                }
+            }
+            "LBL_SEARCH_HINT" => ControlState {
+                hidden: self.searching(),
+                ..text("Type to search")
+            },
+            "LBL_SEARCH_ICON" => image(Some(crate::icons::face_texture(
+                "search",
+                self.focus.as_deref() == Some("EDIT_SEARCH"),
+            ))),
+            "LBL_SCROLL" => shown(self.lines().len() > ROWS),
+            "LBL_DESC" => text(self.description(vm)),
+            "BTN_UNDO" => enabled(!self.undo.is_empty()),
+            "BTN_REDO" => enabled(!self.redo.is_empty()),
+            _ => ControlState::default(),
+        }
+    }
+
+    fn press(&mut self, tag: &str, vm: &ViewModel, _: &mut Vec<Intent>) {
+        if let Some(row) = DesignerModern::row_of(tag) {
+            if let Some(Line::Choice(at)) = self.line(row) {
+                self.step_choice(at, 1);
+            }
+            return;
+        }
+        if let Some(group) = TABS.copy(tag) {
+            self.choose_group(group);
+            return;
+        }
+        let count = self.portraits(vm).len().max(1);
+        if let Some(at) = PRESETS.copy(tag) {
+            self.choose_head(self.first_preset + at, count);
+            return;
+        }
+        if let Some(at) = SIDES.iter().position(|side| *side == tag) {
+            self.side = [Side::Both, Side::Left, Side::Right][at];
+            self.moving = None;
+            return;
+        }
+        match tag {
+            "BTN_TURN_L" => self.turn_by(-TURN_STEP),
+            "BTN_TURN_R" => self.turn_by(TURN_STEP),
+            "BTN_ZOOM" => self.zoom = (self.zoom + 1) % ZOOMS.len(),
+            "BTN_FACE" => self.face = (self.face + 1) % FACES.len(),
+            "BTN_PRE_L" => self.first_preset = self.first_preset.saturating_sub(PRESETS.count),
+            "BTN_PRE_R" => {
+                self.first_preset =
+                    (self.first_preset + PRESETS.count).min(count.saturating_sub(PRESETS.count));
+            }
+            "BTN_UNDO" => self.undo(),
+            "BTN_REDO" => self.redo(),
+            "BTN_RESET" => self.reset(),
+            "BTN_RANDOM" => self.randomise(),
+            _ => {}
+        }
+    }
+
+    fn slide(&mut self, tag: &str, value: f32, _: &mut Vec<Intent>) {
+        if let Some(line) = DesignerModern::row_of(tag).and_then(|row| self.line(row)) {
+            self.set(line, value);
+        }
+    }
+
+    fn key(&mut self, key: Key, _: &ViewModel, _: &mut Vec<Intent>) -> bool {
+        let row = self.focus.as_deref().and_then(DesignerModern::row_of);
+        match key {
+            Key::NextPage => self.turn_by(TURN_STEP),
+            Key::PrevPage => self.turn_by(-TURN_STEP),
+            Key::Primary => self.zoom = (self.zoom + 1) % ZOOMS.len(),
+            Key::ScrollDown => {
+                self.scroll(1);
+            }
+            Key::ScrollUp => {
+                self.scroll(-1);
+            }
+            // Back empties a search before it leaves.
+            Key::Back if self.searching() => {
+                self.search.clear();
+                self.first = 0;
+            }
+            // Past the last row shown, the rows scroll and the focus stays.
+            Key::Down if row == Some(ROWS - 1) => return self.scroll(1),
+            Key::Up if row == Some(0) => return self.scroll(-1),
+            Key::Left | Key::Right => {
+                let Some(Line::Choice(at)) = row.and_then(|row| self.line(row)) else {
+                    return false;
+                };
+                self.step_choice(at, if key == Key::Right { 1 } else { -1 });
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn pointer(&mut self, pointer: Pointer<'_>, _: &ViewModel, _: &mut Vec<Intent>) {
+        let Some(at) = pointer.at else {
+            return;
+        };
+        if !pointer.held {
+            self.drag = None;
+        }
+        let on_head = inside(self.head_rect, at) && pointer.under.is_none();
+        if pointer.press && on_head {
+            self.drag = Some((at[0], self.turn));
+        }
+        if let Some((from, turn)) = self.drag {
+            self.turn = turn;
+            self.turn_by((at[0] - from) * TURN_PER_PIXEL);
+        }
+        if pointer.wheel != 0.0 {
+            if inside(self.head_rect, at) {
+                self.step_zoom(-pointer.wheel.signum() as isize);
+            } else if inside(self.rows_rect, at) {
+                self.scroll(-pointer.wheel as isize);
+            }
+        }
+    }
+
+    fn fit_drawn(&mut self, gui: &mut Gui, _: &mut dyn Textures, _: Source) {
+        if let Some(head) = gui.find("LBL_HEAD") {
+            self.head_rect = rect_of(head);
+        }
+        if let (Some(top), Some(bottom)) = (gui.find(LABELS.tag(0)), gui.find(VALUES.tag(ROWS - 1)))
+        {
+            let (top, bottom) = (rect_of(top), rect_of(bottom));
+            self.rows_rect = [
+                top[0],
+                top[1],
+                bottom[0] + bottom[2] - top[0],
+                bottom[1] + bottom[3] - top[1],
+            ];
+        }
+    }
+
+    /// The scroll bar's thumb, over its track (`LBL_SCROLL`), as long as the
+    /// share of the lines the rows show.
+    fn quads(&self, gui: &Gui, _: &ViewModel, painter: &mut Painter) -> Vec<Quad> {
+        let mut out = DrawList::default();
+        let count = self.lines().len();
+        if let Some(track) = gui.find("LBL_SCROLL").filter(|_| count > ROWS) {
+            let [left, top, width, height] = rect_of(track);
+            let long = (height * ROWS as f32 / count as f32).max(width);
+            let down = (height - long) * self.first as f32 / (count - ROWS) as f32;
+            let [r, g, b] = painter.interface_colour();
+            out.quads.push(Quad::solid(
+                [left + 2.0, top + down + 2.0, width - 4.0, long - 4.0],
+                [r, g, b, 1.0],
+            ));
+        }
+        out.quads
+    }
+
+    fn tabs(&self) -> Vec<&'static str> {
+        TABS.tags().take(self.tabs.len() + 1).collect()
+    }
+
+    fn more_hints(&self) -> Vec<(&'static [&'static str], &'static str)> {
+        vec![
+            (&["LeftTrigger2", "RightTrigger2"], "Turn"),
+            (&["West"], "Zoom"),
+        ]
+    }
+
+    fn edit(&mut self, tag: &str) -> Option<&mut EditBox> {
+        (tag == "EDIT_SEARCH").then_some(&mut self.search)
+    }
+
+    /// Typing anywhere searches.
+    fn typing(&self) -> Option<&str> {
+        Some("EDIT_SEARCH")
+    }
+
+    fn focused(&mut self, tag: &str, _: &ViewModel) {
+        self.focus = Some(tag.to_string());
+    }
+
+    fn accept(&self) -> Option<&str> {
+        Some("BTN_ACCEPT")
+    }
+
+    fn second(&self) -> Option<&str> {
+        Some("BTN_UNDO")
+    }
+
+    fn first_focus(&self) -> Option<&str> {
+        Some(SLIDES.tag(0))
+    }
+}

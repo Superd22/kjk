@@ -1150,7 +1150,7 @@ pub(crate) fn flipbook_frame(count: usize, fps: f32, seconds: f32) -> usize {
     (at.floor() as usize).min(count.saturating_sub(1))
 }
 
-fn upload(texture: &TextureIr) -> Image {
+pub(crate) fn upload(texture: &TextureIr) -> Image {
     // A texture read by name was fitted when it was read (`viewer::texture`);
     // this catches any other.
     if let Some(fitted) = fit_to_gpu(texture, None) {
@@ -1630,6 +1630,9 @@ impl<'t> Spawner<'t> {
         {
             commands.entity(model_root).insert(bones);
         }
+        if let Some(ours) = crate::our_head::model_of(placed, &nodes) {
+            commands.entity(model_root).insert(ours);
+        }
         if let Some(clip) = &placed.clip
             && let Some(animator) = animator(placed, clip, &nodes)
         {
@@ -2000,6 +2003,7 @@ impl<'t> Spawner<'t> {
                     )
                     .shore_water(water_opt.is_none() && material::is_shore_water(texture, diffuse))
                     .lamp_texels(switched > 0.0)
+                    .our_skin(texture.is_some_and(crate::our_head::is_skin))
                     .vertex_light(light.is_some())
                     .culled(culled)
                     .ranked(match (is_room, surface) {
@@ -2194,6 +2198,9 @@ impl<'t> Spawner<'t> {
                     Transform::IDENTITY,
                 ))
                 .id();
+            if let Some(ours) = crate::our_head::part_of(part) {
+                commands.entity(child).insert(ours);
+            }
             if is_split_head {
                 commands
                     .entity(child)
@@ -3726,6 +3733,18 @@ impl Animator {
     }
 
     /// Poses the bound nodes as the clip has them `at` seconds in.
+    /// Node `entity`'s rest place moved to `place`, and the position keys
+    /// scaled by `scale`: a head whose face bones move with its shape
+    /// (`our_head`).
+    pub(crate) fn rest_at(&mut self, entity: Entity, place: Vec3, scale: f32) {
+        self.scale = scale;
+        for binding in &mut self.bindings {
+            if binding.0 == entity {
+                binding.1 = place;
+            }
+        }
+    }
+
     pub(crate) fn pose(&self, at: f32, transforms: &mut impl Transforms) {
         for &(entity, rest_t, rest_r, track) in &self.bindings {
             let (translation, rotation) = self.local(at, (rest_t, rest_r, track));

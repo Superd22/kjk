@@ -29,6 +29,11 @@
 //!   (`MODEL_LBL`), and once scores are set vitality, defence, scores and
 //!   saves; the portrait picker shows its head in 3D (`LBL_HEAD`).
 //!
+//! The modern character designer (`designer_modern`) takes the portrait
+//! picker's place when the setting `ui.character_designer` is `modern`.
+//! Its Accept keeps the KOTOR head it started from as the portrait, and its
+//! Back undoes the step as the picker's does.
+//!
 //! Play starts the game this creation was opened for (`chargen:solo`,
 //! `chargen:host:<seats>:<port>`, the campaign's key after it when the menu
 //! picked one: `chargen:solo:tsl`) as the character made.
@@ -49,11 +54,15 @@
 use fmt_odyssey::gui::{Control, Gui};
 use rules::progression::creation::{HIGHEST, LOWEST, POINTS, RAISE_COST};
 
+use crate::draw::{Quad, Textures};
 use crate::edit::EditBox;
+use crate::input::Key;
 use crate::intent::{CharacterDesc, GameAction, Intent, SessionIntent};
-use crate::paint::{Cell, CellLook, ControlState, Look};
-use crate::screen::{Grow, Screen, ScreenId, grown_extent};
+use crate::paint::{Cell, CellLook, ControlState, Look, Painter};
+use crate::screen::{Grow, Pointer, Screen, ScreenId, grown_extent};
+use crate::screens::designer_modern::DesignerModern;
 use crate::screens::tab::{enabled, hidden, image, shown, signed, skin_line, text, told};
+use crate::skin::Source;
 use crate::vm::{CharacterView, ClassView, Entry, PicksView, SceneView, ViewModel};
 
 /// "You have gained new feats. You must use "Add Feat" to select your new
@@ -226,6 +235,9 @@ const LEVEL_POINTS: u8 = 1;
 /// games' talk tables).
 const LEVEL_UP_TITLE: u32 = 1071;
 const NAME_LONGEST: usize = 18;
+/// The setting that puts the modern character designer in place of
+/// KOTOR's portrait picker (`modern`).
+const DESIGNER: &str = "ui.character_designer";
 /// The most letters Random gives a first or last name.
 const NAME_LETTERS: usize = 8;
 const QUICK: [Step; 3] = [Step::Portrait, Step::Name, Step::Play];
@@ -333,6 +345,9 @@ pub struct Chargen {
     timers: [f32; 6],
     /// The tile whose button has the focus (`TILES`), if one has.
     lit: Option<usize>,
+    /// The character designer, while it is open in the portrait picker's
+    /// place.
+    designer: Option<DesignerModern>,
 }
 
 /// An ability score's modifier.
@@ -373,7 +388,7 @@ fn offer_at(vm: &ViewModel, button: &str) -> Option<Offer> {
 }
 
 /// The player portraits of a sex, by texture.
-fn portraits_of(vm: &ViewModel, female: bool) -> Vec<String> {
+pub(crate) fn portraits_of(vm: &ViewModel, female: bool) -> Vec<String> {
     vm.chargen.as_ref().map_or(Vec::new(), |chargen| {
         chargen
             .portraits
@@ -431,6 +446,7 @@ impl Chargen {
             tiles: TILES_AT_OPEN,
             timers: [TILE_IDLE; 6],
             lit: None,
+            designer: None,
         })
     }
 
@@ -473,6 +489,7 @@ impl Chargen {
             tiles: TILES_AT_OPEN,
             timers: [TILE_IDLE; 6],
             lit: None,
+            designer: None,
         };
         chargen.skip();
         Some(chargen)
@@ -578,6 +595,9 @@ impl Chargen {
             portrait: self.portrait(vm)?,
             class: self.class,
             head,
+            centred: false,
+            ours: false,
+            clip: None,
         })
     }
 
@@ -957,6 +977,9 @@ impl Chargen {
         self.cell = 0;
         self.chosen = None;
         self.step = step;
+        let designing = vm.settings.get(DESIGNER).is_some_and(|on| on == "modern");
+        self.designer = (step == Step::Portrait && designing)
+            .then(|| DesignerModern::starting(self.female, self.choices.portrait));
     }
 
     /// The class's recommended skills, each as high as the points go in
@@ -1042,6 +1065,7 @@ impl Chargen {
     }
 
     fn back_out(&mut self, out: &mut Vec<Intent>) {
+        self.designer = None;
         match self.step {
             Step::Class => {
                 out.push(Intent::Close);
@@ -1298,6 +1322,7 @@ impl Screen for Chargen {
             Step::Path if self.levelling() => "leveluppnl",
             Step::Path if self.quick => "quickpnl",
             Step::Path => "custpnl",
+            Step::Portrait if let Some(designer) = &self.designer => designer.layout(),
             Step::Portrait => "portcust",
             Step::Abilities => "abchrgen",
             Step::Skills => "skchrgen",
@@ -1383,6 +1408,9 @@ impl Screen for Chargen {
     }
 
     fn state(&self, control: &Control, vm: &ViewModel) -> ControlState {
+        if let Some(designer) = &self.designer {
+            return designer.state(control, vm);
+        }
         let tag = control.tag.as_str();
         // The pickers' title, levelling up, is Level Up's, not creation's.
         if self.levelling() && tag == "MAIN_TITLE_LBL" {
@@ -1438,6 +1466,18 @@ impl Screen for Chargen {
     }
 
     fn press(&mut self, tag: &str, vm: &ViewModel, out: &mut Vec<Intent>) {
+        if let Some(designer) = &mut self.designer
+            && tag != "BTN_BACK"
+        {
+            if tag == "BTN_ACCEPT" {
+                self.choices.portrait = designer.head();
+                self.designer = None;
+                self.accept();
+            } else {
+                designer.press(tag, vm, out);
+            }
+            return;
+        }
         if tag == "BTN_BACK" {
             self.back_out(out);
             return;
@@ -1549,7 +1589,56 @@ impl Screen for Chargen {
         self.back_out(out);
     }
 
+    fn slide(&mut self, tag: &str, value: f32, out: &mut Vec<Intent>) {
+        if let Some(designer) = &mut self.designer {
+            designer.slide(tag, value, out);
+        }
+    }
+
+    fn key(&mut self, key: Key, vm: &ViewModel, out: &mut Vec<Intent>) -> bool {
+        self.designer
+            .as_mut()
+            .is_some_and(|designer| designer.key(key, vm, out))
+    }
+
+    fn pointer(&mut self, pointer: Pointer<'_>, vm: &ViewModel, out: &mut Vec<Intent>) {
+        if let Some(designer) = &mut self.designer {
+            designer.pointer(pointer, vm, out);
+        }
+    }
+
+    fn fit_drawn(&mut self, gui: &mut Gui, textures: &mut dyn Textures, source: Source) {
+        if let Some(designer) = &mut self.designer {
+            designer.fit_drawn(gui, textures, source);
+        }
+    }
+
+    fn quads(&self, gui: &Gui, vm: &ViewModel, painter: &mut Painter) -> Vec<Quad> {
+        (self.designer.as_ref()).map_or(Vec::new(), |designer| designer.quads(gui, vm, painter))
+    }
+
+    fn tabs(&self) -> Vec<&'static str> {
+        (self.designer.as_ref()).map_or(Vec::new(), |designer| designer.tabs())
+    }
+
+    fn more_hints(&self) -> Vec<(&'static [&'static str], &'static str)> {
+        (self.designer.as_ref()).map_or(Vec::new(), |designer| designer.more_hints())
+    }
+
+    /// The designer's Accept, on the pad's Menu button.
+    fn accept(&self) -> Option<&str> {
+        self.designer.as_ref()?.accept()
+    }
+
+    fn second(&self) -> Option<&str> {
+        self.designer.as_ref()?.second()
+    }
+
     fn focused(&mut self, tag: &str, vm: &ViewModel) {
+        if let Some(designer) = &mut self.designer {
+            designer.focused(tag, vm);
+            return;
+        }
         if self.step == Step::Class
             && let Some(offer) = offer_at(vm, tag)
         {
@@ -1580,14 +1669,23 @@ impl Screen for Chargen {
     }
 
     fn edit(&mut self, tag: &str) -> Option<&mut EditBox> {
+        if let Some(designer) = &mut self.designer {
+            return designer.edit(tag);
+        }
         (self.step == Step::Name && tag == "NAME_BOX_EDIT").then_some(&mut self.choices.name)
     }
 
     fn typing(&self) -> Option<&str> {
+        if let Some(designer) = &self.designer {
+            return designer.typing();
+        }
         (self.step == Step::Name).then_some("NAME_BOX_EDIT")
     }
 
     fn first_focus(&self) -> Option<&str> {
+        if let Some(designer) = &self.designer {
+            return designer.first_focus();
+        }
         Some(match self.step {
             Step::Class => "BTN_SEL1",
             Step::QuickOrCustom => "QUICK_CHAR_BTN",

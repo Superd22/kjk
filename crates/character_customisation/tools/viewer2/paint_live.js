@@ -20,7 +20,7 @@ window.HeadPaint = (function () {
   const getJSON = async (url) => { const r = await fetch(url, { cache: "no-cache" }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); };
   const typed = async (url, Type) => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return new Type(await r.arrayBuffer()); };
 
-  let ctx = null, mod = null, painter = null, recipes = null, groups = [], list = [], unpainted = [];
+  let ctx = null, mod = null, painter = null, recipes = null, kjk = null, groups = [], list = [], unpainted = [];
   let failed = null, readyP = null, prepared = false;
   // what is wanted and what is painted
   let values = null, fitted = null, switches = [], valuesHead = null;
@@ -61,8 +61,8 @@ window.HeadPaint = (function () {
     if (topGazeP) await topGazeP;
     const L = await import("/wasm/load.js");
     const V = await import("/paint/gpu_version.js?t=" + Date.now());
-    const [m, r, uv, tris, vmap, meshTris] = await Promise.all([
-      L.loadCrate("head_paint_gpu", "/wasm", V.GPU_MODULE), getJSON(LIVE + "recipes.json"),
+    const [m, r, k, uv, tris, vmap, meshTris] = await Promise.all([
+      L.loadCrate("head_paint_gpu", "/wasm", V.GPU_MODULE), getJSON(LIVE + "recipes.json"), getJSON(LIVE + "kjk_paint.json"),
       typed(LIVE + "layout/uv.f64", Float64Array), typed(LIVE + "layout/tris.u32", Uint32Array),
       typed(LIVE + "layout/vmap.u32", Uint32Array), typed(LIVE + "layout/mesh_tris.u32", Uint32Array),
     ]);
@@ -78,10 +78,11 @@ window.HeadPaint = (function () {
     hg.preset = new URLSearchParams(location.search).get("hairpreset");
     hg.fromUrl = !!hairGroups;
     recipes = r.heads;
+    kjk = k;
     const spec = JSON.parse(m.controls_json());
     groups = spec.groups;
     list = spec.controls;
-    switches = groups.map(() => 1);
+    switches = kjkSwitches();
     lm.group = groups.findIndex((g) => g.id === "maps");
     unpainted = JSON.parse(m.unpainted_controls_json());
     if (lm.group >= 0) await makeTile();
@@ -142,8 +143,11 @@ window.HeadPaint = (function () {
   const gazeUrl = !TOP_SET && window.HeadSliders && HeadSliders.set ? `/sets/${HeadSliders.set}/gaze.json` : `/nose/data/eyes/gaze_${TOP_SET || "top23h"}.json`;
   let topGaze = null;
   const topGazeP = fetch(gazeUrl, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((j) => (topGaze = j && j.heads)).catch(() => null);
+  // A head paints as kjk paints it (/paint/live/kjk_paint.json, written by head_live's kjk_head --paint-values): its own values where
+  // kjk has them, and only the layers kjk paints.
+  function kjkSwitches() { return groups.map((g) => (kjk.layers[g.id] === false ? 0 : 1)); }
   function fittedOf(name) {
-    const own = Object.assign({}, recipes[name] || {}, (topGaze && topGaze[name]) || {});
+    const own = Object.assign({}, kjk.heads[name] || recipes[name] || {}, (topGaze && topGaze[name]) || {});
     return list.map((c) => (own[c.id] !== undefined ? own[c.id] : c.default));
   }
   function request() { seq++; pump(); return seq; }
@@ -389,9 +393,9 @@ window.HeadPaint = (function () {
       const one = el("button", null, g.label), all = el("button", null, "Every layer");
       one.type = all.type = "button";
       one.dataset.note = `Sets the sliders of the layer "${g.label}" back to the values fitted to this head's KOTOR paint, and turns the layer on.`;
-      all.dataset.note = "Sets every paint slider back to the values fitted to this head's KOTOR paint, and turns every layer on.";
+      all.dataset.note = "Sets every paint slider back to the values fitted to this head's KOTOR paint, and turns on the layers kjk paints.";
       one.onclick = () => { list.forEach((c, i) => { if (c.group === g.id) values[i] = fitted[i]; }); switches[gi] = 1; syncPanel(); request(); };
-      all.onclick = () => { values = fitted.slice(); switches = groups.map(() => 1); syncPanel(); request(); };
+      all.onclick = () => { values = fitted.slice(); switches = kjkSwitches(); syncPanel(); request(); };
       seg.append(one, all);
       r.append(seg);
       const st = el("p", "pl-status");

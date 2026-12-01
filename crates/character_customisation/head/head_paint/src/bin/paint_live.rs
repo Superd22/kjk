@@ -136,6 +136,7 @@ fn recipe_of(name: &str, shading: &Value, detail: &Value) -> Recipe {
         eyes: eyes_of(name),
         maps: head_paint::maps::LightMaps::DEFAULT,
         skin: head_paint::skin::SkinColour::NONE,
+        zones: head_paint::zones::ColourZones::NONE,
     }
 }
 

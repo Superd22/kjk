@@ -1,0 +1,533 @@
+//! Our head in place of a KOTOR head (roadmap A3 of
+//! docs/research/2026-11-19-head-roadmap.md). The tool `kjk_head` of the
+//! crate `head_live` builds a head as the head viewer builds it, and
+//! writes it to `kjk-artifacts/designer-head` in the checkout: `head.json`
+//! with its skin and its eyeballs as meshes in a KOTOR head model's space,
+//! and their painted pictures. The character designer's view draws it in
+//! place of the meshes of the KOTOR head the body wears, so the head hangs
+//! on the body's head hook as KOTOR's does. Its vertices hang from the
+//! KOTOR head's bones, by the head viewer's weights, so it turns with the
+//! body's clips.
+//!
+//! The folder also holds the head's kit (`head_live`). While the designer
+//! moves its sliders, `follow` builds the head again from the kit at the
+//! new values and moves the vertices of our meshes, which keep their bones
+//! and their paint, and the face rig places the face bones on the new
+//! shape and gives the face its weights (`head_live::rig`), so KOTOR's
+//! clips move its brows, its mouth, its jaw and its eyes. A thread of its own then paints the head's skin and
+//! eyeballs again for the new shape (`head_live::paint`), on a GPU device
+//! of its own, and `repainted` puts the new pictures on our meshes. While
+//! the slider moves, the thread paints only the last shape asked for.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
+
+use asset_odyssey::model::{MeshIr, SkinIr, invert_rigid, multiply};
+use asset_odyssey::texture::{Encoding, TextureFacts, TextureIr};
+use bevy::asset::uuid_handle;
+use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
+use bevy::mesh::{Mesh, VertexAttributeValues};
+use bevy::prelude::*;
+
+use crate::scene::Animator;
+use serde_json::Value;
+
+use crate::viewer::Placed;
+
+/// The folder `kjk_head` writes to, in the checkout this was built from.
+pub fn folder() -> PathBuf {
+    ui::catalogue::root().join("kjk-artifacts/designer-head")
+}
+
+/// The prefix of the names our head's pictures are drawn under, which no
+/// KOTOR texture has.
+const PREFIX: &str = "kjkhead_";
+
+/// Our head's skin's shading zones (`head_live::paint::zone_map`), which
+/// its material binds in place of a lightmap (`OdysseyMaterial::our_skin`).
+/// Until the first paint it holds a single texel with no zone.
+pub const ZONES: Handle<Image> = uuid_handle!("6e1d4b82-3f97-4a5c-8d20-b7c9e4f1a365");
+
+/// The stand-in zone map: one texel with no zone.
+pub fn no_zones() -> Image {
+    crate::scene::upload(&texture(1, 1, vec![0; 4]))
+}
+
+/// The numbers of `field` of a mesh of `head.json`.
+fn numbers(mesh: &Value, field: &str) -> Result<Vec<f32>, String> {
+    let list = mesh[field]
+        .as_array()
+        .ok_or(format!("a mesh has no {field}"))?;
+    Ok(list
+        .iter()
+        .map(|x| x.as_f64().unwrap_or(0.0) as f32)
+        .collect())
+}
+
+fn picture(path: &Path) -> Result<TextureIr, String> {
+    let rgba = image::open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .to_rgba8();
+    Ok(texture(rgba.width(), rgba.height(), rgba.into_raw()))
+}
+
+/// The skin of a mesh of `head.json` on the KOTOR head's nodes, in the
+/// space of the head model's root at rest.
+fn skin(
+    mesh: &Value,
+    joints: &[usize],
+    ir: &asset_odyssey::model::ModelIr,
+) -> Result<SkinIr, String> {
+    let index = mesh["bone_index"]
+        .as_array()
+        .ok_or("a mesh has no bone_index")?;
+    let weight = numbers(mesh, "bone_weight")?;
+    let binds: Vec<_> = (joints.iter())
+        .map(|&node| multiply(&invert_rigid(&ir.nodes[node].world), &ir.nodes[0].world))
+        .collect();
+    let (vertex_joints, vertex_weights) = (index
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(weight.as_chunks::<4>().0))
+    .map(|(bones, weights)| {
+        let mut joint = [0u16; 4];
+        let mut share = [0.0f32; 4];
+        for k in 0..4 {
+            let bone = bones[k].as_u64().unwrap_or(255);
+            if bone != 255 {
+                joint[k] = bone as u16;
+                share[k] = weights[k];
+            }
+        }
+        (joint, share)
+    })
+    .unzip();
+    Ok(SkinIr {
+        joints: joints.to_vec(),
+        inverse_binds: binds.clone(),
+        rest_inverse_binds: binds,
+        vertex_joints,
+        vertex_weights,
+    })
+}
+
+/// Our head's meshes put on the head the body wears, the first model hung
+/// from the body, in place of its own meshes, and their pictures added to
+/// `textures`. Each mesh keeps the first KOTOR mesh's material, sits in the
+/// space of the head model's root and hangs from the head's bones by name.
+/// Nothing changes when the folder holds no head.
+pub fn put_on(
+    folder: &Path,
+    models: &mut [Placed],
+    textures: &mut BTreeMap<String, TextureIr>,
+) -> Result<(), String> {
+    let file = folder.join("head.json");
+    if !file.exists() {
+        return Ok(());
+    }
+    let head: Value = serde_json::from_slice(
+        &std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?,
+    )
+    .map_err(|e| format!("{}: {e}", file.display()))?;
+    let worn = (models.iter_mut())
+        .find(|model| model.hook.is_some())
+        .ok_or("the body wears no head")?;
+    let template = worn
+        .ir
+        .meshes
+        .first()
+        .cloned()
+        .ok_or("the head has no mesh")?;
+    let node =
+        |name: &str| (worn.ir.nodes.iter()).position(|node| node.name.eq_ignore_ascii_case(name));
+    let joints: Vec<usize> = (head["bones"].as_array().ok_or("head.json has no bones")?)
+        .iter()
+        .map(|bone| node(bone.as_str().unwrap_or("")).unwrap_or(0))
+        .collect();
+    let mut meshes = Vec::new();
+    for mesh in head["meshes"].as_array().ok_or("head.json has no meshes")? {
+        let name = mesh["texture"].as_str().ok_or("a mesh has no texture")?;
+        let texture = format!("{PREFIX}{}", name.trim_end_matches(".png"));
+        if !textures.contains_key(&texture) {
+            textures.insert(texture.clone(), picture(&folder.join(name))?);
+        }
+        let triples = |v: Vec<f32>| v.as_chunks::<3>().0.to_vec();
+        let uv: Vec<[f32; 2]> = (numbers(mesh, "uv")?.as_chunks::<2>().0.iter())
+            .map(|c| [c[0], 1.0 - c[1]])
+            .collect();
+        let indices = (mesh["indices"].as_array().ok_or("a mesh has no indices")?)
+            .iter()
+            .map(|i| i.as_u64().unwrap_or(0) as u32)
+            .collect();
+        meshes.push(MeshIr {
+            node: 0,
+            positions: triples(numbers(mesh, "positions")?),
+            normals: triples(numbers(mesh, "normals")?),
+            uv2: Vec::new(),
+            uv1: uv,
+            indices,
+            texture: Some(texture),
+            lightmap: None,
+            skinned: true,
+            skin: Some(skin(mesh, &joints, &worn.ir)?),
+            dangly: None,
+            ..template.clone()
+        });
+    }
+    worn.ir.meshes = meshes;
+    worn.ir.folded.clear();
+    Ok(())
+}
+
+/// A mesh of our head, as `put_on` makes it: which one, and the slider
+/// values its vertices show (none: the head's own, as written).
+#[derive(Component, Debug, Clone)]
+pub struct OurHeadPart {
+    eyes: bool,
+    shown: Option<Vec<f32>>,
+}
+
+/// Whether `texture` is the name of our head's skin picture.
+pub fn is_skin(texture: &str) -> bool {
+    texture.strip_prefix(PREFIX) == Some("skin")
+}
+
+/// The mesh `part` of a model as our head's, when it is one of `put_on`'s.
+pub fn part_of(part: &MeshIr) -> Option<OurHeadPart> {
+    match part.texture.as_deref()?.strip_prefix(PREFIX)? {
+        "skin" => Some(OurHeadPart {
+            eyes: false,
+            shown: None,
+        }),
+        "eyes" => Some(OurHeadPart {
+            eyes: true,
+            shown: None,
+        }),
+        _ => None,
+    }
+}
+
+/// The kit in `folder()`, read once.
+fn kit() -> Option<&'static head_live::Kit> {
+    static KIT: OnceLock<Option<head_live::Kit>> = OnceLock::new();
+    KIT.get_or_init(|| {
+        head_live::Kit::read(&folder())
+            .inspect_err(|why| warn!(target: "ui", %why, "our head's kit is not read, so its sliders do not move it"))
+            .ok()
+    })
+    .as_ref()
+}
+
+/// The kit's face rig, read once.
+fn face_rig() -> Option<&'static head_live::rig::FaceRig> {
+    static RIG: OnceLock<Option<head_live::rig::FaceRig>> = OnceLock::new();
+    RIG.get_or_init(|| {
+        head_live::rig::FaceRig::read(&folder(), kit()?)
+            .inspect_err(|why| warn!(target: "ui", %why, "our head's face rig is not read, so its face bones stay KOTOR's"))
+            .ok()
+    })
+    .as_ref()
+}
+
+/// A mesh of our head: its mesh, its material, which part it is and its
+/// bones.
+pub type Parts = (
+    &'static Mesh3d,
+    &'static MeshMaterial3d<crate::material::OdysseyMaterial>,
+    &'static mut OurHeadPart,
+    Option<&'static SkinnedMesh>,
+);
+
+/// The head model our head's meshes hang from: its node entities, each
+/// node's name, parent and rest place and turn, and its clips' scale. The
+/// face rig moves the rest places of its face bones (`follow`).
+#[derive(Component)]
+pub struct OurHeadModel {
+    nodes: Vec<Entity>,
+    names: Vec<String>,
+    parents: Vec<Option<usize>>,
+    rest: Vec<(Vec3, Quat)>,
+    scale: f32,
+}
+
+/// `placed`'s nodes as our head's model, when its meshes are ours.
+pub fn model_of(placed: &Placed, nodes: &[Entity]) -> Option<OurHeadModel> {
+    placed
+        .ir
+        .meshes
+        .iter()
+        .any(|mesh| part_of(mesh).is_some())
+        .then(|| OurHeadModel {
+            nodes: nodes.to_vec(),
+            names: placed
+                .ir
+                .nodes
+                .iter()
+                .map(|n| n.name.to_ascii_lowercase())
+                .collect(),
+            parents: placed.ir.nodes.iter().map(|n| n.parent).collect(),
+            rest: (placed.ir.nodes.iter())
+                .map(|n| {
+                    (
+                        Vec3::from_array(n.translation),
+                        Quat::from_array(n.rotation),
+                    )
+                })
+                .collect(),
+            scale: placed.ir.animation_scale,
+        })
+}
+
+impl OurHeadModel {
+    /// Each node's rest place, with the bones the rig places (`places`,
+    /// by name, in the head model's space) moved there, and each node's
+    /// rest world. The nodes come after their parents.
+    fn placed(&self, places: &[(String, Vec3)]) -> (Vec<Vec3>, Vec<Mat4>) {
+        let mut locals = Vec::with_capacity(self.rest.len());
+        let mut worlds: Vec<Mat4> = Vec::with_capacity(self.rest.len());
+        for (i, &(rest, turn)) in self.rest.iter().enumerate() {
+            let parent = self.parents[i]
+                .and_then(|p| worlds.get(p).copied())
+                .unwrap_or(Mat4::IDENTITY);
+            let local = match places.iter().find(|(name, _)| *name == self.names[i]) {
+                Some((_, place)) => parent.inverse().transform_point3(*place),
+                None => rest,
+            };
+            worlds.push(parent * Mat4::from_rotation_translation(turn, local));
+            locals.push(local);
+        }
+        (locals, worlds)
+    }
+}
+
+/// A paint done on the paint's thread: its pictures, and how long it took.
+struct Painted {
+    pictures: head_live::paint::Painted,
+    ms: f64,
+}
+
+/// The paint's thread: where to ask it for a paint, what it answers, and
+/// the values last asked for.
+#[derive(Resource)]
+pub struct Repaint {
+    ask: Sender<Vec<f32>>,
+    answers: Mutex<Receiver<Painted>>,
+    asked: Option<Vec<f32>>,
+}
+
+impl Default for Repaint {
+    fn default() -> Repaint {
+        let (ask, asks) = channel::<Vec<f32>>();
+        let (answer, answers) = channel();
+        std::thread::Builder::new()
+            .name("our head's paint".into())
+            .spawn(move || paint_thread(&asks, &answer))
+            .expect("the paint's thread");
+        Repaint {
+            ask,
+            answers: Mutex::new(answers),
+            asked: None,
+        }
+    }
+}
+
+/// Paints each shape asked for, the last of those waiting, until kjk ends.
+/// The painter is made at the first ask.
+fn paint_thread(asks: &Receiver<Vec<f32>>, answer: &Sender<Painted>) {
+    let mut painter = None;
+    while let Ok(mut values) = asks.recv() {
+        while let Ok(newer) = asks.try_recv() {
+            values = newer;
+        }
+        let Some(kit) = kit() else {
+            continue;
+        };
+        if painter.is_none() {
+            painter = head_live::paint::Painter::new(kit, &folder())
+                .inspect_err(|why| warn!(target: "ui", %why, "our head's paint is not made, so it keeps its first paint"))
+                .ok();
+        }
+        let Some(painter) = painter.as_mut() else {
+            continue;
+        };
+        let started = Instant::now();
+        let pictures = painter.paint(kit, kit.world(&values));
+        let ms = started.elapsed().as_secs_f64() * 1000.0;
+        if answer.send(Painted { pictures, ms }).is_err() {
+            return;
+        }
+    }
+}
+
+/// Our head moved to the slider values `wanted` asks for, when it shows
+/// others: the head built from the kit with its face rig, its skin's
+/// vertices, normals and weights, its eyeballs' vertices, and the bounds
+/// that the skin keeps. The face bones move to where the rig places them,
+/// in the model and in its clip, whose offsets take the rig's scale, and
+/// the meshes' binds follow them. The paint's thread is asked to paint the
+/// new shape.
+pub fn follow(
+    wanted: Option<&[f32]>,
+    (parts, models, transforms): (
+        &mut Query<Parts>,
+        &mut Query<(&OurHeadModel, Option<&mut Animator>)>,
+        &mut Query<&mut Transform>,
+    ),
+    (meshes, binds): (&mut Assets<Mesh>, &mut Assets<SkinnedMeshInverseBindposes>),
+    repaint: &mut Repaint,
+) {
+    let (Some(wanted), Some(kit)) = (wanted, kit()) else {
+        return;
+    };
+    if parts
+        .iter()
+        .all(|(_, _, part, _)| part.shown.as_deref() == Some(wanted))
+    {
+        return;
+    }
+    let started = Instant::now();
+    let head = match face_rig() {
+        Some(rig) => kit.build_rigged(wanted, rig),
+        None => kit.build(wanted),
+    };
+    debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head built again");
+    let mut worlds: Vec<(Entity, Mat4)> = Vec::new();
+    if let Some(bones) = &head.bones {
+        let places: Vec<(String, Vec3)> = (kit.meta.bones.iter().zip(bones))
+            .map(|(name, place)| (name.to_ascii_lowercase(), Vec3::from_array(*place)))
+            .collect();
+        for (model, mut animator) in models.iter_mut() {
+            let (locals, model_worlds) = model.placed(&places);
+            for (i, local) in locals.iter().enumerate() {
+                if !places.iter().any(|(name, _)| *name == model.names[i]) {
+                    continue;
+                }
+                if let Ok(mut transform) = transforms.get_mut(model.nodes[i]) {
+                    transform.translation = *local;
+                }
+                if let Some(animator) = animator.as_mut() {
+                    animator.rest_at(model.nodes[i], *local, model.scale * head.key_scale);
+                }
+            }
+            let root = model_worlds.first().copied().unwrap_or(Mat4::IDENTITY);
+            worlds.extend(
+                model
+                    .nodes
+                    .iter()
+                    .zip(&model_worlds)
+                    .map(|(e, w)| (*e, w.inverse() * root)),
+            );
+        }
+    }
+    for (mesh, _, mut part, skinned) in parts.iter_mut() {
+        if part.shown.as_deref() == Some(wanted) {
+            continue;
+        }
+        if let Some(skinned) = skinned
+            && !worlds.is_empty()
+        {
+            let new: Vec<Mat4> = (skinned.joints.iter())
+                .map(|joint| {
+                    worlds
+                        .iter()
+                        .find(|(e, _)| e == joint)
+                        .map_or(Mat4::IDENTITY, |(_, bind)| *bind)
+                })
+                .collect();
+            let _ = binds.insert(
+                &skinned.inverse_bindposes,
+                SkinnedMeshInverseBindposes::from(new),
+            );
+        }
+        let Some(mut mesh) = meshes.get_mut(&mesh.0) else {
+            continue;
+        };
+        let positions = if part.eyes {
+            head.eyes.clone()
+        } else {
+            head.skin.clone()
+        };
+        if mesh.count_vertices() != positions.len() {
+            continue;
+        }
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            VertexAttributeValues::Float32x3(positions),
+        );
+        if !part.eyes {
+            mesh.insert_attribute(
+                Mesh::ATTRIBUTE_NORMAL,
+                VertexAttributeValues::Float32x3(head.skin_normals.clone()),
+            );
+            mesh.insert_attribute(
+                Mesh::ATTRIBUTE_JOINT_INDEX,
+                VertexAttributeValues::Uint16x4(head.joints.clone()),
+            );
+            mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, head.weights.clone());
+        }
+        let _ = mesh.generate_skinned_mesh_bounds();
+        part.shown = Some(wanted.to_vec());
+    }
+    if repaint.asked.as_deref() != Some(wanted) {
+        repaint.asked = Some(wanted.to_vec());
+        let _ = repaint.ask.send(wanted.to_vec());
+    }
+}
+
+/// An RGBA picture as a texture.
+fn texture(width: u32, height: u32, rgba: Vec<u8>) -> TextureIr {
+    TextureIr {
+        width,
+        height,
+        encoding: Encoding::Rgba8,
+        mips: vec![rgba],
+        cube: false,
+        frames: 1,
+        facts: TextureFacts::default(),
+        faces: Vec::new(),
+        frame_mips: Vec::new(),
+    }
+}
+
+/// The paint's thread's last answer put on our head's meshes: each mesh's
+/// picture replaced by the new skin or the new eyeballs.
+pub fn repainted(
+    repaint: &Repaint,
+    parts: &Query<Parts>,
+    materials: &Assets<crate::material::OdysseyMaterial>,
+    images: &mut Assets<Image>,
+) {
+    let Ok(answers) = repaint.answers.lock() else {
+        return;
+    };
+    let Some(painted) = answers.try_iter().last() else {
+        return;
+    };
+    debug!(target: "ui", ms = painted.ms, "our head painted again");
+    let size = head_live::paint::SIZE;
+    let n = painted.pictures.eye_size;
+    let skin = crate::scene::upload(&texture(size, size, painted.pictures.skin));
+    let eyes = crate::scene::upload(&texture(2 * n, n, painted.pictures.eyes));
+    let zones = head_live::paint::ZONE_SIZE;
+    let _ = images.insert(
+        &ZONES,
+        crate::scene::upload(&texture(zones, zones, painted.pictures.zones)),
+    );
+    for (_, material, part, _) in parts.iter() {
+        let Some(base) = materials.get(&material.0).and_then(|m| m.base.clone()) else {
+            continue;
+        };
+        let _ = images.insert(
+            &base,
+            if part.eyes {
+                eyes.clone()
+            } else {
+                skin.clone()
+            },
+        );
+    }
+}

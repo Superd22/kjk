@@ -7,6 +7,7 @@
 #![allow(dead_code)]
 
 pub mod json_out;
+pub mod lip_cuts;
 pub mod stats;
 
 use head_readings::io;
@@ -241,7 +242,7 @@ pub struct Opening {
     rows: Vec<Vec<(usize, f64)>>,
 }
 
-fn anchors(name: &str) -> Vec<Vec<f64>> {
+pub fn anchors(name: &str) -> Vec<Vec<f64>> {
     let src = include_str!("../../../../head_paint/src/lips.rs");
     let from = src
         .find(&format!("pub const {name}: [Anchor; 43] = ["))

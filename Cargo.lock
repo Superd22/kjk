@@ -3255,6 +3255,7 @@ dependencies = [
  "dlss_wgpu",
  "fmt_ja",
  "fmt_odyssey",
+ "head_live",
  "image",
  "libc",
  "lz4_flex",
@@ -3820,6 +3821,22 @@ dependencies = [
  "head_paint",
  "image",
  "nalgebra",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "head_live"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "head_eyes",
+ "head_paint",
+ "head_paint_gpu",
+ "head_readings",
+ "head_rig",
+ "image",
+ "pollster",
  "serde",
  "serde_json",
 ]
@@ -7254,6 +7271,7 @@ version = "0.0.0"
 dependencies = [
  "asset_odyssey",
  "fmt_odyssey",
+ "head_live",
  "rules",
  "serde",
  "serde_json",

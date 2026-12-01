@@ -1,0 +1,269 @@
+//! The painted light and shade of the paint from scratch (2026-11-30): the stylized light and shade that KOTOR's artists painted into the
+//! player heads' textures, computed from our head's own shape so that it works on any head the sliders make.
+//!
+//! KOTOR's player heads are lighter on the ridge of the nose, the cheekbones, the brow ridge and the chin. They are darker under the brows
+//! and in the eye sockets, along the jaw line and under the jaw, at the sides of the nose and at the corners of the mouth. The pattern here
+//! is a sum of terms, one per part. Some come from the shape alone: the light of a sky that the head's own surface blocks (`ShapeMaps::sky`),
+//! how far a point stands out of the surface around it, and how far the skin faces down. The others are soft places set from the head's
+//! landmarks, so the shape sliders carry them along. Each term's gain is a change of L* and was measured on the 14 KOTOR player heads'
+//! textures carried into our layout (the tool `shade_measure` of `head_live`), not chosen by eye.
+
+use crate::folds::FaceFrame;
+use crate::paint::HeadDetail;
+use crate::shading::{SKY_REFERENCE, ShapeMaps};
+
+/// The landmarks the pattern is placed from, in millimetres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShadeLandmarks {
+    pub frame: FaceFrame,
+    pub eye_inner: [[f64; 3]; 2],
+    pub eye_outer: [[f64; 3]; 2],
+    pub lower_lid: [[f64; 3]; 2],
+    pub nose_root: [f64; 3],
+    pub nose_tip: [f64; 3],
+    pub nose_wing: [[f64; 3]; 2],
+    pub mouth_corner: [[f64; 3]; 2],
+    pub chin: [f64; 3],
+    /// The inner end, the highest point and the outer end of each brow.
+    pub brows: [[[f64; 3]; 3]; 2],
+}
+
+impl ShadeLandmarks {
+    /// The landmarks of a head, or `None` on a mesh that does not hold them.
+    pub fn of(detail: &HeadDetail) -> Option<Self> {
+        let l = detail.folds.as_ref()?.landmarks;
+        let brows = detail.brows.as_ref()?;
+        Some(ShadeLandmarks {
+            frame: l.frame,
+            eye_inner: l.eye_inner,
+            eye_outer: l.eye_outer,
+            lower_lid: l.lower_lid,
+            nose_root: detail.landmarks.nose[0],
+            nose_tip: detail.landmarks.nose[1],
+            nose_wing: l.nose_wing,
+            mouth_corner: l.mouth_corner,
+            chin: l.chin_middle,
+            brows: brows.anchors,
+        })
+    }
+}
+
+/// How many terms the pattern has.
+pub const TERMS: usize = 16;
+
+/// The terms' names, in the order of `terms`.
+pub const NAMES: [&str; TERMS] = [
+    "sky light",
+    "high points (20 mm)",
+    "hollows (20 mm)",
+    "small form (7 mm)",
+    "skin facing down",
+    "nose ridge",
+    "cheekbones",
+    "brow ridge",
+    "chin",
+    "under the brows",
+    "under the eyes",
+    "jaw line and under the jaw",
+    "sides of the nose",
+    "mouth corners",
+    "facing the front",
+    "forehead",
+];
+
+/// Where the landmark terms sit and how far they reach, in millimetres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Places {
+    /// The cheekbone's middle: below the lower lid and out from it.
+    pub cheekbone_down: f64,
+    pub cheekbone_out: f64,
+    pub cheekbone_reach: f64,
+    /// The brow ridge: the line of the brow moved up, and its reach.
+    pub brow_ridge_up: f64,
+    pub brow_ridge_reach: f64,
+    /// The shade under the brows: the line between the eye's corners moved up, and its reach.
+    pub under_brow_up: f64,
+    pub under_brow_reach: f64,
+    /// The shade under the eyes: the line between the eye's corners moved down, and its reach.
+    pub under_eye_down: f64,
+    pub under_eye_reach: f64,
+    pub chin_reach: f64,
+    pub nose_ridge_reach: f64,
+    pub nose_side_reach: f64,
+    pub mouth_corner_reach: f64,
+    /// How far above the chin's landmark the shade under the jaw starts.
+    pub jaw_top: f64,
+}
+
+impl Places {
+    /// How many numbers a `Places` holds.
+    pub const COUNT: usize = 14;
+
+    pub fn field(&mut self, k: usize) -> &mut f64 {
+        match k {
+            0 => &mut self.cheekbone_down,
+            1 => &mut self.cheekbone_out,
+            2 => &mut self.cheekbone_reach,
+            3 => &mut self.brow_ridge_up,
+            4 => &mut self.brow_ridge_reach,
+            5 => &mut self.under_brow_up,
+            6 => &mut self.under_brow_reach,
+            7 => &mut self.under_eye_down,
+            8 => &mut self.under_eye_reach,
+            9 => &mut self.chin_reach,
+            10 => &mut self.nose_ridge_reach,
+            11 => &mut self.nose_side_reach,
+            12 => &mut self.mouth_corner_reach,
+            _ => &mut self.jaw_top,
+        }
+    }
+
+    /// The places measured on 2026-11-30 by `shade_measure`'s search, which moved each place and reach in steps of 2 mm and kept a move
+    /// when the fit to the 14 KOTOR player heads explained more. No reach was allowed under 4 mm, so the terms stay broad. The cheekbone
+    /// stays within 30 mm below the lid's landmark and the mouth corners' reach within 10 mm, because past those the search paired a light
+    /// near the mouth with a shade that cancelled it.
+    pub const MEASURED: Places = Places {
+        cheekbone_down: 42.0,
+        cheekbone_out: 8.0,
+        cheekbone_reach: 8.0,
+        brow_ridge_up: 4.0,
+        brow_ridge_reach: 6.0,
+        under_brow_up: 3.0,
+        under_brow_reach: 8.0,
+        under_eye_down: 4.0,
+        under_eye_reach: 17.0,
+        chin_reach: 9.0,
+        nose_ridge_reach: 6.0,
+        nose_side_reach: 6.0,
+        mouth_corner_reach: 10.0,
+        jaw_top: 35.0,
+    };
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn add(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
+    [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]]
+}
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+fn length(a: [f64; 3]) -> f64 {
+    dot(a, a).sqrt()
+}
+fn mid(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|k| 0.5 * (a[k] + b[k]))
+}
+fn gauss(d: f64, sigma: f64) -> f64 {
+    (-d * d / (2.0 * sigma * sigma)).exp()
+}
+fn smooth_step(a: f64, b: f64, x: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+fn to_segment(p: [f64; 3], a: [f64; 3], b: [f64; 3]) -> f64 {
+    let ab = sub(b, a);
+    let l2 = dot(ab, ab);
+    let t = if l2 > 0.0 { (dot(sub(p, a), ab) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    length(sub(p, add(a, ab, t)))
+}
+
+/// Each vertex's outward normal, from the areas of the triangles round it. The normals are turned to face out of the face, toward the
+/// face's forward direction at the nose's tip.
+pub fn vertex_normals(positions: &[[f64; 3]], triangles: &[[u32; 3]], lm: &ShadeLandmarks) -> Vec<[f64; 3]> {
+    let mut n = vec![[0.0; 3]; positions.len()];
+    for t in triangles {
+        let [a, b, c] = t.map(|i| positions[i as usize]);
+        let f = cross(sub(b, a), sub(c, a));
+        for &i in t {
+            n[i as usize] = add(n[i as usize], f, 1.0);
+        }
+    }
+    let tip = (0..positions.len())
+        .min_by(|&i, &j| length(sub(positions[i].map(|x| 1000.0 * x), lm.nose_tip)).total_cmp(&length(sub(positions[j].map(|x| 1000.0 * x), lm.nose_tip))))
+        .unwrap_or(0);
+    let flip = if dot(n[tip], lm.frame.forward) < 0.0 { -1.0 } else { 1.0 };
+    n.iter().map(|v| {
+        let l = length(*v).max(1e-12);
+        v.map(|x| flip * x / l)
+    }).collect()
+}
+
+/// The terms at every vertex of a head whose mesh positions, in metres, are `positions`.
+pub fn terms(positions: &[[f64; 3]], normals: &[[f64; 3]], maps: &ShapeMaps, lm: &ShadeLandmarks, at: &Places) -> Vec<[f64; TERMS]> {
+    let f = lm.frame;
+    let mouth = mid(lm.mouth_corner[0], lm.mouth_corner[1]);
+    let chin_y = dot(sub(lm.chin, mouth), f.up);
+    let cheekbones = [0, 1].map(|s| add(add(lm.lower_lid[s], f.up, -at.cheekbone_down), f.out(s), at.cheekbone_out));
+    positions.iter().zip(normals).enumerate().map(|(i, (p, n))| {
+        let p = p.map(|x| 1000.0 * x);
+        let facing = smooth_step(-0.2, 0.3, dot(*n, f.forward));
+        let mut t = [0.0; TERMS];
+        t[0] = maps.sky[i] - SKY_REFERENCE;
+        t[1] = maps.bump_mm[i].max(0.0);
+        t[2] = maps.bump_mm[i].min(0.0);
+        t[3] = maps.form_mm[i][1];
+        t[4] = (-dot(*n, f.up)).max(0.0);
+        t[5] = facing * gauss(to_segment(p, lm.nose_root, lm.nose_tip), at.nose_ridge_reach);
+        for (s, cheekbone) in cheekbones.iter().enumerate() {
+            let brow = lm.brows[s].map(|b| add(b, f.up, at.brow_ridge_up));
+            let ridge = to_segment(p, brow[0], brow[1]).min(to_segment(p, brow[1], brow[2]));
+            // The socket under the brow: the middle half of the line between the eye's corners, moved up, so the shade stays a rounded
+            // socket over each eye and does not join the other eye's into a band across the face.
+            let (inner, outer) = (add(lm.eye_inner[s], f.up, at.under_brow_up), add(lm.eye_outer[s], f.up, at.under_brow_up));
+            let line_up = [add(inner, sub(outer, inner), 0.25), add(inner, sub(outer, inner), 0.75)];
+            let line_down = [add(lm.eye_inner[s], f.up, -at.under_eye_down), add(lm.eye_outer[s], f.up, -at.under_eye_down)];
+            t[6] = t[6].max(gauss(length(sub(p, *cheekbone)), at.cheekbone_reach));
+            t[7] = t[7].max(facing * gauss(ridge, at.brow_ridge_reach));
+            t[9] = t[9].max(gauss(to_segment(p, line_up[0], line_up[1]), at.under_brow_reach));
+            t[10] = t[10].max(gauss(to_segment(p, line_down[0], line_down[1]), at.under_eye_reach));
+            t[12] = t[12].max(gauss(to_segment(p, lm.nose_wing[s], add(lm.nose_wing[s], sub(lm.nose_root, lm.nose_wing[s]), 0.6)), at.nose_side_reach));
+            t[13] = t[13].max(gauss(length(sub(p, add(lm.mouth_corner[s], f.out(s), 2.0))), at.mouth_corner_reach));
+        }
+        t[14] = dot(*n, f.forward).max(0.0);
+        t[8] = facing * gauss(length(sub(p, lm.chin)), at.chin_reach);
+        // The jaw: skin below the mouth that turns under the jaw, from `jaw_top` above the chin's landmark down past it.
+        let r = sub(p, mouth);
+        let below = 1.0 - smooth_step(chin_y + at.jaw_top - 10.0, chin_y + at.jaw_top, dot(r, f.up));
+        t[11] = below * smooth_step(-0.1, -0.6, dot(*n, f.up)) * smooth_step(-90.0, -60.0, dot(r, f.forward));
+        t[15] = facing * gauss(length(sub(p, add(mid(mid(lm.eye_inner[0], lm.eye_outer[0]), mid(lm.eye_inner[1], lm.eye_outer[1])), f.up, 30.0))), 18.0);
+        t
+    }).collect()
+}
+
+/// The measured gain of each term, in L* per unit of the term, at the layer's strength of 1. They were fitted on 2026-11-30 by
+/// `shade_measure` to the median, over the 14 KOTOR player heads, of each point's L* less the head's cheek, on the five test heads' shapes.
+/// Together the terms explain 56% of that median's spread over the face skin, which leaves out only the 4.5 mm round each eye's opening.
+/// The fit also holds four contrasts of the median as if each were 300 points: the cheek against the forehead, and the nose's tip, the skin
+/// under the eyes and the jaw against the cheek. The brow ridge and the chin are left at 0: on the men they
+/// only picked up painted brow hair and stubble, and on the five women alone they were near 0.
+pub const GAINS: [f64; TERMS] = [-7.164, 1.748, 0.776, -1.572, -7.788, 3.38, 15.446, 0.0, 0.0, -18.912, 13.762, -4.478, 1.173, -3.595, 3.307, 25.455];
+
+/// The painted light and shade at every vertex, in L*, at the layer's strength of 1. The pattern was measured on the face only, so it fades
+/// out past the face: over 55 mm above the forehead, over 35 mm behind the cheeks and over 30 mm under the jaw. The fades are wide, so
+/// the face blends into the base tone of the scalp and the neck without a step. The middle of the cheeks is at 0, so the cheeks keep the
+/// base tone.
+pub fn pattern(positions: &[[f64; 3]], triangles: &[[u32; 3]], maps: &ShapeMaps, lm: &ShadeLandmarks) -> Vec<f64> {
+    let normals = vertex_normals(positions, triangles, lm);
+    let raw: Vec<f64> = terms(positions, &normals, maps, lm, &Places::MEASURED).iter().map(|t| t.iter().zip(GAINS).map(|(x, g)| x * g).sum()).collect();
+    let f = lm.frame;
+    let eyes = [0, 1, 2].map(|k| 0.25 * (lm.eye_inner[0][k] + lm.eye_outer[0][k] + lm.eye_inner[1][k] + lm.eye_outer[1][k]));
+    let face: Vec<f64> = positions
+        .iter()
+        .map(|p| {
+            let r = sub(p.map(|x| 1000.0 * x), eyes);
+            let (x, y, z) = (dot(r, f.across), dot(r, f.up), dot(r, f.forward));
+            (1.0 - smooth_step(40.0, 95.0, y)) * smooth_step(-130.0, -100.0, y) * smooth_step(-80.0, -45.0, z) * (1.0 - smooth_step(68.0, 95.0, x.abs()))
+        })
+        .collect();
+    let cheeks = [0, 1].map(|s| add(add(lm.lower_lid[s], f.up, -17.0), f.out(s), 4.0));
+    let mut at_cheeks: Vec<f64> =
+        positions.iter().zip(&raw).filter(|(p, _)| cheeks.iter().any(|c| length(sub(p.map(|x| 1000.0 * x), *c)) < 12.0)).map(|(_, v)| *v).collect();
+    at_cheeks.sort_by(f64::total_cmp);
+    let zero = at_cheeks.get(at_cheeks.len() / 2).copied().unwrap_or(0.0);
+    raw.iter().zip(&face).map(|(v, w)| w * (v - zero)).collect()
+}

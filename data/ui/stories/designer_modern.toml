@@ -1,0 +1,62 @@
+# The stories of the screens in crates/ui/src/screens/designer_modern.rs (docs/UI-CATALOGUE.md, "UI catalogue").
+status = "not started"
+notes = "The modern character designer, which takes the place of character creation's portrait picker when the setting ui.character_designer is modern. Its layout is data/ui/layouts/designer_modern.toml. The design is our own head when the tool kjk_head has written one, and its sliders then move that head. Without it the sliders are MakeHuman's face sliders, which move nothing (docs/UI.md)."
+
+[[story]]
+name = "At rest"
+screen = "designer_modern"
+
+[[story]]
+name = "A slider focused"
+screen = "designer_modern"
+steps = ["key Down", "key Right", "key Right"]
+
+[[story]]
+name = "The mouth, scrolled"
+screen = "designer_modern"
+steps = ["press BTN_TAB5", "hover SLI_ROW0", "scroll 4"]
+
+[[story]]
+name = "The eyes, the left side alone"
+screen = "designer_modern"
+steps = ["press BTN_TAB3", "press BTN_SIDE1", "hover SLI_ROW1", "key Left", "key Left"]
+
+[[story]]
+name = "Skin and hair"
+screen = "designer_modern"
+steps = ["press BTN_TAB10", "hover BTN_ROW1"]
+
+[[story]]
+name = "A search"
+screen = "designer_modern"
+steps = ["type height"]
+
+[[story]]
+name = "Turned, head and shoulders"
+screen = "designer_modern"
+steps = ["press BTN_TURN_R", "press BTN_ZOOM"]
+
+[[story]]
+name = "A woman, another KOTOR head"
+screen = "designer_modern:female"
+steps = ["press BTN_PRESET2"]
+
+[[story]]
+name = "A woman, turned"
+screen = "designer_modern:female"
+steps = ["press BTN_PRESET2", "press BTN_TURN_L"]
+
+[[story]]
+name = "A woman, the jaw's width"
+screen = "designer_modern:female"
+steps = ["press BTN_PRESET2", "press BTN_TAB1", "hover SLI_ROW3"]
+
+[[story]]
+name = "A woman, the mouth's width"
+screen = "designer_modern:female"
+steps = ["press BTN_PRESET2", "press BTN_TAB4", "hover SLI_ROW1"]
+
+[[story]]
+name = "A woman, talking"
+screen = "designer_modern:female"
+steps = ["press BTN_PRESET2", "press BTN_FACE"]

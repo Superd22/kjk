@@ -137,6 +137,18 @@ debug = false
 [profile.dev.package.ui]
 opt-level = 1
 
+# The character designer builds our head again each time a slider moves
+# (`head_live`), and paints it again (`head_paint`, `head_paint_gpu`).
+# Unoptimized, one build took 120 ms and one paint 4 to 5 s.
+[profile.dev.package.head_live]
+opt-level = 3
+
+[profile.dev.package.head_paint]
+opt-level = 3
+
+[profile.dev.package.head_paint_gpu]
+opt-level = 3
+
 # Our crates rebuild incrementally in release too (cargo never does so for
 # dependencies): a one-line change in `sim` took 137 s to a new `kjk`, the
 # launcher crate alone 123 s, and takes 12 s so; the sim runs no slower and

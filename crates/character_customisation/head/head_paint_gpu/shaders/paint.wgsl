@@ -13,8 +13,8 @@ struct VertexIn {
     @location(2) b: vec4<f32>,
     // The form at its two scales in millimetres.
     @location(3) c: vec2<f32>,
-    // KOTOR's painted structure: the change of L*, a* and b*.
-    @location(4) d: vec3<f32>,
+    // KOTOR's painted structure: the change of L*, a* and b*, then the painted light and shade in L*.
+    @location(4) d: vec4<f32>,
 }
 
 struct VertexOut {
@@ -22,7 +22,7 @@ struct VertexOut {
     @location(0) a: vec4<f32>,
     @location(1) b: vec4<f32>,
     @location(2) c: vec2<f32>,
-    @location(3) d: vec3<f32>,
+    @location(3) d: vec4<f32>,
 }
 
 @vertex
@@ -48,7 +48,7 @@ const LIP_GRAIN: f32 = 0.33;
 
 @fragment
 fn fs_main(v: VertexOut) -> PaintOut {
-    let pt = Point(v.a.x, v.a.y, vec3<f32>(v.a.z, v.a.w, v.b.x), v.b.yzw + frame.origin.xyz, v.c, v.d);
+    let pt = Point(v.a.x, v.a.y, vec3<f32>(v.a.z, v.a.w, v.b.x), v.b.yzw + frame.origin.xyz, v.c, v.d.xyz, v.d.w);
     let maps = maps_on();
     maps_height = 0.0;
     maps_gloss = 0.0;
@@ -62,7 +62,7 @@ fn fs_main(v: VertexOut) -> PaintOut {
     }
     // The colour under every layer. While the skin's colour zones act it changes from place to place, so the light the layers paint is
     // read against it and not against the frame's single base colour.
-    var c = skin_texture_apply(skin_base(pt), v.clip.xy);
+    var c = skin_texture_apply(under_apply(skin_base(pt), pt), v.clip.xy);
     skin_tint = c;
     if (frame.on.x != 0u) {
         c = shading_apply(c, pt);

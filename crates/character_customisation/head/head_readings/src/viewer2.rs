@@ -12,6 +12,9 @@ pub const ROOT: &str = "/private/tmp/claude-501/-Users-david-perso-kjk/10035d93-
 /// One tab of the panel: its slider file, the sliders it hides and, for the nose, the groups it keeps.
 pub struct Feature {
     pub key: String,
+    /// The tab's title, and the tab it is shown under when that is another feature's.
+    pub title: Option<String>,
+    pub tab: Option<String>,
     pub file: String,
     pub hide: Vec<String>,
     pub groups: Option<Vec<String>>,
@@ -51,6 +54,8 @@ pub fn features(js: &str) -> Vec<Feature> {
         .filter(|l| l.contains("key: \""))
         .map(|l| Feature {
             key: field(l, "key").unwrap(),
+            title: field(l, "title"),
+            tab: field(l, "tab"),
             file: field(l, "file").expect("a feature without a file"),
             hide: list(l, "hide").unwrap_or(Vec::new()),
             groups: list(l, "groups"),
@@ -119,6 +124,53 @@ pub fn sparse(m: &[f64]) -> Vec<(usize, f64)> {
     m.iter().enumerate().filter(|(_, x)| **x != 0.0).map(|(i, x)| (i, *x)).collect()
 }
 
+/// The words and range of a slider the solve uses, in the order of `sliders`.
+pub struct SliderWords {
+    pub feature: String,
+    pub name: String,
+    pub hint: String,
+    pub unit: String,
+    pub low: f64,
+    pub high: f64,
+}
+
+/// Whether the solve uses slider `s` of feature `f` (`sliders.js`'s `kit`): a shape slider that is not fixed or hidden, in the feature's
+/// groups when it names some.
+fn used(f: &Feature, s: &Value) -> bool {
+    let name = s["name"].as_str().unwrap_or("");
+    let grouped = f.groups.as_ref().is_none_or(|g| g.iter().any(|x| Some(x.as_str()) == s["group"].as_str()));
+    grouped && !s["fixed"].as_bool().unwrap_or(false) && s["kind"].as_str() == Some("shape") && !f.hide.iter().any(|h| h == name)
+}
+
+/// The slider file of feature `f`: the set of bases' own copy when it has one, else the shared one.
+fn slider_file(root: &Path, js: &str, bases: &str, f: &Feature) -> Result<Value, String> {
+    let sets = constant(js, "SETS").unwrap_or("/sets/".into());
+    let d = constant(js, "D").unwrap_or("/nose/data/".into());
+    let own = served(root, &format!("{sets}{bases}/sliders"));
+    let url = if own.join(&f.file).exists() { format!("{sets}{bases}/sliders/{}", f.file) } else { format!("{d}{}", f.file) };
+    serde_json::from_slice(&std::fs::read(served(root, &url)).map_err(|e| format!("{url}: {e}"))?).map_err(|e| format!("{url}: {e}"))
+}
+
+/// The words and range of each slider `sliders` gives, in the same order.
+pub fn slider_words(root: &Path, js: &str, bases: &str) -> Result<Vec<SliderWords>, String> {
+    let mut out = Vec::new();
+    for f in features(js) {
+        let file = slider_file(root, js, bases, &f)?;
+        for s in file["sliders"].as_array().into_iter().flatten().filter(|s| used(&f, s)) {
+            let text = |k: &str| s[k].as_str().unwrap_or("").to_string();
+            out.push(SliderWords {
+                feature: f.key.clone(),
+                name: text("name"),
+                hint: text("hint"),
+                unit: text("unit"),
+                low: s["low"].as_f64().unwrap_or(-1.0),
+                high: s["high"].as_f64().unwrap_or(1.0),
+            });
+        }
+    }
+    Ok(out)
+}
+
 /// A slider the solve uses: its id ("feature:name"), its movement at +1 and, when its two sides are not mirror images, at -1.
 pub struct Slider {
     pub id: String,
@@ -129,24 +181,14 @@ pub struct Slider {
 /// The sliders of FEATURES that the solve uses, from the set of bases' own slider files where it has them, else the shared ones. A slider
 /// whose two sides agree within 2% moves by its +1 movement on both sides, as the solve treats it.
 pub fn sliders(root: &Path, js: &str, bases: &str, vc: usize) -> Result<Vec<Slider>, String> {
-    let sets = constant(js, "SETS").unwrap_or("/sets/".into());
-    let d = constant(js, "D").unwrap_or("/nose/data/".into());
-    let own = served(root, &format!("{sets}{bases}/sliders"));
     let mut out = Vec::new();
     for f in features(js) {
-        let url = if own.join(&f.file).exists() { format!("{sets}{bases}/sliders/{}", f.file) } else { format!("{d}{}", f.file) };
-        let file: Value = serde_json::from_slice(&std::fs::read(served(root, &url)).map_err(|e| format!("{url}: {e}"))?).map_err(|e| format!("{url}: {e}"))?;
+        let file = slider_file(root, js, bases, &f)?;
         if file["vertex_count"].as_u64() != Some(vc as u64) {
             return Err(format!("{} is for {} vertices, the bases have {vc}", f.file, file["vertex_count"]));
         }
-        for s in file["sliders"].as_array().into_iter().flatten() {
+        for s in file["sliders"].as_array().into_iter().flatten().filter(|s| used(&f, s)) {
             let name = s["name"].as_str().unwrap_or("");
-            if f.groups.as_ref().is_some_and(|g| !g.iter().any(|x| Some(x.as_str()) == s["group"].as_str())) {
-                continue;
-            }
-            if s["fixed"].as_bool().unwrap_or(false) || s["kind"].as_str() != Some("shape") || f.hide.iter().any(|h| h == name) {
-                continue;
-            }
             let up = movement(&file, s, 1.0, vc).ok_or(format!("{}: the slider {name} has no movement at +1", f.file))?;
             let mut dn = movement(&file, s, -1.0, vc);
             if let Some(m) = &dn {
@@ -190,12 +232,12 @@ pub struct Kit {
     pub bases: String,
     pub sliders: Vec<Slider>,
     pub values: Value,
-    starts: [Vec<f32>; 2],
-    tris: Vec<u32>,
-    first: Vec<u32>,
-    ear: Vec<u32>,
-    ear_nb: HashMap<u32, Vec<u32>>,
-    ear_members: HashMap<u32, Vec<usize>>,
+    pub starts: [Vec<f32>; 2],
+    pub tris: Vec<u32>,
+    pub first: Vec<u32>,
+    pub ear: Vec<u32>,
+    pub ear_nb: HashMap<u32, Vec<u32>>,
+    pub ear_members: HashMap<u32, Vec<usize>>,
     /// lid_edges.json's eyeball-centre vertices, "L" then "R"
     pub centres: [Vec<usize>; 2],
     pub root: PathBuf,
