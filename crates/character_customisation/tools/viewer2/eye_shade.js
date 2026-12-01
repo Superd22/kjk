@@ -1,5 +1,6 @@
-// Eye shading tests on our head's eyeballs, each behind its own switch in the panel, all off at first, so that David can turn them on
-// and compare (docs/research/2026-12-01-eye-shader-research.md on main). The live paint already draws the limbal ring, the eye white's
+// The eyeball's light in viewer 2's shader (docs/research/2026-12-01-eye-shader-research.md on main). Iris depth, the catchlights and
+// the light crescent are always on, with their sliders in the live paint's Eye paint tab (paintControls). The lid's shadow and the iris's
+// relief are still tests, each behind its own switch in the Look tab, off at first. The live paint already draws the limbal ring, the eye white's
 // tint and redness, the ring round the pupil and a painted catchlight, so they are not repeated here.
 // - The upper lid's shadow on the eyeball, from the lid's edge on the current shape, darkening both the light and the highlights.
 // - Iris depth: the iris is read as if it lay a few millimetres behind the eyeball's surface, so it shifts against the white as the view
@@ -15,10 +16,10 @@ window.EyeShade = (function () {
   const LID_SAMPLES = 24;
   const S = {
     lid: false, lidDark: 0.55, lidSoft: 2.5,
-    depth: false, depthMm: 1.2,
-    catchView: false, catchLights: false, catchStrength: 1.2, catchSharp: 600,
+    depthMm: 1.7,
+    catchView: 1.2, catchLights: 1.2, catchSharp: 600,
     relief: false, reliefMm: 0.2,
-    crescent: false, crescentStrength: 0.55, crescentSize: 0.5,
+    crescentStrength: 0.7, crescentSize: 1,
   };
   const U = {
     esLid0: { value: new Float32Array(LID_SAMPLES) }, esLid1: { value: new Float32Array(LID_SAMPLES) },
@@ -29,7 +30,7 @@ window.EyeShade = (function () {
     esIris0: { value: new THREE.Vector4(0, 0, 0.45, 0.012) }, esIris1: { value: new THREE.Vector4(0, 0, 0.45, 0.012) },
     esLidOn: { value: 0 }, esLidDark: { value: S.lidDark }, esLidSoft: { value: S.lidSoft / 1000 },
     esDepth: { value: 0 },
-    esCatchView: { value: 0 }, esCatchLights: { value: 0 }, esCatchStrength: { value: S.catchStrength }, esCatchSharp: { value: S.catchSharp },
+    esCatchView: { value: 0 }, esCatchLights: { value: 0 },  esCatchSharp: { value: S.catchSharp },
     esRelief: { value: 0 }, esCrescent: { value: 0 }, esCrescentSize: { value: 0.5 }, esPupilBase: { value: new THREE.Vector2(0.33, 0.33) },
   };
   let render = () => {};
@@ -38,13 +39,12 @@ window.EyeShade = (function () {
     U.esLidOn.value = S.lid ? 1 : 0;
     U.esLidDark.value = S.lidDark;
     U.esLidSoft.value = S.lidSoft / 1000;
-    U.esDepth.value = S.depth ? S.depthMm / 1000 : 0;
-    U.esCatchView.value = S.catchView ? 1 : 0;
-    U.esCatchLights.value = S.catchLights ? 1 : 0;
-    U.esCatchStrength.value = S.catchStrength;
+    U.esDepth.value = S.depthMm / 1000;
+    U.esCatchView.value = S.catchView;
+    U.esCatchLights.value = S.catchLights;
     U.esCatchSharp.value = S.catchSharp;
     U.esRelief.value = S.relief ? S.reliefMm / 1000 : 0;
-    U.esCrescent.value = S.crescent ? S.crescentStrength : 0;
+    U.esCrescent.value = S.crescentStrength;
     U.esCrescentSize.value = S.crescentSize;
     render();
   }
@@ -164,7 +164,6 @@ uniform float esLidSoft;
 uniform float esDepth;
 uniform float esCatchView;
 uniform float esCatchLights;
-uniform float esCatchStrength;
 uniform float esCatchSharp;
 uniform float esRelief;
 uniform float esCrescent;
@@ -245,7 +244,7 @@ float esH = 0.0;
   vec3 d = esPos - c.xyz;
   vec3 ax = normalize(esAx), ay = normalize(esAy), az = normalize(esAz);
   vec3 V = normalize(vViewPosition);
-  if (esCatchView > 0.5 || esCatchLights > 0.5) {
+  if (esCatchView > 0.0 || esCatchLights > 0.0) {
     // the cornea: a sphere of 0.68 of the eye's radius whose front meets the eyeball's, over the iris and a little beyond
     float R = c.w / 1.15;
     float rc = 0.68 * R;
@@ -257,20 +256,18 @@ float esH = 0.0;
       n = normalize(nl.x * ax + nl.y * ay + nl.z * az);
     }
     float hi = 0.0;
-    if (esCatchView > 0.5) {
+    {
       vec3 L = normalize(vec3(-0.35, 0.45, 1.0));
-      hi += pow(max(dot(n, normalize(L + V)), 0.0), esCatchSharp);
+      hi += esCatchView * pow(max(dot(n, normalize(L + V)), 0.0), esCatchSharp);
     }
     vec3 hc = vec3(hi);
 #if NUM_DIR_LIGHTS > 0
-    if (esCatchLights > 0.5) {
-      for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
-        vec3 L = directionalLights[i].direction;
-        hc += pow(max(dot(n, normalize(L + V)), 0.0), esCatchSharp) * directionalLights[i].color;
-      }
+    for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
+      vec3 L = directionalLights[i].direction;
+      hc += esCatchLights * pow(max(dot(n, normalize(L + V)), 0.0), esCatchSharp) * directionalLights[i].color;
     }
 #endif
-    reflectedLight.directSpecular += esCatchStrength * hc;
+    reflectedLight.directSpecular += hc;
   }
 #if NUM_DIR_LIGHTS > 0
   if (esRelief > 0.0) {
@@ -382,7 +379,7 @@ if (esRelief > 0.0) {
     sec.className = "group";
     sec.id = "eye-shade-group";
     sec.innerHTML = `<div class="group-head"><h2 class="section-title">Eye shading tests</h2></div><div class="rows" role="group" aria-label="Eye shading"></div>
-<p class="hint">Each switch adds one way of shading our head's eyeballs. All of them start off, so the head looks as before. The limbal ring, the eye white's tint and redness, and the painted catchlight are in the live paint's Eye paint tab.</p>`;
+<p class="hint">Each switch adds one way of shading our head's eyeballs, and both start off. Iris depth, the catchlights and the light crescent are on for good, with their sliders at the end of the live paint's Eye paint tab.</p>`;
     after.after(sec);
     const rows = sec.querySelector(".rows");
     const sw = (key, label, note, extra) => {
@@ -418,23 +415,57 @@ if (esRelief > 0.0) {
       range(box, "lidDark", "Darkness at the lid's edge", 0, 1, 0.01, "");
       range(box, "lidSoft", "How far down it fades", 0.5, 6, 0.1, "mm");
     });
-    sw("depth", "Iris depth", "The iris is read as if it lay behind the eyeball's surface, so it shifts against the white when the view turns.", (box) => {
-      range(box, "depthMm", "Depth behind the surface", 0, 4, 0.1, "mm");
-    });
-    sw("catchView", "Catchlight fixed to the camera", "A sharp highlight on the cornea from a light above and left of the camera. It stays in the same place in the eye when the head or camera turns.", (box) => {
-      range(box, "catchStrength", "Catchlight strength", 0, 4, 0.05, "");
-      range(box, "catchSharp", "Catchlight sharpness", 50, 3000, 10, "");
-    });
-    sw("catchLights", "Catchlights from the scene's lights", "A sharp highlight on the cornea from each light of the chosen lighting. It moves when the light or the head turns. Strength and sharpness are shared with the camera catchlight.");
     sw("relief", "Iris relief", "The iris's light fibres stand up and its dark gaps sink, so the light catches them.", (box) => {
       range(box, "reliefMm", "Height of the fibres", 0, 0.6, 0.01, "mm");
-    });
-    sw("crescent", "Light crescent in the iris", "The lower part of the iris is lighter, where light from above comes out through the cornea.", (box) => {
-      range(box, "crescentStrength", "Crescent strength", 0, 1, 0.01, "");
-      range(box, "crescentSize", "Crescent size", 0, 1, 0.01, "");
     });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", panel); else panel();
 
-  return { U, attach, state: S, set: (o) => { Object.assign(S, o); sync(); }, irisOf: () => current && irisOf(current.ball.material.map) };
+  // The sliders of the eyeball's light, made as the live paint makes its own, for the end of its Eye paint tab. Double-clicking a slider
+  // puts it back to its start value.
+  const PAINT = [
+    { key: "depthMm", label: "Iris depth", part: "Eyeball light", min: 0, max: 4, step: 0.05, unit: "mm", help: "How far behind the eyeball's surface the iris is drawn. When the view turns, the iris's pattern bunches up on one side, as an iris seen through the cornea does. The eye white does not move. At 0 the iris lies on the surface." },
+    { key: "catchView", label: "Catchlight from the camera", part: "Eyeball light", min: 0, max: 4, step: 0.05, unit: "", help: "The strength of a sharp highlight on the cornea from a light above and to the left of the camera. It stays in the same place in the eye when the head or the camera turns. It replaces the painted catchlight." },
+    { key: "catchLights", label: "Catchlights from the lights", part: "Eyeball light", min: 0, max: 4, step: 0.05, unit: "", help: "The strength of a sharp highlight on the cornea from each light of the chosen lighting. It moves when the light or the head turns." },
+    { key: "catchSharp", label: "Catchlight sharpness", part: "Eyeball light", min: 50, max: 3000, step: 10, unit: "", help: "The exponent of both catchlights. A higher number makes a smaller, sharper highlight." },
+    { key: "crescentStrength", label: "Light crescent strength", part: "Eyeball light", min: 0, max: 1, step: 0.01, unit: "", help: "How much lighter the lower part of the iris is, where light from above comes out through the cornea. At 1 the crescent's colour is the iris's own colour 2.2 times as bright. At 0 there is no crescent." },
+    { key: "crescentSize", label: "Light crescent size", part: "Eyeball light", min: 0, max: 1, step: 0.01, unit: "", help: "How far in from the iris's rim the crescent reaches. At 1 it starts just outside the pupil, and at 0 it is a thin band near the rim." },
+  ];
+  const START = Object.fromEntries(PAINT.map((c) => [c.key, S[c.key]]));
+  function paintControls() {
+    const box = document.createElement("div");
+    const grp = document.createElement("section");
+    grp.className = "sl-group";
+    const title = document.createElement("h3");
+    title.className = "sl-group-title";
+    title.textContent = "Eyeball light";
+    grp.append(title);
+    for (const c of PAINT) {
+      const row = document.createElement("div");
+      row.className = "sl";
+      const top = document.createElement("div");
+      top.className = "sl-top";
+      const name = document.createElement("label"), val = document.createElement("output"), input = document.createElement("input");
+      name.className = "sl-name";
+      name.textContent = c.label;
+      val.className = "sl-val";
+      input.type = "range"; input.min = c.min; input.max = c.max; input.step = c.step; input.value = S[c.key];
+      input.title = "Double-click to go back to the start value.";
+      const show = () => { val.textContent = (+S[c.key]).toFixed(c.step < 1 ? 2 : 0) + (c.unit ? " " + c.unit : ""); };
+      input.addEventListener("input", () => { S[c.key] = +input.value; show(); sync(); });
+      input.addEventListener("dblclick", () => { S[c.key] = START[c.key]; input.value = S[c.key]; show(); sync(); });
+      show();
+      top.append(name, val);
+      const hint = document.createElement("p");
+      hint.className = "sl-hint";
+      hint.textContent = c.help;
+      row.append(top, hint, input);
+      grp.append(row);
+    }
+    box.append(grp);
+    return box;
+  }
+
+  sync();
+  return { U, attach, paintControls, state: S, set: (o) => { Object.assign(S, o); sync(); }, irisOf: () => current && irisOf(current.ball.material.map) };
 })();
