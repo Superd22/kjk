@@ -31,6 +31,7 @@ window.HeadSliders = (function () {
     { key: "mh_mouth", title: "Mouth", file: "mouth/sliders_mhnfi.json" },
     { key: "nose", title: "Nose", file: "nose/sliders_nb2.json", groups: ["makehuman", "base"] },
     { key: "eye_open", title: "Eye opening", file: "eyes/sliders_eye_opening.json", tab: "mh_eyes" },
+    { key: "mh_ears", title: "Ears", file: "mh/sliders_mh_ears.json" },
   ];
   // Each head's eye texture is KOTOR's eye seen from the front round KOTOR's eye centre, at the scale of the head's eyeball radius before
   // link 8 (eye_texture.py). The eyeballs read their texture at that radius (eyes/oldballs_top23h.json: the old centre and radius in
@@ -135,8 +136,8 @@ window.HeadSliders = (function () {
         return out;
       };
       // The solve does not fit the ears, so each ear's outer flap (ears/kit.json lists its vertices) keeps MakeHuman's ear from the sex's
-      // base and follows the skin round it: the flap's move from the base is filled in from the moves round it, round after round of
-      // averaging, and the sliders' own movements of the flap are left out.
+      // base, as the Ears tab's sliders shape it, and follows the skin round it: the other sliders' move of the flap is filled in from
+      // their moves round it, round after round of averaging, and their own movements of the flap are left out.
       const earList = await getJSON(SETS + "ears/kit.json");
       const ear = new Set(earList.ears.map((v) => group[v]));
       const earNb = new Map([...ear].map((g) => [g, new Set()]));
@@ -173,11 +174,14 @@ window.HeadSliders = (function () {
         });
         return out;
       };
+      // the sex's base with only the Ears tab's sliders moved, which the flaps are filled in from
+      const earPart = parts.find((p) => p.key === "mh_ears");
+      const earBase = (name, values) => raw(name, values.map((v, k) => (k >= earPart.first && k < earPart.first + earPart.count ? v : 0)));
       let lastValues = null, lastName = null;
       const build = (name, values) => {
         lastValues = values; lastName = name;
         const out = Float32Array.from(raw(name, values));
-        earFill(out, sexOf(name));
+        earFill(out, earBase(name, values));
         return out;
       };
       // The head built here at its solved values must be the head the solve wrote (<set>/<head>.bin). A shared slider file changed since

@@ -191,8 +191,15 @@ fn viewer_skin<'a>(common: &Value, viewer_map: &[u32], world: &[V3]) -> Mesh<'a>
 }
 
 /// The icon of each of viewer 2's tabs among the designer's icons (`ui::icons::FACE_PARTS`).
-const ICONS: [(&str, &str); 6] =
-    [("mh_brow", "eyebrows"), ("mh_chin", "chin"), ("mh_eyes", "eyes"), ("mh_head", "head"), ("mh_mouth", "mouth"), ("nose", "nose")];
+const ICONS: [(&str, &str); 7] = [
+    ("mh_brow", "eyebrows"),
+    ("mh_chin", "chin"),
+    ("mh_eyes", "eyes"),
+    ("mh_head", "head"),
+    ("mh_mouth", "mouth"),
+    ("nose", "nose"),
+    (head_live::EAR_TAB, "ears"),
+];
 
 /// The kit kjk builds the head from live (`head_live`): the panel's tabs and sliders with the head's values, the sex's base, each
 /// slider's movement, the ears' fill, viewer 2's drawn mesh, the eyes, and the move into the KOTOR head model's space.
