@@ -9,6 +9,8 @@
 //!   of our eyes open, with the bone turned 17 degrees and 34 degrees, from the front, from three quarters above, from the nose's
 //!   side and from below. `all.png` has one row per head: KOTOR's eye open and closed, ours open, half closed and closed from the
 //!   front, closed from three quarters and from the nose's side, and the other eye closed. It prints one line per eye.
+//! - `r151_lid_close blink <out dir> <head> ...`: the frames `f000.png` on of a blink at KOTOR's speed and then a slow one, with one
+//!   tile pair per head, two heads across: the eye at +x from the front and from three quarters above.
 //! - `r151_lid_close grid <head>`: each spoke's first eight rings in the eye's frame, with MakeHuman's closing travel there.
 
 #[path = "lids_common/mod.rs"]
@@ -202,6 +204,43 @@ fn main() {
             }
             overview.save(out.join("all.png")).unwrap();
         }
+        Some("blink") => {
+            let out = PathBuf::from(&args[1]);
+            std::fs::create_dir_all(&out).unwrap();
+            let all = Rings::both();
+            let tris: Vec<[u32; 3]> = kit.triangles().chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+            const TILE: u32 = 320;
+            let heads = &args[2..];
+            // a blink at KOTOR's speed, then a slow one: how far the bone has turned in each frame, of the clip's 34 degrees
+            let ease = |t: f64| t * t * (3.0 - 2.0 * t);
+            let mut turns: Vec<f64> = vec![0.0; 8];
+            for (close, hold) in [(4, 3), (24, 12)] {
+                turns.extend((1..=close).map(|k| ease(f64::from(k) / f64::from(close))));
+                turns.extend(std::iter::repeat_n(1.0, hold));
+                turns.extend((1..=close).map(|k| ease(1.0 - f64::from(k) / f64::from(close))));
+                turns.extend(std::iter::repeat_n(0.0, 10));
+            }
+            let across = 2u32;
+            let down = (heads.len() as u32).div_ceil(across);
+            let mut frames: Vec<image::RgbImage> = turns.iter().map(|_| image::RgbImage::new(across * 2 * TILE, down * TILE)).collect();
+            for (at, h) in heads.iter().enumerate() {
+                let raw: Vec<P3> = kit.build(h).chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
+                let o = &our_eyes_of(&kit, &raw, &raw, &kotor.frame)[0];
+                let pts: Vec<P3> = raw.iter().map(|&q| o.frame.to(kotor.frame.local(q))).collect();
+                let rig = rig(&all[0], &|i| pts[i], o.radii);
+                for (frame, by) in frames.iter_mut().zip(&turns) {
+                    let now = turned(&pts, &rig, by * CLIP_TURN_DEG);
+                    for (c, (yaw, pitch)) in [(0.0, 0.0), (35.0, 20.0)].into_iter().enumerate() {
+                        let cam = Camera { yaw, pitch, centre: [1.0, -1.0, 10.0], half: 14.0, near: 200.0 };
+                        let (x, y) = ((at as u32 % across * 2 + c as u32) * TILE, at as u32 / across * TILE);
+                        image::imageops::overlay(frame, &picture(&now, &pts, &tris, &o.ball, cam, TILE), i64::from(x), i64::from(y));
+                    }
+                }
+            }
+            for (k, frame) in frames.iter().enumerate() {
+                frame.save(out.join(format!("f{k:03}.png"))).unwrap();
+            }
+        }
         Some("grid") => {
             let all = Rings::both();
             let raw: Vec<P3> = kit.build(&args[1]).chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
@@ -219,6 +258,6 @@ fn main() {
                 }
             }
         }
-        _ => panic!("usage: r151_lid_close rig <out dir> <head> ...|all, or grid <head>"),
+        _ => panic!("usage: r151_lid_close rig <out dir> <head> ...|all, blink <out dir> <head> ..., or grid <head>"),
     }
 }
