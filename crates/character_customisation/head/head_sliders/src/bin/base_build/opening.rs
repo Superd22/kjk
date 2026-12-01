@@ -104,8 +104,10 @@ pub struct Fullness {
 }
 
 /// "Upper lid smoothness": at +1 the skin above the upper lid moves to the skin smoothed `rounds` times (each round moves every vertex
-/// half way to the mean of its neighbours), fully from `mm[0]` to `mm[1]` from the lid's edge along the skin and fading out by `mm[2]`.
-/// It takes out MakeHuman's fold over the upper lid, which KOTOR's lids do not have.
+/// half way to the mean of its neighbours), fully from `mm[0]` to `mm[1]` from the lid's front edge along the skin and fading out by
+/// `mm[2]`.
+/// It takes out MakeHuman's fold over the upper lid, which KOTOR's lids do not have. It leaves the lid's margin, from the edge on the
+/// eyeball to the lids' front edge, where it is.
 #[derive(Deserialize)]
 pub struct Smooth {
     pub rounds: usize,
@@ -231,6 +233,28 @@ fn along(m: &Mesh, q: &[P3], from: &[usize]) -> (Vec<f64>, Vec<usize>) {
 
 fn usizes(v: &Value) -> Vec<usize> {
     v.as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect()
+}
+
+/// A slider's push (`vertices`, with three numbers each in `moves`) with the upper lid's lining, the two rings of skin between the edge
+/// on the eyeball and the lid's front edge (`head_eyes::lid_close::Rings`), pushed as the front edge is, spoke by spoke. The lining then stays
+/// tucked behind the front edge whatever the sliders do. Pushed apart from it, the lining sticks out past the front edge into the
+/// opening, and the lid looks crumpled on itself.
+fn lining_with_edge(rings: &head_eyes::lid_close::Rings, vertices: &[usize], moves: &[f64]) -> (Vec<usize>, Vec<f64>) {
+    use head_eyes::lid_close::MARGIN;
+    let mut push: std::collections::BTreeMap<usize, [f64; 3]> =
+        vertices.iter().zip(moves.as_chunks::<3>().0).map(|(&v, m)| (v, *m)).collect();
+    for s in (0..rings.upper.len()).filter(|&s| rings.upper[s]) {
+        let front = push.get(&rings.at[MARGIN][s][0]).copied();
+        for k in 1..MARGIN {
+            for &v in &rings.at[k][s] {
+                match front {
+                    Some(m) => push.insert(v, m),
+                    None => push.remove(&v),
+                };
+            }
+        }
+    }
+    (push.keys().copied().collect(), push.values().flatten().copied().collect())
 }
 
 /// The slider file of the opening's sliders, one set per eye, made on the mean of the two sex bases (full mesh, metres).
@@ -436,9 +460,14 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
             }
         }
         sl.push((NAMES[12], vertices, moves));
+        let rings = &head_eyes::lid_close::Rings::both()[usize::from(key == "R")];
         if let Some(sm) = &p.smooth {
+            // the lid's margin, from the edge on the eyeball to the front edge, is the opening's outline and stays as it is
+            let margin: Vec<usize> = (0..=head_eyes::lid_close::MARGIN).flat_map(|k| rings.at[k].iter().flatten().copied()).collect();
             let upper_edge: Vec<usize> = edge.iter().zip(&upper).filter(|(_, u)| **u).map(|(g, _)| *g).collect();
-            let (du, _) = along(m, &q, &upper_edge);
+            // measured from the upper lid's front edge, so that the smoothing starts from nothing where the margin stops
+            let front: Vec<usize> = (0..rings.upper.len()).filter(|&s| rings.upper[s]).map(|s| m.group[rings.at[head_eyes::lid_close::MARGIN][s][0]]).collect();
+            let (du, _) = along(m, &q, &front);
             let top_y = upper_edge.iter().map(|&g| q[g][1]).fold(f64::MAX, f64::min);
             let mut sq = q.clone();
             for _ in 0..sm.rounds {
@@ -454,7 +483,7 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
             let mut moves = Vec::new();
             for v in 0..m.group.len() {
                 let g = m.group[v];
-                if du[g] >= a2 || q[g][1] < top_y || q[g][2] < c[2] || ring.contains(&g) || edge.contains(&g) || !m.skin[v] {
+                if du[g] >= a2 || q[g][1] < top_y || q[g][2] < c[2] || ring.contains(&g) || edge.contains(&g) || margin.contains(&v) || !m.skin[v] {
                     continue;
                 }
                 let st = |u: f64| u * u * (3.0 - 2.0 * u);
@@ -489,6 +518,10 @@ pub fn sliders(m: &Mesh, fr: &Frame, lids: &Value, mb: &[P3], fb: &[P3], p: &Par
                 sl.push((name, vertices, moves));
             }
         }
+        let sl: Vec<(&str, Vec<usize>, Vec<f64>)> = sl.into_iter().map(|(name, vertices, moves)| {
+            let (vertices, moves) = lining_with_edge(rings, &vertices, &moves);
+            (name, vertices, moves)
+        }).collect();
         for (name, vertices, moves) in sl {
             let [lo, hi] = p.ranges.get(name).copied().unwrap_or([-3.0, 3.0]);
             let hint = HINTS[NAMES.iter().position(|n| *n == name).unwrap()].replace("{f0}", &p.fullness.mm[0].to_string()).replace("{f2}", &p.fullness.mm[2].to_string());

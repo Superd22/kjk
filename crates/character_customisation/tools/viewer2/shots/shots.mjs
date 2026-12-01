@@ -186,6 +186,8 @@ async function serve() {
       const far = eye === "far";
       const side = yaw === 0 ? "" : await ev(`(()=>{const b=headViewer2.ours.sliderBalls;return ((b[0].c[0]>b[1].c[0])===(${Math.sin((yaw * Math.PI) / 180)}>0))!==${far}?"L":"R"})()`);
       await ev(`headViewer2.eyeCloseUp(${dist}, ${yaw}, 0${side ? `, "${side}"` : ""})`);
+    } else if (crop === "free") {
+      // the camera stays where an eval put it
     } else if (crop === "mouth") await ev(`headViewer2.closeUp(${dist}, ${yaw})`);
     else if (crop === "nose") await ev(`headViewer2.noseCloseUp(${dist}, ${yaw}, 0)`);
     else throw new Error(`unknown crop ${crop}`);

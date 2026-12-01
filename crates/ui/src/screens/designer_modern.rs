@@ -184,7 +184,7 @@ impl DesignerModern {
     /// A design of a woman's head or a man's, from KOTOR head `head` of the
     /// sex's portraits.
     pub fn starting(female: bool, head: usize) -> DesignerModern {
-        let (tabs, kit) = sliders::panel(&crate::catalogue::root().join(head_live::FOLDER));
+        let (tabs, kit) = sliders::panel(&crate::catalogue::designer_head());
         let values = Values::of(&tabs, kit.as_deref());
         DesignerModern {
             values: values.clone(),

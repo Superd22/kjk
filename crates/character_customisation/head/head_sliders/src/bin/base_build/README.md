@@ -275,7 +275,12 @@ Kreia's. Two runs give byte-identical files.
     change. The skin within `carry_mm` of the edge, measured along the skin, moves with its nearest edge vertex. Beyond that the push
     fades out smoothly by `reach_mm` (above and below the eye), and the eyeball never moves. The controls reproduce KOTOR's 57 eye
     outlines within 0.11 mm on average (`eye_controls_check`). `ranges` gives each slider's range by name. "Upper lid smoothness" moves the skin
-    above the upper lid toward the skin smoothed `smooth.rounds` times, which takes out MakeHuman's fold over the lid.
+    above the upper lid toward the skin smoothed `smooth.rounds` times, which takes out MakeHuman's fold over the lid. It does not move
+    the lid's margin, the skin from the edge on the eyeball to the lid's front edge, and its distances are measured from the front edge.
+    Below 0 it used to push the margin's own fold out too, so the lining behind the front edge stuck out into the opening and the lid
+    looked crumpled on itself (Female A6, at -1.5). In every opening slider, the upper lid's lining (rings 1 and 2 of
+    `head_eyes::lid_close::Rings`) moves as the front edge of its spoke does, so the lining stays tucked behind the edge. Reading 151's
+    `cause` finds where the lining sticks out past the edge and which sliders push it there.
     With `depth` ([2, 14] mm), each eye also gets "Upper lid depth" and "Lower lid depth". Each moves its lid straight out from the
     eyeball's centre, 1 mm per unit, fully within the first distance of the edge (along the skin) and fading smoothly to nothing at the
     second. The lid's lining moves with it. The push falls to nothing at both corners over `depth_corner` of the lid (0.25 when not

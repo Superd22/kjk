@@ -17,7 +17,7 @@ head_paint = { path = "../head_paint", optional = true }
 head_paint_gpu = { path = "../head_paint_gpu", optional = true }
 pollster = { version = "0.4", optional = true }
 image = { workspace = true, optional = true }
-head_eyes = { path = "../head_eyes", optional = true }
+head_eyes = { path = "../head_eyes" }
 head_readings = { path = "../head_readings", optional = true }
 base64 = { workspace = true, optional = true }
 head_rig = { path = "../head_rig", optional = true }
@@ -28,7 +28,7 @@ paint = ["dep:head_paint", "dep:head_paint_gpu", "dep:pollster", "dep:image"]
 # The face rig of each new shape (`rig`).
 rig = ["dep:head_rig"]
 # The tool kjk_head, which writes the kit from viewer 2's files.
-export = ["paint", "rig", "dep:head_eyes", "dep:head_readings", "dep:base64"]
+export = ["paint", "rig", "dep:head_readings", "dep:base64"]
 
 [[bin]]
 name = "kjk_head"

@@ -15,6 +15,8 @@
 //! `rig`, `rig::FaceRig` places the face bones on each new shape and gives its face weights, and `Kit::build_rigged` builds the head
 //! with them.
 
+pub mod lids;
+pub mod skin_lids;
 #[cfg(feature = "paint")]
 pub mod paint;
 #[cfg(feature = "rig")]
@@ -72,6 +74,10 @@ pub struct Meta {
     pub bones: Vec<String>,
     #[serde(default)]
     pub bone_parents: Vec<i64>,
+    /// The place of the first lid slider among `sliders` (`head_eyes::lid::SLIDERS`, which follow it in order), when the kit has lids.
+    /// The lid sliders move no vertex: they shape the lid pieces (`lids`).
+    #[serde(default)]
+    pub lids: Option<usize>,
 }
 
 impl Meta {
@@ -178,10 +184,13 @@ pub struct Built {
     pub joints: Vec<[u16; 4]>,
     pub weights: Vec<[f32; 4]>,
     pub eyes: Vec<[f32; 3]>,
-    /// Each bone's place when the head has a rig, in the order of `Meta::bones`. The eyes' bones sit at the eyeballs' centres.
+    /// Each bone's place when the head has a rig, in the order of `Meta::bones`. The eyes' bones sit at the eyeballs' centres, and
+    /// the lids' bones at the hinges that close the upper lids' skin (`skin_lids`).
     pub bones: Option<Vec<[f32; 3]>>,
     /// The factor KOTOR's clip offsets are scaled by on this head, 1 without a rig.
     pub key_scale: f32,
+    /// The upper lid pieces, when the kit has lids. Their bones sit at their pivots.
+    pub lids: Option<lids::Lids>,
 }
 
 /// The weights of a midpoint: its two ends' weights, half each, the four largest kept and summing to 1.
@@ -240,6 +249,15 @@ pub struct Kit {
     /// The drawn mesh's own weights for its vertices before their midpoints: four bones (255 for none) and four weights per vertex.
     pub weight_bones: Vec<u32>,
     pub weight_shares: Vec<f32>,
+    /// The head frame the lid pieces are built in: its origin, its three rows and its scale (mm per metre of viewer 2's frame), or
+    /// nothing when the kit has no lids.
+    pub lid_frame: Vec<f64>,
+    /// The eyeballs' triangles, over `eyes`.
+    pub eye_triangles: Vec<u32>,
+    /// Each eyeball's centre at the head's own values, in the KOTOR head model's space, "L" then "R".
+    pub eyeball_centres: Vec<f32>,
+    /// Each eyeball's radii across, up and forward at the head's own values, in viewer 2's units, three numbers per eye.
+    pub eyeball_radii: Vec<f32>,
 }
 
 fn triples(v: Vec<f32>) -> Vec<[f32; 3]> {
@@ -304,6 +322,10 @@ impl Kit {
         a.put_f32("rig_base", &self.rig_base);
         a.put_u32("weight_bones", &self.weight_bones);
         a.put_f32("weight_shares", &self.weight_shares);
+        a.put_f64("lid_frame", &self.lid_frame);
+        a.put_u32("eye_triangles", &self.eye_triangles);
+        a.put_f32("eyeball_centres", &self.eyeball_centres);
+        a.put_f32("eyeball_radii", &self.eyeball_radii);
         a.write(&folder.join("kit.bin"))
     }
 
@@ -351,6 +373,10 @@ impl Kit {
             rig_base: a.f32s("rig_base")?,
             weight_bones: a.u32s("weight_bones")?,
             weight_shares: a.f32s("weight_shares")?,
+            lid_frame: a.f64s("lid_frame").unwrap_or_default(),
+            eye_triangles: a.u32s("eye_triangles").unwrap_or_default(),
+            eyeball_centres: a.f32s("eyeball_centres").unwrap_or_default(),
+            eyeball_radii: a.f32s("eyeball_radii").unwrap_or_default(),
         };
         let own = kit.world(&kit.meta.values());
         kit.own_eyes = [kit.eye(&own, 0), kit.eye(&own, 1)];
@@ -399,14 +425,14 @@ impl Kit {
         world
     }
 
-    fn point(&self, p: [f64; 3]) -> [f32; 3] {
+    pub(crate) fn point(&self, p: [f64; 3]) -> [f32; 3] {
         let m = &self.to_kotor;
         [0, 1, 2].map(|r| (0..3).map(|c| f64::from(m[4 * r + c]) * p[c]).sum::<f64>() as f32 + m[4 * r + 3])
     }
 
     /// Each eye's centre in the KOTOR head model's space and its radius in viewer 2's frame, from its 8 centre vertices: the radius is
     /// the Eyeball size slider's, which scales their ring with the eyeball (6.907 mm from its mean at 12.3 mm).
-    fn eye(&self, world: &[[f64; 3]], e: usize) -> ([f32; 3], f64) {
+    pub(crate) fn eye(&self, world: &[[f64; 3]], e: usize) -> ([f32; 3], f64) {
         let ring = &self.eye_centres[e];
         let c = ring.iter().fold([0.0; 3], |s, &v| [0, 1, 2].map(|k| s[k] + world[v as usize][k] / ring.len() as f64));
         let spread = ring.iter().map(|&v| (0..3).map(|k| (world[v as usize][k] - c[k]).powi(2)).sum::<f64>()).sum::<f64>();
@@ -416,13 +442,28 @@ impl Kit {
     /// The head at `values`, one per slider, without a rig: the skin of viewer 2's drawn mesh with its normals and its own weights, and
     /// the eyeballs moved and scaled with their eyes' centre vertices from where the head's own values put them.
     pub fn build(&self, values: &[f32]) -> Built {
-        self.assemble(self.world(values), |_| None)
+        self.with_lids(self.assemble(self.world(values), |_| None), values)
     }
 
     /// The head at `values` with the face rig of its shape: the bones placed on it, the face's weights and the lip line opened.
     #[cfg(feature = "rig")]
     pub fn build_rigged(&self, values: &[f32], rig: &rig::FaceRig) -> Built {
-        self.assemble(self.world(values), |drawn| rig.rig(drawn))
+        self.with_lids(self.assemble(self.world(values), |drawn| rig.rig(drawn)), values)
+    }
+
+    /// The head with its lid pieces, and their bones moved to the pieces' pivots.
+    fn with_lids(&self, mut built: Built, values: &[f32]) -> Built {
+        built.lids = self.lids(&built.world, &built.eyes, values);
+        if let (Some(lids), Some(bones)) = (&built.lids, built.bones.as_mut()) {
+            for (name, place) in self.meta.bones.iter().zip(bones.iter_mut()) {
+                match name.as_str() {
+                    "eyellid" => *place = lids.pivots[0],
+                    "eyerlid" => *place = lids.pivots[1],
+                    _ => {}
+                }
+            }
+        }
+        built
     }
 
     fn assemble(&self, world: Vec<[f64; 3]>, rig: impl FnOnce(&[[f64; 3]]) -> Option<Rigged>) -> Built {
@@ -451,13 +492,6 @@ impl Kit {
                 base[v] = (bones.map(u16::from), shares);
             }
         }
-        let mut weighted = base.clone();
-        for &[a, b] in &self.edges {
-            fit.push([0, 1, 2].map(|k| (fit[a as usize][k] + fit[b as usize][k]) / 2.0));
-            weighted.push(between(base[a as usize], base[b as usize]));
-        }
-        let skin: Vec<[f32; 3]> = fit.iter().map(|p| self.point(*p)).collect();
-        let skin_normals = self.normals(&skin, n);
         let mut eyes = self.eyes.clone();
         let mut centres = [[0.0; 3]; 2];
         for (e, centre) in centres.iter_mut().enumerate() {
@@ -469,11 +503,34 @@ impl Kit {
                 *p = [0, 1, 2].map(|k| now[k] + (p[k] - was[k]) * scale);
             }
         }
+        let mut weighted = base.clone();
+        for &[a, b] in &self.edges {
+            fit.push([0, 1, 2].map(|k| (fit[a as usize][k] + fit[b as usize][k]) / 2.0));
+            weighted.push(between(base[a as usize], base[b as usize]));
+        }
+        // the upper lids' skin hangs from the lid bones: a midpoint by the mean of its two ends' shares, so that it stays between them
+        let lids = self.skin_lids(&world);
+        if let Some(lids) = &lids {
+            for (e, name) in ["eyellid", "eyerlid"].into_iter().enumerate() {
+                let Some(bone) = self.meta.bones.iter().position(|b| b == name) else { continue };
+                let of: BTreeMap<usize, f32> = lids.weights[e].iter().copied().collect();
+                let mut share: Vec<f32> = self.viewer_map.iter().map(|v| of.get(&(*v as usize)).copied().unwrap_or(0.0)).collect();
+                let between: Vec<f32> = self.edges.iter().map(|&[a, b]| (share[a as usize] + share[b as usize]) / 2.0).collect();
+                share.extend(between);
+                for (own, &w) in weighted.iter_mut().zip(&share) {
+                    *own = skin_lids::hung(*own, bone as u16, w);
+                }
+            }
+        }
+        let skin: Vec<[f32; 3]> = fit.iter().map(|p| self.point(*p)).collect();
+        let skin_normals = self.normals(&skin, n);
         let bones = rigged.as_ref().map(|rigged| {
             (rigged.places.iter().zip(&self.meta.bones))
-                .map(|(p, name)| match name.as_str() {
-                    "eyela" => centres[0],
-                    "eyera" => centres[1],
+                .map(|(p, name)| match (name.as_str(), &lids) {
+                    ("eyela", _) => centres[0],
+                    ("eyera", _) => centres[1],
+                    ("eyellid", Some(lids)) => lids.pivots[0],
+                    ("eyerlid", Some(lids)) => lids.pivots[1],
                     _ => self.point(*p),
                 })
                 .collect()
@@ -487,6 +544,7 @@ impl Kit {
             eyes,
             bones,
             key_scale: rigged.map_or(1.0, |r| r.key_scale as f32),
+            lids: None,
         }
     }
 

@@ -25,7 +25,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use asset_odyssey::model::{MeshIr, SkinIr, invert_rigid, multiply};
+use asset_odyssey::anim::AnimationIr;
+use asset_odyssey::model::{MeshIr, ModelIr, SkinIr, invert_rigid, multiply};
 use asset_odyssey::texture::{Encoding, TextureFacts, TextureIr};
 use bevy::asset::uuid_handle;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
@@ -37,9 +38,9 @@ use serde_json::Value;
 
 use crate::viewer::Placed;
 
-/// The folder `kjk_head` writes to, in the checkout this was built from.
+/// The folder our head is read from (`ui::catalogue::designer_head`).
 pub fn folder() -> PathBuf {
-    ui::catalogue::root().join("kjk-artifacts/designer-head")
+    ui::catalogue::designer_head()
 }
 
 /// The prefix of the names our head's pictures are drawn under, which no
@@ -183,11 +184,66 @@ pub fn put_on(
     Ok(())
 }
 
+/// Clip `clip` as our head plays it on the KOTOR head `ir`. Each lid bone
+/// turns from its rest as the clip turns it from its first key, and the
+/// clip's widest turn is made the turn that closes our lids
+/// (`head_live::skin_lids::CLIP_TURN_DEG`). KOTOR's female clips close
+/// their lids with a turn of 16 to 22 degrees, the male ones with 33 to 34,
+/// and a woman's lid bones rest a few degrees off the clips' open key.
+/// A clip whose lids turn by less than 5 degrees keeps its turns.
+pub fn closing_lids(clip: &AnimationIr, ir: &ModelIr) -> AnimationIr {
+    let mut clip = clip.clone();
+    for track in &mut clip.tracks {
+        let Some(node) = (ir.nodes.iter())
+            .find(|node| node.name.eq_ignore_ascii_case(&track.node))
+            .filter(|_| {
+                ["eyellid", "eyerlid"]
+                    .iter()
+                    .any(|lid| track.node.eq_ignore_ascii_case(lid))
+            })
+        else {
+            continue;
+        };
+        let Some(&(_, [x, y, z, w])) = track.orientations.first() else {
+            continue;
+        };
+        let open = Quat::from_xyzw(x, y, z, w).inverse();
+        let [x, y, z, w] = node.rotation;
+        let rest = Quat::from_xyzw(x, y, z, w);
+        let turns: Vec<Quat> = (track.orientations.iter())
+            .map(|&(_, [x, y, z, w])| open * Quat::from_xyzw(x, y, z, w))
+            .collect();
+        let widest = (turns.iter())
+            .map(|turn| turn.angle_between(Quat::IDENTITY))
+            .fold(0.0, f32::max);
+        let by = if widest.to_degrees() < 5.0 {
+            1.0
+        } else {
+            (head_live::skin_lids::CLIP_TURN_DEG as f32).to_radians() / widest
+        };
+        for ((_, key), turn) in track.orientations.iter_mut().zip(turns) {
+            let (axis, angle) = turn.to_axis_angle();
+            *key = (rest * Quat::from_axis_angle(axis, angle * by)).to_array();
+        }
+    }
+    clip
+}
+
+/// Which mesh of our head a mesh is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Skin,
+    Eyes,
+    /// The upper lid pieces, which hang from the lid bones and wear the
+    /// skin's paint.
+    Lids,
+}
+
 /// A mesh of our head, as `put_on` makes it: which one, and the slider
 /// values its vertices show (none: the head's own, as written).
 #[derive(Component, Debug, Clone)]
 pub struct OurHeadPart {
-    eyes: bool,
+    kind: Kind,
     shown: Option<Vec<f32>>,
 }
 
@@ -198,17 +254,13 @@ pub fn is_skin(texture: &str) -> bool {
 
 /// The mesh `part` of a model as our head's, when it is one of `put_on`'s.
 pub fn part_of(part: &MeshIr) -> Option<OurHeadPart> {
-    match part.texture.as_deref()?.strip_prefix(PREFIX)? {
-        "skin" => Some(OurHeadPart {
-            eyes: false,
-            shown: None,
-        }),
-        "eyes" => Some(OurHeadPart {
-            eyes: true,
-            shown: None,
-        }),
-        _ => None,
-    }
+    let kind = match part.texture.as_deref()?.strip_prefix(PREFIX)? {
+        "skin" => Kind::Skin,
+        "eyes" => Kind::Eyes,
+        "lids" => Kind::Lids,
+        _ => return None,
+    };
+    Some(OurHeadPart { kind, shown: None })
 }
 
 /// The kit in `folder()`, read once.
@@ -446,10 +498,13 @@ pub fn follow(
         let Some(mut mesh) = meshes.get_mut(&mesh.0) else {
             continue;
         };
-        let positions = if part.eyes {
-            head.eyes.clone()
-        } else {
-            head.skin.clone()
+        let positions = match part.kind {
+            Kind::Eyes => head.eyes.clone(),
+            Kind::Skin => head.skin.clone(),
+            Kind::Lids => head
+                .lids
+                .as_ref()
+                .map_or(Vec::new(), |lids| lids.positions.clone()),
         };
         if mesh.count_vertices() != positions.len() {
             continue;
@@ -458,7 +513,13 @@ pub fn follow(
             Mesh::ATTRIBUTE_POSITION,
             VertexAttributeValues::Float32x3(positions),
         );
-        if !part.eyes {
+        if let (Kind::Lids, Some(lids)) = (part.kind, &head.lids) {
+            mesh.insert_attribute(
+                Mesh::ATTRIBUTE_NORMAL,
+                VertexAttributeValues::Float32x3(lids.normals.clone()),
+            );
+        }
+        if part.kind == Kind::Skin {
             mesh.insert_attribute(
                 Mesh::ATTRIBUTE_NORMAL,
                 VertexAttributeValues::Float32x3(head.skin_normals.clone()),
@@ -523,7 +584,7 @@ pub fn repainted(
         };
         let _ = images.insert(
             &base,
-            if part.eyes {
+            if part.kind == Kind::Eyes {
                 eyes.clone()
             } else {
                 skin.clone()

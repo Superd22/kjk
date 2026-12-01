@@ -691,6 +691,8 @@ const CLASS_STAGE: &str = "cgbody_light";
 /// The idles a class tile's figure plays. KOTOR 2's executable picks one
 /// of the two at random.
 const CLASS_IDLES: [&str; 2] = ["pause1", "pause2"];
+/// The idle a made character's head plays with its body.
+const IDLE: &str = "pause1";
 
 /// Character creation's class tile, read on the task pool, as KOTOR 2's
 /// class selection builds it. The body that player portrait `portrait`
@@ -888,14 +890,20 @@ fn made_figure(
             .iter()
             .map(|light| posed_light(&stage, light, None))
             .collect();
-        // The head plays the expression asked for, found along its own
-        // model's chain, as the game finds a talking clip.
-        if let Some(name) = &clip
-            && let Some(worn) = models.iter_mut().find(|model| model.hook.is_some())
-        {
+        // The head plays the expression asked for, else the body's idle,
+        // found along its own model's chain, as the game finds a talking
+        // clip. The idle keys the lid bones, so the head blinks as it does
+        // in play, where the body's clip poses its face (`face::Face`). Our
+        // head closes its lids with the turn its skin is hung for.
+        let name = clip.as_deref().unwrap_or(IDLE);
+        if let Some(worn) = models.iter_mut().find(|model| model.hook.is_some()) {
             let found = viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, name)?;
-            if found.is_some() {
-                worn.clip = found;
+            if let Some(found) = found {
+                worn.clip = Some(if ours {
+                    std::sync::Arc::new(crate::our_head::closing_lids(&found, &worn.ir))
+                } else {
+                    found
+                });
             }
         }
         let mut textures = BTreeMap::new();
@@ -1771,6 +1779,42 @@ fn spawn(
     }
 }
 
+/// How far `KJK_VIEW_TILT` tips each posed figure's top toward the camera,
+/// in degrees, so that a picture can look down on a head (0 when unset).
+fn view_tilt() -> f32 {
+    static TILT: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *TILT.get_or_init(|| {
+        std::env::var("KJK_VIEW_TILT")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0)
+    })
+}
+
+/// How much `KJK_VIEW_SPAN` scales each view's frame, so that a picture can
+/// come close on the face (1 when unset).
+fn view_span() -> f32 {
+    static SPAN: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *SPAN.get_or_init(|| {
+        std::env::var("KJK_VIEW_SPAN")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1.0)
+    })
+}
+
+/// How far `KJK_VIEW_SHIFT` ("right,up") moves each view's camera, in shares
+/// of the view's unscaled height, so that a close picture can aim at the
+/// face (none when unset).
+fn view_shift() -> (f32, f32) {
+    static SHIFT: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
+    *SHIFT.get_or_init(|| {
+        let v = std::env::var("KJK_VIEW_SHIFT").unwrap_or_default();
+        let mut parts = v.split(',').map(|x| x.trim().parse().unwrap_or(0.0));
+        (parts.next().unwrap_or(0.0), parts.next().unwrap_or(0.0))
+    })
+}
+
 /// A view camera's place and lens, which `pose_views` changes.
 type ViewEye = (&'static mut Transform, &'static mut Projection);
 
@@ -1793,8 +1837,10 @@ fn pose_views(
             continue;
         };
         let pose = scenes.poses.get(id).copied().unwrap_or(unposed);
+        let right = posing.eye.x_axis.truncate().normalize_or_zero();
         let turned = Transform::from_matrix(
             Mat4::from_translation(posing.pivot)
+                * Mat4::from_axis_angle(right, view_tilt().to_radians())
                 * Mat4::from_rotation_z(pose.turn.to_radians())
                 * Mat4::from_translation(-posing.pivot),
         );
@@ -1807,13 +1853,16 @@ fn pose_views(
             continue;
         };
         let up = posing.eye.y_axis.truncate().normalize_or_zero();
+        let (shift_right, shift_up) = view_shift();
         let lowered = Transform::from_matrix(
-            Mat4::from_translation(-up * posing.half * 2.0 * pose.lower) * posing.eye,
+            Mat4::from_translation(
+                posing.half * 2.0 * (right * shift_right + up * (shift_up - pose.lower)),
+            ) * posing.eye,
         );
         if *eye != lowered {
             *eye = lowered;
         }
-        let height = posing.half * 2.0 * pose.span;
+        let height = posing.half * 2.0 * pose.span * view_span();
         if let Projection::Orthographic(lens) = &mut *projection
             && !matches!(lens.scaling_mode, ScalingMode::FixedVertical { viewport_height } if viewport_height == height)
         {

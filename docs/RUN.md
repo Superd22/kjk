@@ -41,6 +41,9 @@ KJK_ROOM_SHADOW=up kjk …              # the room's light that characters and p
 KJK_ROOM_SHADOW=lamps_out kjk …       # that light's direction is found after the listed lamps are taken out of the probe light, to compare pictures (by default it is found before)
 KJK_RESHADE_DEPTH=1 kjk …             # the cameras that draw over the world keep its depth in the window's depth texture, as they do when ReShade is loaded, for ReShade's depth effects (`0` turns it off even with ReShade; `game::reshade`)
 KJK_RESHADE_FAKE_OVERLAY=1 kjk …      # the run acts as if ReShade's overlay were open the whole time: the mouse is ignored and the cursor is free, to try this without ReShade
+KJK_VIEW_TILT=50 kjk gui catalogue …  # each posed figure of a UI view (the character designer's head) tipped 50 degrees toward the camera, to look down on it
+KJK_VIEW_SPAN=0.25 kjk gui catalogue …  # each UI view's frame a quarter as tall, to come close on the designer's face
+KJK_VIEW_SHIFT=-0.22,0.1 kjk gui catalogue …  # each UI view's camera moved left by 0.22 and up by 0.1 of its frame's height, to aim a close picture at the face
 KJK_HILT_SWAY=off kjk …               # a holstered lightsaber stays at its resting pose on the belt loop and does not swing, to compare the two (`game::hilt_stow`)
 KJK_HEAD_LOOK=off kjk …               # heads look at no one: no conversation look nor glance, to compare (`KJK_AUDIT_OFF=head_look` too; `game::head_look`)
 KJK_FOOT_PLANT=off kjk …              # a humanoid's feet are not planted on the floor under them, to compare (`collision` plants them on the sim's collision alone, not the rooms' drawn floor; `KJK_AUDIT_OFF=feet` also leaves them out; `game::foot_plant`)
