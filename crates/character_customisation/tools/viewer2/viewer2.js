@@ -74,7 +74,7 @@
   // ours with the lash strip), our caruncle, and the eye's paint (the eyeballs then take one plain light colour). ?eyes=shape starts
   // with all three hidden. kotor_eye_tris.json lists, per KOTOR head and per material, the triangles of its lid pieces and eyeballs
   // (matched to sliders/eyes/kotor_eyes.json by the eye shape session).
-  const eyeParts = { lids: false, caruncle: true, paint: true };
+  const eyeParts = { lids: true, caruncle: true, paint: true };
   if (new URLSearchParams(location.search).get("eyes") === "shape") Object.assign(eyeParts, { lids: false, caruncle: false, paint: false });
   const PLAIN_EYE = new THREE.Color(0.86, 0.87, 0.9);
   let kotorEyeTris = null;
@@ -632,13 +632,6 @@
     const p = document.createElement("div"); p.style.cssText = "max-width:720px;font-weight:400"; p.textContent = text;
     el.append(h, p);
   }
-  // The outer flaps of our ears are filled in (sliders.js), so KOTOR's ears are not drawn either: its ear triangles are listed per head
-  // and per material (ears/<head>.json in the sets) and drawn as nothing.
-  async function earMasks(name) {
-    const r = await fetch(`${SETS}ears/${name}.json`, { cache: "no-cache" });
-    if (!r.ok) throw new Error(`KOTOR's ear mask did not load: ${SETS}ears/${name}.json (${r.status})`);
-    return (await r.json()).kotor;
-  }
   async function loadHead(name) {
     const token = ++loadToken;
     document.body.classList.add("loading");
@@ -654,14 +647,9 @@
     // KOTOR's head, with its own skin weights when kskin/<name>.json has them
     const kg = new THREE.Group();
     const ktex = [];
-    let kears = null;
-    try { kears = await earMasks(name); } catch (e) { fatal("The ear masks could not load", e.message); return; }
-    if (token !== loadToken) return;
     for (const [mi, m] of d.kotor.materials.entries()) {
       const g = new THREE.BufferGeometry();
-      const kp = f32(m.pos).slice();
-      for (const tr of (kears && kears[mi]) || []) for (let c = 3; c < 9; c++) kp[9 * tr + c] = kp[9 * tr + (c % 3)];
-      g.setAttribute("position", new THREE.BufferAttribute(kp, 3));
+      g.setAttribute("position", new THREE.BufferAttribute(f32(m.pos).slice(), 3));
       g.setAttribute("uv", new THREE.BufferAttribute(f32(m.uv), 2));
       g.setAttribute("normal", new THREE.BufferAttribute(smoothNormals(g.attributes.position.array), 3));
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
@@ -940,13 +928,123 @@
       const vm = kit.vmap, uv = new Float32Array(2 * kit.VC);
       for (let i = vm.length - 1; i >= 0; i--) { uv[2 * vm[i]] = common.uv[2 * i]; uv[2 * vm[i] + 1] = common.uv[2 * i + 1]; }
       slider.cut = window.HeadSliders.skinCutter(common, vm, kit);
-      window.HeadSliders.eyeKit(uv).then((k) => { slider.eyeKit = k; if (ours && ours.slider) { sliderEyes(ours); posed(lastPose); } })
+      window.HeadSliders.eyeKit(uv).then((k) => { slider.eyeKit = k; if (ours && ours.slider) { sliderEyes(ours); posed(lastPose); sliderRebuild(); } })
         .catch((e) => { console.error("the eye pieces", e); fatal("The eyes could not load", "The eyeballs and lid pieces of our head could not be made: " + e.message); });
       if (!THUMBS) buildSliderPanel();
       return kit;
     }).catch((e) => { console.error(e); fatal("The sliders could not load", "The page has no heads of ours to show. " + e.message); return null; }));
   }
   // the values belong to one head; a new head starts from its preset, the values solved for it
+  // The lash band and the closing lid of our head's own skin (head_eyes' lash and lid_close, LashMaker), built in the page from the head,
+  // as kjk builds them. The Lash sliders are a group of the Eyes tab (sliders.js), and a head's preset holds the values fitted against
+  // KOTOR's lid. With the upper lid set to Closed, the upper lids' skin closes by the lid bone's whole turn and the band closes with it.
+  // The band shows with the Lids and lash switch.
+  const lash = { m: null, maker: null, frame: null };
+  Promise.all([
+    import("/wasm/load.js?v=22").then((L) => L.loadCrate("head_eyes", "/wasm/lash", "13")),
+    fetch("/lids/data/head_frame.json", { cache: "no-cache" }).then((r) => r.json()),
+  ]).then(([m, frame]) => {
+    Object.assign(lash, { m, frame: Float64Array.from(frame) });
+    sliderRebuild();
+  }).catch((e) => console.error("the lash", e));
+  function lashReady() {
+    if (!lash.m || !slider.eyeKit) return false;
+    if (!lash.maker) lash.maker = new lash.m.LashMaker(slider.eyeKit.tris, lash.frame);
+    return true;
+  }
+  function lashBalls(ells) {
+    return Float64Array.from(ells.flatMap((l) => [...l.c, ...l.radii]));
+  }
+  // The lash's colours: very dark at the root and a little lighter and warmer at the tips. The tips take the hue of the darker half of
+  // the colours the head's KOTOR hair shows where its mesh lies on its texture, at one brightness for every head. A head without hair, or whose hair texture has not loaded, takes a dark
+  // brown.
+  function lashColours(h) {
+    if (h.lashTint) return h.lashTint;
+    const hm = h.hair && h.hair.children.find((m) => m.material.userData.map && m.material.userData.map.image);
+    let tint = null;
+    if (hm) {
+      const img = hm.material.userData.map.image, n = 64, c = document.createElement("canvas");
+      c.width = c.height = n;
+      const cx = c.getContext("2d", { willReadFrequently: true });
+      cx.drawImage(img, 0, 0, n, n);
+      const px = cx.getImageData(0, 0, n, n).data, uv = hm.geometry.attributes.uv, got = [];
+      for (let i = 0; i < uv.count; i++) {
+        const x = Math.min(n - 1, Math.max(0, Math.floor(uv.getX(i) * n))), y = Math.min(n - 1, Math.max(0, Math.floor((1 - uv.getY(i)) * n)));
+        const o = 4 * (y * n + x);
+        got.push([px[o], px[o + 1], px[o + 2]].map((v) => (v / 255) ** 2.2));
+      }
+      got.sort((a, b) => a[0] + a[1] + a[2] - (b[0] + b[1] + b[2]));
+      const dark = got.slice(0, Math.max(1, got.length >> 1));
+      tint = [0, 1, 2].map((k) => dark.reduce((m, q) => m + q[k], 0) / dark.length);
+    }
+    const base = tint || [0.05, 0.03, 0.02];
+    const lum = 0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2];
+    const tip = base.map((v, k) => Math.min((0.5 * v + 0.5 * lum) * 0.06 / Math.max(lum, 1e-4), 0.1) + [0.004, 0.002, 0][k]);
+    const out = { root: new THREE.Color(...tip.map((v) => v * 0.6)), tip: new THREE.Color(...tip) };
+    if (tint || !h.hair) h.lashTint = out;
+    return out;
+  }
+  // The band's strands. Per vertex the band carries its place along the lid (mm) and its share from the root to the free edge. Three
+  // layers of strands, each spaced by Strand density along the lid and a little uneven, run from the root to the free edge, thinner
+  // toward the tip. Along the band's outline, where the camera sees its faces edge-on, the solid band gives way to the strands alone, so
+  // the outline breaks up. Fringe sets how wide that part of the outline is. The sheen is a thin highlight along the strands rather than across them.
+  function lashMaterial(look) {
+    const m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, side: THREE.DoubleSide, alphaToCoverage: true });
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, { uFringe: { value: look.fringe }, uDensity: { value: look.density }, uRoot: { value: look.root }, uTip: { value: look.tip } });
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute vec2 strand;\nvarying vec2 vStrand;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvStrand = strand;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", `#include <common>
+varying vec2 vStrand;
+uniform float uFringe, uDensity;
+uniform vec3 uRoot, uTip;
+float lashHash(float n) { return fract(sin(n * 127.1) * 43758.5453); }`)
+        .replace("#include <color_fragment>", `#include <color_fragment>
+float lashV = clamp(vStrand.y, 0.0, 1.0), lashCover = 0.0, lashTone = 0.0;
+float lashRim = 1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition)));
+for (int l = 0; l < 3; l++) {
+  float fl = float(l);
+  float x = vStrand.x * uDensity * (1.0 + 0.37 * fl) + 0.31 * fl + lashV * lashV * (lashHash(fl + 3.0) - 0.5);
+  float id = floor(x), r = lashHash(id * 1.7 + fl * 13.1);
+  float w = mix(0.45, 0.22, lashV) * (0.7 + 0.6 * r), aa = fwidth(x) + 0.02;
+  float c = (1.0 - smoothstep(w - aa, w + aa, abs(fract(x) - 0.5 + (r - 0.5) * 0.3))) * (1.0 - smoothstep(0.88, 0.99, lashRim + 0.1 * lashHash(id * 3.3 + fl * 7.7)));
+  if (c > lashCover) { lashCover = c; lashTone = r; }
+}
+float lashBody = 1.0 - smoothstep(1.0 - uFringe - 0.04, 1.0 - uFringe + 0.02, lashRim);
+vec3 lashCol = mix(uRoot, uTip, smoothstep(0.3, 1.0, lashV)) * (0.8 + 0.4 * lashTone) * mix(0.65, 1.0, lashCover);
+diffuseColor.rgb = lashCol;
+diffuseColor.a = max(lashBody, lashCover);`)
+        .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+{
+  vec3 q = -vViewPosition, dp1 = dFdx(q), dp2 = dFdy(q);
+  vec2 du1 = dFdx(vStrand), du2 = dFdy(vStrand);
+  vec3 nn = normalize(vNormal);
+  vec3 along = normalize(cross(dp2, nn) * du1.y + cross(nn, dp1) * du2.y + 1e-6);
+  vec3 h = normalize(normalize(vec3(-0.3, 0.6, 0.75)) + normalize(vViewPosition));
+  float th = dot(along, h), sheen = pow(sqrt(max(0.0, 1.0 - th * th)), 80.0);
+  float line = (lashV - 0.55 - 0.35 * dot(nn, h)) / 0.07;
+  totalEmissiveRadiance += uTip * 2.0 * sheen * exp(-line * line) * (0.4 + 0.6 * lashTone) * lashCover;
+}`);
+    };
+    m.customProgramCacheKey = () => "lash-strands";
+    return m;
+  }
+  // The soft dark blend on the lid's skin just above the band's root, darkest at the root and gone at the strip's top and ends.
+  function lashSkirtMaterial(look) {
+    const m = new THREE.MeshBasicMaterial({ color: look.root, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    m.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float fade;\nvarying float vFade;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFade = fade;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vFade;")
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.a *= 0.6 * vFade * vFade;");
+    };
+    m.customProgramCacheKey = () => "lash-skirt";
+    return m;
+  }
   function sliderEnsure(name) {
     if (slider.head === name) return;
     slider.head = name;
@@ -957,6 +1055,11 @@
   function sliderPos(kit, name) {
     sliderEnsure(name);
     slider.world = kit.build(name, slider.values);
+    // the lid code brings hooded lids back over the lower lids open as well as closed, so the open skin goes through it too
+    if (lashReady()) {
+      const ells = window.HeadSliders.ellipsoids(slider.eyeKit.fitter, slider.eyeKit.edges, slider.world);
+      return window.HeadSliders.toViewer(lash.maker.skin(slider.world, lashBalls(ells), slider.lid === "closed" ? 1 : 0), kit.vmap);
+    }
     return window.HeadSliders.toViewer(slider.world, kit.vmap);
   }
   function sliderRebuild() {
@@ -983,13 +1086,38 @@
     if (h.sliderEyes) { h.group.remove(h.sliderEyes); window.HeadSliders.dispose(h.sliderEyes); h.sliderEyes = null; }
     const r = window.HeadSliders.eyes(slider.eyeKit, slider.world, { head: skin === "live" ? null : slider.head, closed: slider.lid === "closed", map: (window.HeadPaint && window.HeadPaint.lidMap(h, skin)) || h.mat.map, eyeMap: h.eyeMap, clay: skin === "none" });
     if (h.headMat) r.root.matrix.fromArray(h.headMat);
+    if (lashReady() && slider.values) {
+      const L = slider.kit.lash, values = slider.values.slice(L.first, L.first + L.shape);
+      const made = lash.maker.band_mapped(slider.world, lashBalls(r.ells), Float64Array.from(values), slider.lid === "closed" ? 1 : 0);
+      const p = made.band(), k = made.skirt();
+      made.free();
+      if (p.length) {
+        const look = { fringe: slider.values[L.first + L.shape], density: slider.values[L.first + L.shape + 1], ...lashColours(h) };
+        const g = new THREE.BufferGeometry(), at = new THREE.InterleavedBuffer(p, 8);
+        g.setAttribute("position", new THREE.InterleavedBufferAttribute(at, 3, 0));
+        g.setAttribute("normal", new THREE.InterleavedBufferAttribute(at, 3, 3));
+        g.setAttribute("strand", new THREE.InterleavedBufferAttribute(at, 2, 6));
+        const band = new THREE.Mesh(g, lashMaterial(look));
+        band.name = "lash";
+        band.frustumCulled = false;
+        r.root.add(band);
+        const sg = new THREE.BufferGeometry(), sat = new THREE.InterleavedBuffer(k, 4);
+        sg.setAttribute("position", new THREE.InterleavedBufferAttribute(sat, 3, 0));
+        sg.setAttribute("fade", new THREE.InterleavedBufferAttribute(sat, 1, 3));
+        const skirt = new THREE.Mesh(sg, lashSkirtMaterial(look));
+        skirt.name = "lash";
+        skirt.frustumCulled = false;
+        skirt.renderOrder = 1;
+        r.root.add(skirt);
+      }
+    }
     h.group.add(r.root);
     h.sliderEyes = r.root;
     h.sliderBalls = r.balls;
     if (window.EyeShade) window.EyeShade.attach(r.root.children[0], slider.eyeKit.edges, slider.world, r.ells, requestRender);
     h.eyeCentre = new THREE.Vector3(...[0, 1, 2].map((k) => (r.balls[0].c[k] + r.balls[1].c[k]) / 2));
     h.sliderHidden = r.hidden;
-    h.geo.setIndex(slider.cut(r.hidden));
+    h.geo.setIndex(slider.cut([]));
     applyEyeParts();
     requestRender();
   }
@@ -1009,13 +1137,15 @@
     if (!eyeParts.paint && !h.sliderEyes) { h.emat.map = null; h.emat.vertexColors = false; h.emat.color = PLAIN_EYE.clone(); h.emat.needsUpdate = true; }
     if (h.sliderEyes) {
       const ch = h.sliderEyes.children;
-      ch[1].visible = ch[2].visible = eyeParts.lids;
+      // the old generated lid pieces are not shown: our lid is the skin's own, with the lash band
+      ch[1].visible = ch[2].visible = false;
       for (const c of ch) if (c.name === "caruncles") c.visible = eyeParts.caruncle;
+      for (const c of ch) if (c.name === "lash") c.visible = eyeParts.lids;
       const ball = ch[0];
       if (!ball.userData.painted) ball.userData.painted = ball.material;
       if (!eyeParts.paint && !ball.userData.plain) ball.userData.plain = new THREE.MeshStandardMaterial({ color: PLAIN_EYE.clone(), roughness: 0.5, metalness: 0 });
       ball.material = eyeParts.paint ? ball.userData.painted : ball.userData.plain;
-      if (h.sliderHidden) h.geo.setIndex(slider.cut(eyeParts.lids ? h.sliderHidden : []));
+      if (h.sliderHidden) h.geo.setIndex(slider.cut([]));
     }
     if (!THUMBS) for (const b of document.querySelectorAll("[data-eye-part]")) b.setAttribute("aria-pressed", eyeParts[b.dataset.eyePart] ? "true" : "false");
     requestRender();
@@ -1033,7 +1163,7 @@
       onInput: (k, v) => { sliderEnsure(current); slider.values[k] = v; sliderChanged(false); },
       onPreset: (f) => { sliderEnsure(current); forFeature(f, (k) => { slider.values[k] = slider.preset ? slider.preset[k] : slider.kit.meta[k].zero || 0; }); sliderChanged(true); },
       onZero: (f) => { sliderEnsure(current); forFeature(f, (k) => { slider.values[k] = slider.kit.meta[k].zero || 0; }); sliderChanged(true); },
-      onLid: (state) => { slider.lid = state; if (ours && ours.slider) sliderEyes(ours); },
+      onLid: (state) => { slider.lid = state; if (ours && ours.slider) sliderRebuild(); },
     });
     if (current) sliderEnsure(current);
     syncSliderPanel();
@@ -1319,7 +1449,7 @@
   function updateShapeNote() {
     const k = slider.kit;
     if (!$("shape-note") || !k) return;
-    setHint("shape-note", `Our head is made from scratch. It is the base for the head's sex plus MakeHuman's own sliders and our own sliders, at the values solved for this head, and nothing else. Choosing a head loads those values, and the slider tabs change them. The heads are the set ${k.set}, solved on the bases ${k.bases}. The solve does not fit the ears yet. So the outer flap of each of our ears is filled in with smooth skin, and KOTOR's ears are hidden.`);
+    setHint("shape-note", `Our head is made from scratch. It is the base for the head's sex plus MakeHuman's own sliders and our own sliders, at the values solved for this head, and nothing else. Choosing a head loads those values, and the slider tabs change them. The heads are the set ${k.set}, solved on the bases ${k.bases}. The solve does not fit the ears. So each of our ears keeps MakeHuman's ear from the base for the head's sex, and moves with the skin round it.`);
   }
   function cleanLabel(l) { const s = l.replace(/^Our paint,\s*/i, ""); return s.charAt(0).toUpperCase() + s.slice(1); }
   const SKIN_NOTES = {
@@ -1539,7 +1669,7 @@
     // puts the earlier skin back.
     for (const b of document.querySelectorAll("[data-eye-preset]")) b.addEventListener("click", () => {
       const on = b.dataset.eyePreset === "all";
-      Object.assign(eyeParts, { lids: false, caruncle: on, paint: on });
+      Object.assign(eyeParts, { lids: on, caruncle: on, paint: on });
       if (!on && skin !== "none") { eyeParts.skinBefore = skin; skin = "none"; }
       if (on && eyeParts.skinBefore) { skin = eyeParts.skinBefore; eyeParts.skinBefore = null; }
       applySkin();

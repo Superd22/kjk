@@ -31,6 +31,7 @@ window.HeadSliders = (function () {
     { key: "mh_mouth", title: "Mouth", file: "mouth/sliders_mhnfi.json" },
     { key: "nose", title: "Nose", file: "nose/sliders_nb2.json", groups: ["makehuman", "base"] },
     { key: "eye_open", title: "Eye opening", file: "eyes/sliders_eye_opening.json", tab: "mh_eyes" },
+    { key: "mh_ears", title: "Ears", file: "mh/sliders_mh_ears.json" },
   ];
   // Each head's eye texture is KOTOR's eye seen from the front round KOTOR's eye centre, at the scale of the head's eyeball radius before
   // link 8 (eye_texture.py). The eyeballs read their texture at that radius (eyes/oldballs_top23h.json: the old centre and radius in
@@ -46,6 +47,12 @@ window.HeadSliders = (function () {
   // at the given angles, each with cols points.
   const BALL = { ringDeg: 0.75, front: 147, back: [120, 130, 140, 150, 160, 170, 180], cols: 240 };
   const ELLIPSOID_MODULE = { root: "/wasm/ell", ver: "2" };
+  // the lash band and the closing lid (head_eyes' lash and lid_close, LashMaker)
+  const LASH_MODULE = { root: "/wasm/lash", ver: "13" };
+  const LASH_LOOK = [
+    { name: "Fringe", hint: "How wide a part of the band's outline breaks up into separate strands, where the band is seen edge-on.", unit: "", low: 0, high: 0.5, zero: 0.12 },
+    { name: "Strand density", hint: "How many strands the band shows per millimetre along the lid.", unit: "", low: 2, high: 10, zero: 5 },
+  ];
   // the directions round the forward axis in which the fitter gives the cap's reach (ellipsoid.rs's SECTORS)
   const CAP_SECTORS = 24;
   const GROUPS = { makehuman: "MakeHuman", base: "Our own" };
@@ -98,6 +105,10 @@ window.HeadSliders = (function () {
         typed(CD + "group.bin?v=" + EYE_CURVE_VER, Uint32Array), typed(CD + "first.bin?v=" + EYE_CURVE_VER, Uint32Array),
         Promise.all(FEATURES.map((f) => sliderFile(f.file))),
       ]);
+      const [lashSliders, lashFit] = await Promise.all([
+        loader().then((L) => L.loadCrate("head_eyes", LASH_MODULE.root, LASH_MODULE.ver)).then((m) => JSON.parse(m.lash_sliders_json())),
+        getJSON("/lids/data/lash_fit.json"),
+      ]);
       const VC = startM.length / 3, base = Float32Array.from(base64), starts = { m: startM, f: startF };
       if (startF.length !== startM.length || base.length !== startM.length) throw new Error(`the bases of ${bases} do not have the same number of vertices`);
       // the sliders scratch.py solves with: every slider of kind "shape" that is not fixed, of the nose only MakeHuman's and our own
@@ -125,6 +136,21 @@ window.HeadSliders = (function () {
         part.count = meta.length - part.first;
         parts.push(part);
       });
+      // The lash (head_eyes' lash) is a group of the Eyes tab. Its sliders move no vertex: they shape the band the page builds on the lid's
+      // edge (viewer2.js), and a head's preset holds the values fitted against KOTOR's lid (reading 152, lids/data/lash_fit.json).
+      // The last two (LASH_LOOK) change only how the band is drawn: its strands and the fringe at its free edge.
+      const lashPart = { key: "lash", title: "Lash", tab: "mh_eyes", first: meta.length, shape: lashSliders.length, count: lashSliders.length + LASH_LOOK.length };
+      const still = { up: sparse(new Float64Array(0)), dn: null };
+      for (const l of lashSliders) {
+        const unit = /^(Tilt|Curl|Wing lift)$/.test(l.name) ? "1 degrees" : /^(Ends|Inner taper|Outer taper|Inner start)$/.test(l.name) ? "" : "1 mm";
+        meta.push({ feature: "lash", name: l.name, hint: l.words, group: "base", unit, kind: "shape", low: l.min, high: l.max, zero: l.value });
+        moves.push(still);
+      }
+      for (const l of LASH_LOOK) {
+        meta.push({ feature: "lash", name: l.name, hint: l.hint, group: "base", unit: l.unit, kind: "shape", low: l.low, high: l.high, zero: l.zero });
+        moves.push(still);
+      }
+      parts.push(lashPart);
       const at = Object.fromEntries(meta.map((m, k) => [m.feature + ":" + m.name, k]));
       for (const [h, vals] of Object.entries(set.values)) for (const key of Object.keys(vals)) if (!(key in at)) throw new Error(`${SET}/values.json gives ${h} a value of ${key}, which no slider file has`);
       const solved = (name) => {
@@ -132,10 +158,13 @@ window.HeadSliders = (function () {
         if (!vals) return null;
         const out = new Float64Array(meta.length);
         for (const [key, v] of Object.entries(vals)) out[at[key]] = v;
+        const lash = lashFit[name];
+        for (let k = 0; k < lashPart.count; k++) out[lashPart.first + k] = k < lashPart.shape && lash && Number.isFinite(lash[k]) ? lash[k] : meta[lashPart.first + k].zero;
         return out;
       };
-      // The solve does not fit the ears, which are rebuilt later, so the outer flap of each ear is left out of every head. Each of its
-      // vertices (ears/kit.json lists them) is filled in from the skin around it, round after round of averaging, so the head stays closed.
+      // The solve does not fit the ears, so each ear's outer flap (ears/kit.json lists its vertices) keeps MakeHuman's ear from the sex's
+      // base, as the Ears tab's sliders shape it, and follows the skin round it: the other sliders' move of the flap is filled in from
+      // their moves round it, round after round of averaging, and their own movements of the flap are left out.
       const earList = await getJSON(SETS + "ears/kit.json");
       const ear = new Set(earList.ears.map((v) => group[v]));
       const earNb = new Map([...ear].map((g) => [g, new Set()]));
@@ -147,15 +176,15 @@ window.HeadSliders = (function () {
       }
       const earMembers = new Map();
       for (let i = 0; i < group.length; i++) if (ear.has(group[i])) { if (!earMembers.has(group[i])) earMembers.set(group[i], []); earMembers.get(group[i]).push(i); }
-      const earFill = (out) => {
+      const earFill = (out, start) => {
         const P = new Map();
-        const pos = (g) => { if (!P.has(g)) { const i = 3 * first[g]; P.set(g, [out[i], out[i + 1], out[i + 2]]); } return P.get(g); };
+        const pos = (g) => { if (!P.has(g)) { const i = 3 * first[g]; P.set(g, [0, 1, 2].map((c) => out[i + c] - start[i + c])); } return P.get(g); };
         for (let r = 0; r < 400; r++) for (const g of ear) {
           const m = [0, 0, 0], ns = earNb.get(g);
           for (const n of ns) { const q = pos(n); m[0] += q[0]; m[1] += q[1]; m[2] += q[2]; }
           P.set(g, m.map((x) => x / ns.size));
         }
-        for (const g of ear) { const q = P.get(g); for (const i of earMembers.get(g)) out.set(q, 3 * i); }
+        for (const g of ear) { const q = P.get(g); for (const i of earMembers.get(g)) for (let c = 0; c < 3; c++) out[3 * i + c] = start[3 * i + c] + q[c]; }
       };
       const sexOf = (name) => {
         const s = starts[set.sex[name]];
@@ -172,11 +201,14 @@ window.HeadSliders = (function () {
         });
         return out;
       };
+      // the sex's base with only the Ears tab's sliders moved, which the flaps are filled in from
+      const earPart = parts.find((p) => p.key === "mh_ears");
+      const earBase = (name, values) => raw(name, values.map((v, k) => (k >= earPart.first && k < earPart.first + earPart.count ? v : 0)));
       let lastValues = null, lastName = null;
       const build = (name, values) => {
         lastValues = values; lastName = name;
         const out = Float32Array.from(raw(name, values));
-        earFill(out);
+        earFill(out, earBase(name, values));
         return out;
       };
       // The head built here at its solved values must be the head the solve wrote (<set>/<head>.bin). A shared slider file changed since
@@ -190,7 +222,7 @@ window.HeadSliders = (function () {
         for (let i = 0; i < got.length; i++) far = Math.max(far, Math.abs(got[i] - want[i]));
         if (far > 1e-5) throw new Error(`${name} built from the sliders lies up to ${(far * 1000).toFixed(3)} mm from the head the solve wrote (${SET}/${name}.bin). A slider file changed since the set was solved.`);
       })());
-      return { set: SET, bases, meta, parts, solved, build, check, names: Object.keys(set.values), current: () => ({ name: lastName, values: lastValues }), has: (name) => name in set.values, base, tris, VC, vmap, loadMs: performance.now() - t0 };
+      return { set: SET, bases, meta, parts, lash: lashPart, solved, build, check, names: Object.keys(set.values), current: () => ({ name: lastName, values: lastValues }), has: (name) => name in set.values, base, tris, VC, vmap, loadMs: performance.now() - t0 };
     })());
   }
 
@@ -425,7 +457,7 @@ window.HeadSliders = (function () {
     for (const e of [0, 1]) root.add(pieceGroup(kit, e, o.clay ? null : o.map, o.closed));
     // each eyeball as a sphere for the rig's keep-out of the skin: its centre and its smallest radius
     const balls = ells.map((l) => ({ c: l.c, r: Math.min(...l.radii) }));
-    return { root, hidden, balls };
+    return { root, hidden, balls, ells };
   }
   const dispose = (root) => root.traverse((x) => { if (x.geometry) x.geometry.dispose(); if (x.material) x.material.dispose(); });
   // Viewer 2 draws our head split once more, each triangle cut in four at its edges' midpoints. Each of its triangles is keyed by the
@@ -529,7 +561,7 @@ window.HeadSliders = (function () {
           const b = el("button", null, label);
           b.type = "button";
           b.dataset.lid = k;
-          b.dataset.note = k === "open" ? "The generated upper lid piece is open." : "The generated upper lid piece turns down over the eyeball, as in a blink.";
+          b.dataset.note = k === "open" ? "The upper lid is open." : "The upper lid's own skin closes over the eyeball by the lid bone's turn, as in a blink, and the lash closes with it.";
           b.setAttribute("aria-pressed", k === o.lid ? "true" : "false");
           b.onclick = () => { for (const x of seg.children) x.setAttribute("aria-pressed", x === b ? "true" : "false"); o.onLid(k); };
           seg.append(b);
@@ -639,5 +671,5 @@ window.HeadSliders = (function () {
     };
   }
 
-  return { kit, eyeKit, toViewer, eyes, eyeballUV, dispose, skinCutter, panel, set: SET };
+  return { kit, eyeKit, toViewer, eyes, ellipsoids, eyeballUV, dispose, skinCutter, panel, set: SET };
 })();
