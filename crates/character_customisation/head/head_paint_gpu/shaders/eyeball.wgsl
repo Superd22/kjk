@@ -71,6 +71,24 @@ fn pack(c: vec3<f32>) -> u32 {
     return b.x | (b.y << 8u) | (b.z << 16u) | (255u << 24u);
 }
 
+// Linear sRGB to Oklab and back (Björn Ottosson, 2020). Two iris colours mixed in Oklab keep their lightness and colour strength along
+// the way, where a mix in linear sRGB passes through a greyer, muddier colour between hues far apart, such as amber and blue.
+fn to_oklab(c: vec3<f32>) -> vec3<f32> {
+    let l = pow(max(0.4122214708 * c.x + 0.5363325363 * c.y + 0.0514459929 * c.z, 0.0), 1.0 / 3.0);
+    let m = pow(max(0.2119034982 * c.x + 0.6806995451 * c.y + 0.1073969566 * c.z, 0.0), 1.0 / 3.0);
+    let s = pow(max(0.0883024619 * c.x + 0.2817188376 * c.y + 0.6299787005 * c.z, 0.0), 1.0 / 3.0);
+    return vec3<f32>(0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s);
+}
+
+fn from_oklab(c: vec3<f32>) -> vec3<f32> {
+    let l = pow(c.x + 0.3963377774 * c.y + 0.2158037573 * c.z, 3.0);
+    let m = pow(c.x - 0.1055613458 * c.y - 0.0638541728 * c.z, 3.0);
+    let s = pow(c.x - 0.0894841775 * c.y - 1.2914855480 * c.z, 3.0);
+    return max(vec3<f32>(4.0767416621 * l - 3.3077085627 * m + 0.2309667433 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s), vec3<f32>(0.0));
+}
+
 fn luma(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
@@ -108,8 +126,12 @@ fn eye_colour(q: vec2<f32>, eye: u32, px: f32) -> vec3<f32> {
     // The collarette: the wavy edge of the zone round the pupil.
     let wobble = 0.06 * (polar(phi, 0.0, 14.0, 1.0, salt + 6u) - 0.5) + 0.04 * (polar(phi, 0.0, 40.0, 1.0, fine_salt + 7u) - 0.5);
     let reach = ball.looks.w + wobble;
-    let inner_share = 1.0 - smoothstep(reach - 0.05, reach + 0.05, t);
-    var c = mix(iris_colour, ball.inner.rgb, ball.inner.w * inner_share);
+    // The second colour reaches out further along some fibres than others, so its edge is ragged rather than a clean ring, and it fades
+    // over a wider band whose width also changes round the iris.
+    let spokes = 0.6 * (polar(phi, t, 34.0, 1.2, fine_salt + 17u) - 0.5) + 0.4 * (polar(phi, t, 90.0, 2.0, fine_salt + 18u) - 0.5);
+    let soft = 0.07 + 0.05 * polar(phi, 0.0, 6.0, 1.0, salt + 19u);
+    let inner_share = 1.0 - smoothstep(reach - soft, reach + soft, t - 0.22 * spokes);
+    var c = from_oklab(mix(to_oklab(iris_colour), to_oklab(ball.inner.rgb), ball.inner.w * inner_share));
     // A lighter rim on the collarette.
     let collar = exp(-pow((t - reach) / 0.05, 2.0));
     c = c * (1.0 + 0.35 * ball.inner.w * collar);
