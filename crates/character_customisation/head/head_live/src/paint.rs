@@ -39,7 +39,7 @@ pub struct Painted {
 
 /// The layers of the paint from scratch. The base tone holds the tone, the skin picture's detail and the colours under the skin. The lips
 /// start from the skin picture's own painted lips (`head_paint::lips`, "Texture lips").
-const LAYERS: Layers =
+pub const LAYERS: Layers =
     Layers { base_tone: true, shading: false, sheen: false, wrinkles: false, pores: false, eyes: false, lips: true, brows: false, facial_hair: false, maps: false };
 
 /// The value a control takes when the kit gives none: the colours under the skin start at `ColourZones::START`, and every other control

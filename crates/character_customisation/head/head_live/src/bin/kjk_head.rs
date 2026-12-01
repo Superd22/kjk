@@ -3,6 +3,8 @@
 //!
 //! `kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>]`
 //!
+//! `kjk_head --paint-values <file>` writes instead the paint every head takes in kjk, for viewer 2's live paint to show the same paint.
+//!
 //! - The head is built as viewer 2 builds it from the set its sliders.js names (`head_readings::viewer2::Kit`): its sex's base, each
 //!   solved value times its slider's movement, and the ears' flaps filled in. Without a head, it is the head viewer 2 opens on, Bastila.
 //! - The skin is painted as viewer 2's live paint paints it (`paint_live.js`, `head_live::paint`).
@@ -52,6 +54,54 @@ fn values_of(root: &Path, name: &str) -> Vec<f64> {
     let gaze = std::fs::read(root.join("nose/data/eyes/gaze_top23h.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
     let own = |id: &str| gaze.as_ref().and_then(|g| g["heads"][name][id].as_f64()).or_else(|| recipes["heads"][name][id].as_f64());
     controls().iter().map(|c| own(&c.id).unwrap_or(c.default)).collect()
+}
+
+/// The head's paint values as kjk starts them: its recipe (`values_of`), the colours under the skin where kjk's paint from scratch
+/// starts them, with a blue-grey jaw on a man, and the head's own values in `fresh_recipes.json` over them.
+fn kjk_values(root: &Path, kit: &Kit, name: &str) -> Vec<f64> {
+    let mut values = values_of(root, name);
+    let mut zones = head_paint::zones::ColourZones::START;
+    if kit.values["sex"][name].as_str() == Some("m") {
+        zones.jaw_blue = head_paint::zones::ColourZones::JAW_BLUE_MAN;
+    }
+    let fresh: Value = serde_json::from_str(FRESH).expect("fresh_recipes.json");
+    for (c, v) in controls().iter().zip(values.iter_mut()) {
+        if let Some(k) = head_paint::zones::SLIDERS.iter().position(|s| s.id == c.id) {
+            *v = zones.values()[k];
+        }
+        if let Some(x) = fresh["heads"][name][&c.id].as_f64() {
+            *v = x;
+        }
+    }
+    values
+}
+
+/// Writes to `out` the paint every head of viewer 2 takes in kjk, for viewer 2's live paint (`paint_live.js`): the layers kjk paints,
+/// and each head's values after `head_live::paint::fresh`, where they differ from the control's default.
+fn write_paint_values(root: &Path, kit: &Kit, out: &Path) {
+    let recipes = json_at(&root.join("paint/live/recipes.json"));
+    let names: Vec<&String> = recipes["heads"].as_object().expect("the recipes' heads").keys().collect();
+    let list = controls();
+    let heads: serde_json::Map<String, Value> = names
+        .iter()
+        .map(|name| {
+            let values = head_paint::controls::values_of(&head_live::paint::fresh(&recipe_from(&kjk_values(root, kit, name))));
+            let own: serde_json::Map<String, Value> =
+                list.iter().zip(values).filter(|(c, v)| *v != c.default).map(|(c, v)| (c.id.clone(), json!(v))).collect();
+            ((*name).clone(), Value::Object(own))
+        })
+        .collect();
+    let switches = head_paint::controls::switches_of(&head_live::paint::LAYERS);
+    let layers: serde_json::Map<String, Value> = head_paint::controls::GROUPS.iter().zip(switches).map(|(g, on)| (g.id.to_string(), json!(on))).collect();
+    let fresh: Value = serde_json::from_str(FRESH).expect("fresh_recipes.json");
+    let fitted: Vec<&String> = fresh["heads"].as_object().expect("fresh_recipes.json's heads").keys().collect();
+    let file = json!({
+        "note": "The paint each head takes in kjk (kjk_head --paint-values): the layers kjk paints, and each head's values where they differ from the control's default. The heads in \"fitted\" have their own values in head_live's fresh_recipes.json, and the others start from their old recipe with kjk's new defaults.",
+        "layers": layers,
+        "fitted": fitted,
+        "heads": heads,
+    });
+    std::fs::write(out, serde_json::to_string(&file).expect("the paint values")).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
 }
 
 /// The skin picture a recipe paints with, counted from 1 (`web::skin_texture_of`).
@@ -289,17 +339,22 @@ fn live_kit(
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut out: Option<PathBuf> = None;
-    let (mut name, mut root, mut kotor) = (FIRST_HEAD.to_string(), PathBuf::from(ROOT), None);
+    let (mut name, mut root, mut kotor, mut paint_values) = (FIRST_HEAD.to_string(), PathBuf::from(ROOT), None, None);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--root" => root = PathBuf::from(args.next().expect("--root takes a folder")),
             "--as" => kotor = Some(args.next().expect("--as takes a KOTOR head")),
+            "--paint-values" => paint_values = Some(PathBuf::from(args.next().expect("--paint-values takes a file"))),
             _ if out.is_none() => out = Some(PathBuf::from(a)),
             _ => name = a,
         }
     }
+    if let Some(file) = paint_values {
+        write_paint_values(&root, &Kit::load(&root, None), &file);
+        return;
+    }
     let Some(out) = out else {
-        eprintln!("Usage: kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>]");
+        eprintln!("Usage: kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>], or kjk_head --paint-values <file>");
         std::process::exit(2);
     };
     std::fs::create_dir_all(&out).expect("out dir");
@@ -324,21 +379,7 @@ fn main() {
     let eye_bones = ["eyela", "eyera"].map(|eye| bones.iter().position(|b| b == eye).unwrap_or_else(|| panic!("the bone {eye}")) as u8);
 
     // The paint's inputs go into the kit: the head's recipe, the skin and lips pictures it picks, and its hair groups.
-    let mut values = values_of(&root, &name);
-    // The colours under the skin start where kjk's paint from scratch starts them, with a blue-grey jaw on a man.
-    let mut zones = head_paint::zones::ColourZones::START;
-    if kit.values["sex"][name.as_str()].as_str() == Some("m") {
-        zones.jaw_blue = head_paint::zones::ColourZones::JAW_BLUE_MAN;
-    }
-    let fresh: Value = serde_json::from_str(FRESH).expect("fresh_recipes.json");
-    for (c, v) in controls().iter().zip(values.iter_mut()) {
-        if let Some(k) = head_paint::zones::SLIDERS.iter().position(|s| s.id == c.id) {
-            *v = zones.values()[k];
-        }
-        if let Some(x) = fresh["heads"][name.as_str()][&c.id].as_f64() {
-            *v = x;
-        }
-    }
+    let values = kjk_values(&root, &kit, &name);
     let skins = root.join("paint/skins");
     let own = head_paint::skin::TEXTURES[skin_pick(&values) - 1].0;
     let copy = |from: PathBuf, to: &str| std::fs::copy(&from, out.join(to)).unwrap_or_else(|e| panic!("{}: {e}", from.display()));
