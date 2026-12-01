@@ -11,6 +11,9 @@
 //!   front, closed from three quarters and from the nose's side, and the other eye closed. It prints one line per eye.
 //! - `r151_lid_close blink <out dir> <head> ...`: the frames `f000.png` on of a blink at KOTOR's speed and then a slow one, with one
 //!   tile pair per head, two heads across: the eye at +x from the front and from three quarters above.
+//!
+//! With `TIDY=1`, `rig` and `blink` first put each opening's border in order (`head_eyes::border`), a step that is still a trial.
+//!
 //! - `r151_lid_close grid <head>`: each spoke's first eight rings in the eye's frame, with MakeHuman's closing travel there.
 
 #[path = "lids_common/mod.rs"]
@@ -39,6 +42,28 @@ fn row(skin: &[Tri], ball: &[Tri], lid: &[Tri]) -> image::RgbImage {
         image::imageops::overlay(&mut img, &render(&all, &[], cam, PIC), (c as u32 * PIC) as i64, 0);
     }
     img
+}
+
+/// The head `raw` (metres), with both eyes' borders put in order (`head_eyes::border`) when `TIDY=1` is set. It then also prints how
+/// many vertices moved when `TIDY_OUT` is set.
+fn tidied(kit: &head_readings::viewer2::Kit, raw: &[P3], fr: &Frame) -> Vec<P3> {
+    if std::env::var("TIDY").as_deref() != Ok("1") {
+        return raw.to_vec();
+    }
+    let open = our_eyes_of(kit, raw, raw, fr);
+    let all = Rings::both();
+    let mut out = raw.to_vec();
+    for e in 0..2 {
+        let o = &open[e];
+        let moved = head_eyes::border::tidy(&all[e], &|i| o.frame.to(fr.local(raw[i])), o.radii);
+        if std::env::var("TIDY_OUT").is_ok() {
+            eprintln!("  eye {e}: {} vertices of the border moved, the furthest by {:.1} mm", moved.len(), moved.iter().map(|&(i, q)| norm(sub(q, o.frame.to(fr.local(raw[i]))))).fold(0.0, f64::max));
+        }
+        for (i, q) in moved {
+            out[i] = fr.world(o.frame.back(q));
+        }
+    }
+    out
 }
 
 fn key(p: P3) -> [i64; 3] {
@@ -154,6 +179,7 @@ fn main() {
             println!("head and eye: the hinge above and in front of the eyeball's centre (mm), the largest weight, how far behind and in front of the lower edge the upper edge ends at most (mm), how deep the lid sinks into the eyeball (mm, summed), the white left at 17 degrees from the front, the closed lid's folded area (mm2), then the white left at 34 degrees from the front, from 35 degrees to the temple's side, to the nose's side, from 25 degrees above and below");
             for (at, h) in heads.iter().enumerate() {
                 let raw: Vec<P3> = kit.build(h).chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
+                let raw = tidied(&kit, &raw, &kotor.frame);
                 let open = our_eyes_of(&kit, &raw, &raw, &kotor.frame);
                 let mut sheet = image::RgbImage::new(PIC * LOOKS.len() as u32, PIC * 8);
                 let k = &kotor.eyes(h)[0];
@@ -225,6 +251,7 @@ fn main() {
             let mut frames: Vec<image::RgbImage> = turns.iter().map(|_| image::RgbImage::new(across * 2 * TILE, down * TILE)).collect();
             for (at, h) in heads.iter().enumerate() {
                 let raw: Vec<P3> = kit.build(h).chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
+                let raw = tidied(&kit, &raw, &kotor.frame);
                 let o = &our_eyes_of(&kit, &raw, &raw, &kotor.frame)[0];
                 let pts: Vec<P3> = raw.iter().map(|&q| o.frame.to(kotor.frame.local(q))).collect();
                 let rig = rig(&all[0], &|i| pts[i], o.radii);
