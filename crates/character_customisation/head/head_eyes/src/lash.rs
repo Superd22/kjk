@@ -23,6 +23,11 @@
 //! 7. Between the corners, a section that would come within `CLEAR` mm of the eyeball, open or at any step of the closing turn, is
 //!    pushed out of the lid until it clears it.
 //!
+//! 8. Each vertex carries its place on the strands (`Lash::strands`): how far along the band it lies and how far from the root toward
+//!    the free edge, for the renderer's strand detail and fringe.
+//! 9. The skirt (`Skirt`) is a strip that lies on the lid's skin just above the band's root, `SKIRT` mm tall, for the renderer's soft
+//!    dark blend where the band meets the skin. It hangs from the lid bone like the edge.
+//!
 //! The number of sections follows the guide's length, one every `STEP` mm. A Thickness under `LEAST` builds no band.
 
 use crate::lid::{V3, turn};
@@ -111,6 +116,10 @@ const WING_SETTLE: f64 = 2.0;
 const WING_LEAST_ACROSS: f64 = 0.3;
 /// At Taper 1 or -1, the thinner end is this share of the Thickness.
 const THINNEST: f64 = 0.2;
+/// The skirt's height above the band's root on the lid's skin, and how far it sits in front of the skin, in mm.
+const SKIRT: f64 = 1.2;
+const SKIRT_LIFT: f64 = 0.04;
+const SKIRT_ROWS: usize = 4;
 /// A Thickness under this builds no band, in mm.
 pub const LEAST: f64 = 0.05;
 /// The skin round the eye is read every `GRID` mm, from `GRID_FROM` mm past the edge's lowest and leftmost point to `GRID_TO` mm past
@@ -133,6 +142,10 @@ fn scale(a: V3, s: f64) -> V3 {
 
 fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: V3, b: V3) -> V3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 fn unit(a: V3) -> Option<V3> {
@@ -267,14 +280,60 @@ pub struct Lash {
     /// How far along the guide each section lies from the band's inner end, in mm, and its vertices: a closed end has one.
     pub along: Vec<f64>,
     pub rings: Vec<std::ops::Range<usize>>,
+    /// Each vertex's place on the strands: mm along the band from its inner end, and 0 at the root to 1 at the free edge.
+    pub strands: Vec<[f64; 2]>,
+    pub skirt: Skirt,
+}
+
+/// The strip on the lid's skin above the band's root.
+#[derive(Clone, Debug, Default)]
+pub struct Skirt {
+    pub positions: Vec<V3>,
+    pub triangles: Vec<[u32; 3]>,
+    pub weights: Vec<f64>,
+    /// 1 at the band's root, 0 at the strip's top edge, and 0 at the band's two ends.
+    pub fade: Vec<f64>,
+}
+
+/// `positions` with the lid bone turned by `deg` degrees about the hinge `hinge` (`lid_close::Rig::hinge`: the height and the depth
+/// from the eyeball's centre), each vertex going its weight of the way, as skinning does.
+fn turned(positions: &[V3], weights: &[f64], hinge: [f64; 2], deg: f64) -> Vec<V3> {
+    let pivot = [0.0, hinge[0], hinge[1]];
+    positions.iter().zip(weights).map(|(&p, &w)| add(p, scale(sub(turn(p, pivot, deg), p), w))).collect()
 }
 
 impl Lash {
-    /// The band with the lid bone turned by `deg` degrees about the hinge `hinge` (`lid_close::Rig::hinge`: the height and the depth
-    /// from the eyeball's centre), each vertex going its weight of the way, as skinning does.
+    /// The band with the lid bone turned by `deg` degrees about `hinge`, as `turned` does.
     pub fn turned(&self, hinge: [f64; 2], deg: f64) -> Vec<V3> {
-        let pivot = [0.0, hinge[0], hinge[1]];
-        self.positions.iter().zip(&self.weights).map(|(&p, &w)| add(p, scale(sub(turn(p, pivot, deg), p), w))).collect()
+        turned(&self.positions, &self.weights, hinge, deg)
+    }
+
+    /// The normal of each vertex of the band at `positions`, pointing out of the band.
+    pub fn normals(&self, positions: &[V3]) -> Vec<V3> {
+        let mut n = vec![[0.0; 3]; positions.len()];
+        for t in &self.triangles {
+            let [a, b, c] = t.map(|i| positions[i as usize]);
+            let f = cross(sub(b, a), sub(c, a));
+            for &i in t {
+                n[i as usize] = add(n[i as usize], f);
+            }
+        }
+        let middle = scale(positions.iter().fold([0.0; 3], |m, p| add(m, *p)), 1.0 / positions.len().max(1) as f64);
+        let mut outward = 0.0;
+        for r in &self.rings {
+            let centre = scale(positions[r.clone()].iter().fold([0.0; 3], |m, p| add(m, *p)), 1.0 / r.len() as f64);
+            let centre = if r.len() == 1 { middle } else { centre };
+            outward += r.clone().map(|i| dot(n[i], sub(positions[i], centre))).sum::<f64>();
+        }
+        let sign = if outward < 0.0 { -1.0 } else { 1.0 };
+        n.iter().map(|&v| unit(scale(v, sign)).unwrap_or([0.0, 0.0, 1.0])).collect()
+    }
+}
+
+impl Skirt {
+    /// The strip with the lid bone turned by `deg` degrees about `hinge`, as `turned` does.
+    pub fn turned(&self, hinge: [f64; 2], deg: f64) -> Vec<V3> {
+        turned(&self.positions, &self.weights, hinge, deg)
     }
 }
 
@@ -507,12 +566,33 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
         let pts: Vec<V3> = if size < 1e-12 { vec![pts[0]] } else { pts.clone() };
         let mut ring = Vec::new();
         out.rings.push(out.positions.len()..out.positions.len() + pts.len());
-        for q in &pts {
+        for (j, q) in pts.iter().enumerate() {
             ring.push(out.positions.len() as u32);
             out.positions.push(add(places[i], *q));
             out.weights.push(weights[i]);
+            out.strands.push([length[i], if pts.len() == 1 { 0.5 } else { 0.5 * (1.0 + outline[j][0]) }]);
         }
         rings.push(ring);
+    }
+    // the skirt: from the root of each section up the lid's skin, in the front plane, just in front of the skin
+    for i in 0..n {
+        let root = add(places[i], sections[i][SECTION / 2]);
+        let end = (length[i].min(total - length[i]) / SKIRT).min(1.0);
+        for k in 0..SKIRT_ROWS {
+            let f = k as f64 / (SKIRT_ROWS - 1) as f64;
+            let p = add(root, scale(ups[i], SKIRT * f));
+            let z = edge.skin_depth(p[0], p[1]).map_or(p[2], |d| d + SKIRT_LIFT);
+            out.skirt.positions.push([p[0], p[1], if k == 0 { root[2].max(z) } else { z }]);
+            out.skirt.weights.push(guide[i].1);
+            out.skirt.fade.push((1.0 - f) * end);
+        }
+    }
+    for i in 1..n {
+        for k in 1..SKIRT_ROWS {
+            let at = |i: usize, k: usize| (i * SKIRT_ROWS + k) as u32;
+            out.skirt.triangles.push([at(i - 1, k - 1), at(i, k - 1), at(i - 1, k)]);
+            out.skirt.triangles.push([at(i - 1, k), at(i, k - 1), at(i, k)]);
+        }
     }
     for w in rings.windows(2) {
         let (a, b) = (&w[0], &w[1]);

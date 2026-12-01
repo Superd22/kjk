@@ -269,6 +269,26 @@ pub struct LashMaker {
     scale: f64,
 }
 
+/// The bands of a head for the renderer. Per triangle corner, `band` holds the place (metres), the normal, the mm along the band and
+/// the share from the root to the free edge. `skirt` holds the place and the share of the blend's darkness, 1 at the band's root.
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct LashMesh {
+    band: Vec<f32>,
+    skirt: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl LashMesh {
+    pub fn band(&self) -> Vec<f32> {
+        self.band.clone()
+    }
+
+    pub fn skirt(&self) -> Vec<f32> {
+        self.skirt.clone()
+    }
+}
+
 /// One eye of a head, ready for the band: the map into the eye's frame, its rig and its edge.
 struct LashEye {
     centre: V3,
@@ -351,6 +371,45 @@ impl LashMaker {
             }
         }
         out
+    }
+
+    /// Both bands as `band` makes them, with what the renderer draws their strands and their blend into the skin from (`LashMesh`).
+    pub fn band_mapped(&self, head: &[f32], balls: &[f64], values: &[f64], closed: f64) -> LashMesh {
+        let s = crate::lash::Sliders::from_values(values);
+        let mut out = LashMesh::default();
+        for eye in self.eyes(head, balls) {
+            let l = crate::lash::build(&eye.edge, &s);
+            let deg = crate::lid::CLIP_TURN_DEG * closed;
+            let ps = l.turned(eye.rig.hinge, deg);
+            let ns = l.normals(&ps);
+            for t in &l.triangles {
+                // each triangle is wound so that its front faces the way its normals point, as the renderer lights a front face
+                let corner = |i: u32| (self.back(&eye, ps[i as usize]), self.direction(&eye, ns[i as usize]), l.strands[i as usize]);
+                let [a, b, c] = t.map(corner);
+                let d = |p: [f32; 3], q: [f32; 3]| [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+                let (e, f) = (d(a.0, b.0), d(a.0, c.0));
+                let face = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+                let facing: f32 = (0..3).map(|k| face[k] * (a.1[k] + b.1[k] + c.1[k])).sum();
+                for (p, n, st) in if facing < 0.0 { [a, c, b] } else { [a, b, c] } {
+                    out.band.extend(p);
+                    out.band.extend(n);
+                    out.band.extend(st.map(|v| v as f32));
+                }
+            }
+            let ks = l.skirt.turned(eye.rig.hinge, deg);
+            for t in &l.skirt.triangles {
+                for &i in t {
+                    out.skirt.extend(self.back(&eye, ks[i as usize]));
+                    out.skirt.push(l.skirt.fade[i as usize] as f32);
+                }
+            }
+        }
+        out
+    }
+
+    fn direction(&self, eye: &LashEye, d: V3) -> [f32; 3] {
+        let l = [d[0] * eye.mx, d[1], d[2]];
+        [0, 1, 2].map(|k| (0..3).map(|a| self.rows[a][k] * l[a]).sum::<f64>() as f32)
     }
 
     /// The head with both upper lids' skin closed by `closed` of the lid's turn, metres.
