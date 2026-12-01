@@ -181,3 +181,77 @@ impl EyeballFitter {
         out
     }
 }
+
+/// Both eyes' upper lids built from their sliders on any head of the default mesh, as the lid fit builds them (`lid::upper_on_head`).
+#[wasm_bindgen]
+pub struct UpperLids {
+    triangles: Vec<[u32; 3]>,
+    frame: crate::lid::HeadFrame,
+    built: Vec<Option<crate::lid::Placed>>,
+}
+
+#[wasm_bindgen]
+impl UpperLids {
+    /// `triangles` holds three indices per triangle and `eyes` the base head's two eyeball centres (metres), the one at +x first.
+    #[wasm_bindgen(constructor)]
+    pub fn new(triangles: &[u32], eyes: &[f64]) -> UpperLids {
+        UpperLids {
+            triangles: triangles.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect(),
+            frame: crate::lid::HeadFrame::from_eyes([eyes[0], eyes[1], eyes[2]], [eyes[3], eyes[4], eyes[5]]),
+            built: Vec::new(),
+        }
+    }
+
+    /// Builds both lids on a head (positions in metres). `ellipsoids` holds each eye's eyeball as `EyeballFitter::fit` gives it, 15 +
+    /// `ellipsoid::SECTORS` numbers per eye, and `values` the sliders in the order of `lid::UPPER_SLIDERS`, used for both eyes.
+    pub fn build(&mut self, head: &[f32], ellipsoids: &[f64], values: &[f64]) {
+        let head = points(head);
+        let u = crate::lid::Upper::from_values(values);
+        let per = 15 + crate::ellipsoid::SECTORS;
+        self.built = ellipsoids
+            .chunks_exact(per)
+            .map(|f| {
+                let v = |k: usize| [f[k], f[k + 1], f[k + 2]];
+                let mut cap = [0.0; crate::ellipsoid::SECTORS];
+                cap.copy_from_slice(&f[15..per]);
+                let ball = crate::ellipsoid::Ellipsoid { centre: v(0), axes: [v(3), v(6), v(9)], radii: v(12), cap };
+                crate::lid::upper_on_head(&head, &self.triangles, &self.frame, &ball, &u)
+            })
+            .collect();
+    }
+
+    /// Whether the last build made the lid of eye `eye` (no white shows otherwise).
+    pub fn has(&self, eye: usize) -> bool {
+        matches!(self.built.get(eye), Some(Some(_)))
+    }
+    pub fn positions(&self, eye: usize) -> Vec<f32> {
+        self.placed(eye).positions.iter().flat_map(|p| p.map(|x| x as f32)).collect()
+    }
+    pub fn triangles(&self, eye: usize) -> Vec<u32> {
+        self.placed(eye).triangles.iter().flatten().copied().collect()
+    }
+    pub fn pivot(&self, eye: usize) -> Vec<f64> {
+        self.placed(eye).pivot.to_vec()
+    }
+    pub fn axis(&self, eye: usize) -> Vec<f64> {
+        self.placed(eye).axis.to_vec()
+    }
+    pub fn closed_deg(&self, eye: usize) -> f64 {
+        self.placed(eye).closed_turn
+    }
+
+    fn placed(&self, eye: usize) -> &crate::lid::Placed {
+        static NONE: std::sync::OnceLock<crate::lid::Placed> = std::sync::OnceLock::new();
+        self.built.get(eye).and_then(|b| b.as_ref()).unwrap_or_else(|| NONE.get_or_init(crate::lid::Placed::default))
+    }
+}
+
+/// The upper lid's sliders as JSON: a list of `{name, hint, low, high}` in the order `UpperLids::build` takes them.
+#[wasm_bindgen]
+pub fn upper_sliders_json() -> String {
+    let rows: Vec<String> = crate::lid::UPPER_SLIDERS
+        .iter()
+        .map(|(n, h, lo, hi)| format!("{{\"name\":{n:?},\"hint\":{h:?},\"low\":{lo},\"high\":{hi}}}"))
+        .collect();
+    format!("[{}]", rows.join(","))
+}

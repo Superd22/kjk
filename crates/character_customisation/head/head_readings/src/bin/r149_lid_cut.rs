@@ -1084,7 +1084,11 @@ fn main() {
             // the slider lid of each head in `upper_fit`'s values.json, the same way, for a test copy of viewer 2
             let values: std::collections::BTreeMap<String, Vec<f64>> = serde_json::from_slice(&std::fs::read(&args[1]).unwrap()).unwrap();
             let heads: Vec<String> = values.keys().cloned().collect();
-            write_lids_js(&kotor, &heads, &|h, op| head_eyes::lid::build_upper(op, &head_eyes::lid::Upper::from_values(&values[h])), &args[2]);
+            if std::env::var("OLD_EXPORT").is_ok() {
+                write_lids_js(&kotor, &heads, &|h, op| head_eyes::lid::build_upper(op, &head_eyes::lid::Upper::from_values(&values[h])), &args[2]);
+            } else {
+                write_upper_js(&kotor, &heads, &values, &args[2]);
+            }
         }
         Some("noise") => {
             // KOTOR's left eye against its own right eye (both in their own frames, the right one mirrored)
@@ -1100,6 +1104,38 @@ fn main() {
         }
         _ => panic!("usage: r149_lid_cut look <out dir> <head> ... | cut <values.json> <out.json>"),
     }
+}
+
+/// Each head's two slider lids placed on our head by `lid::upper_on_head`, the same code the browser runs, as `write_lids_js` writes
+/// them.
+fn write_upper_js(kotor: &Kotor, heads: &[String], values: &std::collections::BTreeMap<String, Vec<f64>>, out: &str) {
+    let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+    let base = head_readings::io::f64s(&data_dir().join("sliders/input/base_eyes.bin"));
+    let fr = head_eyes::lid::HeadFrame::from_eyes([base[0], base[1], base[2]], [base[3], base[4], base[5]]);
+    let _ = kotor;
+    let tris: Vec<[u32; 3]> = kit.triangles().chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    let all = par_map(heads.len(), |i| {
+        let h = &heads[i];
+        let raw: Vec<P3> = kit.build(h).chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
+        let mut balls = head_readings::eyeballs::ellipsoids(&raw).to_vec();
+        // the eye at +x first, as `our_eyes` orders them
+        if fr.local(balls[0].centre)[0] < 0.0 {
+            balls.swap(0, 1);
+        }
+        let u = head_eyes::lid::Upper::from_values(&values[h]);
+        let round = |p: P3| p.map(|x| (x * 1e6).round() / 1e6);
+        let eyes: Vec<serde_json::Value> = balls
+            .iter()
+            .filter_map(|b| {
+                let l = head_eyes::lid::upper_on_head(&raw, &tris, &fr, b, &u)?;
+                let tris: Vec<u32> = l.triangles.iter().flatten().copied().collect();
+                Some(json!({ "positions": l.positions.iter().flat_map(|&p| round(p)).collect::<Vec<f64>>(), "triangles": tris, "pivot": l.pivot, "axis": l.axis, "closed_deg": l.closed_turn }))
+            })
+            .collect();
+        (h.clone(), json!(eyes))
+    });
+    let map: serde_json::Map<String, serde_json::Value> = all.into_iter().collect();
+    std::fs::write(out, format!("window.WEDGE = {};\n", serde_json::Value::Object(map))).unwrap();
 }
 
 /// Each head's two lids, built on our openings by `make`, in viewer 2's frame (metres), as a script that sets `window.WEDGE`.

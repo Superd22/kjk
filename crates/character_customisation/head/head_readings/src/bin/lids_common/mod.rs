@@ -1122,9 +1122,6 @@ impl OurEye {
     }
 }
 
-/// Every this many rings and columns of the eyeball's grid are drawn.
-const BALL_STEP: usize = 3;
-
 /// Our two eyes on a head built by viewer 2's kit, "left" (the head frame's +x) first.
 pub fn our_eyes(kit: &head_readings::viewer2::Kit, h: &str, fr: &Frame) -> [OurEye; 2] {
     let raw: Vec<P3> = kit.build(h).chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
@@ -1140,7 +1137,7 @@ pub fn our_eyes(kit: &head_readings::viewer2::Kit, h: &str, fr: &Frame) -> [OurE
             let skin: Vec<Tri> = tris
                 .iter()
                 .map(|t| t.map(|i| local[i as usize]))
-                .filter(|t| t.iter().all(|p| norm(sub(*p, centre)) < 34.0))
+                .filter(|t| t.iter().all(|p| norm(sub(*p, centre)) < head_eyes::lid::SKIN_REACH))
                 .map(|t| ef.tri(&t))
                 .collect();
             let skin_wide: Vec<Tri> = tris
@@ -1150,19 +1147,7 @@ pub fn our_eyes(kit: &head_readings::viewer2::Kit, h: &str, fr: &Frame) -> [OurE
                 .map(|t| ef.tri(&t))
                 .collect();
             let pts: Vec<P3> = el.points().iter().map(|&p| ef.to(fr.local(p))).collect();
-            let rings = head_eyes::ball::rings();
-            let cols = head_eyes::ball::COLUMNS;
-            let mut ball = Vec::new();
-            let mut i = 0;
-            while i + BALL_STEP < rings {
-                for j in (0..cols).step_by(BALL_STEP) {
-                    let jn = (j + BALL_STEP) % cols;
-                    let (a, b, c, d) = (pts[i * cols + j], pts[i * cols + jn], pts[(i + BALL_STEP) * cols + j], pts[(i + BALL_STEP) * cols + jn]);
-                    ball.push([a, c, b]);
-                    ball.push([b, c, d]);
-                }
-                i += BALL_STEP;
-            }
+            let ball = head_eyes::lid::ball_triangles(&pts);
             let ball_points: Vec<P3> = pts.iter().step_by(2).copied().collect();
             let opening = head_eyes::lid::opening(&skin, &ball);
             OurEye { frame: ef, skin, skin_wide, ball, ball_points, opening }

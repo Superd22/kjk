@@ -911,3 +911,113 @@ impl Upper {
 pub fn build_upper(op: &Opening, u: &Upper) -> Lid {
     build_wedge(op, &u.wedge())
 }
+
+/// The frame the lids are fitted in: the origin halfway between the base head's eyeball centres, x toward the one at +x, y up and z
+/// forward, scaled so that the two centres lie 63 mm apart. The fit and the browser build both place the lids in it.
+#[derive(Clone, Copy, Debug)]
+pub struct HeadFrame {
+    pub origin: V3,
+    pub rows: [V3; 3],
+    pub scale: f64,
+}
+
+impl HeadFrame {
+    /// The frame from the base head's two eyeball centres (metres), the one at +x first.
+    pub fn from_eyes(e0: V3, e1: V3) -> HeadFrame {
+        let origin = scale3(add3(e0, e1), 0.5);
+        let x = sub3(e0, e1);
+        let apart = norm3(x);
+        let x = scale3(x, 1.0 / apart);
+        let y = [-x[1] * x[0], 1.0 - x[1] * x[1], -x[1] * x[2]];
+        let y = scale3(y, 1.0 / norm3(y));
+        let mut z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+        if z[2] < 0.0 {
+            z = scale3(z, -1.0);
+        }
+        HeadFrame { origin, rows: [x, y, z], scale: 63.0 / apart }
+    }
+
+    pub fn local(&self, p: V3) -> V3 {
+        let d = sub3(p, self.origin);
+        self.rows.map(|r| (r[0] * d[0] + r[1] * d[1] + r[2] * d[2]) * self.scale)
+    }
+
+    pub fn world(&self, l: V3) -> V3 {
+        (0..3).fold(self.origin, |s, k| add3(s, scale3(self.rows[k], l[k] / self.scale)))
+    }
+}
+
+fn norm3(a: V3) -> f64 {
+    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+}
+
+/// Every this many rings and columns of the eyeball's grid are drawn when the opening is read.
+pub const BALL_STEP: usize = 3;
+/// The skin triangles with every corner within this distance of the eyeball's centre are drawn when the opening is read, in mm.
+pub const SKIN_REACH: f64 = 34.0;
+
+/// The eyeball's triangles from its points on the grid of `ball` (rings, then columns), every `BALL_STEP` rings and columns.
+pub fn ball_triangles(pts: &[V3]) -> Vec<[V3; 3]> {
+    let (rings, cols) = (crate::ball::rings(), crate::ball::COLUMNS);
+    let mut tris = Vec::new();
+    let mut i = 0;
+    while i + BALL_STEP < rings {
+        for j in (0..cols).step_by(BALL_STEP) {
+            let jn = (j + BALL_STEP) % cols;
+            let (a, b, c, d) = (pts[i * cols + j], pts[i * cols + jn], pts[(i + BALL_STEP) * cols + j], pts[(i + BALL_STEP) * cols + jn]);
+            tris.push([a, c, b]);
+            tris.push([b, c, d]);
+        }
+        i += BALL_STEP;
+    }
+    tris
+}
+
+/// One eye's lid placed on a head, in the head's own coordinates (metres): its triangles facing out, the pivot and the unit axis of
+/// the blink, and the turn about that axis, right-handed and in degrees, that closes it.
+#[derive(Clone, Debug, Default)]
+pub struct Placed {
+    pub positions: Vec<V3>,
+    pub triangles: Vec<[u32; 3]>,
+    pub pivot: V3,
+    pub axis: V3,
+    pub closed_turn: f64,
+}
+
+/// The upper lid of the eye whose eyeball is `ball` on a head (`raw`, metres, with its `tris`), built from the sliders `u` on the
+/// opening the head's own skin and eyeball give, as the lid fit builds it. None when no white shows.
+pub fn upper_on_head(raw: &[V3], tris: &[[u32; 3]], fr: &HeadFrame, ball: &crate::ellipsoid::Ellipsoid, u: &Upper) -> Option<Placed> {
+    let c = fr.local(ball.centre);
+    let mx = if c[0] > 0.0 { 1.0 } else { -1.0 };
+    let to_eye = |l: V3| [(l[0] - c[0]) * mx, l[1] - c[1], l[2] - c[2]];
+    let back = |q: V3| fr.world([q[0] * mx + c[0], q[1] + c[1], q[2] + c[2]]);
+    let local: Vec<V3> = raw.iter().map(|&p| fr.local(p)).collect();
+    let skin: Vec<[V3; 3]> = tris
+        .iter()
+        .map(|t| t.map(|i| local[i as usize]))
+        .filter(|t| t.iter().all(|p| norm3(sub3(*p, c)) < SKIN_REACH))
+        .map(|t| t.map(to_eye))
+        .collect();
+    let pts: Vec<V3> = ball.points().iter().map(|&p| to_eye(fr.local(p))).collect();
+    let op = opening(&skin, &ball_triangles(&pts))?;
+    let lid = build_upper(&op, u);
+    let positions: Vec<V3> = lid.positions.iter().map(|&p| back(p)).collect();
+    let triangles = lid.triangles.iter().map(|t| if mx > 0.0 { *t } else { [t[0], t[2], t[1]] }).collect();
+    let pivot = back(lid.pivot);
+    let axis = sub3(back(add3(lid.pivot, [1.0, 0.0, 0.0])), pivot);
+    let mut axis = scale3(axis, 1.0 / norm3(axis));
+    // the axis turned so that a right-handed turn by the closing angle closes the lid, as it does in the eye's frame
+    let front = lid.positions.iter().copied().fold([0.0, 0.0, f64::MIN], |a, p| if p[2] > a[2] { p } else { a });
+    let want = back(turn(front, lid.pivot, lid.closed_turn));
+    let about = |axis: V3, deg: f64| {
+        let (s, co) = deg.to_radians().sin_cos();
+        let v = sub3(back(front), pivot);
+        let d = axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
+        let cr = [axis[1] * v[2] - axis[2] * v[1], axis[2] * v[0] - axis[0] * v[2], axis[0] * v[1] - axis[1] * v[0]];
+        add3(pivot, add3(add3(scale3(v, co), scale3(cr, s)), scale3(axis, d * (1.0 - co))))
+    };
+    if norm3(sub3(about(axis, lid.closed_turn), want)) > norm3(sub3(about(scale3(axis, -1.0), lid.closed_turn), want)) {
+        axis = scale3(axis, -1.0);
+    }
+    Some(Placed { positions, triangles, pivot, axis, closed_turn: lid.closed_turn })
+}
