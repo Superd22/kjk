@@ -185,10 +185,10 @@ window.HeadPaint = (function () {
         const mapsOn = mapsWanted(job.switches);
         let mapsBytes = null;
         if (mapsOn) { const t2 = performance.now(); mapsBytes = await painter.read_maps(FULL); lm.ms = performance.now() - t2; }
-        const ek = key + "|" + list.map((c, k) => (c.group === "eyes" ? job.values[k] : "")).join(",") + "|" + switches.join("") + "|" + (mapsOn ? view.catchKept : "");
+        const ek = key + "|" + list.map((c, k) => (c.group === "eyes" ? job.values[k] : "")).join(",") + "|" + switches.join("");
         let eyesNew = false;
         if (ek !== eyeKey) {
-          painter.paint_eyeballs(mapsOn ? catchlightCut(job.values) : job.values);
+          painter.paint_eyeballs(catchlightCut(job.values));
           const eb = await painter.read_eyeballs();
           showEyes(job.h, eb, painter.eyeball_size());
           irisPlaces(job.values);
@@ -419,7 +419,7 @@ window.HeadPaint = (function () {
       }
       const parts = new Map();
       list.forEach((c, i) => {
-        if (c.group !== g.id) return;
+        if (c.group !== g.id || c.id === "eye_catchlight") return;
         let into = sec;
         const partName = c.part || "";
         if (!parts.has(partName)) {
@@ -458,6 +458,8 @@ window.HeadPaint = (function () {
         fit.addEventListener("click", back);
         into.append(row);
       });
+      // the eyeball's light, which lives in the viewer's shader (eye_shade.js), at the end of the eye paint
+      if (g.id === "eyes" && window.EyeShade) sec.append(window.EyeShade.paintControls());
       page.append(sec);
       const t = el("button", null, g.label);
       t.type = "button";
@@ -555,7 +557,6 @@ window.HeadPaint = (function () {
     { id: "tileMm", label: "Detail tile size", part: "Detail tile", min: 3, max: 20, step: 0.1, value: 8, unit: "mm", help: "How much skin one tile covers. The tile is made 8 mm wide, so a larger size makes the pores and furrows larger." },
     { id: "eyeStrength", label: "Wet eye highlight", part: "Eyes", min: 0, max: 3, step: 0.01, value: 1.5, unit: "", help: "How bright the highlight on the eyeball is. The whole eyeball is wet, so it has no mask." },
     { id: "eyeExponent", label: "Wet eye sharpness", part: "Eyes", min: 8, max: 256, step: 1, value: 90, unit: "", help: "The eyeball highlight's exponent. The eye is smoother than the skin, so its highlight is smaller." },
-    { id: "catchKept", label: "Painted catchlight kept", part: "Eyes", min: 0, max: 1, step: 0.01, value: 0.3, unit: "", help: "The share of the eyeball's painted reflection of a light that stays while the light from maps is on, because the eyeball now has a real highlight." },
     { id: "skinWrap", label: "Light round the shadow edge", part: "Skin light", min: 0, max: 1, step: 0.01, value: 0, unit: "", help: "How far each light wraps past the edge of the shadow, as light that travelled under the skin does. The skin's strongest colour wraps furthest, so the edge of a shadow turns red-brown on dark skin and pink-red on pale skin. At 0.25 the strongest colour of the skin still gets 20% of the light a facing surface gets at the edge of the shadow, and the weakest 11%." },
     { id: "skinSheen", label: "Viewer's grey sheen kept", part: "Skin light", min: 0, max: 1, step: 0.01, value: 0, unit: "", help: "The share kept of the broad grey sheen that the viewer's material adds from every light. kjk's shader has no such sheen, and on dark skin it reads as an ashy veil over the lit cheek and nose. At 1 the head looks as it did before. The highlight of the light from maps is not changed." },
     { id: "irisLight", label: "Light inside the iris", part: "Light inside the iris", min: 0, max: 3, step: 0.01, value: 2, unit: "", help: "How bright the crescent of light is that the cornea focuses onto the side of the iris away from each light. At 1 the crescent gets as much light again as an iris that faces the light, and at 2, the default, twice as much. The crescent is strongest when the light comes from the side and is gone when the light is straight in front of the eye or behind it. At 0, and with the limbus shadow at 0, the eyes look as they did before." },
@@ -579,11 +580,13 @@ window.HeadPaint = (function () {
     irClear: { value: 1 }, irFloor: { value: view.irisFloor },
   };
   function mapsWanted(sw) { return lm.group >= 0 && sw[lm.group] === 1; }
+  // The painted catchlight is replaced by the eyeball's real catchlights (eye_shade.js), so it is always painted at 0 and its slider is
+  // not shown.
   function catchlightCut(vals) {
     const k = list.findIndex((c) => c.id === "eye_catchlight");
     if (k < 0) return vals;
     const v = Float64Array.from(vals);
-    v[k] *= view.catchKept;
+    v[k] = 0;
     return v;
   }
   async function makeTile() {
@@ -853,7 +856,6 @@ if (lmDebug > 2.5) gl_FragColor = vec4(normal * 0.5 + 0.5, 1.0);
     if (id === "tileMm") tileRepeat();
     if (id === "eyeStrength") U.lmEyeStrength.value = v;
     if (id === "eyeExponent") U.lmEyeExponent.value = v;
-    if (id === "catchKept" && mapsWanted(switches)) request();
     if (id === "skinWrap") U.slWrap.value = v;
     if (id === "skinSheen") U.slSheen.value = v;
     const ir = { irisLight: "irStrength", irisSize: "irSize", irisSoft: "irSoft", irisGlow: "irGlow", irisFibres: "irFibres", irisShade: "irShade", irisFloor: "irFloor" }[id];
