@@ -12,9 +12,13 @@
 //! - `r151_lid_close blink <out dir> <head> ...`: the frames `f000.png` on of a blink at KOTOR's speed and then a slow one, with one
 //!   tile pair per head, two heads across: the eye at +x from the front and from three quarters above.
 //!
+//! `SET` names a solved set other than the one viewer 2's page names.
+//!
 //! With `TIDY=1`, `rig` and `blink` first put each opening's border in order (`head_eyes::border`), a step that is still a trial.
 //!
 //! - `r151_lid_close grid <head>`: each spoke's first eight rings in the eye's frame, with MakeHuman's closing travel there.
+//! - `r151_lid_close cause <head> ...|all`: where the lining sticks out past the lids' edge (`head_eyes::border::sticking_out`), on
+//!   the head and on its sex's base, and the sliders that push it out most.
 
 #[path = "lids_common/mod.rs"]
 mod common;
@@ -65,6 +69,9 @@ fn tidied(kit: &head_readings::viewer2::Kit, raw: &[P3], fr: &Frame) -> Vec<P3> 
     }
     out
 }
+
+/// How far the lining may stick out past the edge before it counts, in mm.
+const OUT: f64 = 0.5;
 
 fn key(p: P3) -> [i64; 3] {
     p.map(|v| (v * 1000.0).round() as i64)
@@ -164,7 +171,7 @@ fn white_area(skin: &[Tri], ball: &[Tri]) -> f64 {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let kotor = Kotor::load();
-    let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+    let kit = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), std::env::var("SET").ok().as_deref());
     match args.first().map(String::as_str) {
         Some("rig") => {
             let out = PathBuf::from(&args[1]);
@@ -283,6 +290,94 @@ fn main() {
                         .collect();
                     println!("{} {s:2}  {}", if all[e].upper[s] { "u" } else { "l" }, line.join(" | "));
                 }
+            }
+        }
+        Some("moved") => {
+            // how far each upper lid's front edge and the skin above it moved from the set viewer 2's page names to `SET`, head frame mm
+            let other = head_readings::viewer2::Kit::load(std::path::Path::new(head_readings::viewer2::ROOT), None);
+            let all = Rings::both();
+            let heads: Vec<String> = if args[1] == "all" { kotor.heads() } else { args[1..].to_vec() };
+            println!("head and eye: the largest move of the upper lid's front edge, then of the skin above it (rings 4 to 7), in mm");
+            for h in &heads {
+                let (Ok(a), Ok(b)) = (std::panic::catch_unwind(|| other.raw(h)), std::panic::catch_unwind(|| kit.raw(h))) else { continue };
+                let at = |raw: &[f64], i: usize| kotor.frame.local([raw[3 * i], raw[3 * i + 1], raw[3 * i + 2]]);
+                for e in 0..2 {
+                    let most = |rings: std::ops::RangeInclusive<usize>| {
+                        let mut m = 0.0f64;
+                        for k in rings {
+                            for s in (0..all[e].upper.len()).filter(|&s| all[e].upper[s]) {
+                                let i = all[e].at[k][s][0];
+                                m = m.max(norm(sub(at(&a, i), at(&b, i))));
+                            }
+                        }
+                        m
+                    };
+                    println!("{h:16} {e}  front edge {:5.2}  above {:5.2}", most(MARGIN..=MARGIN), most(MARGIN + 1..=7));
+                }
+            }
+        }
+        Some("cause") => {
+            let all = Rings::both();
+            let heads: Vec<String> = if args[1] == "all" { kotor.heads() } else { args[1..].to_vec() };
+            let mut blame: std::collections::BTreeMap<String, (f64, usize)> = std::collections::BTreeMap::new();
+            println!("head and eye, lid: how far the lining sticks out past the edge in all (mm summed over the spokes past {OUT} mm), the worst spoke and by how much, the same on the sex's base with no slider, then the sliders that add most to it (the sum without the slider, minus the sum)");
+            for h in &heads {
+                let Ok(values) = std::panic::catch_unwind(|| kit.solved(h)) else { continue };
+                let start = match kit.values["sex"][h.as_str()].as_str() {
+                    Some("m") => &kit.starts[0],
+                    _ => &kit.starts[1],
+                };
+                let pts = |v: &[f64]| -> Vec<P3> { head_readings::viewer2::raw(start, &kit.sliders, v).chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect() };
+                let full = pts(&values);
+                let open = our_eyes_of(&kit, &full, &full, &kotor.frame);
+                for e in 0..2 {
+                    let o = &open[e];
+                    let to = |raw: &[P3]| -> Vec<P3> { raw.iter().map(|&q| o.frame.to(kotor.frame.local(q))).collect() };
+                    // per lid (upper, lower): the sum past OUT, and the worst spoke
+                    let measure = |raw: &[P3]| -> [(f64, usize, f64); 2] {
+                        let local = to(raw);
+                        let outs = head_eyes::border::sticking_out(&all[e], &|i| local[i]);
+                        [true, false].map(|upper| {
+                            let mut m = (0.0, 0, 0.0);
+                            for (s, o) in outs.iter().enumerate().filter(|(s, _)| all[e].upper[*s] == upper) {
+                                m.0 += (o.by - OUT).max(0.0);
+                                if o.by > m.2 {
+                                    (m.1, m.2) = (s, o.by);
+                                }
+                            }
+                            m
+                        })
+                    };
+                    let now = measure(&full);
+                    let base = measure(&pts(&vec![0.0; values.len()]));
+                    for (lid, name) in ["upper", "lower"].iter().enumerate() {
+                        if now[lid].0 <= 0.0 {
+                            continue;
+                        }
+                        let mut by: Vec<(f64, &str)> = (0..values.len())
+                            .filter(|&k| values[k] != 0.0)
+                            .map(|k| {
+                                let mut v = values.clone();
+                                v[k] = 0.0;
+                                (now[lid].0 - measure(&pts(&v))[lid].0, kit.sliders[k].id.as_str())
+                            })
+                            .collect();
+                        by.sort_by(|a, b| b.0.total_cmp(&a.0));
+                        for (d, id) in by.iter().take(3) {
+                            let b = blame.entry(format!("{name} {id}")).or_insert((0.0, 0));
+                            b.0 += d.max(0.0);
+                            b.1 += 1;
+                        }
+                        let top: Vec<String> = by.iter().take(5).map(|(d, id)| format!("{id} {d:+.2}")).collect();
+                        println!("{h:16} {e} {name}  out {:5.2}  spoke {:2} by {:4.2}  base {:4.2}  {}", now[lid].0, now[lid].1, now[lid].2, base[lid].0, top.join(", "));
+                    }
+                }
+            }
+            let mut blame: Vec<_> = blame.into_iter().collect();
+            blame.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+            println!("sliders among the three that add most, over every head: the sum they add (mm), and on how many eyes");
+            for (id, (d, n)) in blame.iter().take(15) {
+                println!("  {id:50} {d:6.2} {n:3}");
             }
         }
         _ => panic!("usage: r151_lid_close rig <out dir> <head> ...|all, blink <out dir> <head> ..., or grid <head>"),

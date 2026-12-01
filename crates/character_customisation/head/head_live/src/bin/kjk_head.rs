@@ -1,7 +1,8 @@
 //! Writes one of viewer 2's heads for kjk to draw (roadmap A3): the skin and the eyeballs as meshes in the space of a KOTOR head model,
 //! with the skin's paint and the eyeballs' paint as pictures.
 //!
-//! `kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>]`
+//! `kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>] [--set <solved set>]`, the set being the one viewer 2's
+//! page names by default.
 //!
 //! - The head is built as viewer 2 builds it from the set its sliders.js names (`head_readings::viewer2::Kit`): its sex's base, each
 //!   solved value times its slider's movement, and the ears' flaps filled in. Without a head, it is the head viewer 2 opens on, Bastila.
@@ -323,23 +324,24 @@ fn head_frame() -> Vec<f64> {
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut out: Option<PathBuf> = None;
-    let (mut name, mut root, mut kotor) = (FIRST_HEAD.to_string(), PathBuf::from(ROOT), None);
+    let (mut name, mut root, mut kotor, mut set) = (FIRST_HEAD.to_string(), PathBuf::from(ROOT), None, None);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--root" => root = PathBuf::from(args.next().expect("--root takes a folder")),
             "--as" => kotor = Some(args.next().expect("--as takes a KOTOR head")),
+            "--set" => set = Some(args.next().expect("--set takes a solved set")),
             _ if out.is_none() => out = Some(PathBuf::from(a)),
             _ => name = a,
         }
     }
     let Some(out) = out else {
-        eprintln!("Usage: kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>]");
+        eprintln!("Usage: kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>] [--set <solved set>]");
         std::process::exit(2);
     };
     std::fs::create_dir_all(&out).expect("out dir");
     let to = ToKotor::of(&root, kotor.as_deref().unwrap_or(&name));
 
-    let kit = Kit::load(&root, None);
+    let kit = Kit::load(&root, set.as_deref());
     let world: Vec<V3> = kit.build(&name).as_chunks::<3>().0.iter().map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
 
     // The skin, on the paint's layout: each layout vertex at its mesh vertex, with its place on the picture.
