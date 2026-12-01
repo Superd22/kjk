@@ -8,6 +8,12 @@
 //!   degrees above, then closed from the front and from three quarters.
 //! - `r152_lash ends <out dir> <head>`: `<n>_<slider>.png`, one sheet per slider with rows at its lowest value, its value on a new
 //!   head and its highest value, the other sliders as on a new head. `new.png` is the band of a new head.
+//! - `r152_lash fit <out values.json> <head> ...|all`: each head's slider values, one set for both eyes, that bring our upper lid with
+//!   the band nearest KOTOR's upper lid with its piece: the lid's line from the front, its front edge from above and its profile
+//!   from the side (`Outline`). A head whose KOTOR piece shows less than `NO_LASH` mm² in front of its skin from above gets no band.
+//!   Env `ROUNDS` (150).
+//! - `r152_lash show <out dir> <values.json or -> <head> ...`: `<head>.png`, KOTOR's eye above ours: from the front open and closed,
+//!   from three quarters, and from above open and closed with the lid alone.
 //! - `r152_lash stress <head> ...|all`: on each eye, every combination of the sliders at their lowest and highest values, and env
 //!   `SETTINGS` (500) random settings, each checked.
 //!
@@ -193,7 +199,6 @@ struct Check {
     in_ball_mm: f64,
     through: usize,
     through_mm: f64,
-    triangles: usize,
 }
 
 impl Check {
@@ -262,7 +267,7 @@ impl Front {
 }
 
 fn check(eye: &Eye, fronts: &[Front; 2], l: &Lash) -> Check {
-    let mut out = Check { triangles: l.triangles.len(), ..Check::default() };
+    let mut out = Check::default();
     if l.positions.is_empty() {
         return out;
     }
@@ -330,30 +335,101 @@ fn check(eye: &Eye, fronts: &[Front; 2], l: &Lash) -> Check {
     out
 }
 
-/// One head's KOTOR eyes measured, and our eyes put in KOTOR's eye frames, ready to fit or draw the band.
+/// The upper lid's outlines on one eye, skin and lid piece or band together, read from a depth map seen from the front, every
+/// `COL` mm. `line` is the top of the white per column across the eye: the lid's line seen from the front. `front` is per column the
+/// front-most depth of the lid from that line up to `LID_UP` mm above it: the lid's front edge seen from above. `side` is, every `COL`
+/// mm up from the line, the front-most depth of the lid over the middle `SIDE_WIDE` mm of the eye: the lid's profile from the side.
+struct Outline {
+    line: Vec<f64>,
+    front: Vec<f64>,
+    side: Vec<f64>,
+}
+
+const COL: f64 = 0.25;
+const LID_UP: f64 = 6.0;
+const SIDE_UP: f64 = 8.0;
+const SIDE_WIDE: f64 = 4.0;
+/// A column's white must run at least this far down from its top, in mm: a speck of eyeball seen through a gap is not the white.
+const WHITE_RUN: f64 = 0.5;
+
+fn outline(d: &Depth) -> Outline {
+    let n = d.n;
+    let columns = (2.0 * HALF / COL) as usize;
+    let pixel = |x: f64, y: f64| -> Option<usize> {
+        let (i, j) = (((x + HALF) / PX).floor(), ((HALF - y) / PX).floor());
+        (i >= 0.0 && j >= 0.0 && i < n as f64 && j < n as f64).then(|| j as usize * n + i as usize)
+    };
+    let x_of = |c: usize| -HALF + (c as f64 + 0.5) * COL;
+    let run = (WHITE_RUN / PX).ceil() as usize;
+    let line: Vec<f64> = (0..columns)
+        .map(|c| {
+            let x = x_of(c);
+            // from 12 mm above the eye's centre down, the first eyeball pixel with eyeball under it for WHITE_RUN
+            let mut y = 12.0;
+            while y > -12.0 {
+                if (0..run).all(|k| pixel(x, y - k as f64 * PX).is_some_and(|p| d.label[p] == BALL)) {
+                    return y;
+                }
+                y -= PX;
+            }
+            f64::NAN
+        })
+        .collect();
+    let lid_z = |x: f64, y: f64| pixel(x, y).filter(|&p| d.label[p] == common::SKIN || d.label[p] == LID).map(|p| d.z[p]);
+    let front: Vec<f64> = (0..columns)
+        .map(|c| {
+            if !line[c].is_finite() {
+                return f64::NAN;
+            }
+            let steps = (LID_UP / PX) as usize;
+            (0..=steps).filter_map(|k| lid_z(x_of(c), line[c] + k as f64 * PX)).fold(f64::NAN, f64::max)
+        })
+        .collect();
+    let shown: Vec<usize> = (0..columns).filter(|&c| line[c].is_finite()).collect();
+    let middle = if shown.is_empty() { 0.0 } else { shown.iter().map(|&c| x_of(c)).sum::<f64>() / shown.len() as f64 };
+    let side: Vec<f64> = (0..=(SIDE_UP / COL) as usize)
+        .map(|r| {
+            shown
+                .iter()
+                .filter(|&&c| (x_of(c) - middle).abs() <= 0.5 * SIDE_WIDE)
+                .filter_map(|&c| lid_z(x_of(c), line[c] + r as f64 * COL))
+                .fold(f64::NAN, f64::max)
+        })
+        .collect();
+    Outline { line, front, side }
+}
+
+/// The mean and the largest difference between two outlines where both are read, in mm.
+fn differ(a: &[f64], b: &[f64]) -> (f64, f64) {
+    let d: Vec<f64> = a.iter().zip(b).filter(|(x, y)| x.is_finite() && y.is_finite()).map(|(x, y)| (x - y).abs()).collect();
+    if d.is_empty() { (0.0, 0.0) } else { (d.iter().sum::<f64>() / d.len() as f64, d.iter().copied().fold(0.0, f64::max)) }
+}
+
+/// One head's KOTOR eyes and their outlines, and our eyes put in KOTOR's eye frames, ready to fit or draw the band.
 struct Pair {
     k: [KotorEye; 2],
-    km: [Measured; 2],
-    k_above: [Above; 2],
+    k_outline: [Outline; 2],
+    /// How much of KOTOR's piece stands in front of its skin seen from above, in mm², the mean of both eyes.
+    k_shows: f64,
     ours: [Eye; 2],
-    /// Our skin near the eye, the wider skin and the eyeball, open, in KOTOR's eye frame.
-    skin: [Vec<Tri>; 2],
+    /// Our wider skin and the eyeball, open, in KOTOR's eye frame.
     skin_wide: [Vec<Tri>; 2],
     ball: [Vec<Tri>; 2],
-    white: [White; 2],
+    /// Our skin and eyeball drawn from the front.
+    drawn: [Depth; 2],
 }
 
 impl Pair {
     fn load(kotor: &Kotor, kit: &head_readings::viewer2::Kit, h: &str) -> Pair {
         let k = kotor.eyes(h);
-        let km = k.each_ref().map(|e| measure(&e.skin, &e.ball, &e.lid, &e.lid_closed));
-        let k_above = k.each_ref().map(|e| above(&e.skin_wide, &e.ball, &e.lid));
+        let k_outline = k.each_ref().map(|e| outline(&Depth::scene(&e.skin, &e.ball, &e.lid)));
+        let k_shows = k.iter().map(|e| above(&e.skin_wide, &e.ball, &e.lid).mask.area()).sum::<f64>() / 2.0;
         let ours = eyes(kit, &kotor.frame, h);
         let skin = [0, 1].map(|e| ours[e].o.moved(&ours[e].o.skin, &k[e].frame));
         let skin_wide = [0, 1].map(|e| ours[e].o.moved(&ours[e].o.skin_wide, &k[e].frame));
         let ball = [0, 1].map(|e| ours[e].o.moved(&ours[e].o.ball, &k[e].frame));
-        let white = [0, 1].map(|e| White::new(&skin[e], &ball[e]));
-        Pair { k, km, k_above, ours, skin, skin_wide, ball, white }
+        let drawn = [0, 1].map(|e| Depth::scene(&skin[e], &ball[e], &[]));
+        Pair { k, k_outline, k_shows, ours, skin_wide, ball, drawn }
     }
 
     /// The band on eye `e`, open and closed, in KOTOR's eye frame.
@@ -364,41 +440,38 @@ impl Pair {
         (l, open, closed)
     }
 
-    /// How the band on eye `e` compares with KOTOR's piece.
+    /// How our lid with the band on eye `e` compares with KOTOR's lid with its piece.
     fn score(&self, e: usize, s: &Sliders) -> Fit {
-        let (_, open, closed) = self.band(e, s);
-        let m = self.white[e].measure(&self.skin[e], &self.ball[e], &open, &closed);
-        let sc = score(&m, &self.km[e]);
-        let up = above_score(&above(&self.skin_wide[e], &self.ball[e], &open), &self.k_above[e]);
-        Fit { front: sc.front.band_mm, top: up.band, side: sc.side.band_mm, front_miss: largest_miss(&m.open.front, &self.km[e].open.front).0, above_miss: up.miss, above_outline: up.miss_outline, span: up.span }
+        let (_, open, _) = self.band(e, s);
+        let mut d = self.drawn[e].clone();
+        for t in &open {
+            d.tri(t, LID);
+        }
+        let o = outline(&d);
+        let k = &self.k_outline[e];
+        Fit { line: differ(&o.line, &k.line), front: differ(&o.front, &k.front), side: differ(&o.side, &k.side) }
     }
 }
 
-/// How a band compares with KOTOR's piece on one eye: the bands the outlines disagree on from the front, from above and from the
-/// side, the largest miss between the outlines from the front, the largest miss along the front edges from above (ends included) and
-/// along the whole outlines from above, and the plans' widths across the eye (ours, KOTOR's), all in mm.
+/// How our lid compares with KOTOR's on one eye: the mean and the largest difference of the lid's line from the front, of its front
+/// edge from above and of its profile from the side, in mm.
 #[derive(Clone, Copy, Debug, Default)]
 struct Fit {
-    front: f64,
-    top: f64,
-    side: f64,
-    front_miss: f64,
-    above_miss: f64,
-    above_outline: f64,
-    span: [f64; 2],
+    line: (f64, f64),
+    front: (f64, f64),
+    side: (f64, f64),
 }
 
 impl Fit {
-    /// What the fit lowers: the three bands, and half the largest misses. A miss that cannot be read (one outline empty) counts as
-    /// `EMPTY_MISS`.
+    /// What the fit lowers: the three means, and half the largest differences of the line and the front edge.
     fn cost(&self) -> f64 {
-        let ok = |v: f64, empty: f64| if v.is_finite() { v } else { empty };
-        ok(self.front, 0.0) + ok(self.top, 0.0) + ok(self.side, 0.0) + 0.5 * ok(self.front_miss, EMPTY_MISS).min(EMPTY_MISS) + 0.5 * ok(self.above_miss, EMPTY_MISS).min(EMPTY_MISS)
+        self.line.0 + self.front.0 + self.side.0 + 0.5 * (self.line.1 + self.front.1)
     }
 }
 
-/// What a miss that cannot be read counts for, in mm: one outline is empty.
-const EMPTY_MISS: f64 = 10.0;
+/// A head whose KOTOR lid piece shows less than this in front of the skin seen from above, in mm², has no lash: every woman's piece
+/// shows at least 89 mm², and the men with no lash 0 to 58 mm².
+const NO_LASH: f64 = 60.0;
 
 /// The slider values that make `cost` lowest, by Nelder and Mead's search from `start`, each value held in its range.
 fn search(cost: &dyn Fn(&[f64; COUNT]) -> f64, start: [f64; COUNT], rounds: usize) -> ([f64; COUNT], f64) {
@@ -568,6 +641,16 @@ fn main() {
                 );
             }
         }
+        Some("bench") => {
+            // the time of one try of the fit, over 20 tries
+            let pair = Pair::load(&kotor, &kit, &args[1]);
+            let s = Sliders::default();
+            let t = std::time::Instant::now();
+            for _ in 0..20 {
+                let _ = pair.score(0, &s);
+            }
+            println!("ms per try of one eye: {:.1}", t.elapsed().as_secs_f64() * 50.0);
+        }
         Some("kotor") => {
             // KOTOR's lid pieces: how much of each shows from the front, from above and from the side, and how far it stands out
             let heads = kotor.heads();
@@ -605,19 +688,24 @@ fn main() {
         Some("fit") => {
             // `fit <out values.json> <head> ...|all`: each head's slider values, one set for both eyes, against KOTOR's pieces
             let heads = if args[2] == "all" { kotor.heads() } else { args[2..].to_vec() };
-            let rounds: usize = std::env::var("ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(250);
+            let rounds: usize = std::env::var("ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(150);
             let fits = par_map(heads.len(), |i| {
                 let h = &heads[i];
                 let Ok(pair) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Pair::load(&kotor, &kit, h))) else {
                     return None;
                 };
+                // a head whose KOTOR piece barely stands out of the skin has no lash
+                let mut none = Sliders::default().values();
+                none[0] = 0.0;
+                if pair.k_shows < NO_LASH {
+                    let s = Sliders::from_values(&none);
+                    return Some((none, f64::NAN, [pair.score(0, &s), pair.score(1, &s)]));
+                }
                 let cost = |v: &[f64; COUNT]| {
                     let s = Sliders::from_values(v);
                     pair.score(0, &s).cost() + pair.score(1, &s).cost()
                 };
                 // from a new head's values, and from no band
-                let mut none = Sliders::default().values();
-                none[0] = 0.0;
                 let a = search(&cost, Sliders::default().values(), rounds);
                 let b = (none, cost(&none));
                 let best = if b.1 <= a.1 { b } else { search(&cost, a.0, rounds / 2) };
@@ -625,24 +713,19 @@ fn main() {
                 Some((best.0, best.1, [pair.score(0, &s), pair.score(1, &s)]))
             });
             let mut all = serde_json::Map::new();
-            println!("{:22} {:>5} | {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} | {:>5} {:>5} {:>5} {:>6} {:>6} {:>5} {:>5}", "head", "cost", "thick", "prot", "tilt", "taper", "wing", "lift", "start", "front", "above", "side", "frMiss", "abMiss", "spanO", "spanK");
+            println!("{:22} {:>5} | {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} | {:>9} {:>9} {:>9}", "head", "cost", "thick", "prot", "ends", "tilt", "curl", "taper", "wing", "lift", "start", "line", "front", "side");
             for (h, f) in heads.iter().zip(&fits) {
                 let Some((v, c, sc)) = f else {
                     println!("{h:22} not a head of this kit");
                     continue;
                 };
-                let m = |g: &dyn Fn(&Fit) -> f64| 0.5 * (g(&sc[0]) + g(&sc[1]));
-                let worst = |g: &dyn Fn(&Fit) -> f64| g(&sc[0]).max(g(&sc[1]));
+                let pair = |g: &dyn Fn(&Fit) -> (f64, f64)| format!("{:4.2}/{:4.2}", 0.5 * (g(&sc[0]).0 + g(&sc[1]).0), g(&sc[0]).1.max(g(&sc[1]).1));
                 println!(
-                    "{h:22} {c:5.2} | {} | {:5.2} {:5.2} {:5.2} {:6.2} {:6.2} {:5.1} {:5.1}",
+                    "{h:22} {c:5.2} | {} | {} {} {}",
                     v.iter().map(|x| format!("{x:5.2}")).collect::<Vec<_>>().join(" "),
-                    m(&|x| x.front),
-                    m(&|x| x.top),
-                    m(&|x| x.side),
-                    worst(&|x| x.front_miss),
-                    worst(&|x| x.above_miss),
-                    m(&|x| x.span[0]),
-                    m(&|x| x.span[1])
+                    pair(&|x| x.line),
+                    pair(&|x| x.front),
+                    pair(&|x| x.side)
                 );
                 all.insert(h.clone(), serde_json::json!(v.to_vec()));
             }

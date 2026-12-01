@@ -353,6 +353,7 @@ pub fn pieces(tris: &[Tri]) -> Vec<usize> {
 }
 
 /// A depth map seen from the front over x and y in [-HALF, HALF], keeping each pixel's front-most surface and its label.
+#[derive(Clone)]
 pub struct Depth {
     pub n: usize,
     pub half: f64,
@@ -844,6 +845,16 @@ impl White {
         White { depth, mask, area }
     }
 
+    /// How a piece looks on this eye, drawn over the skin and eyeball already drawn: much faster than `measure` when
+    /// many pieces are tried on one eye.
+    pub fn look(&self, lid: &[Tri]) -> Look {
+        let mut d = self.depth.clone();
+        for t in lid {
+            d.tri(t, LID);
+        }
+        look_at(&d, &self.mask)
+    }
+
     pub fn measure(&self, skin: &[Tri], ball: &[Tri], lid: &[Tri], lid_closed: &[Tri]) -> Measured {
         let open = Depth::scene(skin, ball, lid);
         Measured {
@@ -1316,6 +1327,11 @@ pub struct Above {
 
 /// The plan of the part of a piece that stands in front of the skin and the eyeball, drawn from the front.
 pub fn above(skin: &[Tri], ball: &[Tri], lid: &[Tri]) -> Above {
+    above_on(&above_front(skin, ball), lid)
+}
+
+/// The skin and the eyeball drawn from the front for `above_on`, kept to read several pieces on the same eye.
+pub fn above_front(skin: &[Tri], ball: &[Tri]) -> Depth {
     let mut front = Depth::wide(PLAN_HALF);
     for t in skin {
         front.tri(t, SKIN);
@@ -1323,6 +1339,11 @@ pub fn above(skin: &[Tri], ball: &[Tri], lid: &[Tri]) -> Above {
     for t in ball {
         front.tri(t, BALL);
     }
+    front
+}
+
+/// The plan of a piece seen from above, over the skin and eyeball `above_front` drew.
+pub fn above_on(front: &Depth, lid: &[Tri]) -> Above {
     let n = front.n;
     let skin_z = |x: f64, y: f64| -> f64 {
         let i = ((x + PLAN_HALF) / PX).floor();

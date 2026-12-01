@@ -34,8 +34,8 @@ pub const COUNT: usize = 9;
 
 /// Each slider's name, its plain description, its range and its value on a new head.
 pub const SLIDERS: [(&str, &str, f64, f64, f64); COUNT] = [
-    ("Thickness", "How tall the lash band is, in mm. At 0 there is no lash.", 0.0, 4.0, 1.0),
-    ("Protrusion", "How far the middle of the lash band sticks out from the lid's edge, in mm.", 0.2, 8.0, 1.5),
+    ("Thickness", "How tall the lash band is, in mm. At 0 there is no lash.", 0.0, 6.0, 1.0),
+    ("Protrusion", "How far the middle of the lash band sticks out from the lid's edge, in mm.", 0.2, 12.0, 1.5),
     ("Ends", "How far the two ends of the lash band stick out, as a share of its middle: 1 is even, like a capsule seen from above, and 0 comes to a point at each end, like a wedge.", 0.0, 1.0, 1.0),
     ("Tilt", "Which way the lash band points, from straight out of the face (0 degrees) to turned up (70 degrees).", -20.0, 70.0, 20.0),
     ("Curl", "How much the lash band bends between the lid and its front edge, in degrees: above 0 the front edge curls up, below 0 it curls down.", -45.0, 90.0, 0.0),
