@@ -80,6 +80,11 @@ fn key(p: P3) -> [i64; 3] {
 /// The skin round the eye, smooth shaded as kjk shades it, with the eyeball, seen by `cam`. `rest` are the vertices' places with the
 /// eye open: vertices that share a place there share a normal.
 fn picture(pts: &[P3], rest: &[P3], tris: &[[u32; 3]], ball: &[Tri], cam: Camera, px: u32) -> image::RgbImage {
+    painted(pts, rest, tris, ball, cam, px, &|_| SKIN)
+}
+
+/// `picture` with each skin triangle in the colour `colour_of` gives it.
+fn painted(pts: &[P3], rest: &[P3], tris: &[[u32; 3]], ball: &[Tri], cam: Camera, px: u32, colour_of: &dyn Fn(&[u32; 3]) -> [f64; 3]) -> image::RgbImage {
     let near: Vec<[u32; 3]> = tris.iter().copied().filter(|t| t.iter().any(|&i| norm(rest[i as usize]) < 90.0)).collect();
     let mut normals: std::collections::HashMap<[i64; 3], P3> = std::collections::HashMap::new();
     for t in &near {
@@ -131,7 +136,7 @@ fn picture(pts: &[P3], rest: &[P3], tris: &[[u32; 3]], ball: &[Tri], cam: Camera
         }
     };
     for t in &near {
-        draw(t.map(|i| cam.view(pts[i as usize])), t.map(|i| turn(normals[&key(rest[i as usize])])), SKIN);
+        draw(t.map(|i| cam.view(pts[i as usize])), t.map(|i| turn(normals[&key(rest[i as usize])])), colour_of(t));
     }
     for t in ball {
         let flat = cross(sub(t[1], t[0]), sub(t[2], t[0]));
@@ -236,6 +241,62 @@ fn main() {
                 sheet.save(out.join(format!("{h}.png"))).unwrap();
             }
             overview.save(out.join("all.png")).unwrap();
+        }
+        Some("corner") => {
+            // the closed outer corner up close, from the temple's side, from three quarters and from below, with the lining (rings 0
+            // to 2) in red and the lower lid's skin in blue: `corner <out.png> <head> <eye>`
+            let h = &args[2];
+            let e: usize = args[3].parse().unwrap();
+            let all = Rings::both();
+            let tris: Vec<[u32; 3]> = kit.triangles().chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+            let raw: Vec<P3> = kit.build(h).chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
+            let open = our_eyes_of(&kit, &raw, &raw, &kotor.frame);
+            let o = &open[e];
+            let pts: Vec<P3> = raw.iter().map(|&q| o.frame.to(kotor.frame.local(q))).collect();
+            let r = &all[e];
+            let rig = rig(r, &|i| pts[i], o.radii);
+            let lining: std::collections::HashSet<u32> = r.at[..MARGIN].iter().flatten().flatten().map(|&i| i as u32).collect();
+            let lower: std::collections::HashSet<u32> =
+                (0..r.upper.len()).filter(|&s| !r.upper[s]).flat_map(|s| r.at[MARGIN..].iter().map(move |k| &k[s])).flatten().map(|&i| i as u32).collect();
+            let colour = |t: &[u32; 3]| if t.iter().all(|i| lining.contains(i)) { [220.0, 70.0, 60.0] } else if t.iter().all(|i| lower.contains(i)) { [120.0, 150.0, 210.0] } else { SKIN };
+            let corner = pts[r.at[MARGIN][head_eyes::lid_close::upper_edge(r, &|i| pts[i]).last().copied().unwrap()][0]];
+            let mut sheet = image::RgbImage::new(PIC * 4, PIC * 2);
+            for (row, deg) in [0.0, CLIP_TURN_DEG].iter().enumerate() {
+                let now = turned(&pts, &rig, *deg);
+                for (c, (yaw, pitch)) in [(0.0, 0.0), (80.0, 0.0), (45.0, -20.0), (20.0, -50.0)].into_iter().enumerate() {
+                    let cam = Camera { yaw, pitch, centre: [corner[0] - 3.0, corner[1] - 1.5, corner[2]], half: 6.0, near: 200.0 };
+                    image::imageops::overlay(&mut sheet, &painted(&now, &pts, &tris, &o.ball, cam, PIC, &colour), (c as u32 * PIC) as i64, (row as u32 * PIC) as i64);
+                }
+            }
+            sheet.save(&args[1]).unwrap();
+            println!("front {:.2} hinge {:?}", rig.front, rig.hinge);
+        }
+        Some("section") => {
+            // per upper spoke, closed: x, then each ring's height and depth, and the lower lid's edge there
+            let h = &args[1];
+            let e: usize = args[2].parse().unwrap();
+            let all = Rings::both();
+            let raw: Vec<P3> = kit.build(h).chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
+            let open = our_eyes_of(&kit, &raw, &raw, &kotor.frame);
+            let o = &open[e];
+            let pts: Vec<P3> = raw.iter().map(|&q| o.frame.to(kotor.frame.local(q))).collect();
+            let r = &all[e];
+            let rig = rig(r, &|i| pts[i], o.radii);
+            let now = turned(&pts, &rig, CLIP_TURN_DEG);
+            let line = head_eyes::lid_close::lower_edge(r, &|i| pts[i]);
+            let w: std::collections::HashMap<usize, f64> = rig.weights.iter().copied().collect();
+            println!("hinge {:?}  front {:.2}", rig.hinge, rig.front);
+            for s in (0..r.upper.len()).filter(|&s| !r.upper[s]) {
+                let x = pts[r.at[MARGIN][s][0]][0];
+                let rings: Vec<String> = (0..r.at.len().min(9)).map(|k| { let q = pts[r.at[k][s][0]]; format!("{k}:{:5.1} {:5.1} {:5.1}", q[0], q[1], q[2]) }).collect();
+                println!("lower x {x:5.1} | {}", rings.join(" | "));
+            }
+            for s in head_eyes::lid_close::upper_edge(r, &|i| pts[i]) {
+                let x = pts[r.at[MARGIN][s][0]][0];
+                let low = line.iter().min_by(|a, b| (a[0] - x).abs().total_cmp(&(b[0] - x).abs())).unwrap();
+                let rings: Vec<String> = (0..6).map(|k| { let i = r.at[k][s][0]; format!("{}:{:5.1} {:5.1} w{:.2}", k, now[i][1], now[i][2], w.get(&i).copied().unwrap_or(0.0)) }).collect();
+                println!("x {x:5.1}  lower {:5.1} {:5.1} | {}", low[1], low[2], rings.join(" | "));
+            }
         }
         Some("blink") => {
             let out = PathBuf::from(&args[1]);
