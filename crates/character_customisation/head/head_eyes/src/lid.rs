@@ -490,6 +490,9 @@ pub struct Wedge {
     /// How far the body of the piece runs on to each tip with its lash, from 0 (only the lash runs on to the tip, and the body ends in
     /// a flat face) to 1 (the whole end narrows to the tip).
     pub end_body: [f64; 2],
+    /// How much of the end station's section the body keeps where it reaches each tip, round the lash edge there: 0 narrows it to a
+    /// point, and 1 keeps it whole, so that the end is cut square.
+    pub end_width: [f64; 2],
     pub hinge_height: f64,
     pub hinge_depth: f64,
 }
@@ -537,12 +540,12 @@ pub fn build_wedge(op: &Opening, w: &Wedge) -> Lid {
             tri(&mut lid, a[g], b[g], b[f]);
         }
     }
-    // each end: a ring where the lash tip has reached the tip and the body has gone `end_body` of the way to it, joined to the end
-    // station by flat faces and closed flat
+    // each end: a ring where the lash tip has reached the tip and the body has gone `end_body` of the way to it, keeping `end_width`
+    // of its section round the lash edge, joined to the end station by flat faces and closed flat
     for e in 0..2 {
         let st = if e == 0 { stations[0] } else { stations[2] };
         let t = tip(e);
-        let mut ring = st.map(|p| add3(p, scale3(sub3(t, p), w.end_body[e])));
+        let mut ring = st.map(|p| add3(p, scale3(sub3(add3(t, scale3(sub3(p, st[3]), w.end_width[e])), p), w.end_body[e])));
         ring[3] = t;
         for f in 0..POINTS {
             let g = (f + 1) % POINTS;
@@ -600,7 +603,7 @@ impl Shell {
             let (rr, aa) = (r + c[2], ang + c[1].to_radians());
             [rr * aa.cos() - a[0], rr * aa.sin() - a[1]]
         };
-        let mut w = Wedge { places: self.places, points: [[[0.0; 3]; POINTS]; 3], tips: [[0.0; 3]; 2], end_body: self.end_body, hinge_height: self.hinge_height, hinge_depth: self.hinge_depth };
+        let mut w = Wedge { places: self.places, points: [[[0.0; 3]; POINTS]; 3], tips: [[0.0; 3]; 2], end_body: self.end_body, end_width: [0.0; 2], hinge_height: self.hinge_height, hinge_depth: self.hinge_depth };
         for k in 0..3 {
             let xs = x_in + self.places[k] * (x_out - x_in);
             for p in 0..POINTS {
@@ -750,12 +753,13 @@ pub struct Upper {
     pub tip_forward: [f64; 2],
     pub tip_height: [f64; 2],
     pub end_body: [f64; 2],
+    pub end_width: [f64; 2],
     pub hinge_height: f64,
     pub hinge_depth: f64,
 }
 
-/// The number of the upper lid's sliders.
-pub const UPPER_COUNT: usize = 42;
+/// The number of the upper lid's sliders. The hinge's two come last.
+pub const UPPER_COUNT: usize = 44;
 
 /// Each of the upper lid's sliders: its name, its plain description and its range, in the order of `Upper::values`.
 pub const UPPER_SLIDERS: [(&str, &str, f64, f64); UPPER_COUNT] = [
@@ -799,6 +803,8 @@ pub const UPPER_SLIDERS: [(&str, &str, f64, f64); UPPER_COUNT] = [
     ("Lid tip height, outer", "How far the outer tip sits above the line of the eye's upper edge, in mm.", -6.0, 6.0),
     ("Lid end, inner", "How the inner end closes, from 0 (only the lashes run on to the tip, and the lid ends flat) to 1 (the whole end narrows to the tip).", 0.0, 1.0),
     ("Lid end, outer", "How the outer end closes, from 0 (only the lashes run on to the tip, and the lid ends flat) to 1 (the whole end narrows to the tip).", 0.0, 1.0),
+    ("Lid end width, inner", "How wide the inner end stays where it reaches its tip, from 0 (it narrows to a point) to 1 (it keeps its full width and is cut square).", 0.0, 1.0),
+    ("Lid end width, outer", "How wide the outer end stays where it reaches its tip, from 0 (it narrows to a point) to 1 (it keeps its full width and is cut square).", 0.0, 1.0),
     ("Lid hinge height", "How far above the eyeball's centre the lid turns when it blinks, in mm.", -8.0, 8.0),
     ("Lid hinge depth", "How far in front of the eyeball's centre the lid turns when it blinks, in mm.", -8.0, 10.0),
 ];
@@ -825,13 +831,18 @@ impl Upper {
         for (k, a) in [self.reach, self.tip_forward, self.tip_height, self.end_body].iter().enumerate() {
             v[32 + 2 * k..34 + 2 * k].copy_from_slice(a);
         }
-        v[40] = self.hinge_height;
-        v[41] = self.hinge_depth;
+        v[40..42].copy_from_slice(&self.end_width);
+        v[42] = self.hinge_height;
+        v[43] = self.hinge_depth;
         v
     }
 
-    /// The lid from slider values, each held in its range.
+    /// The lid from slider values, each held in its range. A list of 42 values is from before the end widths, which it leaves at 0.
     pub fn from_values(v: &[f64]) -> Upper {
+        let mut v = v.to_vec();
+        if v.len() == 42 {
+            v.splice(40..40, [0.0, 0.0]);
+        }
         let at = |k: usize| v.get(k).copied().filter(|x| x.is_finite()).unwrap_or(0.0).clamp(UPPER_SLIDERS[k].2, UPPER_SLIDERS[k].3);
         let three = |k: usize| [at(k), at(k + 1), at(k + 2)];
         let two = |k: usize| [at(k), at(k + 1)];
@@ -856,17 +867,19 @@ impl Upper {
             tip_forward: two(34),
             tip_height: two(36),
             end_body: two(38),
-            hinge_height: at(40),
-            hinge_depth: at(41),
+            end_width: two(40),
+            hinge_height: at(42),
+            hinge_depth: at(43),
         }
     }
 
-    /// The lid's corners as a wedge round the line. The top of the front never sits below the lash root.
+    /// The lid's corners as a wedge round the line. The top of the front never sits below the lash root, nor stands in front of it, so
+    /// that the front never folds over.
     pub fn wedge(&self) -> Wedge {
         let mut points = [[[0.0; 3]; POINTS]; 3];
         for k in 0..3 {
             let root = [self.root_forward[k], self.root_height[k]];
-            let top = [self.top_forward[k], self.top_height[k].max(root[1])];
+            let top = [self.top_forward[k].min(root[0]), self.top_height[k].max(root[1])];
             let skew = |inner: f64, outer: f64| if k == 0 { inner } else if k == 2 { outer } else { 0.0 };
             let outer = k == 2;
             let brow = if outer { self.outer_brow_height } else { self.brow_height };
@@ -887,6 +900,7 @@ impl Upper {
             points,
             tips: [0, 1].map(|e| [self.reach[e], self.tip_forward[e], self.tip_height[e]]),
             end_body: self.end_body,
+            end_width: self.end_width,
             hinge_height: self.hinge_height,
             hinge_depth: self.hinge_depth,
         }

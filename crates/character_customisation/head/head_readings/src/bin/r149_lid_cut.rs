@@ -655,6 +655,7 @@ fn main() {
                 .map(|m| m.values().map(|v| head_eyes::lid::Upper::from_values(v)).collect())
                 .unwrap_or_default();
             let pull_by: f64 = std::env::var("PULL").ok().and_then(|v| v.parse().ok()).unwrap_or(PULL);
+            let plan_by: f64 = std::env::var("PLAN_W").ok().and_then(|v| v.parse().ok()).unwrap_or(PLAN_WEIGHT);
             let rows = par_map(picked.len(), |i| {
                 let h = &picked[i];
                 let k = &kotor.eyes(h)[0];
@@ -663,13 +664,18 @@ fn main() {
                 let oo = o.opening.as_ref()?;
                 let seen = Seen::new(&k.skin, &k.ball);
                 let target = seen.look(&k.lid, &k.lid_closed);
-                let of = |u: &head_eyes::lid::Upper| {
+                let k_plan = plan(&k.lid);
+                // what shows, per view, then the plan's two ends weighed by `plan_by`
+                let of = |u: &head_eyes::lid::Upper| -> [f64; SEEN_VIEWS + 2] {
                     let mut u = *u;
                     u.hinge_height = k.pivot[1];
                     u.hinge_depth = k.pivot[2];
                     let lid = head_eyes::lid::build_upper(&ko, &u);
                     let tris = |ps: &[P3]| -> Vec<Tri> { lid.triangles.iter().map(|t| t.map(|i| ps[i as usize])).collect() };
-                    seen.miss(&target, &seen.look(&tris(&lid.positions), &tris(&lid.turned(lid.closed_turn))))
+                    let open = tris(&lid.positions);
+                    let m = seen.miss(&target, &seen.look(&open, &tris(&lid.turned(lid.closed_turn))));
+                    let e = plan_ends(&k_plan, &plan(&open));
+                    [m[0], m[1], m[2], m[3], plan_by * e[0], plan_by * e[1]]
                 };
                 let t0 = std::time::Instant::now();
                 let before = of(&bastila_upper());
@@ -703,17 +709,54 @@ fn main() {
                 Some((before, of(&u), after, u))
             });
             let mut values = serde_json::Map::new();
-            println!("per view, the band the visible lids disagree on (mm): open from the front, above and the side, closed from the front");
+            println!("per view, the band the visible lids disagree on (mm): open from the front, above and the side, closed from the front; then the plan from above at the inner and the outer end, weighed");
             for (h, r) in picked.iter().zip(&rows) {
                 let Some((before, now, after, u)) = r else {
                     println!("{h}: no opening");
                     continue;
                 };
-                let f = |v: &[f64; SEEN_VIEWS]| v.iter().map(|x| format!("{x:4.2}")).collect::<Vec<_>>().join(" ");
+                let f = |v: &[f64; SEEN_VIEWS + 2]| v.iter().map(|x| format!("{x:4.2}")).collect::<Vec<_>>().join(" ");
                 println!("{h:16} Bastila's values {}  searched {}  (mean {after:.2})", f(before), f(now));
                 values.insert(h.clone(), json!(u.values().to_vec()));
             }
             std::fs::write(out.join("values.json"), serde_json::to_string_pretty(&values).unwrap()).unwrap();
+        }
+        Some("plans") => {
+            // each head's lid alone from above, KOTOR's (red, filled) against ours on KOTOR's opening (purple outline), one column per
+            // values.json given, after the sheet's path: `plans <out.png> <values.json> ...`, the heads of the first values.json
+            let sets: Vec<std::collections::BTreeMap<String, Vec<f64>>> = args[2..].iter().map(|f| serde_json::from_slice(&std::fs::read(f).unwrap()).unwrap()).collect();
+            let heads: Vec<String> = sets[0].keys().cloned().collect();
+            let tiles = par_map(heads.len(), |i| {
+                let h = &heads[i];
+                let k = &kotor.eyes(h)[0];
+                let ko = head_eyes::lid::opening(&k.skin, &k.ball);
+                let k_plan = plan(&k.lid);
+                let pts = k.lid.iter().flatten();
+                eprintln!("{h}: KOTOR's lid x {:.1}..{:.1} z {:.1}..{:.1}", pts.clone().map(|p| p[0]).fold(f64::MAX, f64::min), pts.clone().map(|p| p[0]).fold(f64::MIN, f64::max), pts.clone().map(|p| p[2]).fold(f64::MAX, f64::min), pts.map(|p| p[2]).fold(f64::MIN, f64::max));
+                let corners = ko.as_ref().map_or([0.0; 2], |op| [op.upper[0][0], op.upper[op.upper.len() - 1][0]]);
+                sets.iter()
+                    .map(|set| {
+                        let mut ours = Vec::new();
+                        let mut label = h.clone();
+                        if let (Some(op), Some(v)) = (&ko, set.get(h)) {
+                            let lid = head_eyes::lid::build_upper(op, &head_eyes::lid::Upper::from_values(v));
+                            let tris: Vec<Tri> = lid.triangles.iter().map(|t| t.map(|i| lid.positions[i as usize])).collect();
+                            ours = plan(&tris);
+                            let e = plan_ends(&k_plan, &ours);
+                            label = format!("{h} {:.1} {:.1}", e[0], e[1]).replace('.', "_");
+                        }
+                        plan_picture(&[(&k_plan, [220, 60, 60], true), (&ours, [120, 50, 160], false)], corners, &label)
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let (w, h) = (tiles[0][0].width(), tiles[0][0].height());
+            let mut sheet = image::RgbImage::from_pixel((w + 6) * sets.len() as u32, (h + 6) * heads.len() as u32, image::Rgb([60, 60, 60]));
+            for (r, row) in tiles.iter().enumerate() {
+                for (c, t) in row.iter().enumerate() {
+                    image::imageops::overlay(&mut sheet, t, (c as u32 * (w + 6)) as i64, (r as u32 * (h + 6)) as i64);
+                }
+            }
+            sheet.save(&args[1]).unwrap();
         }
         Some("wedge_demo") => {
             // Bastila's piece as a few-corner wedge: its corners read off KOTOR's piece round KOTOR's line, rebuilt round our line on our
@@ -1322,6 +1365,7 @@ fn bastila_wedge(k: &KotorEye, o: &OurEye) -> head_eyes::lid::Wedge {
             [-r[0], r[1], r[2]]
         }, rel(pts[12], kl.x_out)],
         end_body: [1.0, 0.0],
+        end_width: [0.0, 0.0],
         hinge_height: k.pivot[1] + k.frame.c[1] - o.frame.c[1],
         hinge_depth: k.pivot[2] + k.frame.c[2] - o.frame.c[2],
     };
@@ -1899,6 +1943,147 @@ impl Seen {
     }
 }
 
+/// The plan of a lid alone from above, hidden parts included: per `PLAN_CELL` column across the eye, from `-PLAN_HALF` to `PLAN_HALF`
+/// mm, the back-most and the front-most depth of its triangles (the back above the front where it has none).
+const PLAN_CELL: f64 = 0.1;
+const PLAN_HALF: f64 = 34.0;
+/// How far in from each end of KOTOR's plan the ends are compared, in mm.
+const END_ZONE: f64 = 8.0;
+const END_REACH: f64 = 0.2;
+/// How strongly the plan's ends count in the search, against one view of what shows (env `PLAN_W`).
+const PLAN_WEIGHT: f64 = 1.0;
+
+fn plan(tris: &[Tri]) -> Vec<[f64; 2]> {
+    let n = (2.0 * PLAN_HALF / PLAN_CELL) as usize;
+    let mut cols = vec![[f64::INFINITY, f64::NEG_INFINITY]; n];
+    for t in tris {
+        let x0 = t.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
+        let x1 = t.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+        let c0 = ((x0 + PLAN_HALF) / PLAN_CELL - 0.5).ceil().max(0.0);
+        let c1 = ((x1 + PLAN_HALF) / PLAN_CELL - 0.5).floor().min(n as f64 - 1.0);
+        if c1 < c0 {
+            continue;
+        }
+        for c in c0 as usize..=c1 as usize {
+            let x = -PLAN_HALF + (c as f64 + 0.5) * PLAN_CELL;
+            for e in 0..3 {
+                let (a, b) = (t[e], t[(e + 1) % 3]);
+                if (a[0] - x) * (b[0] - x) > 0.0 || a[0] == b[0] {
+                    continue;
+                }
+                let z = a[2] + (x - a[0]) / (b[0] - a[0]) * (b[2] - a[2]);
+                cols[c] = [cols[c][0].min(z), cols[c][1].max(z)];
+            }
+        }
+    }
+    cols
+}
+
+/// How the plans of two lids alone from above differ at each end, inner and outer, in mm: over the last `END_ZONE` mm of KOTOR's plan
+/// and anything of ours past it, the area that only one of the two covers, over `END_ZONE`, plus `END_REACH` times how far apart the
+/// two ends lie across the eye. The second part counts a thin point that runs on past KOTOR's end, which covers almost no area.
+fn plan_ends(k: &[[f64; 2]], o: &[[f64; 2]]) -> [f64; 2] {
+    let on = |c: &[f64; 2]| c[0] <= c[1];
+    let (Some(a), Some(b)) = (k.iter().position(on), k.iter().rposition(on)) else { return [0.0; 2] };
+    let ends = (o.iter().position(on), o.iter().rposition(on));
+    let zone = (END_ZONE / PLAN_CELL) as usize;
+    let len = |c: &[f64; 2]| if on(c) { c[1] - c[0] } else { 0.0 };
+    let mut out = [0.0; 2];
+    for c in 0..k.len() {
+        let e = if c < a + zone { 0 } else if c + zone > b { 1 } else { continue };
+        let both = if on(&k[c]) && on(&o[c]) { (k[c][1].min(o[c][1]) - k[c][0].max(o[c][0])).max(0.0) } else { 0.0 };
+        out[e] += (len(&k[c]) + len(&o[c]) - 2.0 * both) * PLAN_CELL;
+    }
+    let apart = match ends {
+        (Some(oa), Some(ob)) => [a.abs_diff(oa), b.abs_diff(ob)].map(|d| d as f64 * PLAN_CELL),
+        _ => [END_ZONE; 2],
+    };
+    [0, 1].map(|e| out[e] / END_ZONE + END_REACH * apart[e])
+}
+
+/// One picture of plans from above, each a filled plan and an outline in its colour, with lines at the opening's corners. Across is x
+/// (the nose on the left for this eye), down is forward.
+fn plan_picture(plans: &[(&[[f64; 2]], [u8; 3], bool)], corners: [f64; 2], label: &str) -> image::RgbImage {
+    const X: [f64; 2] = [-28.0, 30.0];
+    const Z: [f64; 2] = [-12.0, 34.0];
+    const PER_MM: f64 = 7.0;
+    let (w, h) = (((X[1] - X[0]) * PER_MM) as u32, ((Z[1] - Z[0]) * PER_MM) as u32);
+    let mut img = image::RgbImage::from_pixel(w, h, image::Rgb([255, 255, 255]));
+    for c in corners {
+        let i = ((c - X[0]) * PER_MM) as u32;
+        for j in (0..h).step_by(3) {
+            if i < w {
+                img.put_pixel(i, j, image::Rgb([150, 150, 150]));
+            }
+        }
+    }
+    for &(p, colour, fill) in plans {
+        let at = |i: u32| {
+            let x = X[0] + (i as f64 + 0.5) / PER_MM;
+            let c = ((x + PLAN_HALF) / PLAN_CELL).floor();
+            if c < 0.0 || c as usize >= p.len() { None } else { Some(p[c as usize]).filter(|v| v[0] <= v[1]) }
+        };
+        for i in 0..w {
+            let Some([lo, hi]) = at(i) else { continue };
+            let (j0, j1) = (((lo - Z[0]) * PER_MM).max(0.0) as u32, (((hi - Z[0]) * PER_MM) as u32).min(h - 1));
+            let edge = at(i.wrapping_sub(1)).is_none() || at(i + 1).is_none();
+            for j in j0..=j1 {
+                let rim = edge || j <= j0 + 1 || j + 1 >= j1;
+                if fill && !rim {
+                    let q = img.get_pixel(i, j).0;
+                    img.put_pixel(i, j, image::Rgb([0, 1, 2].map(|k| ((q[k] as u32 + colour[k] as u32 * 2) / 3) as u8)));
+                } else if rim && !fill {
+                    img.put_pixel(i, j, image::Rgb(colour));
+                }
+            }
+            // a continuous outline where neighbouring columns step
+            if !fill {
+                for nb in [at(i.wrapping_sub(1)), at(i + 1)].into_iter().flatten() {
+                    for (a, b) in [(lo, nb[0]), (hi, nb[1])] {
+                        let (ja, jb) = (((a.min(b) - Z[0]) * PER_MM).max(0.0) as u32, (((a.max(b) - Z[0]) * PER_MM) as u32).min(h - 1));
+                        for j in ja..=jb {
+                            img.put_pixel(i, j, image::Rgb(colour));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    draw_text(&mut img, label, 4, 4);
+    img
+}
+
+/// A very small 3 by 5 pixel font, scaled by 2, for the heads' names (from r146).
+fn draw_text(img: &mut image::RgbImage, text: &str, x: u32, y: u32) {
+    const GLYPHS: &str = "abcdefghijklmnopqrstuvwxyz0123456789_";
+    const BITS: [u16; 37] = [
+        0x2bed, 0x6bae, 0x3923, 0x6b6e, 0x79a7, 0x79a4, 0x396b, 0x5bed, 0x7497, 0x126a, 0x5ad5, 0x4927, 0x5fed, 0x6b6d, 0x2b6a, 0x6ba4,
+        0x2b79, 0x6bad, 0x388e, 0x7492, 0x5b6f, 0x5b52, 0x5bfd, 0x52a5, 0x5a92, 0x72a7, 0x2b6a, 0x2c97, 0x62a7, 0x620e, 0x5bc9, 0x798e,
+        0x39ea, 0x7292, 0x2aaa, 0x2bc8, 0x0007,
+    ];
+    let mut cx = x;
+    for ch in text.chars() {
+        if let Some(g) = GLYPHS.find(ch.to_ascii_lowercase()) {
+            let bits = BITS[g];
+            for row in 0..5u32 {
+                for col in 0..3u32 {
+                    if bits >> (14 - (row * 3 + col)) & 1 == 1 {
+                        for dy in 0..2 {
+                            for dx in 0..2 {
+                                let (px, py) = (cx + col * 2 + dx, y + row * 2 + dy);
+                                if px < img.width() && py < img.height() {
+                                    img.put_pixel(px, py, image::Rgb([0, 0, 0]));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        cx += 8;
+    }
+}
+
 /// The slider lid moved from `start` to lower `cost`: each slider in turn stepped both ways, from an eighth of its range down to a
 /// 256th, then the whole set nudged at random and searched again, a few times. The hinge is left alone.
 fn fit_upper(start: &head_eyes::lid::Upper, cost: &dyn Fn(&head_eyes::lid::Upper) -> f64) -> (head_eyes::lid::Upper, f64) {
@@ -1980,6 +2165,7 @@ fn bastila_upper() -> head_eyes::lid::Upper {
         tip_forward: [-11.3, 4.0],
         tip_height: [-1.1, -0.9],
         end_body: [1.0, 0.0],
+        end_width: [0.0, 0.0],
         hinge_height: 0.0,
         hinge_depth: 1.5,
     }
