@@ -1105,6 +1105,8 @@ pub struct OurEye {
     pub skin_wide: Vec<Tri>,
     pub ball: Vec<Tri>,
     pub ball_points: Vec<P3>,
+    /// The eyeball's radii across, up and forward.
+    pub radii: P3,
     pub opening: Option<head_eyes::lid::Opening>,
 }
 
@@ -1150,7 +1152,7 @@ pub fn our_eyes(kit: &head_readings::viewer2::Kit, h: &str, fr: &Frame) -> [OurE
             let ball = head_eyes::lid::ball_triangles(&pts);
             let ball_points: Vec<P3> = pts.iter().step_by(2).copied().collect();
             let opening = head_eyes::lid::opening(&skin, &ball);
-            OurEye { frame: ef, skin, skin_wide, ball, ball_points, opening }
+            OurEye { frame: ef, skin, skin_wide, ball, ball_points, radii: el.radii.map(|r| r * fr.scale), opening }
         })
         .collect();
     if eyes[0].frame.mx < 0.0 {

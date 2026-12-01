@@ -14,5 +14,6 @@ pub mod ellipsoid;
 pub mod lid;
 pub mod piece;
 pub mod piece_check;
+pub mod upper_lid;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
