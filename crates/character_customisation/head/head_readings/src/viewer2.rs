@@ -321,25 +321,30 @@ impl Kit {
         out
     }
 
-    /// The head before its ears are filled in.
-    pub fn raw(&self, name: &str) -> Vec<f64> {
-        let start = match self.values["sex"][name].as_str() {
+    /// The sex's base of a head.
+    fn start(&self, name: &str) -> &[f32] {
+        match self.values["sex"][name].as_str() {
             Some("m") => &self.starts[0],
             Some("f") => &self.starts[1],
             _ => panic!("{}/values.json gives {name} no sex", self.set),
-        };
-        raw(start, &self.sliders, &self.solved(name))
+        }
     }
 
-    /// The head as the page builds and draws it (sliders.js's `build`): each vertex of the ears' outer flaps is filled in from the skin
-    /// round it, 400 rounds of averaging over its merged neighbours, in float32.
+    /// The head before its ears are filled in.
+    pub fn raw(&self, name: &str) -> Vec<f64> {
+        raw(self.start(name), &self.sliders, &self.solved(name))
+    }
+
+    /// The head as the page builds and draws it (sliders.js's `build`): each vertex of the ears' outer flaps keeps the sex's base and
+    /// moves as the skin round it moves, its move filled in by 400 rounds of averaging over its merged neighbours, in float32.
     pub fn build(&self, name: &str) -> Vec<f32> {
         let mut out: Vec<f32> = self.raw(name).iter().map(|x| *x as f32).collect();
+        let start = self.start(name);
         let mut p: HashMap<u32, [f64; 3]> = HashMap::new();
         let pos = |p: &mut HashMap<u32, [f64; 3]>, g: u32, out: &[f32]| -> [f64; 3] {
             *p.entry(g).or_insert_with(|| {
                 let i = 3 * self.first[g as usize] as usize;
-                [f64::from(out[i]), f64::from(out[i + 1]), f64::from(out[i + 2])]
+                [0, 1, 2].map(|c| f64::from(out[i + c]) - f64::from(start[i + c]))
             })
         };
         for _ in 0..400 {
@@ -359,7 +364,7 @@ impl Kit {
             let q = p[g];
             for &i in &self.ear_members[g] {
                 for c in 0..3 {
-                    out[3 * i + c] = q[c] as f32;
+                    out[3 * i + c] = (f64::from(start[3 * i + c]) + q[c]) as f32;
                 }
             }
         }

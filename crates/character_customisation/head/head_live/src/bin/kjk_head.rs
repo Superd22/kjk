@@ -7,7 +7,7 @@
 //! `kjk_head --paint-values <file>` writes instead the paint every head takes in kjk, for viewer 2's live paint to show the same paint.
 //!
 //! - The head is built as viewer 2 builds it from the set its sliders.js names (`head_readings::viewer2::Kit`): its sex's base, each
-//!   solved value times its slider's movement, and the ears' flaps filled in. Without a head, it is the head viewer 2 opens on, Bastila.
+//!   solved value times its slider's movement, and the ears' flaps kept as the base's ears and moved with the skin round them. Without a head, it is the head viewer 2 opens on, Bastila.
 //! - The skin is painted as viewer 2's live paint paints it (`paint_live.js`, `head_live::paint`).
 //! - The skin is viewer 2's drawn mesh (`common.json` in its data): the head's vertices in the viewer's order, each triangle cut in four
 //!   at its edges' midpoints, the triangles below the neck's cut left out, with the viewer's texture coordinates and its weights on
@@ -241,8 +241,15 @@ fn viewer_skin<'a>(common: &Value, viewer_map: &[u32], world: &[V3]) -> Mesh<'a>
 }
 
 /// The icon of each of viewer 2's tabs among the designer's icons (`ui::icons::FACE_PARTS`).
-const ICONS: [(&str, &str); 6] =
-    [("mh_brow", "eyebrows"), ("mh_chin", "chin"), ("mh_eyes", "eyes"), ("mh_head", "head"), ("mh_mouth", "mouth"), ("nose", "nose")];
+const ICONS: [(&str, &str); 7] = [
+    ("mh_brow", "eyebrows"),
+    ("mh_chin", "chin"),
+    ("mh_eyes", "eyes"),
+    ("mh_head", "head"),
+    ("mh_mouth", "mouth"),
+    ("nose", "nose"),
+    (head_live::EAR_TAB, "ears"),
+];
 
 /// The kit kjk builds the head from live (`head_live`): the panel's tabs and sliders with the head's values, the sex's base, each
 /// slider's movement, the ears' fill, viewer 2's drawn mesh, the eyes, and the move into the KOTOR head model's space.
