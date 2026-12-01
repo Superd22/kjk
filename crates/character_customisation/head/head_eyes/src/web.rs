@@ -255,3 +255,123 @@ pub fn upper_sliders_json() -> String {
         .collect();
     format!("[{}]", rows.join(","))
 }
+
+/// The lash band (`lash`) on the head's own upper lid, and that lid closed by the lid bone (`lid_close`), for any head of the default
+/// mesh. Each eye is read in its own frame round its eyeball's centre, in the head frame the readings use (mm, x toward the head's left
+/// eye, y up, z forward), as the live head does.
+#[wasm_bindgen]
+pub struct LashMaker {
+    triangles: Vec<[u32; 3]>,
+    rings: [crate::lid_close::Rings; 2],
+    /// The head frame: its origin, its three rows and its scale (mm per metre).
+    origin: V3,
+    rows: [V3; 3],
+    scale: f64,
+}
+
+/// One eye of a head, ready for the band: the map into the eye's frame, its rig and its edge.
+struct LashEye {
+    centre: V3,
+    mx: f64,
+    pts: Vec<V3>,
+    rig: crate::lid_close::Rig,
+    edge: crate::lash::Edge,
+}
+
+#[wasm_bindgen]
+impl LashMaker {
+    /// `triangles` holds three indices per triangle of the default mesh, and `frame` the head frame's 13 numbers: its origin, its three
+    /// rows and its scale.
+    #[wasm_bindgen(constructor)]
+    pub fn new(triangles: &[u32], frame: &[f64]) -> LashMaker {
+        LashMaker {
+            triangles: triangles.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect(),
+            rings: crate::lid_close::Rings::both(),
+            origin: [frame[0], frame[1], frame[2]],
+            rows: [[frame[3], frame[4], frame[5]], [frame[6], frame[7], frame[8]], [frame[9], frame[10], frame[11]]],
+            scale: frame[12],
+        }
+    }
+
+    fn local(&self, p: V3) -> V3 {
+        let d = [p[0] - self.origin[0], p[1] - self.origin[1], p[2] - self.origin[2]];
+        self.rows.map(|r| (r[0] * d[0] + r[1] * d[1] + r[2] * d[2]) * self.scale)
+    }
+
+    fn world(&self, l: V3) -> [f32; 3] {
+        [0, 1, 2].map(|k| (self.origin[k] + (0..3).map(|a| self.rows[a][k] * l[a] / self.scale).sum::<f64>()) as f32)
+    }
+
+    /// Both eyes of the head `head` (metres), whose eyeballs `balls` are per eye its centre and its three radii (metres).
+    fn eyes(&self, head: &[f32], balls: &[f64]) -> Vec<LashEye> {
+        let world = points(head);
+        (0..2)
+            .filter_map(|e| {
+                let b = balls.get(6 * e..6 * e + 6)?;
+                let centre = self.local([b[0], b[1], b[2]]);
+                let mx = if centre[0] >= 0.0 { 1.0 } else { -1.0 };
+                let radii = [b[3] * self.scale, b[4] * self.scale, b[5] * self.scale];
+                let pts: Vec<V3> = world
+                    .iter()
+                    .map(|&p| {
+                        let l = self.local(p);
+                        [(l[0] - centre[0]) * mx, l[1] - centre[1], l[2] - centre[2]]
+                    })
+                    .collect();
+                let r = &self.rings[usize::from(mx < 0.0)];
+                if r.at.iter().flatten().flatten().any(|&i| i >= pts.len()) {
+                    return None;
+                }
+                let rig = crate::lid_close::rig(r, &|i| pts[i], radii);
+                let near = |p: &V3| p[0] * p[0] + p[1] * p[1] + p[2] * p[2] < 40.0 * 40.0;
+                let skin: Vec<[V3; 3]> =
+                    self.triangles.iter().map(|t| t.map(|i| pts[i as usize])).filter(|t| t.iter().all(near)).collect();
+                let edge = crate::lash::Edge::read(r, &|i| pts[i], &rig, &skin, radii);
+                Some(LashEye { centre, mx, pts, rig, edge })
+            })
+            .collect()
+    }
+
+    fn back(&self, eye: &LashEye, p: V3) -> [f32; 3] {
+        self.world([p[0] * eye.mx + eye.centre[0], p[1] + eye.centre[1], p[2] + eye.centre[2]])
+    }
+
+    /// Both bands on the head, shaped by the lash sliders `values` (`lash::SLIDERS`, in order) and closed by `closed` of the lid's turn:
+    /// three corners per triangle, metres.
+    pub fn band(&self, head: &[f32], balls: &[f64], values: &[f64], closed: f64) -> Vec<f32> {
+        let s = crate::lash::Sliders::from_values(values);
+        let mut out = Vec::new();
+        for eye in self.eyes(head, balls) {
+            let l = crate::lash::build(&eye.edge, &s);
+            let ps = l.turned(eye.rig.hinge, crate::lid::CLIP_TURN_DEG * closed);
+            for t in &l.triangles {
+                for &i in t {
+                    out.extend(self.back(&eye, ps[i as usize]));
+                }
+            }
+        }
+        out
+    }
+
+    /// The head with both upper lids' skin closed by `closed` of the lid's turn, metres.
+    pub fn skin(&self, head: &[f32], balls: &[f64], closed: f64) -> Vec<f32> {
+        let mut out = head.to_vec();
+        for eye in self.eyes(head, balls) {
+            let shut = crate::lid_close::turned(&eye.pts, &eye.rig, crate::lid::CLIP_TURN_DEG * closed);
+            for &(i, _) in &eye.rig.weights {
+                out[3 * i..3 * i + 3].copy_from_slice(&self.back(&eye, shut[i]));
+            }
+        }
+        out
+    }
+}
+
+/// The lash sliders as JSON: per slider its name, its words, its range and its value on a new head.
+#[wasm_bindgen]
+pub fn lash_sliders_json() -> String {
+    let list: Vec<String> = crate::lash::SLIDERS
+        .iter()
+        .map(|(name, words, lo, hi, new)| format!("{{\"name\":{name:?},\"words\":{words:?},\"min\":{lo},\"max\":{hi},\"value\":{new}}}"))
+        .collect();
+    format!("[{}]", list.join(","))
+}
