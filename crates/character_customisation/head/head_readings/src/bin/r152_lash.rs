@@ -299,6 +299,10 @@ fn check(eye: &Eye, fronts: &[Front; 2], l: &Lash) -> Check {
         let ahead = sub(centre(c), centre(a));
         if (0..b.len()).any(|j| dot(sub(l.positions[b.start + j], l.positions[a.start + j]), ahead) <= 0.0 || dot(sub(l.positions[c.start + j], l.positions[b.start + j]), ahead) <= 0.0) {
             out.folds += 1;
+            if std::env::var("WHERE").is_ok() {
+                let ring = l.rings.iter().position(|r| r == b).unwrap();
+                eprintln!("fold at {:.2} mm along of {:.2}", l.along[ring], l.along.last().unwrap());
+            }
         }
     }
     let r = eye.o.radii;
@@ -689,6 +693,17 @@ fn main() {
             // `fit <out values.json> <head> ...|all`: each head's slider values, one set for both eyes, against KOTOR's pieces
             let heads = if args[2] == "all" { kotor.heads() } else { args[2..].to_vec() };
             let rounds: usize = std::env::var("ROUNDS").ok().and_then(|v| v.parse().ok()).unwrap_or(150);
+            // FROM names an earlier fit: each head's search also starts from its values there. A fit made before the taper was split
+            // in two (nine values, one Taper) gives its Taper to the end it thinned.
+            let earlier: serde_json::Map<String, serde_json::Value> = std::env::var("FROM")
+                .ok()
+                .map(|f| serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap())
+                .unwrap_or_default();
+            let earlier_of = |h: &str| -> Option<[f64; COUNT]> {
+                let v: Vec<f64> = earlier.get(h)?.as_array()?.iter().filter_map(|x| x.as_f64()).collect();
+                let v = if v.len() == COUNT - 1 { [&v[..5], &[v[5].max(0.0), (-v[5]).max(0.0)], &v[6..]].concat() } else { v };
+                (v.len() == COUNT).then(|| std::array::from_fn(|k| v[k]))
+            };
             let fits = par_map(heads.len(), |i| {
                 let h = &heads[i];
                 let Ok(pair) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Pair::load(&kotor, &kit, h))) else {
@@ -708,12 +723,18 @@ fn main() {
                 // from a new head's values, and from no band
                 let a = search(&cost, Sliders::default().values(), rounds);
                 let b = (none, cost(&none));
-                let best = if b.1 <= a.1 { b } else { search(&cost, a.0, rounds / 2) };
+                let mut best = if b.1 <= a.1 { b } else { search(&cost, a.0, rounds / 2) };
+                if let Some(start) = earlier_of(h) {
+                    let c = search(&cost, start, rounds);
+                    if c.1 < best.1 {
+                        best = c;
+                    }
+                }
                 let s = Sliders::from_values(&best.0);
                 Some((best.0, best.1, [pair.score(0, &s), pair.score(1, &s)]))
             });
             let mut all = serde_json::Map::new();
-            println!("{:22} {:>5} | {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} | {:>9} {:>9} {:>9}", "head", "cost", "thick", "prot", "ends", "tilt", "curl", "taper", "wing", "lift", "start", "line", "front", "side");
+            println!("{:22} {:>5} | {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} | {:>9} {:>9} {:>9}", "head", "cost", "thick", "prot", "ends", "tilt", "curl", "in_tp", "out_tp", "wing", "lift", "start", "line", "front", "side");
             for (h, f) in heads.iter().zip(&fits) {
                 let Some((v, c, sc)) = f else {
                     println!("{h:22} not a head of this kit");
@@ -756,6 +777,9 @@ fn main() {
         Some("stress") => {
             let random: usize = std::env::var("SETTINGS").ok().and_then(|v| v.parse().ok()).unwrap_or(500);
             let heads = if args[1] == "all" { kotor.heads() } else { args[1..].to_vec() };
+            // FITTED names a fit: each head is checked at its own fitted values only
+            let fitted: Option<serde_json::Map<String, serde_json::Value>> =
+                std::env::var("FITTED").ok().map(|f| serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap());
             let (mut total, mut broken) = (0usize, 0usize);
             for h in &heads {
                 let Ok(es) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| eyes(&kit, &fr, h))) else {
@@ -766,7 +790,11 @@ fn main() {
                     let fronts = [Front::new(&eye.skin[0]), Front::new(&eye.skin[1])];
                     let mut seed = 0x9e3779b97f4a7c15u64 ^ (e as u64) ^ (h.len() as u64);
                     let mut settings: Vec<[f64; COUNT]> = (0..1usize << COUNT).map(|m| std::array::from_fn(|k| if m >> k & 1 == 1 { SLIDERS[k].3 } else { SLIDERS[k].2 })).collect();
-                    for _ in 0..random {
+                    if let Some(f) = &fitted {
+                        let Some(v) = f.get(h).and_then(|v| v.as_array()) else { continue };
+                        settings = vec![std::array::from_fn(|k| v[k].as_f64().unwrap())];
+                    }
+                    for _ in 0..if fitted.is_some() { 0 } else { random } {
                         settings.push(std::array::from_fn(|k| {
                             seed ^= seed << 13;
                             seed ^= seed >> 7;
@@ -789,7 +817,7 @@ fn main() {
                         checks.iter().map(|c| c.through).sum::<usize>(),
                         checks.iter().map(|c| c.through_mm).fold(0.0, f64::max),
                     );
-                    for &i in bad.iter().take(3) {
+                    for &i in bad.iter().take(std::env::var("SHOW_BAD").ok().and_then(|v| v.parse().ok()).unwrap_or(3)) {
                         println!("  {:?} {:?}", settings[i].map(|x| (x * 100.0).round() / 100.0), checks[i]);
                     }
                 }

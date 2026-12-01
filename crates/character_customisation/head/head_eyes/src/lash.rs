@@ -7,9 +7,10 @@
 //!    outer one, every `STEP` mm, with the weight the lid bone has there, and the depth of the front-most skin round the eye.
 //! 2. The guide is the part of the edge from Inner start toward the outer corner. With a wing, it leaves the edge up to `WING_LEAVES`
 //!    mm before the corner, turns up evenly by Wing lift as seen from the front, and ends Wing length past the corner across
-//!    the face. Its depth eases from the edge's onto the skin's.
+//!    the face. A short wing turns up less than Wing lift, so that it never bends tighter than `WING_TIGHTEST` mm. Its depth eases
+//!    from the edge's onto the skin's.
 //! 3. A cross-section is carried along the guide: a rounded slab, Protrusion long and Thickness tall. Ends shortens it toward the
-//!    band's two ends, Taper makes it thinner toward one end, and Curl bends it evenly from its root to its front edge. At Tilt 0 it points straight out of the face, and Tilt turns it up. Its root lies on the lid's edge. No point of it
+//!    band's two ends, Inner taper and Outer taper make it thinner toward each end on its own, and Curl bends it evenly from its root to its front edge. At Tilt 0 it points straight out of the face, and Tilt turns it up. Its root lies on the lid's edge. No point of it
 //!    lies more than `SINK` mm behind the front-most skin: where the skin comes forward above the edge, the section comes forward
 //!    with it.
 //! 4. Each end closes in a round cap: over the section's half size, the section shrinks round its centre as a ball's slices do, so the
@@ -35,7 +36,7 @@ use crate::lid::CLIP_TURN_DEG;
 use crate::lid_close::{MARGIN, Rig, Rings, height_at, lower_edge, upper_edge};
 use crate::upper_lid::Skin;
 
-pub const COUNT: usize = 9;
+pub const COUNT: usize = 10;
 
 /// Each slider's name, its plain description, its range and its value on a new head.
 pub const SLIDERS: [(&str, &str, f64, f64, f64); COUNT] = [
@@ -44,9 +45,10 @@ pub const SLIDERS: [(&str, &str, f64, f64, f64); COUNT] = [
     ("Ends", "How far the two ends of the lash band stick out, as a share of its middle: 1 is even, like a capsule seen from above, and 0 comes to a point at each end, like a wedge.", 0.0, 1.0, 1.0),
     ("Tilt", "Which way the lash band points, from straight out of the face (0 degrees) to turned up (70 degrees).", -20.0, 70.0, 20.0),
     ("Curl", "How much the lash band bends between the lid and its front edge, in degrees: above 0 the front edge curls up, below 0 it curls down.", -45.0, 90.0, 0.0),
-    ("Taper", "Which end of the lash band is thinner: the inner end above 0, the outer end below 0.", -1.0, 1.0, 0.5),
+    ("Inner taper", "How much the lash band thins toward its inner end: at 0 it keeps its whole thickness, at 1 it ends at a fifth of it.", 0.0, 1.0, 0.5),
+    ("Outer taper", "How much the lash band thins toward its outer end: at 0 it keeps its whole thickness, at 1 it ends at a fifth of it.", 0.0, 1.0, 0.0),
     ("Wing length", "How far the lash band runs on past the outer corner of the eye, in mm.", 0.0, 10.0, 2.0),
-    ("Wing lift", "How much the part past the outer corner turns up, in degrees.", 0.0, 60.0, 15.0),
+    ("Wing lift", "How much the part past the outer corner turns up, in degrees.", 0.0, 100.0, 15.0),
     ("Inner start", "How far from the inner corner the lash band begins, as a share of the lid's edge.", 0.0, 0.5, 0.1),
 ];
 
@@ -57,7 +59,8 @@ pub struct Sliders {
     pub ends: f64,
     pub tilt: f64,
     pub curl: f64,
-    pub taper: f64,
+    pub inner_taper: f64,
+    pub outer_taper: f64,
     pub wing: f64,
     pub lift: f64,
     pub start: f64,
@@ -71,13 +74,13 @@ impl Default for Sliders {
 
 impl Sliders {
     pub fn values(&self) -> [f64; COUNT] {
-        [self.thickness, self.protrusion, self.ends, self.tilt, self.curl, self.taper, self.wing, self.lift, self.start]
+        [self.thickness, self.protrusion, self.ends, self.tilt, self.curl, self.inner_taper, self.outer_taper, self.wing, self.lift, self.start]
     }
 
     /// The sliders from their values, each held in its range. A missing or broken value takes the slider's value on a new head.
     pub fn from_values(v: &[f64]) -> Sliders {
         let at = |k: usize| v.get(k).copied().filter(|x| x.is_finite()).unwrap_or(SLIDERS[k].4).clamp(SLIDERS[k].2, SLIDERS[k].3);
-        Sliders { thickness: at(0), protrusion: at(1), ends: at(2), tilt: at(3), curl: at(4), taper: at(5), wing: at(6), lift: at(7), start: at(8) }
+        Sliders { thickness: at(0), protrusion: at(1), ends: at(2), tilt: at(3), curl: at(4), inner_taper: at(5), outer_taper: at(6), wing: at(7), lift: at(8), start: at(9) }
     }
 }
 
@@ -112,9 +115,11 @@ const WING_LEAVES: f64 = 3.0;
 /// the skin's.
 const WING_ABOVE: f64 = 0.2;
 const WING_SETTLE: f64 = 2.0;
+/// The wing's tightest bend radius seen from the front, in mm.
+const WING_TIGHTEST: f64 = 2.0;
 /// The least the wing goes across the face per mm of its length, so that a wing that sets off steeply still ends.
 const WING_LEAST_ACROSS: f64 = 0.3;
-/// At Taper 1 or -1, the thinner end is this share of the Thickness.
+/// At Inner taper or Outer taper 1, that end is this share of the Thickness.
 const THINNEST: f64 = 0.2;
 /// The skirt's height above the band's root on the lid's skin, and how far it sits in front of the skin, in mm.
 const SKIRT: f64 = 1.2;
@@ -362,10 +367,22 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
         let ahead = unit([from[0] - before[0], from[1] - before[1], 0.0]).unwrap_or([1.0, 0.0, 0.0]);
         let up = [-ahead[1], ahead[0], 0.0];
         let reach_past = edge.points.last().unwrap()[0] + s.wing;
-        // across the face, a wing of length L turning evenly up by Wing lift goes L times this
-        let lift = s.lift.to_radians();
-        let across = if lift < 1e-6 { ahead[0] } else { ahead[0] * lift.sin() / lift + up[0] * (1.0 - lift.cos()) / lift };
-        let length = ((reach_past - from[0]) / across.max(WING_LEAST_ACROSS)).max(STEP);
+        // across the face, a wing of length L turning evenly up by `lift` goes L times this
+        let wing_length = |lift: f64| {
+            let across = if lift < 1e-6 { ahead[0] } else { ahead[0] * lift.sin() / lift + up[0] * (1.0 - lift.cos()) / lift };
+            ((reach_past - from[0]) / across.max(WING_LEAST_ACROSS)).max(STEP)
+        };
+        // a short wing turns up less, so that it never bends tighter than WING_TIGHTEST
+        let mut lift = s.lift.to_radians();
+        if wing_length(lift) < WING_TIGHTEST * lift {
+            let (mut lo, mut hi) = (0.0, lift);
+            for _ in 0..30 {
+                let mid = 0.5 * (lo + hi);
+                if wing_length(mid) >= WING_TIGHTEST * mid { lo = mid } else { hi = mid }
+            }
+            lift = lo;
+        }
+        let length = wing_length(lift);
         let count = (length / STEP).ceil() as usize;
         let (mut p, mut depth) = (from, from[2]);
         for j in 1..=count {
@@ -407,7 +424,7 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
             [f(a.cos()), f(a.sin())]
         })
         .collect();
-    let (inner, outer) = (1.0 - (1.0 - THINNEST) * s.taper.max(0.0), 1.0 - (1.0 - THINNEST) * (-s.taper).max(0.0));
+    let (inner, outer) = (1.0 - (1.0 - THINNEST) * s.inner_taper, 1.0 - (1.0 - THINNEST) * s.outer_taper);
     let taper = |t: f64| inner * 2.0 * (t - 0.5) * (t - 1.0) - 4.0 * t * (t - 1.0) + outer * 2.0 * t * (t - 0.5);
     let (tilt_cos, tilt_sin) = (s.tilt.to_radians().cos(), s.tilt.to_radians().sin());
     let mut sections: Vec<Vec<V3>> = (0..n)
