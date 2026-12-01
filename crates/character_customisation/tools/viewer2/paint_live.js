@@ -1609,6 +1609,8 @@ if (lmDebug > 2.5) gl_FragColor = vec4(normal * 0.5 + 0.5, 1.0);
       }
     },
     get state() { return { seq, doneSeq, running, headKey, eyeKey, failed, from: last.from, base: !!base.tex, eye: !!eye.tex }; },
+    // each eye's painted iris on the eyeball's texture (eyeball_irises): its centre, radius and pupil share, or null before the first paint
+    get irisGeo() { return U.irGeo0.value.z > 0 ? [U.irGeo0.value, U.irGeo1.value] : null; },
   };
 
   return { start, texture, withHair, eyes, lidMap, material, shapeMoved, skinButton, skinUI, shapeNote, failure, test };
