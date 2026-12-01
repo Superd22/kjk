@@ -691,6 +691,8 @@ const CLASS_STAGE: &str = "cgbody_light";
 /// The idles a class tile's figure plays. KOTOR 2's executable picks one
 /// of the two at random.
 const CLASS_IDLES: [&str; 2] = ["pause1", "pause2"];
+/// The idle a made character's head plays with its body.
+const IDLE: &str = "pause1";
 
 /// Character creation's class tile, read on the task pool, as KOTOR 2's
 /// class selection builds it. The body that player portrait `portrait`
@@ -888,14 +890,20 @@ fn made_figure(
             .iter()
             .map(|light| posed_light(&stage, light, None))
             .collect();
-        // The head plays the expression asked for, found along its own
-        // model's chain, as the game finds a talking clip.
-        if let Some(name) = &clip
-            && let Some(worn) = models.iter_mut().find(|model| model.hook.is_some())
-        {
+        // The head plays the expression asked for, else the body's idle,
+        // found along its own model's chain, as the game finds a talking
+        // clip. The idle keys the lid bones, so the head blinks as it does
+        // in play, where the body's clip poses its face (`face::Face`). Our
+        // head closes its lids with the turn its skin is hung for.
+        let name = clip.as_deref().unwrap_or(IDLE);
+        if let Some(worn) = models.iter_mut().find(|model| model.hook.is_some()) {
             let found = viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, name)?;
-            if found.is_some() {
-                worn.clip = found;
+            if let Some(found) = found {
+                worn.clip = Some(if ours {
+                    std::sync::Arc::new(crate::our_head::closing_lids(&found, &worn.ir))
+                } else {
+                    found
+                });
             }
         }
         let mut textures = BTreeMap::new();

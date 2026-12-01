@@ -25,7 +25,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use asset_odyssey::model::{MeshIr, SkinIr, invert_rigid, multiply};
+use asset_odyssey::anim::AnimationIr;
+use asset_odyssey::model::{MeshIr, ModelIr, SkinIr, invert_rigid, multiply};
 use asset_odyssey::texture::{Encoding, TextureFacts, TextureIr};
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::mesh::{Mesh, VertexAttributeValues};
@@ -36,13 +37,9 @@ use serde_json::Value;
 
 use crate::viewer::Placed;
 
-/// The folder `kjk_head` writes to, in the checkout this was built from, or
-/// the one `KJK_DESIGNER_HEAD` names, so that several runs can show
-/// different heads at once.
+/// The folder our head is read from (`ui::catalogue::designer_head`).
 pub fn folder() -> PathBuf {
-    std::env::var_os("KJK_DESIGNER_HEAD")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| ui::catalogue::root().join("kjk-artifacts/designer-head"))
+    ui::catalogue::designer_head()
 }
 
 /// The prefix of the names our head's pictures are drawn under, which no
@@ -174,6 +171,51 @@ pub fn put_on(
     worn.ir.meshes = meshes;
     worn.ir.folded.clear();
     Ok(())
+}
+
+/// Clip `clip` as our head plays it on the KOTOR head `ir`. Each lid bone
+/// turns from its rest as the clip turns it from its first key, and the
+/// clip's widest turn is made the turn that closes our lids
+/// (`head_live::skin_lids::CLIP_TURN_DEG`). KOTOR's female clips close
+/// their lids with a turn of 16 to 22 degrees, the male ones with 33 to 34,
+/// and a woman's lid bones rest a few degrees off the clips' open key.
+/// A clip whose lids turn by less than 5 degrees keeps its turns.
+pub fn closing_lids(clip: &AnimationIr, ir: &ModelIr) -> AnimationIr {
+    let mut clip = clip.clone();
+    for track in &mut clip.tracks {
+        let Some(node) = (ir.nodes.iter())
+            .find(|node| node.name.eq_ignore_ascii_case(&track.node))
+            .filter(|_| {
+                ["eyellid", "eyerlid"]
+                    .iter()
+                    .any(|lid| track.node.eq_ignore_ascii_case(lid))
+            })
+        else {
+            continue;
+        };
+        let Some(&(_, [x, y, z, w])) = track.orientations.first() else {
+            continue;
+        };
+        let open = Quat::from_xyzw(x, y, z, w).inverse();
+        let [x, y, z, w] = node.rotation;
+        let rest = Quat::from_xyzw(x, y, z, w);
+        let turns: Vec<Quat> = (track.orientations.iter())
+            .map(|&(_, [x, y, z, w])| open * Quat::from_xyzw(x, y, z, w))
+            .collect();
+        let widest = (turns.iter())
+            .map(|turn| turn.angle_between(Quat::IDENTITY))
+            .fold(0.0, f32::max);
+        let by = if widest.to_degrees() < 5.0 {
+            1.0
+        } else {
+            (head_live::skin_lids::CLIP_TURN_DEG as f32).to_radians() / widest
+        };
+        for ((_, key), turn) in track.orientations.iter_mut().zip(turns) {
+            let (axis, angle) = turn.to_axis_angle();
+            *key = (rest * Quat::from_axis_angle(axis, angle * by)).to_array();
+        }
+    }
+    clip
 }
 
 /// Which mesh of our head a mesh is.

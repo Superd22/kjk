@@ -45,6 +45,15 @@ pub fn captures() -> std::path::PathBuf {
     root().join(CAPTURES)
 }
 
+/// The folder `kjk_head` writes our head to, in the checkout this was built
+/// from, or the one `KJK_DESIGNER_HEAD` names, so that several runs can show
+/// different heads at once.
+pub fn designer_head() -> std::path::PathBuf {
+    std::env::var_os("KJK_DESIGNER_HEAD")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root().join(head_live::FOLDER))
+}
+
 /// The root of the checkout this was built from.
 pub fn root() -> std::path::PathBuf {
     let crate_folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
