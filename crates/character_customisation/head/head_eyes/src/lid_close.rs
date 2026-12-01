@@ -116,6 +116,53 @@ fn on_line(line: &[V3], x: f64) -> V3 {
     add(a, scale(sub(b, a), (x - a[0]) / (b[0] - a[0]).max(1e-9)))
 }
 
+/// The corners and the two runs of spokes between them: the inner and the outer corner (the ends of the lids' front edge across the
+/// face), the upper lid's spokes from the inner corner to the outer one, and the lower lid's spokes. The upper lid is the higher run.
+fn runs(r: &Rings, at: &dyn Fn(usize) -> V3) -> (usize, usize, Vec<usize>, Vec<usize>) {
+    let n = r.upper.len();
+    let p = |s: usize| at(r.at[MARGIN][s][0]);
+    let by_x = |a: &usize, b: &usize| p(*a)[0].total_cmp(&p(*b)[0]);
+    let (inner, outer) = ((0..n).min_by(by_x).unwrap(), (0..n).max_by(by_x).unwrap());
+    let run = |from: usize, to: usize| -> Vec<usize> { (0..n).map(|k| (from + k) % n).take_while(|&s| s != to).skip(1).collect() };
+    let height = |run: &[usize]| run.iter().map(|&s| p(s)[1]).sum::<f64>() / run.len().max(1) as f64;
+    let (a, b) = (run(inner, outer), run(outer, inner));
+    if height(&a) > height(&b) {
+        (inner, outer, a, b)
+    } else {
+        let mut b = b;
+        b.reverse();
+        (inner, outer, b, a)
+    }
+}
+
+/// The lower lid's edge seen from the front, from corner to corner, sorted across the face: per spoke the highest of its rings 2 to 4.
+fn lower_line(r: &Rings, at: &dyn Fn(usize) -> V3, inner: usize, outer: usize, low: &[usize]) -> Vec<V3> {
+    let p = |k: usize, s: usize| at(r.at[k][s][0]);
+    let top = |s: usize| if r.upper[s] { p(MARGIN, s) } else { (2..=4).map(|k| p(k, s)).fold([0.0, f64::MIN, 0.0], |a, b| if b[1] > a[1] { b } else { a }) };
+    let mut line: Vec<V3> = low.iter().map(|&s| top(s)).collect();
+    line.push(p(MARGIN, inner));
+    line.push(p(MARGIN, outer));
+    line.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    line
+}
+
+/// The lower lid's edge seen from the front, from corner to corner, sorted across the face.
+pub fn lower_edge(r: &Rings, at: &dyn Fn(usize) -> V3) -> Vec<V3> {
+    let (inner, outer, _, low) = runs(r, at);
+    lower_line(r, at, inner, outer, &low)
+}
+
+/// The height of the line `line` (sorted across the face) at `x`, held past its ends.
+pub fn height_at(line: &[V3], x: f64) -> f64 {
+    on_line(line, x)[1]
+}
+
+/// The upper lid's spokes from the inner corner to the outer one, both corners included.
+pub fn upper_edge(r: &Rings, at: &dyn Fn(usize) -> V3) -> Vec<usize> {
+    let (inner, outer, up, _) = runs(r, at);
+    std::iter::once(inner).chain(up).chain(std::iter::once(outer)).collect()
+}
+
 /// The rig of one eye. `at` gives a head vertex's place in the eye's frame (mm), and `radii` are the eyeball's.
 ///
 /// Each spoke of the upper lid has a foot, the front of the lid's edge there. The foot travels down to the lower lid's edge and
@@ -123,23 +170,9 @@ fn on_line(line: &[V3], x: f64) -> V3 {
 /// of the lower one. The vertices further up the lid travel the share of the foot's distance that MakeHuman's closing shape gives
 /// them. The hinge is the one for which the feet end `TUCK` behind the lower lid's edge, as nearly as one hinge allows.
 pub fn rig(r: &Rings, at: &dyn Fn(usize) -> V3, radii: V3) -> Rig {
-    let n = r.upper.len();
     let p = |k: usize, s: usize| at(r.at[k][s][0]);
-    // the corners are the ends of the lids' edge across the face; the upper lid is the higher of the two runs between them
-    let by_x = |a: &usize, b: &usize| p(MARGIN, *a)[0].total_cmp(&p(MARGIN, *b)[0]);
-    let (inner, outer) = ((0..n).min_by(by_x).unwrap(), (0..n).max_by(by_x).unwrap());
-    let run = |from: usize, to: usize| -> Vec<usize> { (0..n).map(|k| (from + k) % n).take_while(|&s| s != to).skip(1).collect() };
-    let height = |run: &[usize]| run.iter().map(|&s| p(MARGIN, s)[1]).sum::<f64>() / run.len().max(1) as f64;
-    let (up, low) = match (run(inner, outer), run(outer, inner)) {
-        (a, b) if height(&a) > height(&b) => (a, b),
-        (a, b) => (b, a),
-    };
-    // the lower lid's edge seen from the front, from corner to corner
-    let top = |s: usize| if r.upper[s] { p(MARGIN, s) } else { (2..=4).map(|k| p(k, s)).fold([0.0, f64::MIN, 0.0], |a, b| if b[1] > a[1] { b } else { a }) };
-    let mut line: Vec<V3> = low.iter().map(|&s| top(s)).collect();
-    line.push(p(MARGIN, inner));
-    line.push(p(MARGIN, outer));
-    line.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let (inner, outer, up, low) = runs(r, at);
+    let line = lower_line(r, at, inner, outer, &low);
     struct Spoke {
         s: usize,
         /// The front of the lid's edge and how far down it must travel.

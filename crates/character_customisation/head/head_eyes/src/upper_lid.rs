@@ -153,14 +153,14 @@ pub struct Eye {
 }
 
 /// The skin's triangles sorted into 1 mm columns across the eye, to find the skin's depth at a place quickly.
-struct Skin<'a> {
+pub(crate) struct Skin<'a> {
     tris: &'a [[V3; 3]],
     columns: Vec<Vec<u32>>,
     x0: f64,
 }
 
 impl<'a> Skin<'a> {
-    fn new(tris: &'a [[V3; 3]]) -> Skin<'a> {
+    pub(crate) fn new(tris: &'a [[V3; 3]]) -> Skin<'a> {
         let x0 = tris.iter().flatten().map(|p| p[0]).fold(f64::MAX, f64::min).floor();
         let x1 = tris.iter().flatten().map(|p| p[0]).fold(f64::MIN, f64::max);
         let mut columns = vec![Vec::new(); if tris.is_empty() { 0 } else { (x1 - x0) as usize + 1 }];
@@ -175,7 +175,7 @@ impl<'a> Skin<'a> {
     }
 
     /// The depth of the front-most skin at (x, y), seen from the front.
-    fn depth(&self, x: f64, y: f64) -> Option<f64> {
+    pub(crate) fn depth(&self, x: f64, y: f64) -> Option<f64> {
         let column = self.columns.get((x - self.x0).max(-1.0) as usize).filter(|_| x >= self.x0)?;
         let mut best: Option<f64> = None;
         for &i in column {
