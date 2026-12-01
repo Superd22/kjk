@@ -17,7 +17,7 @@ window.EyeShade = (function () {
     lid: false, lidDark: 0.55, lidSoft: 2.5,
     depth: false, depthMm: 1.2,
     catchView: false, catchLights: false, catchStrength: 1.2, catchSharp: 600,
-    relief: false, reliefMm: 0.15,
+    relief: false, reliefMm: 0.2,
     crescent: false, crescentStrength: 0.55, crescentSize: 0.5,
   };
   const U = {
@@ -272,6 +272,18 @@ float esH = 0.0;
 #endif
     reflectedLight.directSpecular += esCatchStrength * hc;
   }
+#if NUM_DIR_LIGHTS > 0
+  if (esRelief > 0.0) {
+    // the iris's light from the scene's lights on the relief, against its light on the smooth surface
+    vec3 esBumped = vec3(0.0), esSmooth = vec3(0.0);
+    for (int i = 0; i < NUM_DIR_LIGHTS; i++) {
+      vec3 L = directionalLights[i].direction;
+      esBumped += max(dot(esNb, L), 0.0) * directionalLights[i].color;
+      esSmooth += max(dot(normal, L), 0.0) * directionalLights[i].color;
+    }
+    reflectedLight.directDiffuse *= clamp(esBumped / max(esSmooth, vec3(1e-3)), vec3(0.4), vec3(1.8));
+  }
+#endif
   if (esLidOn > 0.5) {
     // the upper lid shades the eyeball below its edge, most at the edge and fading over the softness; the lower lid shades a thin band
     float up = esHeight(d.x, e, true) - d.y;
@@ -285,14 +297,16 @@ float esH = 0.0;
     reflectedLight.indirectSpecular *= k * k;
   }
 }`;
-  // The iris's relief tilts the shading normal by the height's slope across the screen (as three.js's bump map does).
+  // The iris's relief: a normal tilted by the height's slope across the screen (as three.js's bump map does). It is kept apart from the
+  // shading normal, because the highlights come from the smooth cornea in front of the iris, and only the iris's own light uses it.
   const RELIEF = `
+vec3 esNb = normal;
 if (esRelief > 0.0) {
   vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
   float hx = dFdx(esH), hy = dFdy(esH);
   vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
   float det = dot(sx, r1);
-  normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2));
+  esNb = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2));
 }`;
   function patchShader(shader) {
     Object.assign(shader.uniforms, U);
