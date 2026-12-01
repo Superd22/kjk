@@ -7,7 +7,7 @@
 //!   a KOTOR head model's space, as named arrays (`Arrays`).
 //!
 //! `Kit::build` makes the head as viewer 2's `sliders.js` builds it: the base plus each value times its slider's movement, the ears'
-//! outer flaps filled in from the skin round them, and the drawn mesh with its edges' midpoints. The eyeballs keep the shape the tool fitted
+//! outer flaps kept as the base's ears and moved with the skin round them, and the drawn mesh with its edges' midpoints. The eyeballs keep the shape the tool fitted
 //! and follow their eye's centre vertices.
 //!
 //! With the feature `paint`, `paint::Painter` paints the head's skin and eyeballs as viewer 2's live paint does, from the paint's inputs
@@ -29,7 +29,7 @@ use std::path::Path;
 /// The kit's folder in a checkout.
 pub const FOLDER: &str = "kjk-artifacts/designer-head";
 
-/// How many rounds of averaging fill an ear's flap (`sliders.js`'s `earFill`).
+/// How many rounds of averaging fill an ear flap's move (`sliders.js`'s `earFill`).
 const EAR_ROUNDS: usize = 400;
 
 /// The mark of an ear group among an ear group's neighbours: the other numbers are vertices of the head.
@@ -384,7 +384,8 @@ impl Kit {
     }
 
     /// The head's vertices in viewer 2's frame (`sliders.js`'s `build`): the base plus each value times its slider's movement, the -1
-    /// movement below 0 where the slider has one, and then the ears' flaps filled in.
+    /// movement below 0 where the slider has one. Each ear's flap keeps the base's ear and moves as the skin round it moves: its move from
+    /// the base is filled in from the moves round it.
     pub fn world(&self, values: &[f32]) -> Vec<[f64; 3]> {
         let mut out: Vec<f64> = self.start.iter().map(|x| f64::from(*x)).collect();
         for (m, &v) in self.movements.iter().zip(values) {
@@ -401,7 +402,7 @@ impl Kit {
         }
         // The page fills the flaps in float32, from float32 positions.
         let out: Vec<f64> = out.iter().map(|x| f64::from(*x as f32)).collect();
-        let at = |v: u32| [0, 1, 2].map(|k| out[3 * v as usize + k]);
+        let at = |v: u32| [0, 1, 2].map(|k| out[3 * v as usize + k] - f64::from(self.start[3 * v as usize + k]));
         let mut ear: Vec<[f64; 3]> = self.ear_first.iter().map(|&v| at(v)).collect();
         for _ in 0..EAR_ROUNDS {
             for g in 0..ear.len() {
@@ -419,7 +420,7 @@ impl Kit {
         let mut world: Vec<[f64; 3]> = out.as_chunks::<3>().0.to_vec();
         for (g, members) in self.ear_members.iter().enumerate() {
             for &v in members {
-                world[v as usize] = ear[g].map(|x| f64::from(x as f32));
+                world[v as usize] = [0, 1, 2].map(|k| f64::from((f64::from(self.start[3 * v as usize + k]) + ear[g][k]) as f32));
             }
         }
         world

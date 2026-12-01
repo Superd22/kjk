@@ -134,8 +134,9 @@ window.HeadSliders = (function () {
         for (const [key, v] of Object.entries(vals)) out[at[key]] = v;
         return out;
       };
-      // The solve does not fit the ears, which are rebuilt later, so the outer flap of each ear is left out of every head. Each of its
-      // vertices (ears/kit.json lists them) is filled in from the skin around it, round after round of averaging, so the head stays closed.
+      // The solve does not fit the ears, so each ear's outer flap (ears/kit.json lists its vertices) keeps MakeHuman's ear from the sex's
+      // base and follows the skin round it: the flap's move from the base is filled in from the moves round it, round after round of
+      // averaging, and the sliders' own movements of the flap are left out.
       const earList = await getJSON(SETS + "ears/kit.json");
       const ear = new Set(earList.ears.map((v) => group[v]));
       const earNb = new Map([...ear].map((g) => [g, new Set()]));
@@ -147,15 +148,15 @@ window.HeadSliders = (function () {
       }
       const earMembers = new Map();
       for (let i = 0; i < group.length; i++) if (ear.has(group[i])) { if (!earMembers.has(group[i])) earMembers.set(group[i], []); earMembers.get(group[i]).push(i); }
-      const earFill = (out) => {
+      const earFill = (out, start) => {
         const P = new Map();
-        const pos = (g) => { if (!P.has(g)) { const i = 3 * first[g]; P.set(g, [out[i], out[i + 1], out[i + 2]]); } return P.get(g); };
+        const pos = (g) => { if (!P.has(g)) { const i = 3 * first[g]; P.set(g, [0, 1, 2].map((c) => out[i + c] - start[i + c])); } return P.get(g); };
         for (let r = 0; r < 400; r++) for (const g of ear) {
           const m = [0, 0, 0], ns = earNb.get(g);
           for (const n of ns) { const q = pos(n); m[0] += q[0]; m[1] += q[1]; m[2] += q[2]; }
           P.set(g, m.map((x) => x / ns.size));
         }
-        for (const g of ear) { const q = P.get(g); for (const i of earMembers.get(g)) out.set(q, 3 * i); }
+        for (const g of ear) { const q = P.get(g); for (const i of earMembers.get(g)) for (let c = 0; c < 3; c++) out[3 * i + c] = start[3 * i + c] + q[c]; }
       };
       const sexOf = (name) => {
         const s = starts[set.sex[name]];
@@ -176,7 +177,7 @@ window.HeadSliders = (function () {
       const build = (name, values) => {
         lastValues = values; lastName = name;
         const out = Float32Array.from(raw(name, values));
-        earFill(out);
+        earFill(out, sexOf(name));
         return out;
       };
       // The head built here at its solved values must be the head the solve wrote (<set>/<head>.bin). A shared slider file changed since

@@ -5,7 +5,7 @@
 //! page names by default.
 //!
 //! - The head is built as viewer 2 builds it from the set its sliders.js names (`head_readings::viewer2::Kit`): its sex's base, each
-//!   solved value times its slider's movement, and the ears' flaps filled in. Without a head, it is the head viewer 2 opens on, Bastila.
+//!   solved value times its slider's movement, and the ears' flaps kept as the base's ears and moved with the skin round them. Without a head, it is the head viewer 2 opens on, Bastila.
 //! - The skin is painted as viewer 2's live paint paints it (`paint_live.js`, `head_live::paint`).
 //! - The skin is viewer 2's drawn mesh (`common.json` in its data): the head's vertices in the viewer's order, each triangle cut in four
 //!   at its edges' midpoints, the triangles below the neck's cut left out, with the viewer's texture coordinates and its weights on

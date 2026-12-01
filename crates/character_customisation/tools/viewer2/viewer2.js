@@ -632,13 +632,6 @@
     const p = document.createElement("div"); p.style.cssText = "max-width:720px;font-weight:400"; p.textContent = text;
     el.append(h, p);
   }
-  // The outer flaps of our ears are filled in (sliders.js), so KOTOR's ears are not drawn either: its ear triangles are listed per head
-  // and per material (ears/<head>.json in the sets) and drawn as nothing.
-  async function earMasks(name) {
-    const r = await fetch(`${SETS}ears/${name}.json`, { cache: "no-cache" });
-    if (!r.ok) throw new Error(`KOTOR's ear mask did not load: ${SETS}ears/${name}.json (${r.status})`);
-    return (await r.json()).kotor;
-  }
   async function loadHead(name) {
     const token = ++loadToken;
     document.body.classList.add("loading");
@@ -654,14 +647,9 @@
     // KOTOR's head, with its own skin weights when kskin/<name>.json has them
     const kg = new THREE.Group();
     const ktex = [];
-    let kears = null;
-    try { kears = await earMasks(name); } catch (e) { fatal("The ear masks could not load", e.message); return; }
-    if (token !== loadToken) return;
     for (const [mi, m] of d.kotor.materials.entries()) {
       const g = new THREE.BufferGeometry();
-      const kp = f32(m.pos).slice();
-      for (const tr of (kears && kears[mi]) || []) for (let c = 3; c < 9; c++) kp[9 * tr + c] = kp[9 * tr + (c % 3)];
-      g.setAttribute("position", new THREE.BufferAttribute(kp, 3));
+      g.setAttribute("position", new THREE.BufferAttribute(f32(m.pos).slice(), 3));
       g.setAttribute("uv", new THREE.BufferAttribute(f32(m.uv), 2));
       g.setAttribute("normal", new THREE.BufferAttribute(smoothNormals(g.attributes.position.array), 3));
       const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
@@ -1318,7 +1306,7 @@
   function updateShapeNote() {
     const k = slider.kit;
     if (!$("shape-note") || !k) return;
-    setHint("shape-note", `Our head is made from scratch. It is the base for the head's sex plus MakeHuman's own sliders and our own sliders, at the values solved for this head, and nothing else. Choosing a head loads those values, and the slider tabs change them. The heads are the set ${k.set}, solved on the bases ${k.bases}. The solve does not fit the ears yet. So the outer flap of each of our ears is filled in with smooth skin, and KOTOR's ears are hidden.`);
+    setHint("shape-note", `Our head is made from scratch. It is the base for the head's sex plus MakeHuman's own sliders and our own sliders, at the values solved for this head, and nothing else. Choosing a head loads those values, and the slider tabs change them. The heads are the set ${k.set}, solved on the bases ${k.bases}. The solve does not fit the ears. So each of our ears keeps MakeHuman's ear from the base for the head's sex, and moves with the skin round it.`);
   }
   function cleanLabel(l) { const s = l.replace(/^Our paint,\s*/i, ""); return s.charAt(0).toUpperCase() + s.slice(1); }
   const SKIN_NOTES = {
