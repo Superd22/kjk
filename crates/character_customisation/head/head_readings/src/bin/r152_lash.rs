@@ -195,6 +195,8 @@ fn crossings(tris: &[Tri]) -> Vec<(usize, usize)> {
 struct Check {
     crossings: usize,
     folds: usize,
+    /// How far the worst folded point lies behind the section before it, in mm.
+    fold_mm: f64,
     in_ball: usize,
     in_ball_mm: f64,
     through: usize,
@@ -297,11 +299,16 @@ fn check(eye: &Eye, fronts: &[Front; 2], l: &Lash) -> Check {
             continue;
         }
         let ahead = sub(centre(c), centre(a));
-        if (0..b.len()).any(|j| dot(sub(l.positions[b.start + j], l.positions[a.start + j]), ahead) <= 0.0 || dot(sub(l.positions[c.start + j], l.positions[b.start + j]), ahead) <= 0.0) {
+        let ahead = scale(ahead, 1.0 / dot(ahead, ahead).sqrt().max(1e-12));
+        let back = (0..b.len())
+            .map(|j| dot(sub(l.positions[b.start + j], l.positions[a.start + j]), ahead).min(dot(sub(l.positions[c.start + j], l.positions[b.start + j]), ahead)))
+            .fold(f64::MAX, f64::min);
+        if back <= 0.0 {
             out.folds += 1;
+            out.fold_mm = out.fold_mm.max(-back);
             if std::env::var("WHERE").is_ok() {
                 let ring = l.rings.iter().position(|r| r == b).unwrap();
-                eprintln!("fold at {:.2} mm along of {:.2}", l.along[ring], l.along.last().unwrap());
+                eprintln!("fold at {:.2} mm along of {:.2}, {:.3} mm back", l.along[ring], l.along.last().unwrap(), -back);
             }
         }
     }
