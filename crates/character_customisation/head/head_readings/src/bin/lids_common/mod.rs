@@ -1127,9 +1127,15 @@ impl OurEye {
 /// Our two eyes on a head built by viewer 2's kit, "left" (the head frame's +x) first.
 pub fn our_eyes(kit: &head_readings::viewer2::Kit, h: &str, fr: &Frame) -> [OurEye; 2] {
     let raw: Vec<P3> = kit.build(h).chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
-    let local: Vec<P3> = raw.iter().map(|&p| fr.local(p)).collect();
+    our_eyes_of(kit, &raw, &raw, fr)
+}
+
+/// Our two eyes with the eyeballs fitted to the head `raw` (metres) and the skin taken from `shown`, the same head with its skin
+/// moved: a closed lid must not move the eyeball.
+pub fn our_eyes_of(kit: &head_readings::viewer2::Kit, raw: &[P3], shown: &[P3], fr: &Frame) -> [OurEye; 2] {
+    let local: Vec<P3> = shown.iter().map(|&p| fr.local(p)).collect();
     let tris: Vec<[u32; 3]> = kit.triangles().chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
-    let balls = head_readings::eyeballs::ellipsoids(&raw);
+    let balls = head_readings::eyeballs::ellipsoids(raw);
     let mut eyes: Vec<OurEye> = balls
         .iter()
         .map(|el| {
