@@ -150,7 +150,8 @@ fn pierces(a: P3, b: P3, t: &Tri) -> bool {
     u > EPS && v > EPS && u + v < 1.0 - EPS && w > EPS && w < 1.0 - EPS
 }
 
-fn crossings(tris: &[Tri]) -> usize {
+/// The pairs of triangles that cut through each other.
+fn crossings(tris: &[Tri]) -> Vec<(usize, usize)> {
     const CELL: f64 = 1.0;
     let mut cells: std::collections::HashMap<Key, Vec<u32>> = std::collections::HashMap::new();
     for (i, t) in tris.iter().enumerate() {
@@ -166,7 +167,7 @@ fn crossings(tris: &[Tri]) -> usize {
     }
     let keys: Vec<[Key; 3]> = tris.iter().map(|t| t.map(key)).collect();
     let mut seen = std::collections::HashSet::new();
-    let mut count = 0;
+    let mut found = Vec::new();
     for list in cells.values() {
         for (n, &i) in list.iter().enumerate() {
             for &j in &list[n + 1..] {
@@ -176,12 +177,12 @@ fn crossings(tris: &[Tri]) -> usize {
                 }
                 let (a, c) = (&tris[i], &tris[j]);
                 if (0..3).any(|e| pierces(a[e], a[(e + 1) % 3], c) || pierces(c[e], c[(e + 1) % 3], a)) {
-                    count += 1;
+                    found.push((i, j));
                 }
             }
         }
     }
-    count
+    found
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -270,7 +271,19 @@ fn check(eye: &Eye, fronts: &[Front; 2], l: &Lash) -> Check {
         return out;
     }
     let closed = l.turned(eye.rig.hinge, CLIP_TURN_DEG);
-    out.crossings = crossings(&lash_tris(l, &l.positions)) + crossings(&lash_tris(l, &closed));
+    let pairs = [crossings(&lash_tris(l, &l.positions)), crossings(&lash_tris(l, &closed))];
+    out.crossings = pairs[0].len() + pairs[1].len();
+    if std::env::var("WHERE").is_ok() {
+        let along = |t: usize| {
+            let v = l.triangles[t][0] as usize;
+            l.along[l.rings.iter().position(|r| r.contains(&v)).unwrap()]
+        };
+        for (k, ps) in pairs.iter().enumerate() {
+            for &(i, j) in ps.iter().take(6) {
+                eprintln!("cross {} at {:.1} and {:.1} mm along", if k == 0 { "open" } else { "closed" }, along(i), along(j));
+            }
+        }
+    }
     // a fold: a section's point behind the same point of the section before it, along the guide
     let centre = |r: &std::ops::Range<usize>| scale(l.positions[r.clone()].iter().fold([0.0; 3], |acc, q| add(acc, *q)), 1.0 / r.len() as f64);
     for w in l.rings.windows(3) {

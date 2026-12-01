@@ -1,21 +1,22 @@
 //! The stylized lash: one band per eye that grows out of the front edge of the head's own upper lid (`lid_close`), generated from
-//! seven sliders.
+//! nine sliders.
 //!
 //! Everything is in the eye's frame (`lid`): mm, the origin at the eyeball's centre, x toward the temple, y up and z forward.
 //!
 //! 1. The edge (`Edge`) is read once per head shape: the front of the upper lid's edge (ring `MARGIN`) from the inner corner to the
-//!    outer one, every `STEP` mm, with the skin up the lid from there and the weight the lid bone has there.
+//!    outer one, every `STEP` mm, with the weight the lid bone has there, and the depth of the front-most skin round the eye.
 //! 2. The guide is the part of the edge from Inner start toward the outer corner. With a wing, it leaves the edge up to `WING_LEAVES`
 //!    mm before the corner, turns up evenly by Wing lift as seen from the front, and ends Wing length past the corner across
 //!    the face. Its depth eases from the edge's onto the skin's.
-//! 3. A cross-section is carried along the guide: a rounded slab, Protrusion long and Thickness tall, which Taper makes thinner toward
-//!    one end. At Tilt 0 it points straight out of the face, and Tilt turns it up. Its root lies on the lid's edge. Where the lid's
-//!    skin comes forward above the edge, the section comes forward with it, so it lies on the skin and sinks at most `SINK` mm under
-//!    it.
+//! 3. A cross-section is carried along the guide: a rounded slab, Protrusion long and Thickness tall. Ends shortens it toward the
+//!    band's two ends, Taper makes it thinner toward one end, and Curl bends it evenly from its root to its front edge. At Tilt 0 it points straight out of the face, and Tilt turns it up. Its root lies on the lid's edge. No point of it
+//!    lies more than `SINK` mm behind the front-most skin: where the skin comes forward above the edge, the section comes forward
+//!    with it.
 //! 4. Each end closes in a round cap: over the section's half size, the section shrinks round its centre as a ball's slices do, so the
 //!    band reads as a capsule from above.
-//! 5. Where the guide bends tightly, the section shrinks so that no two sections meet: no point of a section lies further toward the
-//!    bend's centre than `BEND` of the bend's radius.
+//! 5. Each section stands upright, in the plane through the front that is square to the guide seen from the front, like the slices of a
+//!    loaf. Where the guide bends tightly seen from the front, the section shrinks so that no two sections meet: no point of a section
+//!    lies further toward the bend's centre than `BEND` of the bend's radius.
 //! 6. Each ring of the band hangs from the lid bone like the edge where it grows, so the band closes with the lid and has no hinge of
 //!    its own. The edge goes on past the lower lid and tucks in behind it, where a band would pass behind the lower lid's skin, so the
 //!    band takes a little less of the bone's turn: closed, no part of it goes below the lower lid's edge.
@@ -29,13 +30,15 @@ use crate::lid::CLIP_TURN_DEG;
 use crate::lid_close::{MARGIN, Rig, Rings, height_at, lower_edge, upper_edge};
 use crate::upper_lid::Skin;
 
-pub const COUNT: usize = 7;
+pub const COUNT: usize = 9;
 
 /// Each slider's name, its plain description, its range and its value on a new head.
 pub const SLIDERS: [(&str, &str, f64, f64, f64); COUNT] = [
-    ("Thickness", "How tall the lash band is, in mm. At 0 there is no lash.", 0.0, 3.0, 1.0),
-    ("Protrusion", "How far the lash band sticks out from the lid's edge, in mm.", 0.2, 5.0, 1.5),
-    ("Tilt", "Which way the lash band points, from straight out of the face (0 degrees) to curled up (70 degrees).", -20.0, 70.0, 20.0),
+    ("Thickness", "How tall the lash band is, in mm. At 0 there is no lash.", 0.0, 4.0, 1.0),
+    ("Protrusion", "How far the middle of the lash band sticks out from the lid's edge, in mm.", 0.2, 8.0, 1.5),
+    ("Ends", "How far the two ends of the lash band stick out, as a share of its middle: 1 is even, like a capsule seen from above, and 0 comes to a point at each end, like a wedge.", 0.0, 1.0, 1.0),
+    ("Tilt", "Which way the lash band points, from straight out of the face (0 degrees) to turned up (70 degrees).", -20.0, 70.0, 20.0),
+    ("Curl", "How much the lash band bends between the lid and its front edge, in degrees: above 0 the front edge curls up, below 0 it curls down.", -45.0, 90.0, 0.0),
     ("Taper", "Which end of the lash band is thinner: the inner end above 0, the outer end below 0.", -1.0, 1.0, 0.5),
     ("Wing length", "How far the lash band runs on past the outer corner of the eye, in mm.", 0.0, 10.0, 2.0),
     ("Wing lift", "How much the part past the outer corner turns up, in degrees.", 0.0, 60.0, 15.0),
@@ -46,7 +49,9 @@ pub const SLIDERS: [(&str, &str, f64, f64, f64); COUNT] = [
 pub struct Sliders {
     pub thickness: f64,
     pub protrusion: f64,
+    pub ends: f64,
     pub tilt: f64,
+    pub curl: f64,
     pub taper: f64,
     pub wing: f64,
     pub lift: f64,
@@ -61,18 +66,18 @@ impl Default for Sliders {
 
 impl Sliders {
     pub fn values(&self) -> [f64; COUNT] {
-        [self.thickness, self.protrusion, self.tilt, self.taper, self.wing, self.lift, self.start]
+        [self.thickness, self.protrusion, self.ends, self.tilt, self.curl, self.taper, self.wing, self.lift, self.start]
     }
 
     /// The sliders from their values, each held in its range. A missing or broken value takes the slider's value on a new head.
     pub fn from_values(v: &[f64]) -> Sliders {
         let at = |k: usize| v.get(k).copied().filter(|x| x.is_finite()).unwrap_or(SLIDERS[k].4).clamp(SLIDERS[k].2, SLIDERS[k].3);
-        Sliders { thickness: at(0), protrusion: at(1), tilt: at(2), taper: at(3), wing: at(4), lift: at(5), start: at(6) }
+        Sliders { thickness: at(0), protrusion: at(1), ends: at(2), tilt: at(3), curl: at(4), taper: at(5), wing: at(6), lift: at(7), start: at(8) }
     }
 }
 
-/// How many rings of the skin, from the lid's front edge up, the edge keeps to lay the band on the skin.
-const CLIMB: usize = 5;
+/// A curled slab's inner side keeps at least this share of the bend's radius, so that it never folds over itself.
+const CURL_ROOM: f64 = 0.8;
 /// The spacing of the edge's samples and of the band's sections, in mm.
 const STEP: f64 = 0.25;
 /// How many points each section has.
@@ -94,7 +99,7 @@ const CLEAR: f64 = 0.2;
 const TURN_STEPS: usize = 6;
 /// Over how many mm on each side the band's weights on the lid bone are spread: the edge's weights fall to nothing within a few mm
 /// of each corner, which would twist a thick band.
-const WEIGHT_SPREAD: f64 = 1.5;
+const WEIGHT_SPREAD: f64 = 3.0;
 /// The wing leaves the edge this far before the outer corner at most, in mm, and never further than the wing is long: the edge dives
 /// into the corner, and a wing carried on from there hooks.
 const WING_LEAVES: f64 = 3.0;
@@ -108,9 +113,10 @@ const WING_LEAST_ACROSS: f64 = 0.3;
 const THINNEST: f64 = 0.2;
 /// A Thickness under this builds no band, in mm.
 pub const LEAST: f64 = 0.05;
-/// The skin past the outer corner is read every `GRID` mm, from `GRID_FROM` to `GRID_TO` mm round the corner, across and up.
+/// The skin round the eye is read every `GRID` mm, from `GRID_FROM` mm past the edge's lowest and leftmost point to `GRID_TO` mm past
+/// its highest and rightmost one, across and up.
 const GRID: f64 = 0.5;
-const GRID_FROM: [f64; 2] = [-2.0, -6.0];
+const GRID_FROM: [f64; 2] = [-4.0, -8.0];
 const GRID_TO: [f64; 2] = [14.0, 14.0];
 
 fn add(a: V3, b: V3) -> V3 {
@@ -127,10 +133,6 @@ fn scale(a: V3, s: f64) -> V3 {
 
 fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 fn unit(a: V3) -> Option<V3> {
@@ -162,12 +164,10 @@ fn mean3(w: &[V3]) -> V3 {
 /// The front of one eye's upper lid edge, read once per head shape.
 #[derive(Clone, Debug)]
 pub struct Edge {
-    /// Every `STEP` mm from the inner corner to the outer one: the place, the skin up the lid from there (rings `MARGIN` on) and the
-    /// lid bone's weight.
+    /// Every `STEP` mm from the inner corner to the outer one: the place and the lid bone's weight.
     pub points: Vec<V3>,
-    climb: Vec<[V3; CLIMB]>,
     weights: Vec<f64>,
-    /// The front-most skin's depth past the outer corner, every `GRID` mm from `grid_at`, row after row up.
+    /// The front-most skin's depth round the eye, every `GRID` mm from `grid_at`, row after row up.
     skin: Vec<Option<f64>>,
     grid_at: [f64; 2],
     grid_n: [usize; 2],
@@ -185,7 +185,6 @@ impl Edge {
         let spokes = upper_edge(r, at);
         let weight: std::collections::HashMap<usize, f64> = rig.weights.iter().copied().collect();
         let feet: Vec<V3> = spokes.iter().map(|&s| at(r.at[MARGIN][s][0])).collect();
-        let climbs: Vec<[V3; CLIMB]> = spokes.iter().map(|&s| std::array::from_fn(|k| at(r.at[MARGIN + k][s][0]))).collect();
         let ws: Vec<f64> = spokes.iter().map(|&s| weight.get(&r.at[MARGIN][s][0]).copied().unwrap_or(0.0)).collect();
         // every STEP mm along the line through the feet
         let mut length = vec![0.0];
@@ -194,13 +193,12 @@ impl Edge {
         }
         let total = *length.last().unwrap();
         let count = (total / STEP).round().max(2.0) as usize;
-        let (mut points, mut climb, mut weights) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut points, mut weights) = (Vec::new(), Vec::new());
         for i in 0..=count {
             let l = total * i as f64 / count as f64;
             let k = length.partition_point(|&x| x <= l).clamp(1, feet.len() - 1);
             let t = ((l - length[k - 1]) / (length[k] - length[k - 1]).max(1e-9)).clamp(0.0, 1.0);
             points.push(add(feet[k - 1], scale(sub(feet[k], feet[k - 1]), t)));
-            climb.push(std::array::from_fn(|c| add(scale(climbs[k - 1][c], 1.0 - t), scale(climbs[k][c], t))));
             weights.push(ws[k - 1] * (1.0 - t) + ws[k] * t);
         }
         let reach = (SMOOTH / STEP).round() as usize;
@@ -217,19 +215,19 @@ impl Edge {
             .collect();
         let spread = (WEIGHT_SPREAD / STEP).round() as usize;
         let weights = smoothed(&weights, spread, 4, |w: &[f64]| w.iter().sum::<f64>() / w.len() as f64);
-        let climb = smoothed(&climb, reach, 3, |w: &[[V3; CLIMB]]| std::array::from_fn(|c| mean3(&w.iter().map(|x| x[c]).collect::<Vec<_>>())));
-        let corner = *points.last().unwrap();
-        let grid_at = [corner[0] + GRID_FROM[0], corner[1] + GRID_FROM[1]];
-        let grid_n = [((GRID_TO[0] - GRID_FROM[0]) / GRID) as usize + 1, ((GRID_TO[1] - GRID_FROM[1]) / GRID) as usize + 1];
+        let low = points.iter().fold([f64::MAX; 2], |m, p| [m[0].min(p[0]), m[1].min(p[1])]);
+        let high = points.iter().fold([f64::MIN; 2], |m, p| [m[0].max(p[0]), m[1].max(p[1])]);
+        let grid_at = [low[0] + GRID_FROM[0], low[1] + GRID_FROM[1]];
+        let grid_n = [((high[0] - low[0] + GRID_TO[0] - GRID_FROM[0]) / GRID) as usize + 1, ((high[1] - low[1] + GRID_TO[1] - GRID_FROM[1]) / GRID) as usize + 1];
         let depth = Skin::new(skin);
         let skin = (0..grid_n[1])
             .flat_map(|j| (0..grid_n[0]).map(move |i| (i, j)))
             .map(|(i, j)| depth.depth(grid_at[0] + i as f64 * GRID, grid_at[1] + j as f64 * GRID))
             .collect();
-        Edge { points, climb, weights, skin, grid_at, grid_n, lower, hinge: rig.hinge, radii }
+        Edge { points, weights, skin, grid_at, grid_n, lower, hinge: rig.hinge, radii }
     }
 
-    /// The front-most skin's depth at (x, y) past the outer corner, when the skin is there.
+    /// The front-most skin's depth at (x, y), when the skin is there.
     fn skin_depth(&self, x: f64, y: f64) -> Option<f64> {
         let fx = (x - self.grid_at[0]) / GRID;
         let fy = (y - self.grid_at[1]) / GRID;
@@ -244,13 +242,13 @@ impl Edge {
         )
     }
 
-    /// The edge's place, the skin up the lid and the weight at `k` samples from the inner corner, `k` between two samples.
-    fn at(&self, k: f64) -> (V3, [V3; CLIMB], f64) {
+    /// The edge's place and weight at `k` samples from the inner corner, `k` between two samples.
+    fn at(&self, k: f64) -> (V3, f64) {
         let last = self.points.len() - 1;
         let i = (k.floor().max(0.0) as usize).min(last - 1);
         let t = (k - i as f64).clamp(0.0, 1.0);
         let mix = |a: V3, b: V3| add(scale(a, 1.0 - t), scale(b, t));
-        (mix(self.points[i], self.points[i + 1]), std::array::from_fn(|c| mix(self.climb[i][c], self.climb[i + 1][c])), self.weights[i] * (1.0 - t) + self.weights[i + 1] * t)
+        (mix(self.points[i], self.points[i + 1]), self.weights[i] * (1.0 - t) + self.weights[i + 1] * t)
     }
 
     /// The edge's length from corner to corner, in mm.
@@ -290,17 +288,17 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
     let last = if s.wing > STEP { corner_at - s.wing.min(WING_LEAVES) / STEP } else { corner_at };
     let first = (s.start * corner_at).min(last - 1.0);
     let main = (last - first).ceil().max(1.0) as usize;
-    let mut guide: Vec<(V3, Option<[V3; CLIMB]>, f64, f64)> = (0..=main)
+    let mut guide: Vec<(V3, f64, f64)> = (0..=main)
         .map(|i| {
             let k = first + (last - first) * i as f64 / main as f64;
-            let (p, c, w) = edge.at(k);
-            (p, Some(c), w, i as f64 / main as f64)
+            let (p, w) = edge.at(k);
+            (p, w, i as f64 / main as f64)
         })
         .collect();
     if s.wing > STEP {
         // seen from the front: the wing sets off along the edge and turns up, toward the brow
         let back = 1.0 / STEP;
-        let (from, _, _) = edge.at(last);
+        let (from, _) = edge.at(last);
         let before = edge.at((last - back).max(0.0)).0;
         let ahead = unit([from[0] - before[0], from[1] - before[1], 0.0]).unwrap_or([1.0, 0.0, 0.0]);
         let up = [-ahead[1], ahead[0], 0.0];
@@ -322,17 +320,21 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
             let t = t * t * (3.0 - 2.0 * t);
             p[2] = from[2] * (1.0 - t) + depth * t;
             // the weights go on falling as the edge's do toward the corner, one sample per section
-            guide.push((p, None, edge.at((last + j as f64).min(corner_at)).2, 1.0));
+            guide.push((p, edge.at((last + j as f64).min(corner_at)).1, 1.0));
         }
     }
     let reach = (SMOOTH / STEP).round() as usize;
     let places = smoothed(&guide.iter().map(|g| g.0).collect::<Vec<_>>(), reach, 2, mean3);
     let n = places.len();
-    // each section's frame: along the guide, out of the face (the front, square to the guide) and up
-    let along_at = |i: usize| unit(sub(places[(i + 1).min(n - 1)], places[i.saturating_sub(1)])).unwrap_or([1.0, 0.0, 0.0]);
+    // each section stands upright in the plane through the front and square to the guide seen from the front, like the slices of a
+    // loaf: the guide's depth never turns one slice into the next
+    let along_at = |i: usize| {
+        let d = sub(places[(i + 1).min(n - 1)], places[i.saturating_sub(1)]);
+        unit([d[0], d[1], 0.0]).unwrap_or([1.0, 0.0, 0.0])
+    };
     let ahead: Vec<V3> = (0..n).map(along_at).collect();
-    let outs: Vec<V3> = (0..n).map(|i| unit(sub([0.0, 0.0, 1.0], scale(ahead[i], ahead[i][2]))).unwrap_or([0.0, 0.0, 1.0])).collect();
-    let ups: Vec<V3> = (0..n).map(|i| cross(outs[i], ahead[i])).collect();
+    let outs: Vec<V3> = vec![[0.0, 0.0, 1.0]; n];
+    let ups: Vec<V3> = (0..n).map(|i| [-ahead[i][1], ahead[i][0], 0.0]).collect();
     let mut length = vec![0.0];
     for i in 1..n {
         length.push(length[i - 1] + dot(sub(places[i], places[i - 1]), sub(places[i], places[i - 1])).sqrt());
@@ -351,11 +353,22 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
     let (tilt_cos, tilt_sin) = (s.tilt.to_radians().cos(), s.tilt.to_radians().sin());
     let mut sections: Vec<Vec<V3>> = (0..n)
         .map(|i| {
-            let half = [0.5 * s.protrusion, 0.5 * s.thickness * taper(guide[i].3)];
+            let t = guide[i].2;
+            let half = [0.5 * s.protrusion * (s.ends + (1.0 - s.ends) * (1.0 - (2.0 * t - 1.0).powi(2))), 0.5 * s.thickness * taper(t)];
             let a = add(scale(outs[i], tilt_cos), scale(ups[i], tilt_sin));
             let b = add(scale(outs[i], -tilt_sin), scale(ups[i], tilt_cos));
-            let centre = scale(a, half[0]);
-            let mut pts: Vec<V3> = outline.iter().map(|o| add(centre, add(scale(a, half[0] * o[0]), scale(b, half[1] * o[1])))).collect();
+            // the slab's middle line bends evenly by Curl from its root to its front edge; its inner side keeps CURL_ROOM of its radius
+            let deep = 2.0 * half[0];
+            let most = if half[1] > 1e-9 { CURL_ROOM / half[1] } else { f64::MAX };
+            let bend = (s.curl.to_radians() / deep.max(1e-9)).clamp(-most, most);
+            let on = |o: &[f64; 2]| -> V3 {
+                let (along, across) = (half[0] * (1.0 + o[0]), half[1] * o[1]);
+                let turned = bend * along;
+                let (mid_a, mid_b) = if bend.abs() < 1e-9 { (along, 0.0) } else { (turned.sin() / bend, (1.0 - turned.cos()) / bend) };
+                add(scale(a, mid_a - across * turned.sin()), scale(b, mid_b + across * turned.cos()))
+            };
+            let mut pts: Vec<V3> = outline.iter().map(on).collect();
+            let centre = scale(pts.iter().fold([0.0; 3], |m, q| add(m, *q)), 1.0 / pts.len() as f64);
             // the root sinks at most SINK into the skin
             let depths: Vec<f64> = pts.iter().map(|q| dot(*q, outs[i])).collect();
             let (low, high) = depths.iter().fold((f64::MAX, f64::MIN), |m, &d| (m.0.min(d), m.1.max(d)));
@@ -378,7 +391,7 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
     };
     let held: Vec<f64> = (0..n)
         .map(|i| {
-            let w = guide[i].2;
+            let w = guide[i].1;
             if lowest(i, w) >= 0.0 || lowest(i, 0.0) < 0.0 {
                 return w;
             }
@@ -391,27 +404,18 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
         })
         .collect();
     let weights = smoothed(&held, ((WEIGHT_SPREAD / STEP).round() as usize).max(1), 4, |w: &[f64]| w.iter().sum::<f64>() / w.len() as f64);
-    // each section lies on the skin above the edge, never more than SINK under it: where the lid's skin comes forward above its edge,
-    // the section comes forward with it
+    // no point of a section lies more than SINK behind the front-most skin: where the skin comes forward above the edge, or in front of
+    // the wing, the section comes forward with it
     let spread = ((BEND_SPREAD / STEP).round() as usize).max(1);
     let lifted: Vec<f64> = (0..n)
         .map(|i| {
-            let Some(climb) = guide[i].1 else { return 0.0 };
-            let profile: Vec<[f64; 2]> = climb.iter().map(|c| [dot(sub(*c, places[i]), ups[i]), dot(sub(*c, places[i]), outs[i])]).collect();
-            let skin_at = |h: f64| -> Option<f64> {
-                let mut best: Option<f64> = None;
-                for w in profile.windows(2) {
-                    let (a, b) = (w[0], w[1]);
-                    let (lo, hi) = (a[0].min(b[0]), a[0].max(b[0]));
-                    if h >= lo && h <= hi && hi - lo > 1e-9 {
-                        let d = a[1] + (b[1] - a[1]) * (h - a[0]) / (b[0] - a[0]);
-                        best = Some(best.map_or(d, |x: f64| x.max(d)));
-                    }
-                }
-                let top = profile.iter().copied().fold([f64::MIN, 0.0], |m, p| if p[0] > m[0] { p } else { m });
-                best.or((h > top[0]).then_some(top[1]))
-            };
-            sections[i].iter().filter_map(|q| Some(skin_at(dot(*q, ups[i]))? - SINK - dot(*q, outs[i]))).fold(0.0, f64::max)
+            sections[i]
+                .iter()
+                .filter_map(|q| {
+                    let p = add(places[i], *q);
+                    Some(edge.skin_depth(p[0], p[1])? - SINK - p[2])
+                })
+                .fold(0.0, f64::max)
         })
         .collect();
     let most: Vec<f64> = (0..n).map(|i| lifted[i.saturating_sub(spread)..=(i + spread).min(n - 1)].iter().copied().fold(0.0, f64::max)).collect();
@@ -472,7 +476,12 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
             if i1 <= i0 || length[i1] - length[i0] < 1e-6 {
                 return 1.0;
             }
-            let bend = scale(sub(ahead[i1], ahead[i0]), 1.0 / (length[i1] - length[i0]));
+            let flat = |a: V3, b: V3| (a[0] - b[0]).hypot(a[1] - b[1]);
+            let run: f64 = (i0..i1).map(|k| flat(places[k + 1], places[k])).sum();
+            if run < 1e-6 {
+                return 1.0;
+            }
+            let bend = scale(sub(ahead[i1], ahead[i0]), 1.0 / run);
             let most = sections[i].iter().map(|q| dot(*q, bend)).fold(0.0, f64::max);
             if most > BEND { BEND / most } else { 1.0 }
         })
