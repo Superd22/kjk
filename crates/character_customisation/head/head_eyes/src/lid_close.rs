@@ -298,6 +298,11 @@ pub fn rig(r: &Rings, at: &dyn Fn(usize) -> V3, radii: V3) -> Rig {
                     // behind the lower edge the foot sinks out of sight; in front of it, it would hang over the lower lid
                     let past = if miss < 0.0 { DEEPER * -miss } else { -(OVERLAP - FLUSH) * (miss / 0.3).min(1.0) };
                     need = (sp.need + past * ease(sp.foot[0])).max(0.0);
+                    // an edge that ends in front of the lower lid goes no further than FLUSH below the lower lid's edge, or it hangs
+                    // over the lower lid as a tooth
+                    if miss > 0.0 {
+                        need = need.min((sp.foot[1] - on_line(&line, sp.foot[0])[1] + FLUSH).max(0.0));
+                    }
                 }
                 Some((need, miss))
             })
