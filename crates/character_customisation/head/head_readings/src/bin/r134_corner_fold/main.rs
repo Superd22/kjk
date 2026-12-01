@@ -107,9 +107,14 @@ fn kotor_corners(lips: &serde_json::Value, h: &str, fr: &Frame) -> Option<([P3; 
         let cols = k["columns"][s].as_array()?;
         let last = cols.iter().filter(|c| c["line"][1].as_f64().is_some()).max_by(|a, b| a["x"].as_f64().unwrap().total_cmp(&b["x"].as_f64().unwrap()))?;
         let (x, y) = ([1.0, -1.0][s] * halves[s], last["line"][1].as_f64()?);
-        let z = v.iter().filter(|p| (p[0] - x).abs() < 1.5 && (p[1] - y).abs() < 1.5).map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max);
+        // the front-most vertex within 2.5 mm of the corner, else the nearest vertex within 6 mm
+        let mut z = v.iter().filter(|p| (p[0] - x).abs() < 2.5 && (p[1] - y).abs() < 2.5).map(|p| p[2]).fold(f64::NEG_INFINITY, f64::max);
         if !z.is_finite() {
-            return None;
+            let near = v.iter().min_by(|a, b| ((a[0] - x).powi(2) + (a[1] - y).powi(2)).total_cmp(&((b[0] - x).powi(2) + (b[1] - y).powi(2))))?;
+            if (near[0] - x).powi(2) + (near[1] - y).powi(2) > 36.0 {
+                return None;
+            }
+            z = near[2];
         }
         out[s] = [x, y, z];
     }
@@ -148,7 +153,11 @@ fn main() {
             let r = read(&tris, [&c0, &c1], &p, near, yaw);
             let v = r[0].max(r[1]);
             vals.push(v);
-            let k = kotor.get(h).copied().unwrap_or(0.0);
+            let Some(k) = kotor.get(h).copied() else {
+                eprintln!("{h}: no KOTOR corner, not flagged");
+                per.insert(h.clone(), serde_json::json!(v));
+                continue;
+            };
             if v > mark + if against_kotor { k } else { 0.0 } {
                 flags.push(format!("{h} ({:.2} mm at the head's right corner, {:.2} mm at its left; KOTOR {k:.2})", r[0], r[1]));
                 names.push(h.clone());
