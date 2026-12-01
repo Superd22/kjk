@@ -27,6 +27,8 @@ pub const PX: f64 = 0.05;
 pub const HALF: f64 = 22.0;
 /// The cell of the outlines from above and from the side, in mm.
 pub const CELL: f64 = 0.1;
+/// A piece of KOTOR's eyeball counts only when its corners lie, on average, within this share of the eyeball's radius of its centre.
+const BALL_PIECE_REACH: f64 = 1.3;
 /// The outlines from above and from the side keep depths from Z0 - HALF to Z0 + HALF, in mm: a lash edge can stand 25 mm in front of
 /// the eye's centre.
 pub const Z0: f64 = 10.0;
@@ -255,7 +257,15 @@ impl Kotor {
             let eye_skin: Vec<Tri> = skin.iter().zip(&piece).filter(|(t, pc)| **pc == face && near(t)).map(|(t, _)| ef.tri(t)).collect();
             let wide = |t: &Tri| t.iter().any(|p| norm(sub(*p, centre)) < WIDE);
             let skin_wide: Vec<Tri> = skin.iter().zip(&piece).filter(|(t, pc)| **pc == face && wide(t)).map(|(t, _)| ef.tri(t)).collect();
-            let eye_ball: Vec<Tri> = ball.iter().filter(|t| on_side(t)).map(|t| ef.tri(t)).collect();
+            // the eyeball's pieces that lie on its sphere: on pfhc02 a strand of hair is drawn with the eyeball's material, and it
+            // would count as white seen from the front
+            let side_ball: Vec<Tri> = ball.iter().filter(|t| on_side(t)).copied().collect();
+            let ball_piece = pieces(&side_ball);
+            let on_sphere = |p: usize| {
+                let ds: Vec<f64> = side_ball.iter().zip(&ball_piece).filter(|(_, q)| **q == p).flat_map(|(t, _)| t.map(|c| norm(sub(c, centre)))).collect();
+                (ds.iter().sum::<f64>() / ds.len() as f64) < BALL_PIECE_REACH * radius
+            };
+            let eye_ball: Vec<Tri> = side_ball.iter().zip(&ball_piece).filter(|(_, p)| on_sphere(**p)).map(|(t, _)| ef.tri(t)).collect();
             let mut lid: Vec<Tri> = lids.iter().filter(|t| on_side(t)).copied().collect();
             if lid_pieces {
                 // Keanu's other pieces in front of his eyeball are his lid (eye_exceptions.json)
@@ -1510,3 +1520,4 @@ pub fn above_score(a: &Above, b: &Above) -> AboveScore {
     let span = |e: &[f64]| e.iter().filter(|v| v.is_finite()).count() as f64 * CELL;
     AboveScore { band: compare(&a.mask, &b.mask).band_mm, miss, miss_x, miss_outline: largest_miss(&a.mask, &b.mask).0, span: [span(&a.edge), span(&b.edge)] }
 }
+

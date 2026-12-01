@@ -69,7 +69,7 @@ type Row = ([Option<[Station; NR]>; 2], [f64; NR]);
 const SLACK: f64 = 0.3;
 
 fn noise_of(k: &[KotorEye; 2]) -> [f64; NR] {
-    let (Some(a), Some(b)) = (head_eyes::lid::opening(&k[0].skin, &k[0].ball), head_eyes::lid::opening(&k[1].skin, &k[1].ball)) else {
+    let (Some(a), Some(b)) = (kotor_opening(&k[0]), kotor_opening(&k[1])) else {
         return [0.0; NR];
     };
     READ_AT.map(|t| cuts(&k[0], &a, &Other::Kotor(&k[1]), &b, &k[1].lid, t).map(|(x, y)| station(&x, &y).miss).unwrap_or(0.0)).map(|x| if x.is_finite() { x } else { 0.0 })
@@ -324,7 +324,7 @@ fn main() {
                 let k = kotor.eyes(h);
                 let o = our_eyes(&kit, h, &kotor.frame);
                 let st = [0, 1].map(|e| {
-                    let (Some(ko), Some(oo)) = (head_eyes::lid::opening(&k[e].skin, &k[e].ball), o[e].opening.as_ref()) else { return None };
+                    let (Some(ko), Some(oo)) = (kotor_opening(&k[e]), o[e].opening.as_ref()) else { return None };
                     let lid = build(oo, &s);
                     let tris: Vec<Tri> = lid.triangles.iter().map(|t| t.map(|i| lid.positions[i as usize])).collect();
                     Some(READ_AT.map(|t| cuts(&k[e], &ko, &Other::Ours(&o[e]), oo, &tris, t).map(|(a, b)| station(&a, &b)).unwrap_or_default()))
@@ -339,7 +339,7 @@ fn main() {
             let heads = kotor.heads();
             let rows = par_map(heads.len(), |i| {
                 let k = &kotor.eyes(&heads[i])[0];
-                let op = head_eyes::lid::opening(&k.skin, &k.ball)?;
+                let op = kotor_opening(&k)?;
                 let (dopen, dclosed) = (Depth::scene(&k.skin, &k.ball, &k.lid), Depth::scene(&k.skin, &k.ball, &k.lid_closed));
                 let n = dopen.n;
                 Some([0.2, 0.35, 0.5, 0.65, 0.8].map(|t| {
@@ -366,7 +366,7 @@ fn main() {
                 let h = &picked[i];
                 let k = &kotor.eyes(h)[0];
                 let o = &our_eyes(&kit, h, &kotor.frame)[0];
-                let ko = head_eyes::lid::opening(&k.skin, &k.ball).unwrap();
+                let ko = kotor_opening(&k).unwrap();
                 let oo = o.opening.as_ref().unwrap();
                 let s = bastila_lids();
                 let make = |op: &head_eyes::lid::Opening, hh: f64, hd: f64| head_eyes::lid::build_lids(op, &head_eyes::lid::Lids { hinge_height: hh, hinge_depth: hd, ..s });
@@ -387,7 +387,7 @@ fn main() {
             let h = args.get(2).map_or("p_bastilah", |s| s.as_str());
             let k = &kotor.eyes(h)[0];
             let o = &our_eyes(&kit, h, &kotor.frame)[0];
-            let ko = head_eyes::lid::opening(&k.skin, &k.ball).unwrap();
+            let ko = kotor_opening(&k).unwrap();
             let oo = o.opening.as_ref().unwrap();
             let zero = head_eyes::lid::Shell::zero();
             let (fitted, miss) = fit_shell(k, &ko, &zero);
@@ -456,7 +456,7 @@ fn main() {
                 let h = &picked[i];
                 let k = &kotor.eyes(h)[0];
                 let o = &our_eyes(&kit, h, &kotor.frame)[0];
-                let ko = head_eyes::lid::opening(&k.skin, &k.ball).unwrap();
+                let ko = kotor_opening(&k).unwrap();
                 let oo = o.opening.as_ref().unwrap();
                 let (fitted, fit_miss) = fit_wedge(k, &ko, &start);
                 // the hinge where KOTOR's stands round our eyeball's centre, then solved against KOTOR's closed piece
@@ -483,7 +483,7 @@ fn main() {
             let h = args.get(2).map_or("p_bastilah", |s| s.as_str());
             let k = &kotor.eyes(h)[0];
             let o = &our_eyes(&kit, h, &kotor.frame)[0];
-            let ko = head_eyes::lid::opening(&k.skin, &k.ball).unwrap();
+            let ko = kotor_opening(&k).unwrap();
             let oo = o.opening.as_ref().unwrap();
             let target = relations(&k.skin, &k.ball, &k.lid, &k.lid_closed, &ko);
             let w0 = bastila_wedge(k, o);
@@ -660,7 +660,7 @@ fn main() {
                 let h = &picked[i];
                 let k = &kotor.eyes(h)[0];
                 let o = &our_eyes(&kit, h, &kotor.frame)[0];
-                let ko = head_eyes::lid::opening(&k.skin, &k.ball)?;
+                let ko = kotor_opening(&k)?;
                 let oo = o.opening.as_ref()?;
                 let seen = Seen::new(&k.skin, &k.ball);
                 let target = seen.look(&k.lid, &k.lid_closed);
@@ -729,7 +729,7 @@ fn main() {
             let tiles = par_map(heads.len(), |i| {
                 let h = &heads[i];
                 let k = &kotor.eyes(h)[0];
-                let ko = head_eyes::lid::opening(&k.skin, &k.ball);
+                let ko = kotor_opening(&k);
                 let k_plan = plan(&k.lid);
                 let pts = k.lid.iter().flatten();
                 eprintln!("{h}: KOTOR's lid x {:.1}..{:.1} z {:.1}..{:.1}", pts.clone().map(|p| p[0]).fold(f64::MAX, f64::min), pts.clone().map(|p| p[0]).fold(f64::MIN, f64::max), pts.clone().map(|p| p[2]).fold(f64::MAX, f64::min), pts.map(|p| p[2]).fold(f64::MIN, f64::max));
@@ -814,7 +814,7 @@ fn main() {
             // KOTOR's opening on each head named: the upper and lower edges every 2 mm across, and the line the lid is placed round
             for h in &args[1..] {
                 let k = &kotor.eyes(h)[0];
-                let Some(op) = head_eyes::lid::opening(&k.skin, &k.ball) else { continue };
+                let Some(op) = kotor_opening(&k) else { continue };
                 let line = head_eyes::lid::Line::new(&op);
                 println!("{h}: x, upper edge y z, lower edge y, line z y");
                 for (u, l) in op.upper.iter().zip(&op.lower).step_by(20) {
@@ -859,7 +859,7 @@ fn main() {
                     });
                     faces.push(ids);
                 }
-                let op = head_eyes::lid::opening(&k.skin, &k.ball);
+                let op = kotor_opening(&k);
                 println!("{h}: {} corners, {} triangles; opening from x {:?}", pts.len(), faces.len(), op.map(|o| (o.upper[0][0], o.upper[o.upper.len() - 1][0])));
                 for (i, p) in pts.iter().enumerate() {
                     println!("  {i:2}: x {:6.1} y {:6.1} z {:6.1}", p[0], p[1], p[2]);
@@ -874,7 +874,7 @@ fn main() {
             for h in &args[2..] {
                 let k = &kotor.eyes(h)[0];
                 let o = &our_eyes(&kit, h, &kotor.frame)[0];
-                let (Some(ko), Some(oo)) = (head_eyes::lid::opening(&k.skin, &k.ball), o.opening.as_ref()) else { continue };
+                let (Some(ko), Some(oo)) = (kotor_opening(&k), o.opening.as_ref()) else { continue };
                 let lid = build(oo, &shape_of(&values, h));
                 let d = [o.frame.c[0] - k.frame.c[0], o.frame.c[1] - k.frame.c[1], o.frame.c[2] - k.frame.c[2]];
                 let ours: Vec<Tri> = lid.triangles.iter().map(|t| t.map(|i| { let p = lid.positions[i as usize]; [p[0] + d[0], p[1] + d[1], p[2] + d[2]] })).collect();
@@ -927,7 +927,7 @@ fn main() {
             let rows = par_map(heads.len(), |i| {
                 let k = kotor.eyes(&heads[i]);
                 k.each_ref().map(|e| {
-                    let op = head_eyes::lid::opening(&e.skin, &e.ball)?;
+                    let op = kotor_opening(&e)?;
                     let st = CUT_AT.map(|t| kotor_points(e, &op, t).map(|p| fit_points(e, &op, t, p)));
                     Some((st, [e.pivot[1], e.pivot[2]]))
                 })
@@ -987,7 +987,7 @@ fn main() {
                 let o = our_eyes(&kit, h, &kotor.frame);
                 // KOTOR's cut where it stands in the face, round our opening's edge
                 let targets: Vec<(f64, Vec<[f64; 2]>)> = (0..2)
-                    .filter_map(|e| Some((e, head_eyes::lid::opening(&k[e].skin, &k[e].ball)?, o[e].opening.clone()?)))
+                    .filter_map(|e| Some((e, kotor_opening(&k[e])?, o[e].opening.clone()?)))
                     .flat_map(|(e, ko, oo)| {
                         let (k, o) = (&k[e], &o[e]);
                         READ_AT.map(|t| {
@@ -1060,7 +1060,7 @@ fn main() {
             let rows = par_map(heads.len(), |i| {
                 let k = kotor.eyes(&heads[i]);
                 let o = our_eyes(&kit, &heads[i], &kotor.frame);
-                let (Some(ko), Some(oo)) = (head_eyes::lid::opening(&k[0].skin, &k[0].ball), o[0].opening.clone()) else { return None };
+                let (Some(ko), Some(oo)) = (kotor_opening(&k[0]), o[0].opening.clone()) else { return None };
                 let at = |op: &head_eyes::lid::Opening, t: f64| -> P3 {
                     let x = op.upper[0][0] + t * (op.upper[op.upper.len() - 1][0] - op.upper[0][0]);
                     let a = arch_at(op, x).unwrap();
@@ -1091,7 +1091,7 @@ fn main() {
             let heads = kotor.heads();
             let rows = par_map(heads.len(), |i| {
                 let k = kotor.eyes(&heads[i]);
-                let (Some(a), Some(b)) = (head_eyes::lid::opening(&k[0].skin, &k[0].ball), head_eyes::lid::opening(&k[1].skin, &k[1].ball)) else {
+                let (Some(a), Some(b)) = (kotor_opening(&k[0]), kotor_opening(&k[1])) else {
                     return ([None, None], [0.0; NR]);
                 };
                 ([Some(READ_AT.map(|t| cuts(&k[0], &a, &Other::Kotor(&k[1]), &b, &k[1].lid, t).map(|(x, y)| station(&x, &y)).unwrap_or_default())), None], [0.0; NR])
@@ -1147,7 +1147,7 @@ fn cut_sheet(kotor: &Kotor, kit: &head_readings::viewer2::Kit, h: &str, s: &Shap
     let k = &kotor.eyes(h)[0];
     let o = &our_eyes(kit, h, &kotor.frame)[0];
     let mut sheet = image::RgbImage::from_pixel(READ_AT.len() as u32 * PIC, PIC, image::Rgb([255, 255, 255]));
-    let (Some(ko), Some(oo)) = (head_eyes::lid::opening(&k.skin, &k.ball), o.opening.as_ref()) else { return sheet };
+    let (Some(ko), Some(oo)) = (kotor_opening(&k), o.opening.as_ref()) else { return sheet };
     let lid = build(oo, s);
     let tris: Vec<Tri> = lid.triangles.iter().map(|t| t.map(|i| lid.positions[i as usize])).collect();
     let closed: Vec<Tri> = { let c = lid.turned(lid.closed_turn); lid.triangles.iter().map(|t| t.map(|i| c[i as usize])).collect() };
@@ -1339,7 +1339,7 @@ fn face_shift(k: &KotorEye, ko: &head_eyes::lid::Opening, o: &OurEye, oo: &head_
 /// Bastila's piece as a few-corner wedge: its corners read off KOTOR's piece round KOTOR's line, the back corners brought forward to
 /// `DEEP` mm behind the line along their faces, and the hinge where KOTOR's stands round our eyeball's centre.
 fn bastila_wedge(k: &KotorEye, o: &OurEye) -> head_eyes::lid::Wedge {
-    let ko = head_eyes::lid::opening(&k.skin, &k.ball).unwrap();
+    let ko = kotor_opening(&k).unwrap();
     let kl = head_eyes::lid::Line::new(&ko);
     let mut pts: Vec<P3> = Vec::new();
     for t in &k.lid {
@@ -1942,6 +1942,22 @@ impl Seen {
         [compare(&a[0].front, &b[0].front), compare(&a[0].top, &b[0].top), compare(&a[0].side, &b[0].side), compare(&a[1].front, &b[1].front)].map(|c| c.band_mm)
     }
 }
+
+/// KOTOR's opening on one eye, as a person sees it at rest. On some heads (mod_hp_pfha01) the skin's hole round the eye is far larger
+/// than the eye, and KOTOR's lid piece covers its top: the skin alone leaves the eyeball showing up to the top of the map. There the
+/// lid at rest counts as cover too.
+fn kotor_opening(k: &KotorEye) -> Option<head_eyes::lid::Opening> {
+    let op = head_eyes::lid::opening(&k.skin, &k.ball)?;
+    let open_to_top = op.upper.iter().filter(|p| p[1] > OPEN_TO_TOP).count() as f64 > 0.3 * op.upper.len() as f64;
+    if !open_to_top {
+        return Some(op);
+    }
+    let cover: Vec<Tri> = k.skin.iter().chain(&k.lid).copied().collect();
+    head_eyes::lid::opening(&cover, &k.ball)
+}
+
+/// The height near the top of the opening's map (16 mm), in mm, past which the opening's upper edge counts as not closed by the skin.
+const OPEN_TO_TOP: f64 = 15.5;
 
 /// The plan of a lid alone from above, hidden parts included: per `PLAN_CELL` column across the eye, from `-PLAN_HALF` to `PLAN_HALF`
 /// mm, the back-most and the front-most depth of its triangles (the back above the front where it has none).
