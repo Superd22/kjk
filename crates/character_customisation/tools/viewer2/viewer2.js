@@ -986,6 +986,7 @@
     h.group.add(r.root);
     h.sliderEyes = r.root;
     h.sliderBalls = r.balls;
+    if (window.EyeShade) window.EyeShade.attach(r.root.children[0], slider.eyeKit.edges, slider.world, r.ells, requestRender);
     h.eyeCentre = new THREE.Vector3(...[0, 1, 2].map((k) => (r.balls[0].c[k] + r.balls[1].c[k]) / 2));
     h.sliderHidden = r.hidden;
     h.geo.setIndex(slider.cut(r.hidden));
