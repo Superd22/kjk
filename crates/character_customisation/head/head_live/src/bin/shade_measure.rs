@@ -317,7 +317,7 @@ fn zone_report(heads: &[Head], names: &[String], pictures: &[image::RgbImage]) {
         println!("pattern {:<10} cheek-forehead {:+5.1} nose {:+5.1} under eyes {:+5.1} jaw {:+5.1}", h.name, mean[0] - mean[4], mean[1] - mean[0], mean[2] - mean[0], mean[3] - mean[0]);
         let kit = head_live::Kit::read(&h.folder).unwrap_or_else(|e| panic!("{e}"));
         let mut painter = head_live::paint::Painter::new(&kit, &h.folder).unwrap_or_else(|e| panic!("{e}"));
-        let painted = painter.paint(kit.world(&kit.meta.values()));
+        let painted = painter.paint(&kit, kit.world(&kit.meta.values()));
         let size = head_live::paint::SIZE;
         let rgb: Vec<u8> = painted.skin.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
         let picture = image::RgbImage::from_raw(size, size, rgb).expect("the skin");
@@ -942,7 +942,7 @@ fn lip_report(heads: &[Head], names: &[String], pictures: &[image::RgbImage]) {
             }
             _ => {}
         }
-        let painted = painter.paint(kit.world(&kit.meta.values()));
+        let painted = painter.paint(&kit, kit.world(&kit.meta.values()));
         let size = head_live::paint::SIZE;
         let rgb: Vec<u8> = painted.skin.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
         let picture = image::RgbImage::from_raw(size, size, rgb).expect("the skin");
@@ -1050,7 +1050,7 @@ fn fit_lips(h: &Head, kit: &head_live::Kit, painter: &mut head_live::paint::Pain
         for ((id, ..), v) in fit.iter().zip(values) {
             assert!(painter.set_control(id, *v), "{id}");
         }
-        let painted = painter.paint(world.clone());
+        let painted = painter.paint(kit, world.clone());
         let size = head_live::paint::SIZE;
         let rgb: Vec<u8> = painted.skin.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
         let picture = image::RgbImage::from_raw(size, size, rgb).expect("the skin");

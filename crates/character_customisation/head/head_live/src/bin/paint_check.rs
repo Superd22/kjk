@@ -22,7 +22,7 @@ fn main() {
         let mut values = kit.meta.values();
         values[at] = value;
         let started = Instant::now();
-        let painted = painter.paint(kit.world(&values));
+        let painted = painter.paint(&kit, kit.world(&values));
         println!("{name} at {value:+.2}: painted in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
         painted.skin
     };

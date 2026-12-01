@@ -27,6 +27,7 @@ use std::time::Instant;
 
 use asset_odyssey::model::{MeshIr, SkinIr, invert_rigid, multiply};
 use asset_odyssey::texture::{Encoding, TextureFacts, TextureIr};
+use bevy::asset::uuid_handle;
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::mesh::{Mesh, VertexAttributeValues};
 use bevy::prelude::*;
@@ -44,6 +45,16 @@ pub fn folder() -> PathBuf {
 /// The prefix of the names our head's pictures are drawn under, which no
 /// KOTOR texture has.
 const PREFIX: &str = "kjkhead_";
+
+/// Our head's skin's shading zones (`head_live::paint::zone_map`), which
+/// its material binds in place of a lightmap (`OdysseyMaterial::our_skin`).
+/// Until the first paint it holds a single texel with no zone.
+pub const ZONES: Handle<Image> = uuid_handle!("6e1d4b82-3f97-4a5c-8d20-b7c9e4f1a365");
+
+/// The stand-in zone map: one texel with no zone.
+pub fn no_zones() -> Image {
+    crate::scene::upload(&texture(1, 1, vec![0; 4]))
+}
 
 /// The numbers of `field` of a mesh of `head.json`.
 fn numbers(mesh: &Value, field: &str) -> Result<Vec<f32>, String> {
@@ -344,7 +355,7 @@ fn paint_thread(asks: &Receiver<Vec<f32>>, answer: &Sender<Painted>) {
             continue;
         };
         let started = Instant::now();
-        let pictures = painter.paint(kit.world(&values));
+        let pictures = painter.paint(kit, kit.world(&values));
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         if answer.send(Painted { pictures, ms }).is_err() {
             return;
@@ -501,6 +512,11 @@ pub fn repainted(
     let n = painted.pictures.eye_size;
     let skin = crate::scene::upload(&texture(size, size, painted.pictures.skin));
     let eyes = crate::scene::upload(&texture(2 * n, n, painted.pictures.eyes));
+    let zones = head_live::paint::ZONE_SIZE;
+    let _ = images.insert(
+        &ZONES,
+        crate::scene::upload(&texture(zones, zones, painted.pictures.zones)),
+    );
     for (_, material, part, _) in parts.iter() {
         let Some(base) = materials.get(&material.0).and_then(|m| m.base.clone()) else {
             continue;

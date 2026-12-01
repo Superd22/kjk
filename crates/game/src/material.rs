@@ -759,6 +759,10 @@ impl Plugin for OdysseyMaterialPlugin {
             .insert(&AREA_LIGHTS, ShaderBuffer::from(LightList::default()));
         let _ = app
             .world_mut()
+            .resource_mut::<Assets<Image>>()
+            .insert(&crate::our_head::ZONES, crate::our_head::no_zones());
+        let _ = app
+            .world_mut()
             .resource_mut::<Assets<ShaderBuffer>>()
             .insert(
                 &crate::fitted_lights::NO_GRID,
@@ -1303,12 +1307,12 @@ pub struct OdysseyMaterial {
     /// world (the HUD, the loading screen, a movie, the fade) are, so that
     /// those cameras can keep the world's depth for ReShade (`reshade`).
     pub on_top: bool,
-    /// The skin of our own head (`our_head`). Under Enhanced lighting the
-    /// edge between each lamp's light and its shadow turns soft and red on
-    /// it, as light scattered under the skin does (`odyssey.wgsl`,
-    /// `skin_facing`). Under Classic it is lit as KOTOR's heads are. Its
-    /// shader is compiled with `OUR_SKIN`, so no other surface carries this
-    /// shading.
+    /// The skin of our own head (`our_head`). Under Enhanced lighting it is
+    /// lit in a painted way (`odyssey.wgsl`, `skin_facing`): a soft, warm
+    /// edge between each lamp's light and its shadow, a shadow colour for
+    /// each zone of the face, and a darker rim. Under Classic it is lit as
+    /// KOTOR's heads are. Its shader is compiled with `OUR_SKIN`, so no
+    /// other surface carries this shading.
     pub our_skin: bool,
 }
 
@@ -1889,10 +1893,12 @@ impl OdysseyMaterial {
         self.params.fog_range = fog_range;
     }
 
-    /// The skin of our own head when `skin` (`our_skin`).
+    /// The skin of our own head when `skin` (`our_skin`). It binds the
+    /// skin's shading zones in place of a lightmap, which our head has not.
     pub fn our_skin(mut self, skin: bool) -> OdysseyMaterial {
         if skin {
             self.our_skin = true;
+            self.lightmap = Some(crate::our_head::ZONES);
         }
         self
     }

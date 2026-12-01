@@ -17,6 +17,8 @@ use head_paint::skin::SkinColour;
 use head_paint::zones::ColourZones;
 use head_paint_gpu::eyeball::EyeballPainter;
 use head_paint_gpu::gpu::Gpu;
+use head_paint_gpu::layers::LayerInput;
+use head_paint_gpu::layers::skin::zone_points;
 use head_paint_gpu::painter::GpuPainter;
 use std::path::Path;
 
@@ -35,6 +37,121 @@ pub struct Painted {
     /// `eye_size` texels high and twice as wide, one eye in each half.
     pub eyes: Vec<u8>,
     pub eye_size: u32,
+    /// The skin's shading zones (`zone_map`), `ZONE_SIZE` texels square.
+    pub zones: Vec<u8>,
+}
+
+/// The zone map's picture, square, in texels. The zones are a few centimetres wide, so a small picture holds them.
+pub const ZONE_SIZE: u32 = 256;
+
+/// How many texels the zone map grows past the layout's patches, so that a sample at a patch's edge does not read the empty background.
+const ZONE_GROWTH: usize = 4;
+
+fn gauss(d: f64, sigma: f64) -> f64 {
+    (-d * d / (2.0 * sigma * sigma)).exp()
+}
+
+fn smooth_step(a: f64, b: f64, x: f64) -> f64 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn distance_to_segment(p: [f64; 3], a: [f64; 3], b: [f64; 3]) -> f64 {
+    let ab = sub(b, a);
+    let t = (dot(sub(p, a), ab) / dot(ab, ab).max(1e-9)).clamp(0.0, 1.0);
+    let d = sub(p, [a[0] + t * ab[0], a[1] + t * ab[1], a[2] + t * ab[2]]);
+    dot(d, d).sqrt()
+}
+
+/// The shading zones at a point of the head in millimetres, from the skin layer's zone points (`zone_points`): the red of the cheeks, the
+/// nose and the ears, the sockets round the eyes, the lips, and the jaw and the skin under it. They are placed as the skin layer places
+/// its colour zones.
+fn zones_at(p: [f64; 3], points: &[[f64; 3]]) -> [f64; 4] {
+    let cheeks = gauss(dot(sub(p, points[0]), sub(p, points[0])).sqrt(), 13.0).max(gauss(dot(sub(p, points[1]), sub(p, points[1])).sqrt(), 13.0));
+    let ears = gauss(dot(sub(p, points[2]), sub(p, points[2])).sqrt(), 14.0).max(gauss(dot(sub(p, points[3]), sub(p, points[3])).sqrt(), 14.0));
+    let nose = gauss(distance_to_segment(p, points[6], points[7]), 6.0).max(gauss(dot(sub(p, points[7]), sub(p, points[7])).sqrt(), 9.0));
+    let red = cheeks.max(ears).max(nose);
+    let eye = distance_to_segment(p, points[10], points[11]).min(distance_to_segment(p, points[12], points[13]));
+    let sockets = smooth_step(0.0, 4.0, eye) * gauss((eye - 4.0).max(0.0), 8.0);
+    // The lips lie inside an ellipse through the mouth's corners, 7 mm high above and below the mouth line.
+    let up = points[16];
+    let corners = sub(points[9], points[8]);
+    let half = (0.5 * dot(corners, corners).sqrt()).max(1.0);
+    let centre = [0.5 * (points[8][0] + points[9][0]), 0.5 * (points[8][1] + points[9][1]), 0.5 * (points[8][2] + points[9][2])];
+    let r = sub(p, centre);
+    let x = dot(r, corners) / (2.0 * half * half);
+    let y = dot(r, up);
+    let lips = 1.0 - smooth_step(0.85, 1.1, (x * x + (y / 7.0) * (y / 7.0)).sqrt());
+    // The jaw starts 18 mm below the mouth line and is whole from 35 mm below it.
+    let jaw = 1.0 - smooth_step(-35.0, -18.0, y);
+    [red, sockets, lips, jaw]
+}
+
+/// The skin's shading zones painted into the paint's layout, as RGBA bytes with rows from the top: red for the cheeks, the nose and the
+/// ears, green for the sockets round the eyes, blue for the lips and alpha for the jaw. kjk's head shader reads it to give each zone its
+/// own shadow colour. The layout keeps each part of the face in the same place on every head, so the map is made once, from the first
+/// head painted. It is empty on a mesh without the landmarks.
+fn zone_map(kit: &Kit, head: &head_paint_gpu::head::PreparedHead, points: Option<Vec<[f64; 3]>>) -> Vec<u8> {
+    let n = ZONE_SIZE as usize;
+    let mut texels = vec![0u8; 4 * n * n];
+    let Some(points) = points else {
+        return texels;
+    };
+    let mut covered = vec![false; n * n];
+    let uv = kit.paint_uv.as_chunks::<2>().0;
+    let mm = |v: u32| head.positions[kit.paint_to_head[v as usize] as usize].map(|x| 1000.0 * x);
+    for t in kit.paint_triangles.as_chunks::<3>().0 {
+        let at = t.map(|v| [uv[v as usize][0] * n as f64, (1.0 - uv[v as usize][1]) * n as f64]);
+        let p = t.map(mm);
+        let area = (at[1][0] - at[0][0]) * (at[2][1] - at[0][1]) - (at[2][0] - at[0][0]) * (at[1][1] - at[0][1]);
+        if area.abs() < 1e-12 {
+            continue;
+        }
+        let low = |k: usize| (at[0][k].min(at[1][k]).min(at[2][k]).floor().max(0.0)) as usize;
+        let high = |k: usize| (at[0][k].max(at[1][k]).max(at[2][k]).ceil().min(n as f64 - 1.0)) as usize;
+        for row in low(1)..=high(1) {
+            for column in low(0)..=high(0) {
+                let (x, y) = (column as f64 + 0.5, row as f64 + 0.5);
+                let w1 = ((x - at[0][0]) * (at[2][1] - at[0][1]) - (at[2][0] - at[0][0]) * (y - at[0][1])) / area;
+                let w2 = ((at[1][0] - at[0][0]) * (y - at[0][1]) - (x - at[0][0]) * (at[1][1] - at[0][1])) / area;
+                let w0 = 1.0 - w1 - w2;
+                if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                    continue;
+                }
+                let point = [0, 1, 2].map(|k| w0 * p[0][k] + w1 * p[1][k] + w2 * p[2][k]);
+                let zones = zones_at(point, &points);
+                let at = row * n + column;
+                texels[4 * at..4 * at + 4].copy_from_slice(&zones.map(|z| (z.clamp(0.0, 1.0) * 255.0).round() as u8));
+                covered[at] = true;
+            }
+        }
+    }
+    for _ in 0..ZONE_GROWTH {
+        let before = covered.clone();
+        for at in 0..n * n {
+            if before[at] {
+                continue;
+            }
+            let (row, column) = (at / n, at % n);
+            let neighbour = [(0, 1), (2, 1), (1, 0), (1, 2)]
+                .into_iter()
+                .filter_map(|(dr, dc)| Some((row + dr).checked_sub(1)? * n + (column + dc).checked_sub(1)?))
+                .find(|&k| k < n * n && before[k]);
+            if let Some(k) = neighbour {
+                texels.copy_within(4 * k..4 * k + 4, 4 * at);
+                covered[at] = true;
+            }
+        }
+    }
+    texels
 }
 
 /// The layers of the paint from scratch. The base tone holds the tone, the skin picture's detail and the colours under the skin. The lips
@@ -68,6 +185,8 @@ pub struct Painter {
     /// One value per paint control, in `controls`' order.
     values: Vec<f64>,
     prepared: bool,
+    /// The zone map (`zone_map`), made at the first paint.
+    zones: Option<Vec<u8>>,
 }
 
 fn rgba(path: &Path) -> Result<(Vec<u8>, u32), String> {
@@ -103,7 +222,7 @@ impl Painter {
         let own = |id: &str| kit.meta.paint.iter().find(|(k, _)| k == id).map(|(_, v)| *v);
         let values = controls().iter().map(|c| own(&c.id).unwrap_or_else(|| start(c))).collect();
         let balls = EyeballPainter::new(&gpu);
-        Ok(Painter { gpu, painter, balls, values, prepared: false })
+        Ok(Painter { gpu, painter, balls, values, prepared: false, zones: None })
     }
 
     /// Sets the paint control `id` to `value` for the next paint. It returns false when no control has that id.
@@ -114,7 +233,7 @@ impl Painter {
     }
 
     /// The skin and the eyeballs of the head whose vertices, in viewer 2's frame, are `world` (`Kit::world`).
-    pub fn paint(&mut self, world: Vec<[f64; 3]>) -> Painted {
+    pub fn paint(&mut self, kit: &Kit, world: Vec<[f64; 3]>) -> Painted {
         let recipe = fresh(&recipe_from(&self.values));
         self.painter.set_head(world.clone());
         if !self.prepared {
@@ -126,6 +245,12 @@ impl Painter {
         let centres = head_paint::eyeball::iris_centres_on(&world, &recipe.eyes.ball, self.painter.eye_edge());
         self.balls.paint(&self.gpu, &recipe.eyes.ball, centres, head_paint::eyes::eyeball_radii(&world));
         let eyes = pollster::block_on(self.balls.read_rgba(&self.gpu));
-        Painted { skin, eyes, eye_size: self.balls.size() }
+        let painter = &self.painter;
+        let zones = self.zones.get_or_insert_with(|| {
+            let head = painter.head().expect("the head was set");
+            let input = LayerInput { recipe: &recipe, layers: &LAYERS, head, new_head: true, hair_edit: None, hair_groups: &Default::default() };
+            zone_map(kit, head, zone_points(&input))
+        });
+        Painted { skin, eyes, eye_size: self.balls.size(), zones: zones.clone() }
     }
 }

@@ -58,9 +58,9 @@
    "lips_upper_edge": -1.5
   },
   "pfhb04": {
-   "melanin": 0.0898,
-   "haemoglobin": 0.1,
-   "chroma_scale": 0.8354,
+   "melanin": 0.2,
+   "haemoglobin": 0.02,
+   "chroma_scale": 0.2,
    "undertone_degrees": -5.6029,
    "lips_blood": 1.0,
    "lips_darkness": 20.25,
