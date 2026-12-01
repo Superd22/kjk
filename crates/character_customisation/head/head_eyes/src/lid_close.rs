@@ -83,6 +83,8 @@ const HINGE_UP: [f64; 2] = [-12.0, 3.0];
 const HINGE_DEEP: [f64; 2] = [-25.0, -3.0];
 /// How far in front of the eyeball the lid's skin stays, in mm.
 const CLEAR: f64 = 0.3;
+/// How far in front of the lower lid's edge, in mm, a closed edge must end for its lining to turn as much as the edge itself.
+const FLAP_FROM: f64 = 0.5;
 /// The largest weight a vertex may carry on the lid bone.
 const MOST: f64 = 0.92;
 
@@ -248,7 +250,11 @@ pub fn rig(r: &Rings, at: &dyn Fn(usize) -> V3, radii: V3) -> Rig {
         let pivot = [0.0, h[0], h[1]];
         let feet = feet(h)?;
         let mut out = Vec::new();
-        for (sp, (need, _)) in spokes.iter().zip(&feet) {
+        for (sp, (need, miss)) in spokes.iter().zip(&feet) {
+            // the edge's own share of the turn; where the edge ends in front of the lower lid's edge, the lining behind it turns as
+            // much, so that the lid turns as one flap and its underside keeps its shape
+            let edge = turn_of(pivot, sp.foot);
+            let flap = need / -edge[1].min(-1e-6) * (miss / FLAP_FROM).clamp(0.0, 1.0);
             for k in (1..r.at.len()).filter(|&k| k < MARGIN || r.down[k][sp.s] > 0.0) {
                 let down = match k {
                     MARGIN => *need,
@@ -260,7 +266,8 @@ pub fn rig(r: &Rings, at: &dyn Fn(usize) -> V3, radii: V3) -> Rig {
                     if a[1] > -1e-6 {
                         return None;
                     }
-                    out.push((i, down / -a[1], k));
+                    let w = down / -a[1];
+                    out.push((i, if k < MARGIN { w.max(flap) } else { w }, k));
                 }
             }
         }
