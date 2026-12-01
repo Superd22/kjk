@@ -1966,6 +1966,7 @@ const PLAN_HALF: f64 = 34.0;
 /// How far in from each end of KOTOR's plan the ends are compared, in mm.
 const END_ZONE: f64 = 8.0;
 const END_REACH: f64 = 0.2;
+const END_TIP: f64 = 2.0;
 /// How strongly the plan's ends count in the search, against one view of what shows (env `PLAN_W`).
 const PLAN_WEIGHT: f64 = 1.0;
 
@@ -1997,7 +1998,8 @@ fn plan(tris: &[Tri]) -> Vec<[f64; 2]> {
 
 /// How the plans of two lids alone from above differ at each end, inner and outer, in mm: over the last `END_ZONE` mm of KOTOR's plan
 /// and anything of ours past it, the area that only one of the two covers, over `END_ZONE`, plus `END_REACH` times how far apart the
-/// two ends lie across the eye. The second part counts a thin point that runs on past KOTOR's end, which covers almost no area.
+/// two ends lie across the eye, plus `END_REACH` times how much the two ends' widths differ over their last `END_TIP` mm. The last two
+/// parts count a thin point at the end, which covers almost no area.
 fn plan_ends(k: &[[f64; 2]], o: &[[f64; 2]]) -> [f64; 2] {
     let on = |c: &[f64; 2]| c[0] <= c[1];
     let (Some(a), Some(b)) = (k.iter().position(on), k.iter().rposition(on)) else { return [0.0; 2] };
@@ -2010,11 +2012,16 @@ fn plan_ends(k: &[[f64; 2]], o: &[[f64; 2]]) -> [f64; 2] {
         let both = if on(&k[c]) && on(&o[c]) { (k[c][1].min(o[c][1]) - k[c][0].max(o[c][0])).max(0.0) } else { 0.0 };
         out[e] += (len(&k[c]) + len(&o[c]) - 2.0 * both) * PLAN_CELL;
     }
-    let apart = match ends {
-        (Some(oa), Some(ob)) => [a.abs_diff(oa), b.abs_diff(ob)].map(|d| d as f64 * PLAN_CELL),
-        _ => [END_ZONE; 2],
+    let (apart, blunt) = match ends {
+        (Some(oa), Some(ob)) => {
+            let tip = (END_TIP / PLAN_CELL) as usize;
+            let width = |p: &[[f64; 2]], cs: std::ops::Range<usize>| cs.map(|c| p.get(c).map_or(0.0, len)).sum::<f64>() / tip as f64;
+            let blunt = [(width(k, a..a + tip) - width(o, oa..oa + tip)).abs(), (width(k, b + 1 - tip..b + 1) - width(o, ob + 1 - tip..ob + 1)).abs()];
+            ([a.abs_diff(oa), b.abs_diff(ob)].map(|d| d as f64 * PLAN_CELL), blunt)
+        }
+        _ => ([END_ZONE; 2], [END_ZONE; 2]),
     };
-    [0, 1].map(|e| out[e] / END_ZONE + END_REACH * apart[e])
+    [0, 1].map(|e| out[e] / END_ZONE + END_REACH * (apart[e] + blunt[e]))
 }
 
 /// One picture of plans from above, each a filled plan and an outline in its colour, with lines at the opening's corners. Across is x
