@@ -1539,7 +1539,7 @@ pub fn replay_with(
                     .count();
                 let runs = match probed[row].runs {
                     0.0 => 1.0,
-                    runs => f64::from(runs) * substeps,
+                    runs => f64::from(runs.max(0.0)) * substeps,
                 };
                 let mut each = [0.0; 2];
                 for (way, each) in each.iter_mut().enumerate() {

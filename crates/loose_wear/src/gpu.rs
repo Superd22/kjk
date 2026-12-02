@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use loose::gpu::{
-    APART, CAPSULE_WORDS, CAPSULES, EDGES, FOLDS, INTEGRATE, Inputs, Layout, MANY, MEET, PASSES,
+    APART, CAPSULE_WORDS, CAPSULES, COLLIDE_PLAIN, EDGES, FOLDS, INTEGRATE, Inputs, LIST_WORDS, Layout, MANY, MEET, NEAR, PASSES,
     Placed, RESPOND, Runs, SHADER, SLOT_BEFORE, SLOT_PLACES, SLOT_TARGETS, SLOT_TARGETS_WAS, SLOTS,
     SLOTS_APART, STEP_WORDS, TANGLES, TANGLES_CLEAR,
 };
@@ -32,10 +32,12 @@ pub struct Runner {
     folds: wgpu::ComputePipeline,
     passes: Vec<(wgpu::ComputePipeline, Runs)>,
     tangles_clear: wgpu::ComputePipeline,
+    near: [wgpu::ComputePipeline; 2],
     meet: wgpu::ComputePipeline,
     apart: wgpu::ComputePipeline,
     respond: wgpu::ComputePipeline,
     many: wgpu::ComputePipeline,
+    collide_plain: wgpu::ComputePipeline,
     /// The batches' buffer and its entry that `probe` writes.
     batches: wgpu::Buffer,
     probe_entry: u32,
@@ -174,7 +176,9 @@ impl Runner {
         );
         let (order, [edge_batches, hinge_batches, tri_batches]) = layout.batches();
         let all = edge_batches.len() + hinge_batches.len() + tri_batches.len();
-        let mut ranges = vec![0u32; (all + 3) * stride as usize / 4];
+        // (after the batches: the two slots of the cloth's own collision
+        // each way round, the entry that `probe` writes, and slot 0)
+        let mut ranges = vec![0u32; (all + 4) * stride as usize / 4];
         for turn in 0..2 {
             let at = (all + turn) * stride as usize / 4;
             ranges[at] = SLOTS_APART[turn];
@@ -237,6 +241,17 @@ impl Runner {
         );
         let grid = empty("loose tangled", particles * 4, storage);
         let asked = empty("loose asked", particles * 16, storage);
+        let (all_tris, all_edges) = layout.sizes();
+        let balls = empty(
+            "loose bounds",
+            (all_tris + all_edges) as usize * 16,
+            storage,
+        );
+        let lists = empty(
+            "loose lists",
+            (particles + all_edges as usize) * LIST_WORDS * 4,
+            storage,
+        );
         let staging = empty(
             "loose staging",
             particles * 32 + 16,
@@ -293,11 +308,13 @@ impl Runner {
             wgpu::BufferBindingType::Storage { read_only: false },
             false,
         ));
-        entries.push(entry(
-            21,
-            wgpu::BufferBindingType::Storage { read_only: false },
-            false,
-        ));
+        for binding in [21, 22, 23] {
+            entries.push(entry(
+                binding,
+                wgpu::BufferBindingType::Storage { read_only: false },
+                false,
+            ));
+        }
         let group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("loose"),
             entries: &entries,
@@ -338,6 +355,8 @@ impl Runner {
             whole(19, &order),
             whole(20, &grid),
             whole(21, &asked),
+            whole(22, &balls),
+            whole(23, &lists),
         ]);
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("loose"),
@@ -372,10 +391,12 @@ impl Runner {
             hinge_batches: hinge_batches.iter().map(|&(_, count)| count).collect(),
             tri_batches: tri_batches.iter().map(|&(_, count)| count).collect(),
             tangles_clear: pipeline(TANGLES_CLEAR),
+            near: NEAR.map(pipeline),
             meet: pipeline(MEET),
             apart: pipeline(APART),
             respond: pipeline(RESPOND),
             many: pipeline(MANY),
+            collide_plain: pipeline(COLLIDE_PLAIN),
             probe_entry: all as u32 + 2,
             ranges: [
                 edge_batches.clone(),
@@ -539,7 +560,7 @@ impl Runner {
             let turns = (self.edge_batches.len()
                 + self.hinge_batches.len()
                 + self.tri_batches.len()) as u32;
-            let (_, edges) = self.layout.sizes();
+            let (tris, edges) = self.layout.sizes();
             let met = (particles as u32 + edges).div_ceil(64);
             pass.set_bind_group(0, &self.group, &[0, 0]);
             pass.set_pipeline(&self.tangles_clear);
@@ -547,6 +568,11 @@ impl Runner {
             if self.selfs > 0 {
                 pass.set_pipeline(&self.tangles);
                 pass.dispatch_workgroups(edges.div_ceil(64), 1, 1);
+                pass.set_bind_group(0, &self.group, &[0, (turns + 3) * self.stride]);
+                pass.set_pipeline(&self.near[0]);
+                pass.dispatch_workgroups((tris + edges).div_ceil(64), 1, 1);
+                pass.set_pipeline(&self.near[1]);
+                pass.dispatch_workgroups(met, 1, 1);
             }
             for k in 0..substeps as u32 {
                 pass.set_pipeline(&self.integrate);
@@ -655,7 +681,7 @@ impl Runner {
     /// `probes`.
     pub fn probed(&self) -> Vec<Probed> {
         let particles = self.layout.particle_count;
-        let (_, edges) = self.layout.sizes();
+        let (tris, edges) = self.layout.sizes();
         let mut all = Vec::new();
         let mut one = |name, kind, items, range, runs| {
             all.push(Probed {
@@ -687,6 +713,8 @@ impl Runner {
             one("triangles off the body's lines", 8, range.1, range, 1.0);
         }
         one("particles off the body", 9, particles, (0, 0), 1.0);
+        // (measured to compare, as if it ran never)
+        one("the same, every capsule", 13, particles, (0, 0), -1.0);
         let slots = (SLOTS_APART[0], SLOTS_APART[1]);
         one(
             "the cloth off itself",
@@ -694,6 +722,13 @@ impl Runner {
             particles + edges,
             slots,
             self.selfs as f32,
+        );
+        one(
+            "what the cloth can meet",
+            14,
+            particles.max(tris) + edges,
+            (0, 0),
+            0.0,
         );
         one("response to the body", 11, particles, slots, 1.0);
         one("crossings of the frame", 12, edges, (0, 0), 0.0);
@@ -703,9 +738,10 @@ impl Runner {
     /// The graphics card's time for some passes, in microseconds. The
     /// particles' values are put back first. The clock's answer comes one
     /// reading late on Metal, so the passes run `LAPS` times and the first
-    /// reading is left out; the median of the others is the answer.
+    /// reading is left out. The shortest of the others is the answer, since
+    /// other programs use the graphics card too.
     fn timed(&self, passes: impl Fn(&mut wgpu::ComputePass)) -> Result<f64, String> {
-        const LAPS: usize = 4;
+        const LAPS: usize = 5;
         let (set, resolved) = self
             .clock
             .as_ref()
@@ -743,8 +779,7 @@ impl Runner {
             }
             self.staging.unmap();
         }
-        laps[1..].sort_by(f64::total_cmp);
-        Ok(laps[1 + (LAPS - 1) / 2])
+        Ok(laps[1..].iter().copied().fold(f64::INFINITY, f64::min))
     }
 
     /// A measurement after a run: what each step of `probed` costs with
@@ -771,7 +806,9 @@ impl Runner {
                 2 => vec![(&self.folds, one.items)],
                 3..=9 => vec![(&self.passes[one.kind as usize - 3].0, one.items)],
                 10 => vec![(&self.meet, one.items), (&self.apart, particles)],
+                14 => vec![(&self.near[0], one.items), (&self.near[1], one.items)],
                 11 => vec![(&self.respond, one.items)],
+                13 => vec![(&self.collide_plain, one.items)],
                 _ => vec![(&self.tangles, one.items)],
             };
             let mut took = [[0.0; 2]; 2];
@@ -817,7 +854,7 @@ pub struct Probed {
     /// How many particles, edges, hinges or triangles the step goes over.
     pub items: u32,
     range: (u32, u32),
-    /// How often the step runs in a substep, or 0 when it runs once a
-    /// frame.
+    /// How often the step runs in a substep, 0 when it runs once a frame,
+    /// or less than 0 when the run does not have it.
     pub runs: f32,
 }

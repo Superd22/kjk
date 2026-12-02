@@ -47,6 +47,13 @@ pub const TANGLES_CLEAR: &str = "tangles_clear";
 /// they are given holds the slot they read as its first entry and the slot
 /// `APART` writes as its count.
 pub const MEET: &str = "meet_pass";
+/// The two passes that find, once a frame, what each particle and each
+/// edge can meet. They are given the slot of the places to go by as a
+/// batch's first entry.
+pub const NEAR: [&str; 2] = ["bounds_pass", "near_pass"];
+/// How many entries of the shader's `LISTS` each particle and each edge
+/// has.
+pub const LIST_WORDS: usize = 16;
 pub const APART: &str = "apart_pass";
 pub const SLOTS_APART: [u32; 2] = [8, 5];
 /// The last pass of a substep. The batch it is given holds the slot it
@@ -55,6 +62,9 @@ pub const RESPOND: &str = "respond";
 /// One step solved many times in one pass with a barrier after each time,
 /// for the measurement `Runner::probe`.
 pub const MANY: &str = "many";
+/// The body collision that looks at every capsule of a particle, for
+/// `Runner::probe` to compare.
+pub const COLLIDE_PLAIN: &str = "collide_plain";
 
 /// How often a pass runs in a substep: once, or once for each batch of
 /// edges or of triangles.
@@ -359,6 +369,13 @@ impl Layout {
             let sides = &pattern.sides[index];
             for (contact, side) in pattern.collision.contacts[index].iter().zip(sides) {
                 let way = side.unwrap_or(Vec3::ZERO);
+                let part = &parts[contact.capsule];
+                let reach = match part.shape {
+                    Some(_) => {
+                        contact.radius.max(contact.bare).max(part.radius) + crate::body::FIT_MOST
+                    }
+                    None => contact.radius,
+                };
                 self.contacts.extend([
                     contact.capsule as u32,
                     bits(contact.radius),
@@ -367,7 +384,7 @@ impl Layout {
                     bits(way.x),
                     bits(way.y),
                     bits(way.z),
-                    0,
+                    bits(reach),
                 ]);
             }
             let stop = pattern.collision.backstops[index];

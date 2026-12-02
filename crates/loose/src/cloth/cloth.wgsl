@@ -17,6 +17,10 @@ const MEETING: f32 = 0.02;
 const FACING: f32 = 1e-4;
 const THIN: f32 = 1e-3;
 const AERO_LIFT: f32 = 0.5;
+// How much farther than a capsule's reach a particle may lie and still have
+// the capsule looked at in the body collision. Another capsule may push the
+// particle that far toward it within the substep.
+const NEAR: f32 = 0.06;
 
 
 const FREE: u32 = 1u;
@@ -156,7 +160,12 @@ struct Contact {
     radius: f32,
     bare: f32,
     flags: u32,
-    side: vec4<f32>,
+    side_x: f32,
+    side_y: f32,
+    side_z: f32,
+    // No radius that the capsule keeps the particle at is larger than this
+    // plus the cloth's thickness.
+    reach: f32,
 }
 
 struct Line {
@@ -244,8 +253,25 @@ struct Capsule {
 // What the cloth's meetings with itself ask of each particle: the sum of
 // the moves, in `ACC_SCALE` parts of a metre, and how many they are.
 @group(0) @binding(21) var<storage, read_write> ACC: array<atomic<i32>>;
+// A ball around each triangle, then around each edge: its middle and its
+// radius (`bounds_pass`). An edge that only meets marked edges has
+// -1 - radius in place of the radius.
+@group(0) @binding(22) var<storage, read_write> BOUNDS: array<vec4<f32>>;
+// What each particle, then each edge, can meet in this frame
+// (`near_pass`): `LISTED + 1` entries each, how many and then which
+// triangles or edges.
+@group(0) @binding(23) var<storage, read_write> LISTS: array<u32>;
 
 const ACC_SCALE: f32 = 1048576.0;
+// The most triangles, or edges, whose ball `near_pass` looks closer at for
+// one particle, or one edge.
+const MEETS: u32 = 64u;
+// The most triangles that a particle, or edges that an edge, can meet in a
+// frame.
+const LISTED: u32 = 15u;
+// How much farther apart than the fold two parts of the cloth may lie at
+// the start of a frame and still meet within it (metres).
+const NEAR_SELF: f32 = 0.04;
 
 fn at(slot: u32, i: u32) -> vec3<f32> {
     return D[slot * G.particles + i].xyz;
@@ -266,6 +292,10 @@ fn capsule_of(body: u32, c: u32, ahead: u32) -> Capsule {
 
 fn skips(bit: u32) -> bool {
     return (G.skip & (1u << bit)) != 0u;
+}
+
+fn side_of(contact: Contact) -> vec3<f32> {
+    return vec3<f32>(contact.side_x, contact.side_y, contact.side_z);
 }
 
 fn free(i: u32) -> f32 {
@@ -676,7 +706,7 @@ fn clear_of(i: u32, P: Particle, st: Step, toward: vec3<f32>) -> vec3<f32> {
         var way = vec3<f32>(0.0);
         var known = false;
         if contact.flags != 0u && posed.b.w > 0.0 {
-            way = turned_by(posed.arc, contact.side.xyz);
+            way = turned_by(posed.arc, side_of(contact));
             known = true;
         }
         if !known {
@@ -929,7 +959,7 @@ fn settle_at(id: vec3<u32>) {
             continue;
         }
         let posed = capsule_of(P.body, contact.capsule, 1u);
-        if posed.b.w > 0.0 && on_far_half(here, turned_by(posed.arc, contact.side.xyz), posed.a.xyz, posed.b.xyz) {
+        if posed.b.w > 0.0 && on_far_half(here, turned_by(posed.arc, side_of(contact)), posed.a.xyz, posed.b.xyz) {
             across = true;
             break;
         }
@@ -1168,11 +1198,14 @@ fn lines_pass_at(id: vec3<u32>) {
 // backstop and its capsules (`Cloth::collide`).
 fn collide_at(id: vec3<u32>) {
     if id.x < G.particles {
-        collide_one(id.x);
+        collide_one(id.x, !skips(15u));
     }
 }
 
-fn collide_one(i: u32) {
+// `culled`: only the capsules that lie within reach of the particle are
+// looked at, each thread going through its own short list of them. Threads
+// that run side by side then do their work in the same turns of the loop.
+fn collide_one(i: u32, culled: bool) {
     let P = particles[i];
     let st = step_of(P.body);
     if st.felt_t.w == 0.0 || (P.flags & FREE) == 0u {
@@ -1211,15 +1244,29 @@ fn collide_one(i: u32) {
     let outward = unit_or_zero(at(S_NORMAL, i));
     let part_base = bodies[P.body].parts;
     let count = min(P.contact_count, CAPS);
+    let capsule_base = ((SUB.k + 1u) * G.bodies + P.body) * CAPS;
+    var near = (1u << count) - 1u;
+    if culled {
+        near = 0u;
+        for (var j = 0u; j < count; j++) {
+            let k = capsule_base + contacts[P.contacts + j].capsule;
+            let far = distance(p, on_segment(p, capsules[k].a.xyz, capsules[k].b.xyz));
+            if far < contacts[P.contacts + j].reach + G.thickness + NEAR {
+                near |= 1u << j;
+            }
+        }
+    }
     var radii: array<f32, 16>;
-    for (var j = 0u; j < count; j++) {
+    for (var left = near; left != 0u; left &= left - 1u) {
+        let j = countTrailingZeros(left);
         let contact = contacts[P.contacts + j];
         let posed = capsule_of(P.body, contact.capsule, 1u);
         radii[j] = kept(contact.radius, contact.bare, parts[part_base + contact.capsule], posed, p, goal);
     }
     for (var lap = 0u; lap < 2u; lap++) {
         let started = p;
-        for (var j = 0u; j < count; j++) {
+        for (var left = near; left != 0u; left &= left - 1u) {
+            let j = countTrailingZeros(left);
             let contact = contacts[P.contacts + j];
             let posed = capsule_of(P.body, contact.capsule, 1u);
             let a = posed.a.xyz;
@@ -1237,7 +1284,7 @@ fn collide_one(i: u32) {
             }
             p = pushed_out(along, goal, a, b, radii[j]);
             if any(p != was) && contact.flags != 0u && posed.b.w > 0.0 && !skips(12u) {
-                let side = turned_by(posed.arc, contact.side.xyz);
+                let side = turned_by(posed.arc, side_of(contact));
                 if on_far_half(p, side, a, b) {
                     p = out_toward(p, side, a, b, radii[j]);
                 }
@@ -1255,7 +1302,8 @@ fn collide_one(i: u32) {
     var found = 0u;
     var one = vec3<f32>(0.0);
     var other = vec3<f32>(0.0);
-    for (var j = 0u; j < count && found < 2u; j++) {
+    for (var left = near; left != 0u && found < 2u; left &= left - 1u) {
+        let j = countTrailingZeros(left);
         let contact = contacts[P.contacts + j];
         let posed = capsule_of(P.body, contact.capsule, 1u);
         let on_axis = on_segment(p, posed.a.xyz, posed.b.xyz);
@@ -1282,7 +1330,8 @@ fn collide_one(i: u32) {
         }
         if length(way) > 1e-20 {
             way = normalize(way);
-            for (var j = 0u; j < count; j++) {
+            for (var left = near; left != 0u; left &= left - 1u) {
+                let j = countTrailingZeros(left);
                 let contact = contacts[P.contacts + j];
                 let posed = capsule_of(P.body, contact.capsule, 1u);
                 let out = out_along(p, posed.a.xyz, posed.b.xyz, radii[j], way);
@@ -1451,9 +1500,114 @@ fn ask(i: u32, move_: vec3<f32>) {
     atomicAdd(&ACC[i * 4u + 3u], 1);
 }
 
+// Pass N0, once a frame: the ball around each triangle and each edge, with
+// the places of slot `BATCH.first`.
+fn bounds_pass_at(id: vec3<u32>) {
+    let src = BATCH.first;
+    if id.x < G.tris {
+        let tri = tris[id.x];
+        let a = at(src, tri.a);
+        let b = at(src, tri.b);
+        let c = at(src, tri.c);
+        let middle = (a + b + c) / 3.0;
+        let radius = max(distance(middle, a), max(distance(middle, b), distance(middle, c)));
+        BOUNDS[id.x] = vec4<f32>(middle, radius);
+    } else if id.x < G.tris + G.edges {
+        let edge = edges[id.x - G.tris];
+        let a = at(src, edge.a);
+        let b = at(src, edge.b);
+        var radius = distance(a, b) / 2.0;
+        if edge.flags == 0u {
+            radius = -1.0 - radius;
+        }
+        BOUNDS[id.x] = vec4<f32>((a + b) / 2.0, radius);
+    }
+}
+
+// Pass N, once a frame after `bounds_pass`: what each particle and each
+// edge can meet in this frame. A particle lists the triangles of its body
+// that lie within the fold and `NEAR_SELF` of it, and an edge the later
+// edges of its body. A thread first notes those whose ball is within
+// reach, which costs little each. It then measures the true distance to
+// each of them, so that threads side by side do that work in the same
+// turns.
+fn near_pass_at(id: vec3<u32>) {
+    let src = BATCH.first;
+    let reach = G.fold + NEAR_SELF;
+    var list: array<u32, 64>;
+    var noted = 0u;
+    if id.x < G.particles {
+        let i = id.x;
+        let at_list = i * (LISTED + 1u);
+        var kept = 0u;
+        let P = particles[i];
+        if step_of(P.body).felt_t.w != 0.0 && (P.flags & FREE) != 0u {
+            let body = bodies[P.body];
+            let p = at(src, i);
+            for (var t = body.tris; t < body.tris + body.tri_count; t++) {
+                let ball = BOUNDS[t];
+                let off = p - ball.xyz;
+                let far = ball.w + reach;
+                if dot(off, off) <= far * far && noted < MEETS {
+                    list[noted] = t;
+                    noted++;
+                }
+            }
+            for (var k = 0u; k < noted; k++) {
+                let tri = tris[list[k]];
+                if tri.a == i || tri.b == i || tri.c == i {
+                    continue;
+                }
+                let on = closest_on_triangle(p, at(src, tri.a), at(src, tri.b), at(src, tri.c));
+                if distance(p, on) <= reach && kept < LISTED {
+                    kept++;
+                    LISTS[at_list + kept] = list[k];
+                }
+            }
+        }
+        LISTS[at_list] = kept;
+    } else if id.x < G.particles + G.edges {
+        let e = id.x - G.particles;
+        let at_list = id.x * (LISTED + 1u);
+        var kept = 0u;
+        let edge = edges[e];
+        if step_of(particles[edge.a].body).felt_t.w != 0.0 {
+            let body = bodies[particles[edge.a].body];
+            let own = BOUNDS[G.tris + e];
+            let radius = max(own.w, -1.0 - own.w);
+            for (var j = e + 1u; j < body.edges + body.edge_count; j++) {
+                let ball = BOUNDS[G.tris + j];
+                if edge.flags == 0u && ball.w < 0.0 {
+                    continue;
+                }
+                let off = own.xyz - ball.xyz;
+                let far = radius + max(ball.w, -1.0 - ball.w) + reach;
+                if dot(off, off) <= far * far && noted < MEETS {
+                    list[noted] = j;
+                    noted++;
+                }
+            }
+            let pa = at(src, edge.a);
+            let pb = at(src, edge.b);
+            for (var k = 0u; k < noted; k++) {
+                let other = edges[list[k]];
+                if edge.a == other.a || edge.a == other.b || edge.b == other.a || edge.b == other.b {
+                    continue;
+                }
+                let near = closest_between(pa, pb, at(src, other.a), at(src, other.b));
+                if distance(near.on_first, near.on_second) <= reach && kept < LISTED {
+                    kept++;
+                    LISTS[at_list + kept] = list[k];
+                }
+            }
+        }
+        LISTS[at_list] = kept;
+    }
+}
+
 // Pass F1, as often as the cloth's own collision is solved in a substep:
-// each particle against the triangles of its body, and each edge against
-// the later edges of its body, with the places of slot `BATCH.first`.
+// each particle against the triangles, and each edge against the edges,
+// that `near_pass` listed for it, with the places of slot `BATCH.first`.
 // What each meeting asks of its four particles goes to `ACC`.
 fn meet_pass_at(id: vec3<u32>) {
     let src = BATCH.first;
@@ -1462,13 +1616,13 @@ fn meet_pass_at(id: vec3<u32>) {
             return;
         }
         let i = id.x;
-        let P = particles[i];
-        if step_of(P.body).felt_t.w == 0.0 || (P.flags & FREE) == 0u {
+        let at_list = i * (LISTED + 1u);
+        let listed = LISTS[at_list];
+        if listed == 0u || step_of(particles[i].body).felt_t.w == 0.0 {
             return;
         }
-        let body = bodies[P.body];
-        for (var t = body.tris; t < body.tris + body.tri_count; t++) {
-            let tri = tris[t];
+        for (var k = 1u; k <= listed; k++) {
+            let tri = tris[LISTS[at_list + k]];
             let met = on_triangle(i, tri, src);
             if !met.hit {
                 continue;
@@ -1488,26 +1642,18 @@ fn meet_pass_at(id: vec3<u32>) {
         if skips(8u) {
             return;
         }
-        let e = id.x - G.particles;
-        let edge = edges[e];
+        let at_list = id.x * (LISTED + 1u);
+        let listed = LISTS[at_list];
+        if listed == 0u {
+            return;
+        }
+        let edge = edges[id.x - G.particles];
         let st = step_of(particles[edge.a].body);
         if st.felt_t.w == 0.0 {
             return;
         }
-        let body = bodies[particles[edge.a].body];
-        let reach = vec3<f32>(G.fold);
-        let low = min(at(src, edge.a), at(src, edge.b)) - reach;
-        let high = max(at(src, edge.a), at(src, edge.b)) + reach;
-        for (var j = e + 1u; j < body.edges + body.edge_count; j++) {
-            let other = edges[j];
-            if (edge.flags | other.flags) == 0u {
-                continue;
-            }
-            let pc = at(src, other.a);
-            let pd = at(src, other.b);
-            if any(min(pc, pd) > high) || any(max(pc, pd) < low) {
-                continue;
-            }
+        for (var k = 1u; k <= listed; k++) {
+            let other = edges[LISTS[at_list + k]];
             let met = on_edge(edge.a, edge.b, other.a, other.b, st, src);
             if !met.hit {
                 continue;
@@ -1619,6 +1765,16 @@ fn lines_pass(@builtin(global_invocation_id) id: vec3<u32>) { lines_pass_at(id);
 @compute @workgroup_size(64)
 fn collide(@builtin(global_invocation_id) id: vec3<u32>) { collide_at(id); }
 @compute @workgroup_size(64)
+fn collide_plain(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x < G.particles {
+        collide_one(id.x, false);
+    }
+}
+@compute @workgroup_size(64)
+fn bounds_pass(@builtin(global_invocation_id) id: vec3<u32>) { bounds_pass_at(id); }
+@compute @workgroup_size(64)
+fn near_pass(@builtin(global_invocation_id) id: vec3<u32>) { near_pass_at(id); }
+@compute @workgroup_size(64)
 fn meet_pass(@builtin(global_invocation_id) id: vec3<u32>) { meet_pass_at(id); }
 @compute @workgroup_size(64)
 fn apart_pass(@builtin(global_invocation_id) id: vec3<u32>) { apart_pass_at(id); }
@@ -1648,6 +1804,16 @@ fn many(@builtin(global_invocation_id) id: vec3<u32>) {
             }
             case 11u { respond_at(id); }
             case 12u { tangles_at(id); }
+            case 13u {
+                if id.x < G.particles {
+                    collide_one(id.x, false);
+                }
+            }
+            case 14u {
+                bounds_pass_at(id);
+                storageBarrier();
+                near_pass_at(id);
+            }
             default {}
         }
         storageBarrier();
