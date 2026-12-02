@@ -202,6 +202,8 @@ struct Check {
     in_ball_mm: f64,
     through: usize,
     through_mm: f64,
+    /// Of `crossings`, those in the band while it closes or closed, at a third, two thirds and the whole of the closing turn.
+    closing_crossings: usize,
 }
 
 impl Check {
@@ -280,7 +282,9 @@ fn check(eye: &Eye, fronts: &[Front; 2], l: &Lash) -> Check {
     }
     let closed = l.turned(eye.rig.hinge, CLIP_TURN_DEG);
     let pairs = [crossings(&lash_tris(l, &l.positions)), crossings(&lash_tris(l, &closed))];
-    out.crossings = pairs[0].len() + pairs[1].len();
+    let closing: usize = [1.0, 2.0].iter().map(|k| crossings(&lash_tris(l, &l.turned(eye.rig.hinge, CLIP_TURN_DEG * k / 3.0))).len()).sum();
+    out.closing_crossings = pairs[1].len() + closing;
+    out.crossings = pairs[0].len() + out.closing_crossings;
     if std::env::var("WHERE").is_ok() {
         let along = |t: usize| {
             let v = l.triangles[t][0] as usize;
@@ -288,7 +292,8 @@ fn check(eye: &Eye, fronts: &[Front; 2], l: &Lash) -> Check {
         };
         for (k, ps) in pairs.iter().enumerate() {
             for &(i, j) in ps.iter().take(6) {
-                eprintln!("cross {} at {:.1} and {:.1} mm along", if k == 0 { "open" } else { "closed" }, along(i), along(j));
+                let rj = |t: usize| l.triangles[t].map(|v| { let v = v as usize; let r = l.rings.iter().position(|r| r.contains(&v)).unwrap(); (r, v - l.rings[r].start) });
+                eprintln!("cross {} at {:.1} and {:.1} mm along {:?} {:?}", if k == 0 { "open" } else { "closed" }, along(i), along(j), rj(i), rj(j));
             }
         }
     }
@@ -827,6 +832,15 @@ fn main() {
                         checks.iter().map(|c| c.in_ball_mm).fold(0.0, f64::max),
                         checks.iter().map(|c| c.through).sum::<usize>(),
                         checks.iter().map(|c| c.through_mm).fold(0.0, f64::max),
+                    );
+                    let with = |f: &dyn Fn(&Check) -> bool| checks.iter().filter(|c| f(c)).count();
+                    println!(
+                        "  settings with: open crossings {}, closing crossings {}, folds {}, points in the eyeball {}, points through the skin {}",
+                        with(&|c| c.crossings > c.closing_crossings),
+                        with(&|c| c.closing_crossings > 0),
+                        with(&|c| c.folds > 0),
+                        with(&|c| c.in_ball > 0),
+                        with(&|c| c.through > 0),
                     );
                     for &i in bad.iter().take(std::env::var("SHOW_BAD").ok().and_then(|v| v.parse().ok()).unwrap_or(3)) {
                         println!("  {:?} {:?}", settings[i].map(|x| (x * 100.0).round() / 100.0), checks[i]);

@@ -21,6 +21,10 @@
 //! 6. Each ring of the band hangs from the lid bone like the edge where it grows, so the band closes with the lid and has no hinge of
 //!    its own. The edge goes on past the lower lid and tucks in behind it, where a band would pass behind the lower lid's skin, so the
 //!    band takes a little less of the bone's turn: closed, no part of it goes below the lower lid's edge.
+//! 6b. As the lid closes, the band gets shorter toward its root (`Lash::shut`). Open, it is exactly as the sliders shape it. Fully
+//!    closed, each section is at most `SHUT_LINE` mm tall seen from the front, a thin line along the closed lid's edge, like lashes
+//!    flattened against the lower ones. Each section shrinks evenly toward its root, the middle of its inner end on the lid's edge,
+//!    by the share of the turn the lid has made. So a thick band, or one tilted down, never passes through the lower lid.
 //! 7. Between the corners, a section that would come within `CLEAR` mm of the eyeball, open or at any step of the closing turn, is
 //!    pushed out of the lid until it clears it.
 //!
@@ -123,12 +127,18 @@ const WING_SETTLE: f64 = 2.0;
 const WING_TIGHTEST: f64 = 2.0;
 /// The least the wing goes across the face per mm of its length, so that a wing that sets off steeply still ends.
 const WING_LEAST_ACROSS: f64 = 0.3;
+/// A section is at least this tall, in mm: a sheet much thinner than it is deep folds through itself as it closes.
+const THINNEST_MM: f64 = 0.3;
+/// A section is at least this share of its height deep: a fin much taller than it is deep folds through itself as it closes.
+const DEEPEST_SHARE: f64 = 0.2;
 /// At Inner taper or Outer taper 1, that end is this share of the Thickness.
 const THINNEST: f64 = 0.2;
 /// The skirt's height above the band's root on the lid's skin, and how far it sits in front of the skin, in mm.
 const SKIRT: f64 = 1.2;
 const SKIRT_LIFT: f64 = 0.04;
 const SKIRT_ROWS: usize = 4;
+/// Fully closed, a section is at most this tall seen from the front, in mm.
+const SHUT_LINE: f64 = 0.3;
 /// A Thickness under this builds no band, in mm.
 pub const LEAST: f64 = 0.05;
 /// The skin round the eye is read every `GRID` mm, from `GRID_FROM` mm past the edge's lowest and leftmost point to `GRID_TO` mm past
@@ -286,6 +296,8 @@ pub struct Lash {
     pub triangles: Vec<[u32; 3]>,
     /// Each vertex's weight on the lid bone.
     pub weights: Vec<f64>,
+    /// Each vertex's move toward its section's root when the lid is fully closed, added in share of the turn before the turn.
+    pub shut: Vec<V3>,
     /// How far along the guide each section lies from the band's inner end, in mm, and its vertices: a closed end has one.
     pub along: Vec<f64>,
     pub rings: Vec<std::ops::Range<usize>>,
@@ -311,10 +323,45 @@ fn turned(positions: &[V3], weights: &[f64], hinge: [f64; 2], deg: f64) -> Vec<V
     positions.iter().zip(weights).map(|(&p, &w)| add(p, scale(sub(turn(p, pivot, deg), p), w))).collect()
 }
 
+/// The share of its size that each section keeps when the lid is fully closed, so that it is at most `SHUT_LINE` tall seen from the
+/// front once its weight of the closing turn has turned it: then the least within `WEIGHT_SPREAD` mm, spread evenly over that reach.
+/// Neighbouring sections shrunk by different shares would cut through each other where the band's size changes quickly, at its
+/// capped ends.
+fn shut_keeps(sections: &[Vec<V3>], weights: &[f64]) -> Vec<f64> {
+    let n = sections.len();
+    let (s, c) = CLIP_TURN_DEG.to_radians().sin_cos();
+    let own: Vec<f64> = (0..n)
+        .map(|i| {
+            // skinning moves an offset q by (1 - w) q + w turn(q): its height is a q.y - b q.z
+            let (a, b) = (1.0 - weights[i] + weights[i] * c, weights[i] * s);
+            let (low, high) = sections[i].iter().map(|q| a * q[1] - b * q[2]).fold((f64::MAX, f64::MIN), |m, h| (m.0.min(h), m.1.max(h)));
+            if high - low <= SHUT_LINE { 1.0 } else { SHUT_LINE / (high - low) }
+        })
+        .collect();
+    let reach = ((WEIGHT_SPREAD / STEP).round() as usize).max(1);
+    let least: Vec<f64> = (0..n).map(|i| own[i.saturating_sub(reach)..=(i + reach).min(n - 1)].iter().copied().fold(1.0, f64::min)).collect();
+    smoothed(&least, reach, 2, |k: &[f64]| k.iter().sum::<f64>() / k.len() as f64)
+}
+
+/// The moves that shrink the section `pts` to `keep` of its size round its root (point SECTION / 2, the middle of its inner end on the
+/// lid's edge) brought `SINK` forward, out of the skin it sinks into. A section shrunk evenly keeps its shape, so it never folds or flattens into a sliver whose faces cross.
+fn shut_moves(pts: &[V3], keep: f64) -> Vec<V3> {
+    let root = if pts.len() == SECTION { add(pts[SECTION / 2], [0.0, 0.0, SINK]) } else { pts[0] };
+    pts.iter().map(|&p| scale(sub(p, root), keep - 1.0)).collect()
+}
+
+/// The share of the closing turn that `deg` is.
+fn shut_share(deg: f64) -> f64 {
+    (deg / CLIP_TURN_DEG).clamp(0.0, 1.0)
+}
+
 impl Lash {
-    /// The band with the lid bone turned by `deg` degrees about `hinge`, as `turned` does.
+    /// The band with the lid bone turned by `deg` degrees about `hinge`, as `turned` does, shortened toward its root by that share of
+    /// the closing turn.
     pub fn turned(&self, hinge: [f64; 2], deg: f64) -> Vec<V3> {
-        turned(&self.positions, &self.weights, hinge, deg)
+        let f = shut_share(deg);
+        let moved: Vec<V3> = self.positions.iter().zip(&self.shut).map(|(&p, &m)| add(p, scale(m, f))).collect();
+        turned(&moved, &self.weights, hinge, deg)
     }
 
     /// The normal of each vertex of the band at `positions`, pointing out of the band.
@@ -348,22 +395,26 @@ impl Skirt {
 
 /// The sections' weights on the lid bone, moved toward each other's where a section would not stay `AHEAD` of its open way ahead of
 /// the section before it, at any of `TURN_STEPS` steps of the closing turn about `pivot`. `sections` are round `places`.
-fn untangled(places: &[V3], sections: &[Vec<V3>], mut weights: Vec<f64>, pivot: V3) -> Vec<f64> {
+fn untangled(places: &[V3], sections: &[Vec<V3>], mut weights: Vec<f64>, pivot: V3, keeps: &[f64]) -> Vec<f64> {
     let n = places.len();
     let pts: Vec<Vec<V3>> = (0..n).map(|i| sections[i].iter().map(|q| add(places[i], *q)).collect()).collect();
-    let moves: Vec<Vec<Vec<V3>>> = (1..=TURN_STEPS)
-        .map(|k| pts.iter().map(|ps| ps.iter().map(|&p| sub(turn(p, pivot, CLIP_TURN_DEG * k as f64 / TURN_STEPS as f64), p)).collect()).collect())
-        .collect();
+    // section i at step k of the closing turn with weight w, shortened toward its root
+    let closing = |i: usize, k: usize, w: f64| -> Vec<V3> {
+        let f = k as f64 / TURN_STEPS as f64;
+        let shut = shut_moves(&pts[i], keeps[i]);
+        pts[i].iter().zip(&shut).map(|(&p, &m)| { let p = add(p, scale(m, f)); add(p, scale(sub(turn(p, pivot, CLIP_TURN_DEG * f), p), w)) }).collect()
+    };
     // the way along the guide seen from the front, square to the sections
     let centre = |ps: &[V3]| { let c = mean3(ps); [c[0], c[1], 0.0] };
     for _ in 0..UNTANGLE_PASSES {
         let mut tangled = false;
+        let now: Vec<Vec<Vec<V3>>> = (0..n).map(|i| (1..=TURN_STEPS).map(|k| closing(i, k, weights[i])).collect()).collect();
         for i in 0..n.saturating_sub(1) {
             let Some(d) = unit(sub(centre(&pts[i + 1]), centre(&pts[i]))) else { continue };
-            let behind = moves.iter().any(|m| {
+            let behind = (0..TURN_STEPS).any(|k| {
                 (0..pts[i].len().min(pts[i + 1].len())).any(|j| {
                     let open = dot(sub(pts[i + 1][j], pts[i][j]), d);
-                    open > 0.0 && dot(sub(add(pts[i + 1][j], scale(m[i + 1][j], weights[i + 1])), add(pts[i][j], scale(m[i][j], weights[i]))), d) < AHEAD * open
+                    open > 0.0 && dot(sub(now[i + 1][k][j], now[i][k][j]), d) < AHEAD * open
                 })
             });
             if behind {
@@ -468,7 +519,8 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
     let mut sections: Vec<Vec<V3>> = (0..n)
         .map(|i| {
             let t = guide[i].2;
-            let half = [0.5 * s.protrusion * (s.ends + (1.0 - s.ends) * (1.0 - (2.0 * t - 1.0).powi(2))), 0.5 * s.thickness * taper(t)];
+            let tall = (0.5 * s.thickness * taper(t)).max(0.5 * THINNEST_MM);
+            let half = [(0.5 * s.protrusion * (s.ends + (1.0 - s.ends) * (1.0 - (2.0 * t - 1.0).powi(2)))).max(DEEPEST_SHARE * tall), tall];
             let a = add(scale(outs[i], tilt_cos), scale(ups[i], tilt_sin));
             let b = add(scale(outs[i], -tilt_sin), scale(ups[i], tilt_cos));
             // the slab's middle line bends evenly by Curl from its root to its front edge; its inner side keeps CURL_ROOM of its radius
@@ -500,8 +552,14 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
         .collect();
     // closed, no part of a section goes below the lower lid's edge: it would pass behind the lower lid
     let pivot = [0.0, edge.hinge[0], edge.hinge[1]];
+    let keeps = shut_keeps(&sections, &guide.iter().map(|g| g.1).collect::<Vec<_>>());
     let lowest = |i: usize, w: f64| {
-        sections[i].iter().map(|q| { let p = add(places[i], *q); p[1] + w * (turn(p, pivot, CLIP_TURN_DEG)[1] - p[1]) - height_at(&edge.lower, p[0]) }).fold(f64::MAX, f64::min)
+        let pts: Vec<V3> = sections[i].iter().map(|q| add(places[i], *q)).collect();
+        let shut = shut_moves(&pts, keeps[i]);
+        pts.iter()
+            .zip(&shut)
+            .map(|(&p, &m)| { let p = add(p, m); p[1] + w * (turn(p, pivot, CLIP_TURN_DEG)[1] - p[1]) - height_at(&edge.lower, p[0]) })
+            .fold(f64::MAX, f64::min)
     };
     let held: Vec<f64> = (0..n)
         .map(|i| {
@@ -545,21 +603,24 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
     let mean = (r[0] + r[1] + r[2]) / 3.0;
     let span = [edge.points[0][0], edge.points.last().unwrap()[0]];
     let short = |p: V3| ((1.0 + CLEAR / mean) - ((p[0] / r[0]).powi(2) + (p[1] / r[1]).powi(2) + (p[2] / r[2]).powi(2)).sqrt()) * mean;
+    let keeps = shut_keeps(&sections, &weights);
     let pushes: Vec<f64> = (0..n)
         .map(|i| {
             if places[i][0] <= span[0] || places[i][0] >= span[1] {
                 return 0.0;
             }
+            let pts: Vec<V3> = sections[i].iter().map(|q| add(places[i], *q)).collect();
+            let shut = shut_moves(&pts, keeps[i]);
             let mut push = 0.0;
             for _ in 0..6 {
                 let most = (0..=TURN_STEPS)
                     .flat_map(|k| {
-                        let by = weights[i] * CLIP_TURN_DEG * k as f64 / TURN_STEPS as f64;
-                        sections[i].iter().map(move |q| (by, *q))
+                        let f = k as f64 / TURN_STEPS as f64;
+                        sections[i].iter().zip(&shut).map(move |(q, m)| (f, add(*q, scale(*m, f))))
                     })
-                    .map(|(by, q)| {
+                    .map(|(f, q)| {
                         let p = add(places[i], add(q, scale(outs[i], push)));
-                        short(add(p, scale(sub(turn(p, pivot, CLIP_TURN_DEG), p), by / CLIP_TURN_DEG)))
+                        short(add(p, scale(sub(turn(p, pivot, CLIP_TURN_DEG), p), weights[i] * f)))
                     })
                     .fold(0.0, f64::max);
                 if most <= 1e-4 {
@@ -615,19 +676,22 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
     }
     // closed and at every step of the closing turn, each section stays ahead of the one before it: where the two take different
     // shares of the turn they would pass through each other, so their weights move toward each other until they do not
-    let weights = untangled(&places, &sections, weights, pivot);
+    let weights = untangled(&places, &sections, weights.clone(), pivot, &shut_keeps(&sections, &weights));
+    let keeps = shut_keeps(&sections, &weights);
     // the mesh: one ring per section, an end that has shrunk to nothing is one point
     let mut out = Lash { along: length.clone(), ..Lash::default() };
     let mut rings: Vec<Vec<u32>> = Vec::new();
     for (i, pts) in sections.iter().enumerate() {
         let size = pts.iter().map(|q| dot(sub(*q, pts[0]), sub(*q, pts[0]))).fold(0.0, f64::max);
         let pts: Vec<V3> = if size < 1e-12 { vec![pts[0]] } else { pts.clone() };
+        let shut = shut_moves(&pts, keeps[i]);
         let mut ring = Vec::new();
         out.rings.push(out.positions.len()..out.positions.len() + pts.len());
         for (j, q) in pts.iter().enumerate() {
             ring.push(out.positions.len() as u32);
             out.positions.push(add(places[i], *q));
             out.weights.push(weights[i]);
+            out.shut.push(shut[j]);
             out.strands.push([length[i], if pts.len() == 1 { 0.5 } else { 0.5 * (1.0 + outline[j][0]) }]);
         }
         rings.push(ring);
