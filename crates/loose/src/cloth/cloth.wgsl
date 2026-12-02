@@ -90,8 +90,9 @@ struct Sub {
 struct Batch {
     first: u32,
     count: u32,
-    pad0: u32,
-    pad1: u32,
+    // For the measurement `many`: which step it solves, and how often.
+    kind: u32,
+    steps: u32,
 }
 
 struct Particle {
@@ -709,8 +710,7 @@ fn tangles_clear(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // Pass T, once a frame: each edge that passes through a triangle of its
 // body marks its ends and the triangle's corners (`Cloth::find_tangles`).
-@compute @workgroup_size(64)
-fn tangles(@builtin(global_invocation_id) id: vec3<u32>) {
+fn tangles_at(id: vec3<u32>) {
     if id.x >= G.edges {
         return;
     }
@@ -765,8 +765,7 @@ fn aerodynamic(velocity: vec3<f32>, air: vec3<f32>, face: vec3<f32>, lift_share:
 }
 
 // Pass A: the anchor's movement, gravity and the air.
-@compute @workgroup_size(64)
-fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
+fn integrate_at(id: vec3<u32>) {
     let i = id.x;
     if i >= G.particles {
         return;
@@ -816,8 +815,7 @@ fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // Pass B, once for each batch of edges: each edge's length
 // (`keep_distance`). No two edges of a batch share a particle.
-@compute @workgroup_size(64)
-fn edges_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+fn edges_pass_at(id: vec3<u32>) {
     if id.x >= BATCH.count || skips(0u) {
         return;
     }
@@ -848,8 +846,7 @@ fn edges_pass(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // Pass B2, once for each batch of hinges: each fold's angle (`keep_fold`).
 // No two hinges of a batch share a particle.
-@compute @workgroup_size(64)
-fn folds_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+fn folds_pass_at(id: vec3<u32>) {
     if id.x >= BATCH.count || skips(1u) {
         return;
     }
@@ -913,8 +910,7 @@ fn folds_pass(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // Pass C: the pull back from the far half of a thigh.
-@compute @workgroup_size(64)
-fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
+fn settle_at(id: vec3<u32>) {
     let i = id.x;
     if i >= G.particles {
         return;
@@ -945,8 +941,7 @@ fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // Pass C2, once for each batch of edges: the edges' damping.
-@compute @workgroup_size(64)
-fn damp_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+fn damp_pass_at(id: vec3<u32>) {
     if id.x >= BATCH.count || skips(3u) {
         return;
     }
@@ -976,8 +971,7 @@ fn damp_pass(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // Pass C3: the most a particle moves in a substep.
-@compute @workgroup_size(64)
-fn clamp_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+fn clamp_pass_at(id: vec3<u32>) {
     let i = id.x;
     if i >= G.particles {
         return;
@@ -992,8 +986,7 @@ fn clamp_pass(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 
 // Pass C4, once for each batch of edges: the most an edge stretches.
-@compute @workgroup_size(64)
-fn stretch_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+fn stretch_pass_at(id: vec3<u32>) {
     if id.x >= BATCH.count || skips(4u) {
         return;
     }
@@ -1025,8 +1018,7 @@ fn stretch_pass(@builtin(global_invocation_id) id: vec3<u32>) {
 // Pass D: the tether to the pinned band, and the reach of a legs skirt's
 // particle from its skinned place. `S_D` keeps the place before the body
 // pushes the particle.
-@compute @workgroup_size(64)
-fn limit(@builtin(global_invocation_id) id: vec3<u32>) {
+fn limit_at(id: vec3<u32>) {
     let i = id.x;
     if i >= G.particles {
         return;
@@ -1058,8 +1050,7 @@ fn limit(@builtin(global_invocation_id) id: vec3<u32>) {
 // Pass E1, once for each batch of triangles: each triangle keeps off the
 // body's lines (`Cloth::keep_off_lines`). No two triangles of a batch
 // share a particle.
-@compute @workgroup_size(64)
-fn lines_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+fn lines_pass_at(id: vec3<u32>) {
     if id.x >= BATCH.count || skips(5u) {
         return;
     }
@@ -1175,12 +1166,13 @@ fn lines_pass(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // Pass E: the body. Each particle keeps off the floor, the trunk's
 // backstop and its capsules (`Cloth::collide`).
-@compute @workgroup_size(64)
-fn collide(@builtin(global_invocation_id) id: vec3<u32>) {
-    let i = id.x;
-    if i >= G.particles {
-        return;
+fn collide_at(id: vec3<u32>) {
+    if id.x < G.particles {
+        collide_one(id.x);
     }
+}
+
+fn collide_one(i: u32) {
     let P = particles[i];
     let st = step_of(P.body);
     if st.felt_t.w == 0.0 || (P.flags & FREE) == 0u {
@@ -1463,8 +1455,7 @@ fn ask(i: u32, move_: vec3<f32>) {
 // each particle against the triangles of its body, and each edge against
 // the later edges of its body, with the places of slot `BATCH.first`.
 // What each meeting asks of its four particles goes to `ACC`.
-@compute @workgroup_size(64)
-fn meet_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+fn meet_pass_at(id: vec3<u32>) {
     let src = BATCH.first;
     if id.x < G.particles {
         if skips(7u) {
@@ -1540,8 +1531,7 @@ fn meet_pass(@builtin(global_invocation_id) id: vec3<u32>) {
 // Pass F2, after each `meet_pass`: each particle takes `G.relax` of the
 // mean of what its meetings asked of it. It reads the slot `BATCH.first`
 // and writes the slot `BATCH.count`.
-@compute @workgroup_size(64)
-fn apart_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+fn apart_pass_at(id: vec3<u32>) {
     let i = id.x;
     if i >= G.particles {
         return;
@@ -1565,8 +1555,7 @@ fn apart_pass(@builtin(global_invocation_id) id: vec3<u32>) {
 
 // Pass G: each particle that the body pushed keeps none of the push as
 // speed (`Cloth::respond_contacts`). It reads the slot `BATCH.first`.
-@compute @workgroup_size(64)
-fn respond(@builtin(global_invocation_id) id: vec3<u32>) {
+fn respond_at(id: vec3<u32>) {
     let i = id.x;
     if i >= G.particles {
         return;
@@ -1605,4 +1594,62 @@ fn respond(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     put(S_POS, i, p);
     put(S_PREV, i, before);
+}
+
+@compute @workgroup_size(64)
+fn tangles(@builtin(global_invocation_id) id: vec3<u32>) { tangles_at(id); }
+@compute @workgroup_size(64)
+fn integrate(@builtin(global_invocation_id) id: vec3<u32>) { integrate_at(id); }
+@compute @workgroup_size(64)
+fn edges_pass(@builtin(global_invocation_id) id: vec3<u32>) { edges_pass_at(id); }
+@compute @workgroup_size(64)
+fn folds_pass(@builtin(global_invocation_id) id: vec3<u32>) { folds_pass_at(id); }
+@compute @workgroup_size(64)
+fn settle(@builtin(global_invocation_id) id: vec3<u32>) { settle_at(id); }
+@compute @workgroup_size(64)
+fn damp_pass(@builtin(global_invocation_id) id: vec3<u32>) { damp_pass_at(id); }
+@compute @workgroup_size(64)
+fn clamp_pass(@builtin(global_invocation_id) id: vec3<u32>) { clamp_pass_at(id); }
+@compute @workgroup_size(64)
+fn stretch_pass(@builtin(global_invocation_id) id: vec3<u32>) { stretch_pass_at(id); }
+@compute @workgroup_size(64)
+fn limit(@builtin(global_invocation_id) id: vec3<u32>) { limit_at(id); }
+@compute @workgroup_size(64)
+fn lines_pass(@builtin(global_invocation_id) id: vec3<u32>) { lines_pass_at(id); }
+@compute @workgroup_size(64)
+fn collide(@builtin(global_invocation_id) id: vec3<u32>) { collide_at(id); }
+@compute @workgroup_size(64)
+fn meet_pass(@builtin(global_invocation_id) id: vec3<u32>) { meet_pass_at(id); }
+@compute @workgroup_size(64)
+fn apart_pass(@builtin(global_invocation_id) id: vec3<u32>) { apart_pass_at(id); }
+@compute @workgroup_size(64)
+fn respond(@builtin(global_invocation_id) id: vec3<u32>) { respond_at(id); }
+
+// A measurement for `Runner::probe`: the step `BATCH.kind` solved
+// `BATCH.steps` times in one pass, with a barrier after each time.
+@compute @workgroup_size(256)
+fn many(@builtin(global_invocation_id) id: vec3<u32>) {
+    for (var phase = 0u; phase < BATCH.steps; phase++) {
+        switch BATCH.kind {
+            case 0u { integrate_at(id); }
+            case 1u { edges_pass_at(id); }
+            case 2u { folds_pass_at(id); }
+            case 3u { settle_at(id); }
+            case 4u { damp_pass_at(id); }
+            case 5u { clamp_pass_at(id); }
+            case 6u { stretch_pass_at(id); }
+            case 7u { limit_at(id); }
+            case 8u { lines_pass_at(id); }
+            case 9u { collide_at(id); }
+            case 10u {
+                meet_pass_at(id);
+                storageBarrier();
+                apart_pass_at(id);
+            }
+            case 11u { respond_at(id); }
+            case 12u { tangles_at(id); }
+            default {}
+        }
+        storageBarrier();
+    }
 }

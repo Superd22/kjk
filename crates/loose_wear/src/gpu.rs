@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use loose::gpu::{
-    APART, CAPSULE_WORDS, CAPSULES, EDGES, FOLDS, INTEGRATE, Inputs, Layout, MEET, PASSES, Placed,
-    RESPOND, Runs, SHADER, SLOT_BEFORE, SLOT_PLACES, SLOT_TARGETS, SLOT_TARGETS_WAS, SLOTS,
+    APART, CAPSULE_WORDS, CAPSULES, EDGES, FOLDS, INTEGRATE, Inputs, Layout, MANY, MEET, PASSES,
+    Placed, RESPOND, Runs, SHADER, SLOT_BEFORE, SLOT_PLACES, SLOT_TARGETS, SLOT_TARGETS_WAS, SLOTS,
     SLOTS_APART, STEP_WORDS, TANGLES, TANGLES_CLEAR,
 };
 use loose::{Fabric, Pattern, Settings};
@@ -35,6 +35,20 @@ pub struct Runner {
     meet: wgpu::ComputePipeline,
     apart: wgpu::ComputePipeline,
     respond: wgpu::ComputePipeline,
+    many: wgpu::ComputePipeline,
+    /// The batches' buffer and its entry that `probe` writes.
+    batches: wgpu::Buffer,
+    probe_entry: u32,
+    /// Where each batch of edges, of hinges and of triangles lies in the
+    /// shader's `order`.
+    ranges: [Vec<(u32, u32)>; 3],
+    /// A copy of the particles' values, which `probe` puts back.
+    backup: wgpu::Buffer,
+    /// How many substeps the last run had.
+    last: u32,
+    /// What each `probe` measured: for each of `probed`, the microseconds
+    /// of one step among the steps of one pass, and of one pass.
+    pub probes: Vec<Vec<[f64; 2]>>,
     /// How often the cloth's own collision is solved in a substep.
     selfs: u32,
     /// How often the edges' lengths are solved in a substep.
@@ -160,7 +174,7 @@ impl Runner {
         );
         let (order, [edge_batches, hinge_batches, tri_batches]) = layout.batches();
         let all = edge_batches.len() + hinge_batches.len() + tri_batches.len();
-        let mut ranges = vec![0u32; (all + 2) * stride as usize / 4];
+        let mut ranges = vec![0u32; (all + 3) * stride as usize / 4];
         for turn in 0..2 {
             let at = (all + turn) * stride as usize / 4;
             ranges[at] = SLOTS_APART[turn];
@@ -179,7 +193,7 @@ impl Runner {
             &device,
             "loose batches",
             &ranges,
-            wgpu::BufferUsages::UNIFORM,
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
         let order = fixed("loose order", &order);
         let statics = [
@@ -213,6 +227,11 @@ impl Runner {
         );
         let values = empty(
             "loose values",
+            SLOTS * particles * 16,
+            storage | wgpu::BufferUsages::COPY_SRC,
+        );
+        let backup = empty(
+            "loose backup",
             SLOTS * particles * 16,
             storage | wgpu::BufferUsages::COPY_SRC,
         );
@@ -356,6 +375,16 @@ impl Runner {
             meet: pipeline(MEET),
             apart: pipeline(APART),
             respond: pipeline(RESPOND),
+            many: pipeline(MANY),
+            probe_entry: all as u32 + 2,
+            ranges: [
+                edge_batches.clone(),
+                hinge_batches.clone(),
+                tri_batches.clone(),
+            ],
+            backup,
+            last: 0,
+            probes: Vec::new(),
             selfs,
             sweeps,
             passes: (PASSES.iter())
@@ -373,6 +402,7 @@ impl Runner {
             places: vec![Vec3::ZERO; particles],
             before: vec![Vec3::ZERO; particles],
             scratch: Vec::new(),
+            batches,
             laps: (0.0, 0, 0),
             clock,
             busy: 0.0,
@@ -617,6 +647,177 @@ impl Runner {
         self.laps.0 += started.elapsed().as_secs_f64();
         self.laps.1 += 1;
         self.laps.2 += substeps as u64;
+        self.last = substeps as u32;
         Ok(())
     }
+
+    /// The steps of a frame as `probe` measures them, in the order of
+    /// `probes`.
+    pub fn probed(&self) -> Vec<Probed> {
+        let particles = self.layout.particle_count;
+        let (_, edges) = self.layout.sizes();
+        let mut all = Vec::new();
+        let mut one = |name, kind, items, range, runs| {
+            all.push(Probed {
+                name,
+                kind,
+                items,
+                range,
+                runs,
+            })
+        };
+        let [edge_ranges, hinge_ranges, tri_ranges] = &self.ranges;
+        one("integrate", 0, particles, (0, 0), 1.0);
+        for &range in edge_ranges {
+            one("edges", 1, range.1, range, self.sweeps as f32);
+        }
+        for &range in hinge_ranges {
+            one("folds", 2, range.1, range, 1.0);
+        }
+        one("far-half pull", 3, particles, (0, 0), 1.0);
+        for &range in edge_ranges {
+            one("edge damping", 4, range.1, range, 1.0);
+        }
+        one("largest move", 5, particles, (0, 0), 1.0);
+        for &range in edge_ranges {
+            one("stretch limit", 6, range.1, range, 1.0);
+        }
+        one("tethers and reach", 7, particles, (0, 0), 1.0);
+        for &range in tri_ranges {
+            one("triangles off the body's lines", 8, range.1, range, 1.0);
+        }
+        one("particles off the body", 9, particles, (0, 0), 1.0);
+        let slots = (SLOTS_APART[0], SLOTS_APART[1]);
+        one(
+            "the cloth off itself",
+            10,
+            particles + edges,
+            slots,
+            self.selfs as f32,
+        );
+        one("response to the body", 11, particles, slots, 1.0);
+        one("crossings of the frame", 12, edges, (0, 0), 0.0);
+        all
+    }
+
+    /// The graphics card's time for some passes, in microseconds. The
+    /// particles' values are put back first. The clock's answer comes one
+    /// reading late on Metal, so the passes run `LAPS` times and the first
+    /// reading is left out; the median of the others is the answer.
+    fn timed(&self, passes: impl Fn(&mut wgpu::ComputePass)) -> Result<f64, String> {
+        const LAPS: usize = 4;
+        let (set, resolved) = self
+            .clock
+            .as_ref()
+            .ok_or("the graphics card has no clock")?;
+        let mut laps = [0.0; LAPS];
+        for lap in &mut laps {
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            encoder.copy_buffer_to_buffer(&self.backup, 0, &self.values, 0, self.backup.size());
+            {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("loose probe"),
+                    timestamp_writes: Some(wgpu::ComputePassTimestampWrites {
+                        query_set: set,
+                        beginning_of_pass_write_index: Some(0),
+                        end_of_pass_write_index: Some(1),
+                    }),
+                });
+                passes(&mut pass);
+            }
+            encoder.resolve_query_set(set, 0..2, resolved, 0);
+            encoder.copy_buffer_to_buffer(resolved, 0, &self.staging, 0, 16);
+            self.queue.submit([encoder.finish()]);
+            self.staging.map_async(wgpu::MapMode::Read, ..16, |_| {});
+            self.device
+                .poll(wgpu::PollType::Wait {
+                    submission_index: None,
+                    timeout: Some(WAIT_LIMIT),
+                })
+                .map_err(|error| format!("waiting for the graphics card: {error}"))?;
+            {
+                let view = self.staging.get_mapped_range(..16);
+                let ticks: &[u64] = bytemuck::cast_slice(&view[..]);
+                let period = f64::from(self.queue.get_timestamp_period());
+                *lap = ticks[1].saturating_sub(ticks[0]) as f64 * period * 1e-3;
+            }
+            self.staging.unmap();
+        }
+        laps[1..].sort_by(f64::total_cmp);
+        Ok(laps[1 + (LAPS - 1) / 2])
+    }
+
+    /// A measurement after a run: what each step of `probed` costs with
+    /// the places of the run's last substep. Each step is solved `steps`
+    /// times and once, both as the steps of one pass with a barrier after
+    /// each (workgroups of 256 threads) and as passes of its own, as `run`
+    /// has them. The difference gives the cost of one more step.
+    pub fn probe(&mut self, steps: u32) -> Result<(), String> {
+        if self.last == 0 || steps < 2 {
+            return Ok(());
+        }
+        let sub = (self.last - 1) * self.stride;
+        let entry = self.probe_entry * self.stride;
+        let offsets = [sub, entry];
+        let particles = self.layout.particle_count;
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&self.values, 0, &self.backup, 0, self.backup.size());
+        self.queue.submit([encoder.finish()]);
+        let mut found = Vec::new();
+        for one in self.probed() {
+            let own: Vec<(&wgpu::ComputePipeline, u32)> = match one.kind {
+                0 => vec![(&self.integrate, one.items)],
+                1 => vec![(&self.edges, one.items)],
+                2 => vec![(&self.folds, one.items)],
+                3..=9 => vec![(&self.passes[one.kind as usize - 3].0, one.items)],
+                10 => vec![(&self.meet, one.items), (&self.apart, particles)],
+                11 => vec![(&self.respond, one.items)],
+                _ => vec![(&self.tangles, one.items)],
+            };
+            let mut took = [[0.0; 2]; 2];
+            for (at, count) in [(0, steps), (1, 1)] {
+                self.queue.write_buffer(
+                    &self.batches,
+                    u64::from(entry),
+                    bytemuck::cast_slice(&[one.range.0, one.range.1, one.kind, count]),
+                );
+                took[0][at] = self.timed(|pass| {
+                    pass.set_pipeline(&self.many);
+                    pass.set_bind_group(0, &self.group, &offsets);
+                    pass.dispatch_workgroups(one.items.div_ceil(256), 1, 1);
+                })?;
+                took[1][at] = self.timed(|pass| {
+                    pass.set_bind_group(0, &self.group, &offsets);
+                    for _ in 0..count {
+                        for &(pipeline, items) in &own {
+                            pass.set_pipeline(pipeline);
+                            pass.dispatch_workgroups(items.div_ceil(64), 1, 1);
+                        }
+                    }
+                })?;
+            }
+            let more = f64::from(steps - 1);
+            found.push([
+                (took[0][0] - took[0][1]) / more,
+                (took[1][0] - took[1][1]) / more,
+            ]);
+        }
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&self.backup, 0, &self.values, 0, self.backup.size());
+        self.queue.submit([encoder.finish()]);
+        self.probes.push(found);
+        Ok(())
+    }
+}
+
+/// One step of a frame as `Runner::probe` measures it.
+pub struct Probed {
+    pub name: &'static str,
+    kind: u32,
+    /// How many particles, edges, hinges or triangles the step goes over.
+    pub items: u32,
+    range: (u32, u32),
+    /// How often the step runs in a substep, or 0 when it runs once a
+    /// frame.
+    pub runs: f32,
 }

@@ -52,6 +52,9 @@ pub const SLOTS_APART: [u32; 2] = [8, 5];
 /// The last pass of a substep. The batch it is given holds the slot it
 /// reads as its first entry.
 pub const RESPOND: &str = "respond";
+/// One step solved many times in one pass with a barrier after each time,
+/// for the measurement `Runner::probe`.
+pub const MANY: &str = "many";
 
 /// How often a pass runs in a substep: once, or once for each batch of
 /// edges or of triangles.

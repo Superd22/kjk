@@ -803,8 +803,8 @@ pub fn replay_with(
     let ir = &worn.ir;
     let steps = crate::record::read(options.record)?;
     let clips: Vec<&AnimationIr> = worn.clips.iter().collect();
-    let model =
-        Model::new(ir, worn.head.as_ref(), &clips, Some(worn.game)).ok_or(format!("{}: no robe solver", ir.name))?;
+    let model = Model::new(ir, worn.head.as_ref(), &clips, Some(worn.game))
+        .ok_or(format!("{}: no robe solver", ir.name))?;
     let head_nodes = model.head_nodes().unwrap_or(0);
     let rest = rest_of(ir);
     let parents: Vec<Option<usize>> = rest.iter().map(|(parent, ..)| *parent).collect();
@@ -1512,6 +1512,56 @@ pub fn replay_with(
             "GPU the processor's part: {:.1} µs a frame for one body",
             gpu.around * 1e6 / frames.max(1) as f64
         );
+        let probes = &gpu.runner.probes;
+        if !probes.is_empty() {
+            let substeps = substeps as f64 / frames.max(1) as f64;
+            eprintln!(
+                "PROBE median of {} frames, in µs; a frame has {substeps:.2} substeps",
+                probes.len()
+            );
+            eprintln!(
+                "PROBE {:<32} {:>5} {:>6} {:>9} {:>9} {:>9} {:>9}",
+                "step", "runs", "items", "a step", "a frame", "a pass", "a frame"
+            );
+            let median = |row: usize, way: usize| {
+                let mut all: Vec<f64> = probes.iter().map(|probe| probe[row][way]).collect();
+                all.sort_by(f64::total_cmp);
+                all[all.len() / 2]
+            };
+            let probed = gpu.runner.probed();
+            let mut sums = [0.0; 2];
+            let mut row = 0;
+            while row < probed.len() {
+                let name = probed[row].name;
+                let same = probed[row..]
+                    .iter()
+                    .take_while(|one| one.name == name)
+                    .count();
+                let runs = match probed[row].runs {
+                    0.0 => 1.0,
+                    runs => f64::from(runs) * substeps,
+                };
+                let mut each = [0.0; 2];
+                for (way, each) in each.iter_mut().enumerate() {
+                    *each = (row..row + same).map(|row| median(row, way)).sum::<f64>();
+                    sums[way] += *each * runs;
+                }
+                let items: u32 = probed[row..row + same].iter().map(|one| one.items).sum();
+                eprintln!(
+                    "PROBE {name:<32} {:>5.0} {items:>6} {:>9.2} {:>9.1} {:>9.2} {:>9.1}",
+                    runs * same as f64,
+                    each[0] / same as f64,
+                    each[0] * runs,
+                    each[1] / same as f64,
+                    each[1] * runs,
+                );
+                row += same;
+            }
+            eprintln!(
+                "PROBE {:<32} {:>5} {:>6} {:>9} {:>9.1} {:>9} {:>9.1}",
+                "all", "", "", "", sums[0], "", sums[1]
+            );
+        }
         let (frames, mean, most, frame, particle) = gpu.differed;
         if frames > 0 {
             eprintln!(

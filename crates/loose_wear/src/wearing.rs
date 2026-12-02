@@ -38,6 +38,10 @@ pub struct Gpu {
     pub runner: crate::gpu::Runner,
     inputs: loose::gpu::Inputs,
     copies: usize,
+    /// How often `Runner::probe` solves each step after every 60th frame,
+    /// or 0 for no measurement (`probe=100`).
+    probe: u32,
+    frames: u64,
     /// Whether each frame is also solved by the processor from the same
     /// start, to compare the two (`check=1`), and what the comparison
     /// found: the frames, the sum of the mean distances between the two
@@ -83,7 +87,7 @@ impl Wearing {
             return Ok(());
         };
         let (mut copies, mut relax, mut selfs, mut check) = (1usize, 1.0f32, 4u32, false);
-        let mut sweeps = 2u32;
+        let (mut sweeps, mut probe) = (2u32, 0u32);
         for pair in spec.split(',') {
             match pair.split_once('=') {
                 Some(("copies", value)) => copies = value.parse().map_err(|_| pair.to_string())?,
@@ -91,6 +95,7 @@ impl Wearing {
                 Some(("self", value)) => selfs = value.parse().map_err(|_| pair.to_string())?,
                 Some(("check", value)) => check = value != "0",
                 Some(("edges", value)) => sweeps = value.parse().map_err(|_| pair.to_string())?,
+                Some(("probe", value)) => probe = value.parse().map_err(|_| pair.to_string())?,
                 _ => {}
             }
         }
@@ -105,6 +110,8 @@ impl Wearing {
             runner,
             inputs: loose::gpu::Inputs::default(),
             copies: copies.max(1),
+            probe,
+            frames: 0,
             check,
             differed: (0, 0.0, 0.0, 0, 0),
             around: 0.0,
@@ -289,6 +296,14 @@ impl Wearing {
                     let inputs = vec![&gpu.inputs; gpu.copies];
                     if let Err(why) = gpu.runner.run(&inputs) {
                         tracing::error!("the cloth on the graphics card: {why}");
+                    }
+                    gpu.frames += 1;
+                    if gpu.probe > 0
+                        && gpu.inputs.substeps > 0
+                        && gpu.frames % 60 == 0
+                        && let Err(why) = gpu.runner.probe(gpu.probe)
+                    {
+                        eprintln!("the measurement on the graphics card: {why}");
                     }
                     if let Some(twin) = &mut twin
                         && gpu.inputs.substeps > 0
