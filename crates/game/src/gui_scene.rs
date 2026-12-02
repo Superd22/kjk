@@ -128,7 +128,8 @@ impl Plugin for StagedViewsPlugin {
                     .chain()
                     .in_set(StagedViews),
             )
-            .add_systems(PostUpdate, (lighting_views, light_views));
+            .add_systems(PostUpdate, (lighting_views, light_views))
+            .add_systems(PostUpdate, blink_views.before(bevy::transform::TransformSystems::Propagate));
     }
 }
 
@@ -150,7 +151,8 @@ impl Plugin for GuiScenePlugin {
                     .chain()
                     .after(crate::ui_view::Stepped),
             )
-            .add_systems(PostUpdate, (lighting_views, light_views));
+            .add_systems(PostUpdate, (lighting_views, light_views))
+            .add_systems(PostUpdate, blink_views.before(bevy::transform::TransformSystems::Propagate));
     }
 }
 
@@ -1927,6 +1929,24 @@ fn design_views(
         repaint,
     );
     crate::our_head::repainted(repaint, &parts, &mut materials, &mut images);
+}
+
+/// Our head's lash bands shortened as far as its lids are closed, after
+/// the clips have turned the lid bones (`our_head::blink`).
+fn blink_views(
+    mut parts: Query<crate::our_head::Parts>,
+    models: Query<&crate::our_head::OurHeadModel>,
+    mut transforms: Query<&mut Transform>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    time: Res<Time>,
+) {
+    crate::our_head::blink(
+        &mut parts,
+        &models,
+        &mut transforms,
+        &mut meshes,
+        time.elapsed_secs(),
+    );
 }
 
 /// A view's root: its meshes go on this layer.

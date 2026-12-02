@@ -7,7 +7,7 @@
 
 use crate::Kit;
 use crate::lids::Frame;
-use head_eyes::lid_close::{Rings, rig};
+use head_eyes::lid_close::{Rings, hood, rig};
 
 /// The turn of the lid bones that closes the upper lids, in degrees.
 pub use head_eyes::lid::CLIP_TURN_DEG;
@@ -20,9 +20,44 @@ pub struct SkinLids {
     pub pivots: [[f32; 3]; 2],
     /// Each eye's moved vertices of the head, with their weights on its lid bone.
     pub weights: [Vec<(usize, f32)>; 2],
+    /// The vertices of the head the hood rule moves (`head_eyes::lid_close::hood`) and their new places, in viewer 2's frame: where
+    /// the upper lid's edge stands far in front of the lower lid's, the edge moves back so that it can close onto it.
+    pub moved: Vec<(usize, V3)>,
+}
+
+/// An eye in its own frame, round its eyeball's centre in the head frame (`Kit::lid_frame`), the eye "L" first: x toward the temple,
+/// y up and z forward, in mm.
+pub(crate) struct EyeFrame {
+    pub(crate) centre: V3,
+    /// -1 for the eye whose frame is mirrored.
+    pub(crate) mx: f64,
+    pub(crate) radii: V3,
+}
+
+impl EyeFrame {
+    pub(crate) fn to(&self, frame: &Frame, p: V3) -> V3 {
+        let l = frame.local(p);
+        [(l[0] - self.centre[0]) * self.mx, l[1] - self.centre[1], l[2] - self.centre[2]]
+    }
+
+    pub(crate) fn back(&self, frame: &Frame, q: V3) -> V3 {
+        frame.world([q[0] * self.mx + self.centre[0], q[1] + self.centre[1], q[2] + self.centre[2]])
+    }
 }
 
 impl Kit {
+    /// Eye `e`'s frame on the head whose vertices are `world` (viewer 2's frame): the eyeball's centre moves and scales with the eye's
+    /// centre vertices, as the eyeballs do.
+    pub(crate) fn eye_frame(&self, world: &[V3], frame: &Frame, e: usize) -> EyeFrame {
+        let ((was, r0), (now, r1)) = (self.own_eyes[e], self.eye(world, e));
+        let s = (r1 / r0.max(1e-9)) as f32;
+        let own = [0, 1, 2].map(|k| self.eyeball_centres[3 * e + k]);
+        let centre = frame.local(self.from_kotor([0, 1, 2].map(|k| now[k] + (own[k] - was[k]) * s)));
+        let mx = if centre[0] >= 0.0 { 1.0 } else { -1.0 };
+        let radii = [0, 1, 2].map(|k| f64::from(self.eyeball_radii[3 * e + k]) * f64::from(s) * frame.scale());
+        EyeFrame { centre, mx, radii }
+    }
+
     /// Both eyes' closing lids on the head whose vertices are `world` (viewer 2's frame). None when the kit does not hold the eyeballs'
     /// centres and radii.
     pub fn skin_lids(&self, world: &[V3]) -> Option<SkinLids> {
@@ -37,29 +72,20 @@ impl Kit {
         let mut out = SkinLids {
             pivots: [[0.0; 3]; 2],
             weights: [Vec::new(), Vec::new()],
+            moved: Vec::new(),
         };
         for e in 0..2 {
-            // the eyeball's centre moves and scales with the eye's centre vertices, as the eyeballs do
-            let ((was, r0), (now, r1)) = (self.own_eyes[e], self.eye(world, e));
-            let s = (r1 / r0.max(1e-9)) as f32;
-            let own = [0, 1, 2].map(|k| self.eyeball_centres[3 * e + k]);
-            let centre =
-                frame.local(self.from_kotor([0, 1, 2].map(|k| now[k] + (own[k] - was[k]) * s)));
-            let mx = if centre[0] >= 0.0 { 1.0 } else { -1.0 };
-            let to = |p: V3| [(p[0] - centre[0]) * mx, p[1] - centre[1], p[2] - centre[2]];
-            let radii = [0, 1, 2]
-                .map(|k| f64::from(self.eyeball_radii[3 * e + k]) * f64::from(s) * frame.scale());
-            let r = &rings[usize::from(mx < 0.0)];
+            let eye = self.eye_frame(world, &frame, e);
+            let r = &rings[usize::from(eye.mx < 0.0)];
             if r.at.iter().flatten().flatten().any(|&i| i >= world.len()) {
                 return None;
             }
-            let lid = rig(r, &|i| to(frame.local(world[i])), radii);
-            out.pivots[e] = self.point(frame.world([
-                centre[0],
-                lid.hinge[0] + centre[1],
-                lid.hinge[1] + centre[2],
-            ]));
+            let moved = hood(r, &|i| eye.to(&frame, world[i]), eye.radii);
+            let at: std::collections::HashMap<usize, V3> = moved.iter().copied().collect();
+            let lid = rig(r, &|i| at.get(&i).copied().unwrap_or_else(|| eye.to(&frame, world[i])), eye.radii);
+            out.pivots[e] = self.point(eye.back(&frame, [0.0, lid.hinge[0], lid.hinge[1]]));
             out.weights[e] = lid.weights.iter().map(|&(i, w)| (i, w as f32)).collect();
+            out.moved.extend(moved.iter().map(|&(i, q)| (i, eye.back(&frame, q))));
         }
         Some(out)
     }

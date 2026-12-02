@@ -245,6 +245,9 @@ enum Kind {
     /// The upper lid pieces, which hang from the lid bones and wear the
     /// skin's paint.
     Lids,
+    /// The lash bands, which hang from the lid bones, get shorter as the
+    /// lids close (`blink`) and keep their own dark picture.
+    Lash,
 }
 
 /// A mesh of our head, as `put_on` makes it: which one, and the slider
@@ -253,6 +256,10 @@ enum Kind {
 pub struct OurHeadPart {
     kind: Kind,
     shown: Option<Vec<f32>>,
+    /// The lash bands as last built, and how far each eye's lid was closed
+    /// when their vertices were last moved (`blink`).
+    band: Option<head_live::lash::Band>,
+    closed: [f32; 2],
 }
 
 /// Whether `texture` is the name of our head's skin picture.
@@ -266,9 +273,10 @@ pub fn part_of(part: &MeshIr) -> Option<OurHeadPart> {
         "skin" => Kind::Skin,
         "eyes" => Kind::Eyes,
         "lids" => Kind::Lids,
+        "lash" => Kind::Lash,
         _ => return None,
     };
-    Some(OurHeadPart { kind, shown: None })
+    Some(OurHeadPart { kind, shown: None, band: None, closed: [0.0; 2] })
 }
 
 /// The kit in `folder()`, read once.
@@ -513,6 +521,10 @@ pub fn follow(
                 .lids
                 .as_ref()
                 .map_or(Vec::new(), |lids| lids.positions.clone()),
+            Kind::Lash => head
+                .lash
+                .as_ref()
+                .map_or(Vec::new(), |(band, _, _)| band.positions.clone()),
         };
         if mesh.count_vertices() != positions.len() {
             continue;
@@ -526,6 +538,19 @@ pub fn follow(
                 Mesh::ATTRIBUTE_NORMAL,
                 VertexAttributeValues::Float32x3(lids.normals.clone()),
             );
+        }
+        if let (Kind::Lash, Some((band, joints, weights))) = (part.kind, &head.lash) {
+            mesh.insert_attribute(
+                Mesh::ATTRIBUTE_NORMAL,
+                VertexAttributeValues::Float32x3(band.normals.clone()),
+            );
+            mesh.insert_attribute(
+                Mesh::ATTRIBUTE_JOINT_INDEX,
+                VertexAttributeValues::Uint16x4(joints.clone()),
+            );
+            mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, weights.clone());
+            part.band = Some(band.clone());
+            part.closed = [0.0; 2];
         }
         if part.kind == Kind::Skin {
             mesh.insert_attribute(
@@ -545,6 +570,81 @@ pub fn follow(
         repaint.asked = Some(wanted.to_vec());
         let _ = repaint.ask.send(wanted.to_vec());
     }
+}
+
+/// How far each eye's lid bone has turned toward closing, as a share of
+/// the turn that closes our lids (`closing_lids`): the angle between its
+/// rest and its turn now. `KJK_VIEW_BLINK=<seconds>` first turns both lid
+/// bones through one blink of that length after another, for pictures of
+/// the blink. The lash bands' vertices then move by those shares
+/// (`head_live::lash::Band::at`), before the bones turn them.
+pub fn blink(
+    parts: &mut Query<Parts>,
+    models: &Query<&OurHeadModel>,
+    transforms: &mut Query<&mut Transform>,
+    meshes: &mut Assets<Mesh>,
+    seconds: f32,
+) {
+    let closing = (head_live::skin_lids::CLIP_TURN_DEG as f32).to_radians();
+    let forced = blink_length().map(|length| {
+        let t = (seconds / length).fract();
+        (1.0 - (std::f32::consts::TAU * t).cos()) / 2.0
+    });
+    let mut shares = [0.0f32; 2];
+    for model in models.iter() {
+        let (_, worlds) = model.placed(&[]);
+        for (e, lid) in ["eyellid", "eyerlid"].into_iter().enumerate() {
+            let Some(i) = model.names.iter().position(|n| n == lid) else {
+                continue;
+            };
+            let Ok(mut transform) = transforms.get_mut(model.nodes[i]) else {
+                continue;
+            };
+            let rest = model.rest[i].1;
+            if let Some(share) = forced {
+                // the lids close by a turn about the head model's +X axis,
+                // down at the front
+                let parent = model.parents[i]
+                    .and_then(|p| worlds.get(p))
+                    .map_or(Quat::IDENTITY, |w| w.to_scale_rotation_translation().1);
+                let turn = Quat::from_axis_angle(Vec3::X, -share * closing);
+                transform.rotation = parent.inverse() * turn * parent * rest;
+            }
+            shares[e] = (rest.inverse() * transform.rotation).angle_between(Quat::IDENTITY) / closing;
+        }
+    }
+    for (mesh, _, mut part, _) in parts.iter_mut() {
+        let Some(band) = part.band.as_ref() else {
+            continue;
+        };
+        if part.kind != Kind::Lash || (0..2).all(|e| (part.closed[e] - shares[e]).abs() < 1e-4) {
+            continue;
+        }
+        let positions = band.at(shares);
+        let Some(mut mesh) = meshes.get_mut(&mesh.0) else {
+            continue;
+        };
+        if mesh.count_vertices() != positions.len() {
+            continue;
+        }
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            VertexAttributeValues::Float32x3(positions),
+        );
+        part.closed = shares;
+    }
+}
+
+/// The length of one blink `KJK_VIEW_BLINK` asks for, in seconds.
+fn blink_length() -> Option<f32> {
+    static LENGTH: OnceLock<Option<f32>> = OnceLock::new();
+    *LENGTH.get_or_init(|| {
+        std::env::var("KJK_VIEW_BLINK")
+            .ok()?
+            .parse()
+            .ok()
+            .filter(|s: &f32| *s > 0.0)
+    })
 }
 
 /// An RGBA picture as a texture.
@@ -602,14 +702,12 @@ pub fn repainted(
         let Some(base) = material.base.clone() else {
             continue;
         };
-        let _ = images.insert(
-            &base,
-            if part.kind == Kind::Eyes {
-                eyes.clone()
-            } else {
-                skin.clone()
-            },
-        );
+        let picture = match part.kind {
+            Kind::Eyes => eyes.clone(),
+            Kind::Skin | Kind::Lids => skin.clone(),
+            Kind::Lash => continue,
+        };
+        let _ = images.insert(&base, picture);
         if part.kind == Kind::Skin {
             material.lightmap = Some(zones.clone());
             material.sphere_envmap = Some(thin.clone());

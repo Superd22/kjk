@@ -37,6 +37,11 @@ type V3 = [f64; 3];
 const FIRST_HEAD: &str = "p_bastilah";
 /// The paint from scratch's own values per head, which replace the head's old recipe where they are given.
 const FRESH: &str = include_str!("../../data/fresh_recipes.json");
+/// The lash's fitted values per head (reading 152), in the served folder, and the tab its sliders are shown under.
+const LASH_FIT: &str = "lids/data/lash_fit.json";
+const LASH_TAB: &str = "mh_eyes";
+/// The lash band's colour, a dark brown, as its one-texel picture.
+const LASH_COLOUR: [u8; 4] = [24, 18, 16, 255];
 /// The eyeballs keep every this many rings of the front and columns of `head_eyes::ball`'s grid.
 const BALL_STEP: usize = 4;
 
@@ -290,6 +295,21 @@ fn live_kit(
             value: *v as f32,
         })
         .collect();
+    // the lash sliders follow the sliders that move vertices, under the Eyes tab, at the head's fitted values (reading 152)
+    let mut sliders = sliders;
+    let lash = sliders.len();
+    let fitted = json_at(&root.join(LASH_FIT));
+    for (k, (slider, hint, low, high, new)) in head_eyes::lash::SLIDERS.iter().enumerate() {
+        sliders.push(head_live::Slider {
+            tab: LASH_TAB.to_string(),
+            name: format!("Lash: {}{}", slider[..1].to_lowercase(), &slider[1..]),
+            hint: hint.to_string(),
+            unit: String::new(),
+            low: *low as f32,
+            high: *high as f32,
+            value: fitted[name][k].as_f64().unwrap_or(*new) as f32,
+        });
+    }
     let sparse = |m: &[(usize, f64)]| m.iter().map(|&(i, d)| (i as u32, d as f32)).collect::<Vec<_>>();
     let movements: Vec<head_live::Movement> = kit.sliders.iter().map(|s| head_live::Movement { up: sparse(&s.up), down: s.dn.as_deref().map(sparse) }).collect();
     let female = kit.values["sex"][name].as_str() == Some("f");
@@ -315,6 +335,7 @@ fn live_kit(
             bones: common["bones"].as_array().expect("common.json's bones").iter().map(|b| b["name"].as_str().expect("a bone's name").to_string()).collect(),
             bone_parents: common["bones"].as_array().expect("common.json's bones").iter().map(|b| b["parent"].as_i64().unwrap_or(-1)).collect(),
             lids: None,
+            lash: Some(lash),
         },
         start: kit.starts[usize::from(female)].clone(),
         movements,
@@ -494,7 +515,22 @@ fn main() {
     live_kit(&root, &kit, &name, (&common, &viewer_map, &layout, paint), (eyes_kotor, count / 2), &to, lids).write(&out).expect("the kit");
     let live = head_live::Kit::read(&out).unwrap_or_else(|e| panic!("{e}"));
 
-    let meshes = vec![skin.json(&normals(&skin.positions, &skin.triangles), &to), eyes];
+    let mut meshes = vec![skin.json(&normals(&skin.positions, &skin.triangles), &to), eyes];
+    // the lash bands, built through the kit at the head's own values, already in the KOTOR head model's space
+    if let Some((band, joints, weights)) = live.build(&live.meta.values()).lash {
+        let flat = |v: &[[f32; 3]]| v.iter().flatten().copied().collect::<Vec<f32>>();
+        meshes.push(json!({
+            "name": "lash",
+            "texture": "lash.png",
+            "positions": flat(&band.positions),
+            "normals": flat(&band.normals),
+            "uv": band.uv.iter().flatten().copied().collect::<Vec<f32>>(),
+            "indices": band.triangles,
+            "bone_index": joints.iter().zip(&weights).flat_map(|(j, w)| (0..4).map(move |k| if w[k] > 0.0 { j[k] as u8 } else { 255 })).collect::<Vec<u8>>(),
+            "bone_weight": weights.iter().flatten().copied().collect::<Vec<f32>>(),
+        }));
+        image::RgbaImage::from_raw(1, 1, LASH_COLOUR.to_vec()).expect("the lash's texel").save(out.join("lash.png")).expect("lash.png");
+    }
     let head = json!({
         "head": name,
         "set": kit.set,
