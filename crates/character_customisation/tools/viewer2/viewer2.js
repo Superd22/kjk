@@ -941,7 +941,7 @@
   // The band shows with the Lids and lash switch.
   const lash = { m: null, maker: null, frame: null };
   Promise.all([
-    import("/wasm/load.js?v=22").then((L) => L.loadCrate("head_eyes", "/wasm/lash", "13")),
+    import("/wasm/load.js?v=22").then((L) => L.loadCrate("head_eyes", "/wasm/lash", "14")),
     fetch("/lids/data/head_frame.json", { cache: "no-cache" }).then((r) => r.json()),
   ]).then(([m, frame]) => {
     Object.assign(lash, { m, frame: Float64Array.from(frame) });
