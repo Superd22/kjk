@@ -207,6 +207,166 @@ pub fn sliders(root: &Path, js: &str, bases: &str, vc: usize) -> Result<Vec<Slid
     Ok(out)
 }
 
+/// The Ears tab's sliders that move the whole ear (sliders.js's `EAR_PIECE`): MakeHuman's targets for them also drag the skull's and
+/// the face's skin round the ear, which `ear_piece` takes out.
+const EAR_PIECE: [&str; 4] = ["Depth (", "Position (", "Rotation (", "Size ("];
+
+/// How far the skin round an ear follows an ear piece slider's move, as a multiple of the farthest the ear's root moves, and at least
+/// `EAR_FADE_LEAST` metres (sliders.js's `EAR_FADE`). Skin narrower than the move would fold over itself in front of a moving ear.
+const EAR_FADE: f64 = 2.0;
+const EAR_FADE_LEAST: f64 = 0.015;
+
+/// The rings of skin round each ear that the skull's surface there is fitted to (`skull_fit`), counted out from the ear.
+const EAR_SKULL_RINGS: std::ops::RangeInclusive<usize> = 2..=6;
+
+/// The skull's surface round an ear, as the distance out from the head's middle (x) at a height and depth (y, z), all in metres: a
+/// quadratic in y and z about the points' middle, fitted by least squares to `points`. It returns the quadratic's six numbers and the
+/// middle.
+fn skull_fit(points: &[[f64; 3]]) -> ([f64; 6], [f64; 2]) {
+    let n = points.len().max(1) as f64;
+    let middle = [1, 2].map(|k| points.iter().map(|p| p[k]).sum::<f64>() / n);
+    let terms = |y: f64, z: f64| {
+        let (y, z) = (y - middle[0], z - middle[1]);
+        [1.0, y, z, y * y, y * z, z * z]
+    };
+    let mut a = [[0.0f64; 7]; 6];
+    for p in points {
+        let t = terms(p[1], p[2]);
+        for r in 0..6 {
+            for c in 0..6 {
+                a[r][c] += t[r] * t[c];
+            }
+            a[r][6] += t[r] * p[0];
+        }
+    }
+    for c in 0..6 {
+        let pivot = (c..6).max_by(|&x, &y| a[x][c].abs().total_cmp(&a[y][c].abs())).unwrap_or(c);
+        a.swap(c, pivot);
+        for r in 0..6 {
+            if r != c && a[c][c] != 0.0 {
+                let f = a[r][c] / a[c][c];
+                for k in c..7 {
+                    a[r][k] -= f * a[c][k];
+                }
+            }
+        }
+    }
+    (std::array::from_fn(|r| if a[r][r] == 0.0 { 0.0 } else { a[r][6] / a[r][r] }), middle)
+}
+
+fn skull_at((fit, middle): &([f64; 6], [f64; 2]), y: f64, z: f64) -> f64 {
+    let (y, z) = (y - middle[0], z - middle[1]);
+    fit[0] + fit[1] * y + fit[2] * z + fit[3] * y * y + fit[4] * y * z + fit[5] * z * z
+}
+
+/// Makes the Ears tab's sliders that move the whole ear move it as a piece over the skin (sliders.js's `earPiece`). The ear is where
+/// MakeHuman's "Position (down / up)" target moves the skin at its full length: the flap and the bowl, 337 vertices on each side. Those
+/// sliders keep MakeHuman's movement there. The ear's root is its vertices next to the skin round it. The skin round the ear takes the
+/// move of its nearest root vertex, fading to none at `EAR_FADE` times the root's farthest move, and none farther. MakeHuman's own
+/// movement of that skin is dropped.
+///
+/// The skin that fades keeps its height over the skull's surface (`skull_fit`, fitted to `base`, the two sexes' mean), so it slides
+/// along the skull instead of lifting off it. Under the Positions, Rotation and Size each vertex of the ear also keeps its height over
+/// that surface, so that the ear slides along the skull instead of lifting off it where the skull curves away. Depth moves the ear out
+/// of the skull on purpose and keeps its own movement. `group` merges the vertices that share a place.
+fn ear_piece(sliders: &mut [Slider], tris: &[u32], group: &[u32], base: &[f64]) {
+    let mut piece: HashSet<u32> = HashSet::new();
+    for s in sliders.iter().filter(|s| s.id.starts_with("mh_ears:Position (down / up)")) {
+        let mut at: HashMap<usize, f64> = HashMap::new();
+        for &(j, by) in &s.up {
+            *at.entry(j / 3).or_default() += by * by;
+        }
+        let most = at.values().copied().fold(0.0, f64::max);
+        piece.extend(at.iter().filter(|(_, d)| **d >= 0.98 * most).map(|(v, _)| group[*v]));
+    }
+    let mut ring: HashMap<u32, usize> = piece.iter().map(|g| (*g, 0)).collect();
+    for r in 1..=*EAR_SKULL_RINGS.end() {
+        let mut grown = Vec::new();
+        for t in tris.as_chunks::<3>().0 {
+            let t = t.map(|v| group[v as usize]);
+            if t.iter().any(|g| ring.get(g).is_some_and(|&q| q < r)) {
+                grown.extend(t.into_iter().filter(|g| !ring.contains_key(g)));
+            }
+        }
+        for g in grown {
+            ring.insert(g, r);
+        }
+    }
+    let mut roots: HashSet<u32> = HashSet::new();
+    for t in tris.as_chunks::<3>().0 {
+        let t = t.map(|v| group[v as usize]);
+        if t.iter().any(|g| ring.get(g) == Some(&1)) {
+            roots.extend(t.into_iter().filter(|g| ring.get(g) == Some(&0)));
+        }
+    }
+    let at = |v: usize| [0, 1, 2].map(|k| base[3 * v + k]);
+    let side = |v: usize| usize::from(base[3 * v] > 0.0);
+    let far = |a: [f64; 3], b: [f64; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt();
+    let mut skull: [Vec<[f64; 3]>; 2] = [Vec::new(), Vec::new()];
+    let mut root: [Vec<usize>; 2] = [Vec::new(), Vec::new()];
+    let mut seen: HashSet<u32> = HashSet::new();
+    for v in 0..group.len() {
+        let g = group[v];
+        if !seen.insert(g) {
+            continue;
+        }
+        match ring.get(&g) {
+            Some(r) if EAR_SKULL_RINGS.contains(r) => skull[side(v)].push(at(v)),
+            Some(0) if roots.contains(&g) => root[side(v)].push(v),
+            _ => {}
+        }
+    }
+    let fits = [skull_fit(&skull[0]), skull_fit(&skull[1])];
+    // each vertex off the ear: its nearest root vertex on its side and how far it is
+    let nearest: Vec<Option<(usize, f64)>> = (0..group.len())
+        .map(|v| {
+            if piece.contains(&group[v]) {
+                return None;
+            }
+            root[side(v)].iter().map(|&r| (r, far(at(v), at(r)))).min_by(|a, b| a.1.total_cmp(&b.1))
+        })
+        .collect();
+    for s in sliders.iter_mut().filter(|s| EAR_PIECE.iter().any(|p| s.id.starts_with(&format!("mh_ears:{p}")))) {
+        if s.dn.is_none() {
+            s.dn = Some(s.up.iter().map(|&(j, by)| (j, -by)).collect());
+        }
+        let depth = s.id.starts_with("mh_ears:Depth");
+        for m in std::iter::once(&mut s.up).chain(s.dn.as_mut()) {
+            let mut own: HashMap<usize, [f64; 3]> = HashMap::new();
+            for &(j, by) in m.iter() {
+                own.entry(j / 3).or_default()[j % 3] += by;
+            }
+            let of = |v: usize| own.get(&v).copied().unwrap_or([0.0; 3]);
+            let mut moved: Vec<(usize, [f64; 3])> = Vec::new();
+            for k in 0..2 {
+                let ear: Vec<usize> = (0..group.len()).filter(|&v| side(v) == k && piece.contains(&group[v])).collect();
+                if !ear.iter().any(|&v| of(v) != [0.0; 3]) {
+                    continue;
+                }
+                let reach = root[k].iter().map(|&r| far(of(r), [0.0; 3])).fold(0.0, f64::max) * EAR_FADE;
+                let reach = reach.max(EAR_FADE_LEAST);
+                let slide = |p: [f64; 3], d: [f64; 3]| skull_at(&fits[k], p[1] + d[1], p[2] + d[2]) - skull_at(&fits[k], p[1], p[2]) - d[0];
+                for v in ear {
+                    let d = of(v);
+                    moved.push((v, [d[0] + if depth { 0.0 } else { slide(at(v), d) }, d[1], d[2]]));
+                }
+                for v in (0..group.len()).filter(|&v| side(v) == k) {
+                    let Some((r, gap)) = nearest[v] else { continue };
+                    if gap >= reach {
+                        continue;
+                    }
+                    let t = gap / reach;
+                    let w = 1.0 - t * t * (3.0 - 2.0 * t);
+                    let d = of(r).map(|x| w * x);
+                    moved.push((v, [d[0] + slide(at(v), d), d[1], d[2]]));
+                }
+            }
+            *m = moved.into_iter().flat_map(|(v, d)| (0..3).map(move |c| (3 * v + c, d[c]))).filter(|(_, by)| *by != 0.0).collect();
+            m.sort_by_key(|(j, _)| *j);
+        }
+    }
+}
+
 /// The base plus each value times its slider's movement (sliders.js's `raw`), in metres on the 4,750 vertices.
 pub fn raw(start: &[f32], sliders: &[Slider], values: &[f64]) -> Vec<f64> {
     let mut got: Vec<f64> = start.iter().map(|x| f64::from(*x)).collect();
@@ -264,9 +424,11 @@ impl Kit {
         let bases = values["start"].as_str().expect("values.json names no bases").to_string();
         let starts = [f32s(&read(root, &format!("{sets}{bases}/start_m.bin"))), f32s(&read(root, &format!("{sets}{bases}/start_f.bin")))];
         let vc = starts[0].len() / 3;
-        let sliders = sliders(root, &js, &bases, vc).unwrap_or_else(|e| panic!("{e}"));
+        let mut sliders = sliders(root, &js, &bases, vc).unwrap_or_else(|e| panic!("{e}"));
         let tris = u32s(&read(root, &format!("{d}triangles.bin")));
         let group = u32s(&read(root, &format!("{cd}group.bin")));
+        let mean: Vec<f64> = starts[0].iter().zip(&starts[1]).map(|(m, f)| (f64::from(*m) + f64::from(*f)) / 2.0).collect();
+        ear_piece(&mut sliders, &tris, &group, &mean);
         let first = u32s(&read(root, &format!("{cd}first.bin")));
         // the ear flaps' merged vertices, their neighbours across the triangles and their members
         let ear_set: HashSet<u32> = json(root, &format!("{sets}ears/kit.json"))["ears"].as_array().unwrap().iter().map(|v| group[v.as_u64().unwrap() as usize]).collect();

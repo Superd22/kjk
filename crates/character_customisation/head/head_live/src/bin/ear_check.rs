@@ -6,6 +6,8 @@
 //! `EDGES=inside|root|skin` measures only the edges inside the flaps, the edges from a flap to the head, or the head's own edges within
 //! three rings of a flap, for comparison.
 //!
+//! `RINGS=1` prints instead, for each slider of the Ears tab, the most it moves a vertex in mm at each ring of vertices out from the flaps.
+//!
 //! `ear_check [<kit folder>] [<how many worst ends to list>]`, by default `kjk-artifacts/designer-head` and 12.
 
 use std::collections::HashSet;
@@ -44,6 +46,10 @@ fn main() {
             }
         }
     }
+    if std::env::var("RINGS").is_ok() {
+        rings(&kit, &ear);
+        return;
+    }
     let base: Vec<[f64; 3]> = kit.start.as_chunks::<3>().0.iter().map(|p| p.map(f64::from)).collect();
     let rest: Vec<f64> = edges.iter().map(|&(a, b)| length(&base, a, b)).collect();
     let measure = |values: &[f32]| -> (f64, f64) {
@@ -78,4 +84,52 @@ fn main() {
     }
     let (lo, hi) = ends.iter().fold((f64::MAX, 0.0f64), |m, e| (m.0.min(e.1), m.1.max(e.2)));
     println!("over all {} slider ends: from {lo:.3} to {hi:.3}", ends.len());
+}
+
+/// Per Ears slider, its most move of a vertex at each ring out from the flaps (ring 0 being the flaps), in mm, rings told apart by place.
+fn rings(kit: &head_live::Kit, ear: &HashSet<u32>) {
+    let n = kit.start.len() / 3;
+    let key = |v: usize| [0, 1, 2].map(|k| kit.start[3 * v + k].to_bits());
+    let mut ring = vec![usize::MAX; n];
+    let mut at: std::collections::HashMap<[u32; 3], usize> = std::collections::HashMap::new();
+    for &v in ear {
+        at.insert(key(v as usize), 0);
+    }
+    for r in 1..12 {
+        let inside: Vec<bool> = (0..n).map(|v| at.get(&key(v)).is_some_and(|&q| q < r)).collect();
+        for t in kit.head_triangles.as_chunks::<3>().0 {
+            if t.iter().any(|&v| inside[v as usize]) {
+                for &v in t {
+                    at.entry(key(v as usize)).or_insert(r);
+                }
+            }
+        }
+    }
+    for v in 0..n {
+        ring[v] = at.get(&key(v)).copied().unwrap_or(99);
+    }
+    for (m, s) in kit.movements.iter().zip(&kit.meta.sliders) {
+        if s.tab != head_live::EAR_TAB {
+            continue;
+        }
+        let mut most = vec![0.0f64; 13];
+        let mut moved = std::collections::HashMap::new();
+        for &(i, d) in &m.up {
+            *moved.entry(i as usize / 3).or_insert(0.0) += f64::from(d) * f64::from(d);
+        }
+        for (v, d2) in moved {
+            let r = ring[v].min(12);
+            most[r] = most[r].max(1000.0 * d2.sqrt());
+        }
+        let (mut sum, mut at) = (0.0, [0.0; 3]);
+        for &(i, d) in &m.up {
+            let w = f64::from(d).abs();
+            sum += w;
+            for k in 0..3 {
+                at[k] += w * 1000.0 * f64::from(kit.start[3 * (i as usize / 3) + k]);
+            }
+        }
+        let at = at.map(|x| (x / sum.max(1e-12)).round());
+        println!("{:40} {} | moved {} weighted centre {at:?}", s.name, most.iter().map(|x| format!("{x:5.1}")).collect::<Vec<_>>().join(" "), m.up.len() / 3);
+    }
 }

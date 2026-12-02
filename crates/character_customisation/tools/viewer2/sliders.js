@@ -186,6 +186,100 @@ window.HeadSliders = (function () {
         }
         for (const g of ear) { const q = P.get(g); for (const i of earMembers.get(g)) for (let c = 0; c < 3; c++) out[3 * i + c] = start[3 * i + c] + q[c]; }
       };
+      // Depth, the two Positions, Rotation and Size move the ear as a piece over the skin. MakeHuman's targets for them also drag the
+      // skull's and the face's skin round the ear, which is dropped. The ear is where MakeHuman's "Position (down / up)" target moves the
+      // skin at its full length: the flap and the bowl. They keep MakeHuman's movement there. The skin round the ear takes the move of its
+      // nearest root vertex (an ear vertex next to the skin), fading to none at EAR_FADE times the root's farthest move, at least
+      // EAR_FADE_LEAST metres: skin narrower than the move would fold over itself in front of a moving ear. That skin keeps its height over
+      // the skull's surface, a quadratic fitted to rings 2 to 6 of skin round the ear on the two sexes' mean, so it slides along the skull.
+      // Under the Positions, Rotation and Size each vertex of the ear also keeps its height over that surface, so that the ear slides along
+      // the skull instead of lifting off it where the skull curves away. Depth moves the ear out of the skull on purpose. head_readings' viewer2.rs, `ear_piece`, does the same.
+      const EAR_PIECE = ["Depth (", "Position (", "Rotation (", "Size ("], EAR_FADE = 2, EAR_FADE_LEAST = 0.015, EAR_SKULL_RINGS = [2, 6];
+      const mean = Float64Array.from(startM, (x, i) => (x + startF[i]) / 2);
+      const piece = new Set();
+      meta.forEach((m, k) => {
+        if (m.feature !== "mh_ears" || !m.name.startsWith("Position (down / up)")) return;
+        const at = new Map(), u = moves[k].up;
+        for (let j = 0; j < u.at.length; j++) { const v = Math.floor(u.at[j] / 3); at.set(v, (at.get(v) || 0) + u.by[j] * u.by[j]); }
+        const most = Math.max(...at.values());
+        for (const [v, d] of at) if (d >= 0.98 * most) piece.add(group[v]);
+      });
+      const ring = new Map([...piece].map((g) => [g, 0]));
+      for (let r = 1; r <= EAR_SKULL_RINGS[1]; r++) {
+        const grown = [];
+        for (let k = 0; k < tris.length; k += 3) {
+          const t = [0, 1, 2].map((a) => group[tris[k + a]]);
+          if (t.some((g) => ring.has(g) && ring.get(g) < r)) for (const g of t) if (!ring.has(g)) grown.push(g);
+        }
+        for (const g of grown) ring.set(g, r);
+      }
+      const rootGroups = new Set();
+      for (let k = 0; k < tris.length; k += 3) {
+        const t = [0, 1, 2].map((a) => group[tris[k + a]]);
+        if (t.some((u) => ring.get(u) === 1)) for (const u of t) if (ring.get(u) === 0) rootGroups.add(u);
+      }
+      const pos = (v) => [mean[3 * v], mean[3 * v + 1], mean[3 * v + 2]];
+      const side = (v) => (mean[3 * v] > 0 ? 1 : 0);
+      const far = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      const skull = [[], []], root = [[], []], seen = new Set();
+      for (let v = 0; v < group.length; v++) {
+        const g = group[v];
+        if (seen.has(g)) continue;
+        seen.add(g);
+        const r = ring.get(g);
+        if (r >= EAR_SKULL_RINGS[0] && r <= EAR_SKULL_RINGS[1]) skull[side(v)].push(pos(v));
+        else if (r === 0 && rootGroups.has(g)) root[side(v)].push(v);
+      }
+      // the skull's x at (y, z): a quadratic about the points' middle, fitted by least squares
+      const skullFit = (pts) => {
+        const mid = [1, 2].map((k) => pts.reduce((s, p) => s + p[k], 0) / Math.max(1, pts.length));
+        const terms = (y, z) => { y -= mid[0]; z -= mid[1]; return [1, y, z, y * y, y * z, z * z]; };
+        const a = Array.from({ length: 6 }, () => new Array(7).fill(0));
+        for (const p of pts) { const t = terms(p[1], p[2]); for (let r = 0; r < 6; r++) { for (let c = 0; c < 6; c++) a[r][c] += t[r] * t[c]; a[r][6] += t[r] * p[0]; } }
+        for (let c = 0; c < 6; c++) {
+          let pivot = c;
+          for (let r = c + 1; r < 6; r++) if (Math.abs(a[r][c]) > Math.abs(a[pivot][c])) pivot = r;
+          [a[c], a[pivot]] = [a[pivot], a[c]];
+          for (let r = 0; r < 6; r++) if (r !== c && a[c][c] !== 0) { const f = a[r][c] / a[c][c]; for (let k = c; k < 7; k++) a[r][k] -= f * a[c][k]; }
+        }
+        const q = a.map((row, r) => (row[r] === 0 ? 0 : row[6] / row[r]));
+        return (y, z) => terms(y, z).reduce((s, x, i) => s + x * q[i], 0);
+      };
+      const fits = [skullFit(skull[0]), skullFit(skull[1])];
+      // each vertex off the ear: its nearest root vertex on its side and how far it is
+      const nearest = Array.from({ length: group.length }, (_, v) => {
+        if (piece.has(group[v])) return null;
+        let best = null;
+        for (const r of root[side(v)]) { const d = far(pos(v), pos(r)); if (!best || d < best[1]) best = [r, d]; }
+        return best;
+      });
+      meta.forEach((m, k) => {
+        if (m.feature !== "mh_ears" || !EAR_PIECE.some((p) => m.name.startsWith(p))) return;
+        if (!moves[k].dn) moves[k].dn = { at: moves[k].up.at, by: moves[k].up.by.map((b) => -b) };
+        const depth = m.name.startsWith("Depth");
+        for (const key of ["up", "dn"]) {
+          const mv = moves[k][key], own = new Map();
+          for (let j = 0; j < mv.at.length; j++) { const v = Math.floor(mv.at[j] / 3); if (!own.has(v)) own.set(v, [0, 0, 0]); own.get(v)[mv.at[j] % 3] += mv.by[j]; }
+          const of = (v) => own.get(v) || [0, 0, 0];
+          const moved = new Map();
+          for (let s = 0; s < 2; s++) {
+            const ear = [];
+            for (let v = 0; v < group.length; v++) if (side(v) === s && piece.has(group[v])) ear.push(v);
+            if (!ear.some((v) => of(v).some((x) => x !== 0))) continue;
+            const reach = Math.max(EAR_FADE_LEAST, EAR_FADE * Math.max(...root[s].map((r) => Math.hypot(...of(r)))));
+            const slide = (p, d) => fits[s](p[1] + d[1], p[2] + d[2]) - fits[s](p[1], p[2]) - d[0];
+            for (const v of ear) { const d = of(v); moved.set(v, [d[0] + (depth ? 0 : slide(pos(v), d)), d[1], d[2]]); }
+            for (let v = 0; v < group.length; v++) {
+              if (side(v) !== s || !nearest[v] || nearest[v][1] >= reach) continue;
+              const t = nearest[v][1] / reach, w = 1 - t * t * (3 - 2 * t), d = of(nearest[v][0]).map((x) => w * x);
+              moved.set(v, [d[0] + slide(pos(v), d), d[1], d[2]]);
+            }
+          }
+          const at = [], by = [];
+          for (const v of [...moved.keys()].sort((a, b) => a - b)) for (let c = 0; c < 3; c++) if (moved.get(v)[c] !== 0) { at.push(3 * v + c); by.push(moved.get(v)[c]); }
+          moves[k][key] = { at: Uint32Array.from(at), by: Float64Array.from(by) };
+        }
+      });
       const sexOf = (name) => {
         const s = starts[set.sex[name]];
         if (!s) throw new Error(`${SET}/values.json gives ${name} no sex`);
