@@ -379,12 +379,13 @@ const SKIN_RIM_POWER: f32 = 3.0;
 // its ears a scattering radius 0.8 times the face's and 15% more
 // scattering, so thin skin softens over about twice the face's reach.
 const THIN_WRAP: f32 = 2.0;
-// The light a lamp behind thin skin sends through it, by colour, at its
-// strongest, and how far past the skin's edge, as a cosine, it still
-// reaches. Light through about 2 mm of skin comes out deep red, as
-// Jimenez's transmittance profile has it (Jimenez et al., "Real-Time
-// Realistic Skin Translucency", 2010): `saturate(0.3 - cosine)` of it.
-const THIN_GLOW: vec3<f32> = vec3<f32>(0.45, 0.07, 0.03);
+// The light a lamp straight behind thin skin sends through it, by colour,
+// and how far past the skin's edge, as a cosine, it still reaches. Light
+// through about 2 mm of skin comes out red, as Jimenez's transmittance
+// profile has it (Jimenez et al., "Real-Time Realistic Skin Translucency",
+// 2010), and it grows as `0.3 - cosine` does. The skin's own colour then
+// reddens it further, so it is kept faint.
+const THIN_GLOW: vec3<f32> = vec3<f32>(0.14, 0.04, 0.02);
 const THIN_GLOW_REACH: f32 = 0.3;
 const FIGHT_CORE: f32 = 0.45;
 const FIGHT_GAIN: f32 = 1.5;
@@ -743,7 +744,7 @@ fn thin_facing(cosine: f32, thin: f32, facing: vec3<f32>) -> vec3<f32> {
     let c = vec3<f32>(cosine);
     let soft = max(c + wrap, vec3<f32>(0.0));
     let wide = select(soft * soft / (4.0 * wrap), c, c >= wrap);
-    let glow = THIN_GLOW * saturate(THIN_GLOW_REACH - cosine);
+    let glow = THIN_GLOW * saturate((THIN_GLOW_REACH - cosine) / (1.0 + THIN_GLOW_REACH));
     return thin * (max(wide - facing, vec3<f32>(0.0)) + glow);
 }
 
