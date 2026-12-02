@@ -48,7 +48,7 @@ window.HeadSliders = (function () {
   const BALL = { ringDeg: 0.75, front: 147, back: [120, 130, 140, 150, 160, 170, 180], cols: 240 };
   const ELLIPSOID_MODULE = { root: "/wasm/ell", ver: "2" };
   // the lash band and the closing lid (head_eyes' lash and lid_close, LashMaker)
-  const LASH_MODULE = { root: "/wasm/lash", ver: "15" };
+  const LASH_MODULE = { root: "/wasm/lash", ver: "16" };
   const LASH_LOOK = [
     { name: "Fringe", hint: "How wide a part of the band's outline breaks up into separate strands, where the band is seen edge-on.", unit: "", low: 0, high: 0.5, zero: 0.12 },
     { name: "Strand density", hint: "How many strands the band shows per millimetre along the lid.", unit: "", low: 2, high: 10, zero: 5 },
