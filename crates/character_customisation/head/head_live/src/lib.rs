@@ -188,6 +188,9 @@ pub struct Built {
     pub world: Vec<[f64; 3]>,
     pub skin: Vec<[f32; 3]>,
     pub skin_normals: Vec<[f32; 3]>,
+    /// The normals the skin's vertices on the lid bones take in place of `skin_normals` when the lids are closed, per eye ("L"
+    /// first): each such vertex and its normal (`skin_lids::shut_normals`). A lid partly closed takes them in proportion.
+    pub shut_normals: skin_lids::ShutNormals,
     /// Each skin vertex's four bones, by their place in `Meta::bones`, and their weights.
     pub joints: Vec<[u16; 4]>,
     pub weights: Vec<[f32; 4]>,
@@ -576,6 +579,12 @@ impl Kit {
         }
         let skin: Vec<[f32; 3]> = fit.iter().map(|p| self.point(*p)).collect();
         let skin_normals = self.normals(&skin, n);
+        let joints: Vec<[u16; 4]> = weighted.iter().map(|w| w.0).collect();
+        let weights: Vec<[f32; 4]> = weighted.iter().map(|w| w.1).collect();
+        let shut_normals = lids.as_ref().map_or([Vec::new(), Vec::new()], |lids| {
+            let bone = |name: &str| self.meta.bones.iter().position(|b| b == name).map(|b| b as u16);
+            skin_lids::shut_normals(lids, &skin, (&joints, &weights), [bone("eyellid"), bone("eyerlid")], |closed| self.normals(closed, n))
+        });
         let bones = rigged.as_ref().map(|rigged| {
             (rigged.places.iter().zip(&self.meta.bones))
                 .map(|(p, name)| match (name.as_str(), &lids) {
@@ -591,8 +600,9 @@ impl Kit {
             world,
             skin,
             skin_normals,
-            joints: weighted.iter().map(|w| w.0).collect(),
-            weights: weighted.iter().map(|w| w.1).collect(),
+            shut_normals,
+            joints,
+            weights,
             eyes,
             bones,
             key_scale: rigged.map_or(1.0, |r| r.key_scale as f32),

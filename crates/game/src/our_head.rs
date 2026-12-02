@@ -284,6 +284,10 @@ pub struct OurHeadPart {
     /// The lash bands as last built, and how far each eye's lid was closed
     /// when their vertices were last moved (`blink`).
     band: Option<head_live::lash::Band>,
+    /// The skin's normals open, and per eye the normals its lid's vertices
+    /// take closed (`head_live::Built::shut_normals`), which `blink` blends
+    /// between as the lids close.
+    normals: Option<(Vec<[f32; 3]>, head_live::skin_lids::ShutNormals)>,
     closed: [f32; 2],
 }
 
@@ -307,7 +311,13 @@ pub fn part_of(part: &MeshIr) -> Option<OurHeadPart> {
         SKIRT => Kind::Skirt,
         _ => return None,
     };
-    Some(OurHeadPart { kind, shown: None, band: None, closed: [0.0; 2] })
+    Some(OurHeadPart {
+        kind,
+        shown: None,
+        band: None,
+        normals: None,
+        closed: [0.0; 2],
+    })
 }
 
 /// The kit in `folder()`, read once.
@@ -602,6 +612,8 @@ pub fn follow(
                 VertexAttributeValues::Uint16x4(head.joints.clone()),
             );
             mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, head.weights.clone());
+            part.normals = Some((head.skin_normals.clone(), head.shut_normals.clone()));
+            part.closed = [0.0; 2];
         }
         let _ = mesh.generate_skinned_mesh_bounds();
         part.shown = Some(wanted.to_vec());
@@ -617,7 +629,8 @@ pub fn follow(
 /// rest and its turn now. `KJK_VIEW_BLINK=<seconds>` first turns both lid
 /// bones through one blink of that length after another, for pictures of
 /// the blink. The lash bands' vertices then move by those shares
-/// (`head_live::lash::Band::at`), before the bones turn them.
+/// (`head_live::lash::Band::at`), before the bones turn them, and the
+/// skin's lids take their closed normals by them (`lid_normals`).
 pub fn blink(
     parts: &mut Query<Parts>,
     models: &Query<&OurHeadModel>,
@@ -654,25 +667,53 @@ pub fn blink(
         }
     }
     for (mesh, _, mut part, _) in parts.iter_mut() {
-        let Some(band) = part.band.as_ref() else {
-            continue;
-        };
-        if part.kind != Kind::Lash || (0..2).all(|e| (part.closed[e] - shares[e]).abs() < 1e-4) {
+        if (0..2).all(|e| (part.closed[e] - shares[e]).abs() < 1e-4) {
             continue;
         }
-        let positions = band.at(shares);
+        let attribute = match (part.kind, &part.band, &part.normals) {
+            (Kind::Lash, Some(band), _) => (
+                Mesh::ATTRIBUTE_POSITION,
+                VertexAttributeValues::Float32x3(band.at(shares)),
+            ),
+            (Kind::Skin, _, Some((open, shut))) if shut.iter().any(|l| !l.is_empty()) => (
+                Mesh::ATTRIBUTE_NORMAL,
+                VertexAttributeValues::Float32x3(lid_normals(open, shut, shares)),
+            ),
+            _ => continue,
+        };
         let Some(mut mesh) = meshes.get_mut(&mesh.0) else {
             continue;
         };
-        if mesh.count_vertices() != positions.len() {
+        if mesh.count_vertices() != attribute.1.len() {
             continue;
         }
-        mesh.insert_attribute(
-            Mesh::ATTRIBUTE_POSITION,
-            VertexAttributeValues::Float32x3(positions),
-        );
+        mesh.insert_attribute(attribute.0, attribute.1);
         part.closed = shares;
     }
+}
+
+/// The skin's normals with each eye's lid closed by its share of
+/// `shares`: the lid's vertices turn from their open normals in `open`
+/// toward their closed ones in `shut`, so that the closed lid is lit as
+/// the skin it has become rather than as the open lid turned down.
+fn lid_normals(
+    open: &[[f32; 3]],
+    shut: &head_live::skin_lids::ShutNormals,
+    shares: [f32; 2],
+) -> Vec<[f32; 3]> {
+    let mut out = open.to_vec();
+    for (list, share) in shut.iter().zip(shares) {
+        for &(i, closed) in list {
+            let Some(normal) = out.get_mut(i as usize) else {
+                continue;
+            };
+            *normal = Vec3::from_array(*normal)
+                .lerp(Vec3::from_array(closed), share.clamp(0.0, 1.0))
+                .normalize_or_zero()
+                .to_array();
+        }
+    }
+    out
 }
 
 /// The length of one blink `KJK_VIEW_BLINK` asks for, in seconds.
