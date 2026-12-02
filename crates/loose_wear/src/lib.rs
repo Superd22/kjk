@@ -7,6 +7,7 @@
 //! This crate does not depend on the game, so a change to the solvers
 //! rebuilds the replay in seconds.
 
+pub mod gpu;
 pub mod hair;
 pub mod load;
 pub mod model;

@@ -878,6 +878,9 @@ pub fn replay_with(
         None => None,
     };
     let mut wearing = Wearing::new(&model);
+    if let Ok(spec) = std::env::var("KJK_LOOSE_GPU") {
+        wearing.on_gpu(&spec)?;
+    }
     let mut test_blast = TestBlast::from_env();
     if let Some(rate) = replay_rate() {
         wearing.set_rate(rate);
@@ -1006,6 +1009,9 @@ pub fn replay_with(
         wearing.step_locals(step.dt, (placed, step.floor, step.risen), &mut locals);
         solving += started.elapsed().as_secs_f64();
         stepped += 1;
+        if std::env::var_os("KJK_SOLVE_ONLY").is_some() {
+            continue;
+        }
         let world = world_of(&parents, &locals[..parents.len()], placed);
         let pelvis_at = world[pelvis].w_axis.truncate();
         let ms = step.ms;
@@ -1488,6 +1494,32 @@ pub fn replay_with(
     }
     if let Some(path) = options.frames {
         std::fs::write(path, csv).map_err(|why| format!("{}: {why}", path.display()))?;
+    }
+    if let Some(gpu) = &wearing.gpu {
+        let (seconds, frames, substeps) = gpu.runner.laps;
+        eprintln!(
+            "GPU batches: {} of edges, {} of hinges",
+            gpu.runner.batches().0,
+            gpu.runner.batches().1
+        );
+        eprintln!(
+            "GPU {}: {frames} frames, {substeps} substeps, {:.1} µs a frame with the read back, {:.1} µs of them in the passes",
+            gpu.runner.name,
+            seconds * 1e6 / frames.max(1) as f64,
+            gpu.runner.busy * 1e6 / frames.max(1) as f64
+        );
+        eprintln!(
+            "GPU the processor's part: {:.1} µs a frame for one body",
+            gpu.around * 1e6 / frames.max(1) as f64
+        );
+        let (frames, mean, most, frame, particle) = gpu.differed;
+        if frames > 0 {
+            eprintln!(
+                "CHECK {frames} frames: {:.4} mm mean from the processor after one frame, {:.2} mm at most (frame {frame}, particle {particle})",
+                mean * 1e3 / frames as f64,
+                most * 1e3
+            );
+        }
     }
     Ok(Report {
         model: ir.name.clone(),

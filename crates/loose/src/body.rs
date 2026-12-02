@@ -61,10 +61,10 @@ const SHAPE_SPREAD: usize = 3;
 pub(crate) struct Shape {
     /// The way around the axis from which the angles are measured, and the
     /// way a quarter turn on.
-    across: [Vec3; 2],
+    pub(crate) across: [Vec3; 2],
     /// The radius at the middle of each cell, row by row from the part's
     /// first end.
-    radii: [[f32; ANGLES]; HEIGHTS],
+    pub(crate) radii: [[f32; ANGLES]; HEIGHTS],
 }
 
 impl Shape {

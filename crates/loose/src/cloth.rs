@@ -71,6 +71,8 @@ use crate::solver::{
 };
 use crate::{Frame, Settings, Skeleton};
 
+pub mod gpu;
+
 /// One skinned mesh of a body, in its own space at rest.
 #[derive(Debug, Clone, Default)]
 pub struct Sheet {
@@ -744,7 +746,20 @@ impl Pattern {
             .filter(|corners| corners.iter().all(|&p| number[p as usize] != u32::MAX))
             .map(|corners| corners.map(|p| number[p as usize]))
             .collect();
-        let (edges, mut bends) = edges_and_bends(&triangles, &pinned_triangles, &rest_at);
+        let (mut edges, mut bends) = edges_and_bends(&triangles, &pinned_triangles, &rest_at);
+        // With the switch `batched`, the processor solves the edges and the
+        // hinges in the order of the graphics card's batches, so that the
+        // two can be compared step by step. It is a debugging aid.
+        if crate::switches::on("batched") {
+            let order = gpu::batch_of_each(places.len(), edges.iter().map(|e| vec![e.a, e.b]));
+            let mut sorted: Vec<(usize, Pair)> = order.into_iter().zip(edges).collect();
+            sorted.sort_by_key(|&(batch, _)| batch);
+            edges = sorted.into_iter().map(|(_, edge)| edge).collect();
+            let order = gpu::batch_of_each(places.len(), bends.iter().map(|h| h.corners.to_vec()));
+            let mut sorted: Vec<(usize, Hinge)> = order.into_iter().zip(bends).collect();
+            sorted.sort_by_key(|&(batch, _)| batch);
+            bends = sorted.into_iter().map(|(_, hinge)| hinge).collect();
+        }
         let (paths, roots) = paths_from_pins(particles, &edges, &is_pinned);
         let mut weights = vec![0.0; particles];
         let mut along = vec![0.0; particles];
@@ -1564,6 +1579,8 @@ pub struct Cloth {
     /// cloth's.
     surface: Vec<Vec3>,
     drawn: Vec<(Vec3, Vec3)>,
+    /// The frame that the graphics card is solving (`gpu`).
+    pending: gpu::Pending,
 }
 
 impl Cloth {
@@ -1611,6 +1628,7 @@ impl Cloth {
             drawn_offsets: vec![Vec3::ZERO; pattern.drawn.len()],
             waist_slide: f32::INFINITY,
             air: Air::default(),
+            pending: gpu::Pending::default(),
             pattern,
         }
     }
@@ -1957,7 +1975,8 @@ impl Cloth {
     fn constrain(&mut self, h: f32) {
         let scale = 1.0 / (h * h);
         let weights = &self.pattern.weights;
-        for &edge in &self.pattern.edges {
+        let skip: [bool; 4] = std::array::from_fn(|bit| skips(bit as u32));
+        for &edge in (self.pattern.edges.iter()).filter(|_| !skip[0]) {
             keep_distance(
                 &mut self.positions,
                 weights,
@@ -1965,7 +1984,7 @@ impl Cloth {
                 self.fabric.stretch * scale,
             );
         }
-        for &hinge in &self.pattern.bends {
+        for &hinge in (self.pattern.bends.iter()).filter(|_| !skip[1]) {
             keep_fold(
                 (&mut self.positions, &self.previous),
                 weights,
@@ -1983,7 +2002,7 @@ impl Cloth {
         let untangle = self.fabric.untangle * scale;
         let contacts = &self.pattern.collision.contacts;
         for (index, &w) in weights.iter().enumerate() {
-            if w == 0.0 {
+            if w == 0.0 || skip[2] {
                 continue;
             }
             let at = self.positions[index];
@@ -2008,7 +2027,7 @@ impl Cloth {
             }
         }
         let damped = 1.0 - (-self.fabric.edge_damping * h).exp();
-        if damped > 0.0 {
+        if damped > 0.0 && !skip[3] {
             for edge in &self.pattern.edges {
                 let (a, b) = (edge.a as usize, edge.b as usize);
                 let (wa, wb) = (weights[a], weights[b]);
@@ -2042,6 +2061,9 @@ impl Cloth {
             let start = self.previous[index];
             let moved = self.positions[index] - start;
             self.positions[index] = start + moved.clamp_length_max(self.settings.max_step);
+        }
+        if skips(4) {
+            return;
         }
         let most = 1.0 + self.fabric.most_stretch;
         for &edge in &self.pattern.edges {
@@ -2120,9 +2142,10 @@ impl Cloth {
         } = self;
         let (triangles, weights) = (&pattern.triangles, &pattern.weights);
         grid.fill(triangles, positions, fabric.fold);
+        let skip = skips(7);
         for index in 0..weights.len() {
             let w = weights[index];
-            if w == 0.0 {
+            if w == 0.0 || skip {
                 continue;
             }
             for t in grid.near(positions[index]) {
@@ -2210,7 +2233,7 @@ impl Cloth {
         } = self;
         let weights = &pattern.weights;
         let kept = &pattern.edges_apart[..];
-        if !kept.contains(&true) {
+        if !kept.contains(&true) || skips(8) {
             return;
         }
         let mut pairing = Pairing {
@@ -2330,7 +2353,7 @@ impl Cloth {
     fn collide(&mut self, floor: Option<(Vec3, f32)>, held_only: bool) {
         self.uncollided.clone_from(&self.positions);
         self.touched.fill(None);
-        if !held_only {
+        if !held_only && !skips(5) {
             self.keep_edges_off_arms();
             self.keep_off_lines();
         }
@@ -2341,11 +2364,15 @@ impl Cloth {
             true => &pattern.held,
             false => &pattern.pushed,
         };
+        let none = Vec::new();
+        let particles = if skips(6) { &none } else { particles };
         for &index in particles {
             let index = index as usize;
             let target = self.targets_now[index];
             let mut at = self.positions[index];
-            if let Some((up, height)) = floor {
+            if let Some((up, height)) = floor
+                && !skips(10)
+            {
                 let margin = self.fabric.thickness.max(FLOOR_MARGIN);
                 let drop = self.pattern.floor_drops[index];
                 let height = height.min(target.dot(up) - margin).max(height - drop);
@@ -2356,6 +2383,7 @@ impl Cloth {
                 }
             }
             if let Some(contact) = collision.backstops[index]
+                && !skips(11)
                 && !self.pattern.one_sided[index]
                 && let Some(capsule) = self.capsules_now.get(contact.capsule)
             {
@@ -2388,12 +2416,13 @@ impl Cloth {
                         continue;
                     }
                     let was = at;
-                    let along = (self.pattern.body.lower_leg(contact.capsule))
+                    let along = (self.pattern.body.lower_leg(contact.capsule) && !skips(13))
                         .then(|| out_along(at, capsule, contact.radius, outward))
                         .flatten()
                         .unwrap_or(at);
                     at = pushed_out(along, target, capsule, contact.radius);
                     if at != was
+                        && !skips(12)
                         && let Some(side) = turned(*side, self.turns.get(contact.capsule))
                         && on_far_half(at, side, capsule)
                     {
@@ -2407,7 +2436,9 @@ impl Cloth {
                     break;
                 }
             }
-            if let Some(way) = between(at, target, contacts, &self.capsules_now) {
+            if !skips(14)
+                && let Some(way) = between(at, target, contacts, &self.capsules_now)
+            {
                 for contact in contacts {
                     if let Some(posed) = self.capsules_now.get(contact.capsule)
                         && let Some(out) = out_along(at, posed, contact.radius, way)
@@ -2524,7 +2555,23 @@ impl Cloth {
         } = self;
         let weights = &pattern.weights;
         let faces = pattern.faces.iter().zip(&pattern.faces_one_sided);
-        for (corners, (contacts, &loose)) in pattern.triangles.iter().zip(faces) {
+        // With the switch `mean`, every push is worked out from the places
+        // at the start, and each particle takes the mean of its pushes, as
+        // the graphics card does. It is a debugging aid.
+        let mean = crate::switches::on("mean");
+        let mut asked: Vec<(Vec3, f32)> =
+            vec![(Vec3::ZERO, 0.0); if mean { weights.len() } else { 0 }];
+        let started: Vec<Vec3> = if mean { positions.clone() } else { Vec::new() };
+        let mut every: Vec<(&[u32; 3], (&Vec<Contact>, &bool))> =
+            pattern.triangles.iter().zip(faces).collect();
+        if crate::switches::on("batched") {
+            let batches =
+                gpu::batch_of_each(weights.len(), pattern.triangles.iter().map(|t| t.to_vec()));
+            let mut sorted: Vec<_> = batches.into_iter().zip(every).collect();
+            sorted.sort_by_key(|&(batch, _)| batch);
+            every = sorted.into_iter().map(|(_, one)| one).collect();
+        }
+        for (corners, (contacts, &loose)) in every {
             let k = corners.map(|k| k as usize);
             for contact in contacts {
                 let line = &pattern.lines[contact.capsule];
@@ -2546,7 +2593,7 @@ impl Cloth {
                     Some(_) => contact.radius.max(contact.bare) + FIT_MOST + fabric.thickness,
                     None => contact.now(&line_now, goal),
                 };
-                let at = k.map(|k| positions[k]);
+                let at = k.map(|k| if mean { started[k] } else { positions[k] });
                 if loose {
                     let middle = (at[0] + at[1] + at[2]) / 3.0;
                     let goal = k.map(|k| targets_now[k]);
@@ -2613,13 +2660,25 @@ impl Cloth {
                     if w == 0.0 {
                         continue;
                     }
-                    positions[k[i]] += way * (depth * (w / sum).min(1.0));
+                    let push = way * (depth * (w / sum).min(1.0));
+                    match mean {
+                        true => {
+                            asked[k[i]].0 += push;
+                            asked[k[i]].1 += 1.0;
+                        }
+                        false => positions[k[i]] += push,
+                    }
                     touched[k[i]] = Some(Touched {
                         capsule: Some(line.capsule),
                         normal: way,
                         along,
                     });
                 }
+            }
+        }
+        for (place, (sum, count)) in positions.iter_mut().zip(asked) {
+            if count > 0.0 {
+                *place += sum / count;
             }
         }
     }
@@ -2637,6 +2696,9 @@ impl Cloth {
     fn respond_contacts(&mut self, delta: Frame, felt: Frame) {
         let weights = &self.pattern.weights;
         let inertia = self.fabric.inertia;
+        if skips(9) {
+            return;
+        }
         for index in 0..weights.len() {
             if let Some(touched) = self.touched[index] {
                 let depth = self.collided[index].distance(self.uncollided[index]);
@@ -2982,6 +3044,26 @@ pub enum Limb {
     Other,
 }
 
+/// How far outside a capsule a point still counts as inside it, with the
+/// switch `robust` (metres). A point that a capsule just pushed out lies at
+/// the capsule's radius, and whether it then counts as inside follows the
+/// last bit of the sum. The graphics card rounds differently, so it takes
+/// such a point as inside (`cloth.wgsl`). The switch makes the processor do
+/// the same, to compare the two. It is a debugging aid.
+fn edge() -> f32 {
+    match crate::switches::on("robust") {
+        true => 1e-5,
+        false => 0.0,
+    }
+}
+
+/// The parts of the substep that the switch `skip` leaves out, a bit each,
+/// to compare the processor with the graphics card part by part
+/// (`gpu::skips`). It is a debugging aid.
+fn skips(bit: u32) -> bool {
+    (crate::switches::value_or("skip", 0.0) as u32) & (1 << bit) != 0
+}
+
 /// How many times a particle goes over the capsules it meets in a substep,
 /// as the strand solver's `CONTACT_PASSES`.
 const CONTACT_PASSES: usize = 2;
@@ -3014,7 +3096,7 @@ fn between(at: Vec3, target: Vec3, contacts: &[Contact], posed: &[Capsule]) -> O
     let mut inside = contacts.iter().filter_map(|contact| {
         let capsule = posed.get(contact.capsule)?;
         let on_axis = closest_on_segment(at, capsule.ends[0], capsule.ends[1]);
-        (at.distance(on_axis) < contact.radius).then_some((contact.capsule, on_axis))
+        (at.distance(on_axis) < contact.radius + edge()).then_some((contact.capsule, on_axis))
     });
     let (_, one) = inside.next()?;
     let (_, other) = inside.next()?;
@@ -3135,7 +3217,7 @@ const WAIST_SPEED: f32 = 4.8;
 fn out_toward(at: Vec3, way: Vec3, capsule: &Capsule, radius: f32) -> Vec3 {
     let [a, b] = capsule.ends;
     let on_axis = closest_on_segment(at, a, b);
-    if at.distance(on_axis) >= radius {
+    if at.distance(on_axis) >= radius + edge() {
         return at;
     }
     let share = axis_share(at, capsule);

@@ -391,8 +391,18 @@ struct State {
 
 impl State {
     fn new(wearer: &Wearer) -> State {
+        // The prototype of the cloth on a graphics card: with
+        // `KJK_LOOSE_GPU`, each body's cloth runs its substeps there, on a
+        // device of its own, and waits for the result. It is for recording
+        // the look, not for speed.
+        let mut wearing = Wearing::new(&wearer.model);
+        if let Ok(spec) = std::env::var("KJK_LOOSE_GPU")
+            && let Err(why) = wearing.on_gpu(&spec)
+        {
+            warn!("the cloth stays on the processor: {why}");
+        }
         State {
-            wearing: Wearing::new(&wearer.model),
+            wearing,
             wearer: wearer.clone(),
             last: None,
             weight: 0.0,

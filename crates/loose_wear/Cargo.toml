@@ -25,6 +25,11 @@ toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
 # The warnings of the model setup, such as a tuning name not understood,
 # printed by `loose-replay`.
 tracing-subscriber.workspace = true
+# The prototype of the cloth on a graphics card (`gpu`), with the wgpu that
+# Bevy builds.
+wgpu = { version = "29.0.4", default-features = false, features = ["wgsl", "dx12", "metal", "vulkan"] }
+pollster = "0.4"
+bytemuck = "1"
 
 [[bin]]
 name = "loose-replay"

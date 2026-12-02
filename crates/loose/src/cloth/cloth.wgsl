@@ -1,0 +1,1608 @@
+// The cloth's substep on the graphics card (`cloth::gpu`). Every pass
+// reads what the pass before wrote and writes its own slot, so no particle
+// waits for another within a pass. A rule that the processor's solver runs
+// over the pairs in order runs here once for each particle of the pair,
+// and the particle takes the mean of what its pairs ask of it.
+
+const NONE: u32 = 0xffffffffu;
+const CAPS: u32 = 16u;
+const TAU: f32 = 6.283185307179586;
+const PI: f32 = 3.141592653589793;
+
+const INSIDE_MARGIN: f32 = 0.005;
+const FIT_MOST: f32 = 0.06;
+const FLOOR_MARGIN: f32 = 0.01;
+const THROUGH: f32 = 0.5;
+const MEETING: f32 = 0.02;
+const FACING: f32 = 1e-4;
+const THIN: f32 = 1e-3;
+const AERO_LIFT: f32 = 0.5;
+
+
+const FREE: u32 = 1u;
+const ONE_SIDED: u32 = 2u;
+const UNPUSHED: u32 = 4u;
+
+const TRUNK: u32 = 1u;
+const HEAD: u32 = 2u;
+const LEG: u32 = 4u;
+const LOWER_LEG: u32 = 8u;
+const SHAPED: u32 = 16u;
+
+// The slots of `D`, each one value for every particle.
+const S_POS: u32 = 0u;
+const S_PREV: u32 = 1u;
+const S_A: u32 = 2u;
+const S_START: u32 = 3u;
+const S_NORMAL: u32 = 4u;
+// The cloth's own collision reads `S_E` and writes here, then back.
+const S_F: u32 = 5u;
+const S_C: u32 = 6u;
+const S_D: u32 = 7u;
+const S_E: u32 = 8u;
+const S_TOUCH_WAY: u32 = 9u;
+const S_TOUCH: u32 = 10u;
+const S_TANGLED: u32 = 11u;
+const S_TARGET_WAS: u32 = 12u;
+const S_TARGET: u32 = 13u;
+
+struct Globals {
+    particles: u32,
+    bodies: u32,
+    pins: u32,
+    // The parts of the substep left out, a bit each, as the processor's
+    // switch `skip`.
+    skip: u32,
+    stretch: f32,
+    most_stretch: f32,
+    bend: f32,
+    damping: f32,
+    edge_damping: f32,
+    inertia: f32,
+    aero: f32,
+    thickness: f32,
+    fold: f32,
+    self_friction: f32,
+    untangle: f32,
+    along: f32,
+    max_step: f32,
+    friction: f32,
+    relax: f32,
+    // How far outside a capsule a point still counts as inside it. A point
+    // that a capsule just pushed out lies at the capsule's radius, and
+    // whether it then counts as inside would follow the last bit of the sum.
+    edge: f32,
+    // How many triangles and edges all the bodies have.
+    tris: u32,
+    edges: u32,
+    pad0: u32,
+    pad1: u32,
+}
+
+struct Sub {
+    k: u32,
+    pad0: u32,
+    pad1: u32,
+    pad2: u32,
+}
+
+// The edges or the hinges that one pass solves: where they lie in `order`.
+struct Batch {
+    first: u32,
+    count: u32,
+    pad0: u32,
+    pad1: u32,
+}
+
+struct Particle {
+    body: u32,
+    flags: u32,
+    pin: u32,
+    root: u32,
+    tether: f32,
+    lift: f32,
+    floor_drop: f32,
+    reach: f32,
+    edges: u32,
+    edge_count: u32,
+    hinges: u32,
+    hinge_count: u32,
+    tris: u32,
+    tri_count: u32,
+    contacts: u32,
+    contact_count: u32,
+    stop: u32,
+    stop_radius: f32,
+    stop_bare: f32,
+    pad: u32,
+}
+
+struct EdgeRef {
+    other: u32,
+    rest: f32,
+    edge: u32,
+    flags: u32,
+}
+
+struct Edge {
+    a: u32,
+    b: u32,
+    rest: f32,
+    flags: u32,
+}
+
+struct Hinge {
+    corners: vec4<u32>,
+    rest: f32,
+    shape: f32,
+    damping: f32,
+    pad: u32,
+}
+
+struct Tri {
+    a: u32,
+    b: u32,
+    c: u32,
+    flags: u32,
+    faces: u32,
+    face_count: u32,
+    pad0: u32,
+    pad1: u32,
+}
+
+struct Contact {
+    capsule: u32,
+    radius: f32,
+    bare: f32,
+    flags: u32,
+    side: vec4<f32>,
+}
+
+struct Line {
+    from_capsule: u32,
+    from_end: u32,
+    to_capsule: u32,
+    to_end: u32,
+    from_radius: f32,
+    to_radius: f32,
+    bare: f32,
+    capsule: u32,
+}
+
+struct Part {
+    flags: u32,
+    shape: u32,
+    pad0: u32,
+    pad1: u32,
+    axis: vec4<f32>,
+    across0: vec4<f32>,
+    across1: vec4<f32>,
+}
+
+struct Body {
+    particles: u32,
+    particle_count: u32,
+    edges: u32,
+    edge_count: u32,
+    tris: u32,
+    tri_count: u32,
+    parts: u32,
+    pins: u32,
+}
+
+struct Step {
+    // xyz: the anchor's limited move. w: 1 when the body takes this substep.
+    felt_t: vec4<f32>,
+    felt_r: vec4<f32>,
+    // xyz: the anchor's whole move. w: the length of the substep before.
+    delta_t: vec4<f32>,
+    delta_r: vec4<f32>,
+    // xyz: gravity in the anchor's space. w: the substep's length.
+    gravity: vec4<f32>,
+    // xyz: the wind in the anchor's space. w: 1 when there is a floor.
+    wind: vec4<f32>,
+    // xyz: up in the anchor's space. w: the floor's height there.
+    up: vec4<f32>,
+    // x: the share of the way to this frame's skinned places.
+    shares: vec4<f32>,
+}
+
+struct Capsule {
+    // xyz: the first end. w: the radius.
+    a: vec4<f32>,
+    // xyz: the second end. w: 1 when `arc` is known.
+    b: vec4<f32>,
+    turn: vec4<f32>,
+    // The turn from the capsule's axis at rest to its axis now.
+    arc: vec4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> G: Globals;
+@group(0) @binding(1) var<uniform> SUB: Sub;
+@group(0) @binding(2) var<storage, read> particles: array<Particle>;
+@group(0) @binding(3) var<storage, read> edge_refs: array<EdgeRef>;
+@group(0) @binding(4) var<storage, read> edges: array<Edge>;
+@group(0) @binding(5) var<storage, read> hinges: array<Hinge>;
+@group(0) @binding(6) var<storage, read> hinge_refs: array<vec2<u32>>;
+@group(0) @binding(7) var<storage, read> tris: array<Tri>;
+@group(0) @binding(8) var<storage, read> tri_refs: array<vec2<u32>>;
+@group(0) @binding(9) var<storage, read> contacts: array<Contact>;
+@group(0) @binding(10) var<storage, read> lines: array<Line>;
+@group(0) @binding(11) var<storage, read> parts: array<Part>;
+@group(0) @binding(12) var<storage, read> shapes: array<f32>;
+@group(0) @binding(13) var<storage, read> bodies: array<Body>;
+@group(0) @binding(14) var<storage, read> steps: array<Step>;
+@group(0) @binding(15) var<storage, read> capsules: array<Capsule>;
+@group(0) @binding(16) var<storage, read> pins: array<vec4<f32>>;
+@group(0) @binding(17) var<storage, read_write> D: array<vec4<f32>>;
+@group(0) @binding(18) var<uniform> BATCH: Batch;
+@group(0) @binding(19) var<storage, read> order: array<u32>;
+// Whether each particle is part of a crossing of the sheet through itself,
+// found at the start of the frame (`tangles`).
+@group(0) @binding(20) var<storage, read_write> TANGLED: array<atomic<u32>>;
+// What the cloth's meetings with itself ask of each particle: the sum of
+// the moves, in `ACC_SCALE` parts of a metre, and how many they are.
+@group(0) @binding(21) var<storage, read_write> ACC: array<atomic<i32>>;
+
+const ACC_SCALE: f32 = 1048576.0;
+
+fn at(slot: u32, i: u32) -> vec3<f32> {
+    return D[slot * G.particles + i].xyz;
+}
+
+fn put(slot: u32, i: u32, value: vec3<f32>) {
+    D[slot * G.particles + i] = vec4<f32>(value, 0.0);
+}
+
+fn step_of(body: u32) -> Step {
+    return steps[SUB.k * G.bodies + body];
+}
+
+// Capsule `c` of `body` when the substep ends (`ahead` 1) or starts (0).
+fn capsule_of(body: u32, c: u32, ahead: u32) -> Capsule {
+    return capsules[((SUB.k + ahead) * G.bodies + body) * CAPS + c];
+}
+
+fn skips(bit: u32) -> bool {
+    return (G.skip & (1u << bit)) != 0u;
+}
+
+fn free(i: u32) -> f32 {
+    return f32(particles[i].flags & FREE);
+}
+
+fn turned_by(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
+    return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+fn turned_back(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
+    return turned_by(vec4<f32>(-q.xyz, q.w), v);
+}
+
+fn unit_or_zero(v: vec3<f32>) -> vec3<f32> {
+    let long = length(v);
+    if long > 1e-20 {
+        return v / long;
+    }
+    return vec3<f32>(0.0);
+}
+
+fn capped(v: vec3<f32>, most: f32) -> vec3<f32> {
+    let long = length(v);
+    if long > most && long > 0.0 {
+        return v * (most / long);
+    }
+    return v;
+}
+
+fn target_now(i: u32, st: Step) -> vec3<f32> {
+    return mix(at(S_TARGET_WAS, i), at(S_TARGET, i), st.shares.x);
+}
+
+fn on_segment(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
+    let ab = b - a;
+    let t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+    return a + ab * t;
+}
+
+fn axis_share(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>) -> f32 {
+    let ab = b - a;
+    return clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+}
+
+fn contact_now(radius: f32, bare: f32, a: vec3<f32>, b: vec3<f32>, goal: vec3<f32>) -> f32 {
+    if radius <= bare {
+        return radius;
+    }
+    let skinned = distance(goal, on_segment(goal, a, b)) - INSIDE_MARGIN;
+    return max(min(radius, skinned), bare);
+}
+
+fn shape_radius(part: Part, off: vec3<f32>) -> f32 {
+    let axis = part.axis.xyz;
+    let share = clamp(dot(off, axis) / max(dot(axis, axis), 1e-12), 0.0, 1.0);
+    let angle = atan2(dot(off, part.across1.xyz), dot(off, part.across0.xyz));
+    let row = clamp(share * 8.0 - 0.5, 0.0, 7.0);
+    let column = fract(angle / TAU) * 16.0 - 0.5;
+    let r0 = u32(floor(row));
+    let c0f = floor(column);
+    let rt = row - f32(r0);
+    let ct = column - c0f;
+    let r1 = min(r0 + 1u, 7u);
+    let c0 = u32((i32(c0f) % 16 + 16) % 16);
+    let c1 = (c0 + 1u) % 16u;
+    let first = part.shape * 128u;
+    let near = mix(shapes[first + r0 * 16u + c0], shapes[first + r0 * 16u + c1], ct);
+    let far = mix(shapes[first + r1 * 16u + c0], shapes[first + r1 * 16u + c1], ct);
+    return mix(near, far, rt);
+}
+
+// `Body::keep`.
+fn kept(radius: f32, bare: f32, part: Part, posed: Capsule, p: vec3<f32>, goal: vec3<f32>) -> f32 {
+    let a = posed.a.xyz;
+    let b = posed.b.xyz;
+    let round = contact_now(radius, bare, a, b, goal);
+    if (part.flags & SHAPED) == 0u {
+        return round;
+    }
+    let drawn = shape_radius(part, turned_back(posed.turn, p - a));
+    let skinned = distance(goal, on_segment(goal, a, b)) - INSIDE_MARGIN;
+    let shaped = max(min(drawn + G.thickness, skinned), bare);
+    if (part.flags & LOWER_LEG) != 0u {
+        return shaped;
+    }
+    return max(shaped, round);
+}
+
+fn pushed_out(p: vec3<f32>, goal: vec3<f32>, a: vec3<f32>, b: vec3<f32>, radius: f32) -> vec3<f32> {
+    let closest = on_segment(p, a, b);
+    let out = p - closest;
+    let far = length(out);
+    if far >= radius {
+        return p;
+    }
+    var way = vec3<f32>(0.0, 0.0, 1.0);
+    if far > 1e-6 {
+        way = out / far;
+    } else {
+        let toward = goal - closest;
+        if length(toward) > 1e-20 {
+            way = normalize(toward);
+        }
+    }
+    return closest + way * radius;
+}
+
+struct Maybe {
+    some: bool,
+    value: f32,
+}
+
+fn leaves(start: vec3<f32>, way: vec3<f32>, radius: f32) -> Maybe {
+    let a = dot(way, way);
+    if a < 1e-12 {
+        return Maybe(false, 0.0);
+    }
+    let half = dot(start, way);
+    let c = dot(start, start) - radius * radius;
+    let disc = half * half - a * c;
+    if disc < 0.0 {
+        return Maybe(false, 0.0);
+    }
+    return Maybe(true, (-half + sqrt(disc)) / a);
+}
+
+struct Moved {
+    some: bool,
+    place: vec3<f32>,
+}
+
+fn out_along(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, radius: f32, way: vec3<f32>) -> Moved {
+    let ab = b - a;
+    let t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-8), 0.0, 1.0);
+    let out = p - (a + ab * t);
+    if length(out) >= radius || dot(out, way) < 0.0 {
+        return Moved(false, p);
+    }
+    var exit = 0.0;
+    let first = leaves(p - a, way, radius);
+    if first.some {
+        exit = max(exit, first.value);
+    }
+    let second = leaves(p - b, way, radius);
+    if second.some {
+        exit = max(exit, second.value);
+    }
+    let long = length(ab);
+    if long > 1e-20 {
+        let axis = ab / long;
+        let flat_from = (p - a) - axis * dot(p - a, axis);
+        let flat_way = way - axis * dot(way, axis);
+        let side = leaves(flat_from, flat_way, radius);
+        if side.some {
+            let along = dot(p + way * side.value - a, axis);
+            if along >= 0.0 && along <= long {
+                exit = max(exit, side.value);
+            }
+        }
+    }
+    return Moved(true, p + way * exit);
+}
+
+fn backstop(p: vec3<f32>, goal: vec3<f32>, a: vec3<f32>, b: vec3<f32>, radius: f32) -> vec3<f32> {
+    let closest = on_segment(p, a, b);
+    let out = p - closest;
+    if length(out) >= radius * THROUGH {
+        return p;
+    }
+    let toward = goal - on_segment(goal, a, b);
+    if length(toward) <= 1e-20 {
+        return p;
+    }
+    let side = normalize(toward);
+    if dot(out, side) < 0.0 {
+        return closest + side * radius;
+    }
+    return p;
+}
+
+fn out_toward(p: vec3<f32>, way_in: vec3<f32>, a: vec3<f32>, b: vec3<f32>, radius: f32) -> vec3<f32> {
+    let on_axis = on_segment(p, a, b);
+    if distance(p, on_axis) >= radius + G.edge {
+        return p;
+    }
+    let share = axis_share(p, a, b);
+    var way = way_in;
+    let ab = b - a;
+    let long = length(ab);
+    if long > 1e-20 && share > 0.0 && share < 1.0 {
+        let axis = ab / long;
+        let flat = way - axis * dot(way, axis);
+        if length(flat) > 1e-20 {
+            way = normalize(flat);
+        }
+    }
+    return on_axis + way * radius;
+}
+
+fn on_far_half(p: vec3<f32>, side: vec3<f32>, a: vec3<f32>, b: vec3<f32>) -> bool {
+    let share = axis_share(p, a, b);
+    return share > 0.0 && share < 1.0 && dot(p - on_segment(p, a, b), side) < 0.0;
+}
+
+fn on_own_side(p: vec3<f32>, goal: vec3<f32>, a: vec3<f32>, b: vec3<f32>) -> bool {
+    return dot(p - on_segment(p, a, b), goal - on_segment(goal, a, b)) >= 0.0;
+}
+
+struct Shares {
+    some: bool,
+    shares: vec3<f32>,
+}
+
+fn inside(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> Shares {
+    let ab = b - a;
+    let ac = c - a;
+    let ap = p - a;
+    let d00 = dot(ab, ab);
+    let d01 = dot(ab, ac);
+    let d11 = dot(ac, ac);
+    let d20 = dot(ap, ab);
+    let d21 = dot(ap, ac);
+    let denominator = d00 * d11 - d01 * d01;
+    if abs(denominator) < 1e-12 {
+        return Shares(false, vec3<f32>(0.0));
+    }
+    let v = (d11 * d20 - d01 * d21) / denominator;
+    let w = (d00 * d21 - d01 * d20) / denominator;
+    let u = 1.0 - v - w;
+    return Shares(u >= 0.0 && v >= 0.0 && w >= 0.0, vec3<f32>(u, v, w));
+}
+
+fn crosses(p: vec3<f32>, q: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> bool {
+    let normal = cross(b - a, c - a);
+    let dp = dot(p - a, normal);
+    let dq = dot(q - a, normal);
+    if dp * dq > 0.0 || dp == dq {
+        return false;
+    }
+    return inside(p + (q - p) * (dp / (dp - dq)), a, b, c).some;
+}
+
+struct Closest {
+    share: f32,
+    on_first: vec3<f32>,
+    on_second: vec3<f32>,
+}
+
+fn closest_between(p0: vec3<f32>, p1: vec3<f32>, q0: vec3<f32>, q1: vec3<f32>) -> Closest {
+    let tiny = 1e-12;
+    let dp = p1 - p0;
+    let dq = q1 - q0;
+    let r = p0 - q0;
+    let a = dot(dp, dp);
+    let e = dot(dq, dq);
+    let f = dot(dq, r);
+    var s = 0.0;
+    var t = 0.0;
+    if a <= tiny && e <= tiny {
+        s = 0.0;
+        t = 0.0;
+    } else if a <= tiny {
+        t = clamp(f / e, 0.0, 1.0);
+    } else {
+        let c = dot(dp, r);
+        if e <= tiny {
+            s = clamp(-c / a, 0.0, 1.0);
+        } else {
+            let b = dot(dp, dq);
+            let denominator = a * e - b * b;
+            if denominator > tiny {
+                s = clamp((b * f - c * e) / denominator, 0.0, 1.0);
+            }
+            t = (b * s + f) / e;
+            if t < 0.0 {
+                s = clamp(-c / a, 0.0, 1.0);
+                t = 0.0;
+            } else if t > 1.0 {
+                s = clamp((b - c) / a, 0.0, 1.0);
+                t = 1.0;
+            }
+        }
+    }
+    return Closest(s, p0 + dp * s, q0 + dq * t);
+}
+
+fn closest_on_triangle(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> vec3<f32> {
+    let ab = b - a;
+    let ac = c - a;
+    let ap = p - a;
+    let d1 = dot(ab, ap);
+    let d2 = dot(ac, ap);
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return vec3<f32>(1.0, 0.0, 0.0);
+    }
+    let bp = p - b;
+    let d3 = dot(ab, bp);
+    let d4 = dot(ac, bp);
+    if d3 >= 0.0 && d4 <= d3 {
+        return vec3<f32>(0.0, 1.0, 0.0);
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3);
+        return vec3<f32>(1.0 - v, v, 0.0);
+    }
+    let cp = p - c;
+    let d5 = dot(ab, cp);
+    let d6 = dot(ac, cp);
+    if d6 >= 0.0 && d5 <= d6 {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6);
+        return vec3<f32>(1.0 - w, 0.0, w);
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return vec3<f32>(0.0, 1.0 - w, w);
+    }
+    let denominator = 1.0 / (va + vb + vc);
+    let v = vb * denominator;
+    let w = vc * denominator;
+    return vec3<f32>(1.0 - v - w, v, w);
+}
+
+struct Nearest {
+    shares: vec3<f32>,
+    on_line: vec3<f32>,
+}
+
+fn nearest_to_segment(p: vec3<f32>, q: vec3<f32>, a: vec3<f32>, b: vec3<f32>, c: vec3<f32>) -> Nearest {
+    let normal = cross(b - a, c - a);
+    let dp = dot(p - a, normal);
+    let dq = dot(q - a, normal);
+    if dp * dq <= 0.0 && dp != dq {
+        let x = p + (q - p) * (dp / (dp - dq));
+        let through = inside(x, a, b, c);
+        if through.some {
+            return Nearest(through.shares, x);
+        }
+    }
+    var best = 3.0e38;
+    var shares = vec3<f32>(1.0, 0.0, 0.0);
+    var on_line = p;
+    for (var e = 0u; e < 2u; e++) {
+        let end = select(q, p, e == 0u);
+        let s = closest_on_triangle(end, a, b, c);
+        let on = a * s.x + b * s.y + c * s.z;
+        let far = dot(end - on, end - on);
+        if far < best {
+            best = far;
+            shares = s;
+            on_line = end;
+        }
+    }
+    var corners = array<vec3<f32>, 3>(a, b, c);
+    for (var i = 0u; i < 3u; i++) {
+        let j = (i + 1u) % 3u;
+        let between = closest_between(corners[i], corners[j], p, q);
+        let off = between.on_first - between.on_second;
+        let far = dot(off, off);
+        if far < best {
+            best = far;
+            var s = vec3<f32>(0.0);
+            s[i] = 1.0 - between.share;
+            s[j] = between.share;
+            shares = s;
+            on_line = between.on_second;
+        }
+    }
+    return Nearest(shares, on_line);
+}
+
+struct Touch {
+    // -1: nothing. -2: the floor. Otherwise the capsule.
+    what: i32,
+    way: vec3<f32>,
+    along: f32,
+}
+
+fn touch_capsule(c: u32, a: vec3<f32>, b: vec3<f32>, p: vec3<f32>) -> Touch {
+    let out = p - on_segment(p, a, b);
+    if length(out) <= 1e-20 {
+        return Touch(-1, vec3<f32>(0.0), 0.0);
+    }
+    return Touch(i32(c), normalize(out), axis_share(p, a, b));
+}
+
+// A particle's skinned place moved out of the capsules it meets
+// (`clear_of`).
+fn clear_of(i: u32, P: Particle, st: Step, toward: vec3<f32>) -> vec3<f32> {
+    let goal = target_now(i, st);
+    var p = goal;
+    for (var j = 0u; j < P.contact_count; j++) {
+        let contact = contacts[P.contacts + j];
+        let posed = capsule_of(P.body, contact.capsule, 1u);
+        let a = posed.a.xyz;
+        let b = posed.b.xyz;
+        let on_axis = on_segment(p, a, b);
+        let radius = contact_now(contact.radius, contact.bare, a, b, goal);
+        if distance(p, on_axis) >= radius {
+            continue;
+        }
+        var way = vec3<f32>(0.0);
+        var known = false;
+        if contact.flags != 0u && posed.b.w > 0.0 {
+            way = turned_by(posed.arc, contact.side.xyz);
+            known = true;
+        }
+        if !known {
+            let off = toward - on_segment(toward, a, b);
+            if length(off) > 1e-20 {
+                way = normalize(off);
+                known = true;
+            }
+        }
+        if !known {
+            let off = p - on_axis;
+            if length(off) > 1e-20 {
+                way = normalize(off);
+                known = true;
+            }
+        }
+        if known {
+            p = out_toward(p, way, a, b, radius);
+        }
+    }
+    return p;
+}
+
+// Pass T0, once a frame: no particle is part of a crossing yet.
+@compute @workgroup_size(64)
+fn tangles_clear(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x < G.particles {
+        atomicStore(&TANGLED[id.x], 0u);
+    }
+}
+
+// Pass T, once a frame: each edge that passes through a triangle of its
+// body marks its ends and the triangle's corners (`Cloth::find_tangles`).
+@compute @workgroup_size(64)
+fn tangles(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= G.edges {
+        return;
+    }
+    let edge = edges[id.x];
+    let body = bodies[particles[edge.a].body];
+    if step_of(particles[edge.a].body).felt_t.w == 0.0 {
+        return;
+    }
+    let p = at(S_POS, edge.a);
+    let q = at(S_POS, edge.b);
+    let low = min(p, q);
+    let high = max(p, q);
+    for (var t = body.tris; t < body.tris + body.tri_count; t++) {
+        let tri = tris[t];
+        if tri.a == edge.a || tri.b == edge.a || tri.c == edge.a || tri.a == edge.b || tri.b == edge.b || tri.c == edge.b {
+            continue;
+        }
+        let a = at(S_POS, tri.a);
+        let b = at(S_POS, tri.b);
+        let c = at(S_POS, tri.c);
+        if any(high < min(a, min(b, c))) || any(low > max(a, max(b, c))) {
+            continue;
+        }
+        if crosses(p, q, a, b, c) {
+            atomicStore(&TANGLED[edge.a], 1u);
+            atomicStore(&TANGLED[edge.b], 1u);
+            atomicStore(&TANGLED[tri.a], 1u);
+            atomicStore(&TANGLED[tri.b], 1u);
+            atomicStore(&TANGLED[tri.c], 1u);
+        }
+    }
+}
+
+fn carried(p: vec3<f32>, st: Step) -> vec3<f32> {
+    return p + (turned_by(st.felt_r, p) + st.felt_t.xyz - p) * G.inertia;
+}
+
+fn aerodynamic(velocity: vec3<f32>, air: vec3<f32>, face: vec3<f32>, lift_share: f32, h: f32) -> vec3<f32> {
+    let against = air - velocity;
+    let on_face = face * dot(against, face);
+    let along = against - on_face;
+    var out = velocity
+        + on_face * (1.0 - exp(-G.aero * length(on_face) * h))
+        + along * (1.0 - exp(-G.aero * G.along * length(along) * h));
+    let speed = length(against);
+    let across = cross(cross(against, face), against);
+    if length(across) > 1e-20 {
+        let lift = normalize(across) * (G.aero * AERO_LIFT * lift_share * dot(against, face) * length(along) * h);
+        out += capped(lift, 0.5 * speed);
+    }
+    return out;
+}
+
+// Pass A: the anchor's movement, gravity and the air.
+@compute @workgroup_size(64)
+fn integrate(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= G.particles {
+        return;
+    }
+    let P = particles[i];
+    let st = step_of(P.body);
+    if st.felt_t.w == 0.0 {
+        return;
+    }
+    let h = st.gravity.w;
+    let start = carried(at(S_POS, i), st);
+    if (P.flags & FREE) == 0u {
+        let pinned = pins[SUB.k * G.pins + P.pin].xyz;
+        put(S_START, i, start);
+        put(S_A, i, pinned);
+        put(S_F, i, pinned);
+        put(S_C, i, pinned);
+        put(S_D, i, pinned);
+        put(S_E, i, pinned);
+        put(S_NORMAL, i, vec3<f32>(0.0));
+        return;
+    }
+    let before = carried(at(S_PREV, i), st);
+    var normal = vec3<f32>(0.0);
+    for (var r = 0u; r < P.tri_count; r++) {
+        let tri = tris[tri_refs[P.tris + r].x];
+        let a = carried(at(S_POS, tri.a), st);
+        let b = carried(at(S_POS, tri.b), st);
+        let c = carried(at(S_POS, tri.c), st);
+        normal += cross(b - a, c - a);
+    }
+    let keep = exp(-G.damping * h);
+    var velocity = (start - before) / st.delta_t.w * keep + st.gravity.xyz * h;
+    if G.aero > 0.0 {
+        let felt_move = (turned_by(st.felt_r, start) + st.felt_t.xyz - start) * G.inertia;
+        let whole = turned_by(st.delta_r, start) + st.delta_t.xyz;
+        let air = (whole - start - felt_move) / h + st.wind.xyz;
+        if length(normal) > 1e-20 {
+            velocity = aerodynamic(velocity, air, normalize(normal), P.lift, h);
+        }
+    }
+    put(S_START, i, start);
+    put(S_A, i, start + velocity * h);
+    put(S_NORMAL, i, normal);
+    D[S_TOUCH * G.particles + i] = vec4<f32>(-1.0, 0.0, 0.0, 0.0);
+}
+
+// Pass B, once for each batch of edges: each edge's length
+// (`keep_distance`). No two edges of a batch share a particle.
+@compute @workgroup_size(64)
+fn edges_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= BATCH.count || skips(0u) {
+        return;
+    }
+    let edge = edges[order[BATCH.first + id.x]];
+    let st = step_of(particles[edge.a].body);
+    if st.felt_t.w == 0.0 {
+        return;
+    }
+    let h = st.gravity.w;
+    let wa = free(edge.a);
+    let wb = free(edge.b);
+    let pa = at(S_A, edge.a);
+    let pb = at(S_A, edge.b);
+    let between = pb - pa;
+    let long = length(between);
+    if wa + wb == 0.0 || long < 1e-9 {
+        return;
+    }
+    let way = between / long;
+    let lambda = -(long - edge.rest) / (wa + wb + G.stretch / (h * h));
+    if wa > 0.0 {
+        put(S_A, edge.a, pa - way * (lambda * wa));
+    }
+    if wb > 0.0 {
+        put(S_A, edge.b, pb + way * (lambda * wb));
+    }
+}
+
+// Pass B2, once for each batch of hinges: each fold's angle (`keep_fold`).
+// No two hinges of a batch share a particle.
+@compute @workgroup_size(64)
+fn folds_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= BATCH.count || skips(1u) {
+        return;
+    }
+    let hinge = hinges[order[BATCH.first + id.x]];
+    let k = hinge.corners;
+    let st = step_of(particles[k.x].body);
+    if st.felt_t.w == 0.0 {
+        return;
+    }
+    let h = st.gravity.w;
+    let w = vec4<f32>(free(k.x), free(k.y), free(k.z), free(k.w));
+    if w.x + w.y + w.z + w.w == 0.0 {
+        return;
+    }
+    let a = at(S_A, k.x);
+    let b = at(S_A, k.y);
+    let c = at(S_A, k.z);
+    let d = at(S_A, k.w);
+    let edge = b - a;
+    let long = length(edge);
+    var one = cross(edge, c - a);
+    var other = cross(d - a, edge);
+    let one_squared = dot(one, one);
+    let other_squared = dot(other, other);
+    let thin = (THIN * long * long) * (THIN * long * long);
+    if long < 1e-9 || one_squared < thin || other_squared < thin {
+        return;
+    }
+    let along = edge / long;
+    let angle = atan2(dot(cross(one, other), along), dot(one, other));
+    var error = angle - hinge.rest;
+    if error > PI {
+        error -= TAU;
+    } else if error < -PI {
+        error += TAU;
+    }
+    one = one / one_squared;
+    other = other / other_squared;
+    let ga = -(one * dot(c - b, along) + other * dot(d - b, along));
+    let gb = one * dot(c - a, along) + other * dot(d - a, along);
+    let gc = -one * long;
+    let gd = -other * long;
+    let sum = w.x * dot(ga, ga) + w.y * dot(gb, gb) + w.z * dot(gc, gc) + w.w * dot(gd, gd);
+    let alpha = G.bend / (h * h) / hinge.shape;
+    let gamma = alpha * hinge.damping * h;
+    let moved = dot(ga, a - at(S_START, k.x)) + dot(gb, b - at(S_START, k.y))
+        + dot(gc, c - at(S_START, k.z)) + dot(gd, d - at(S_START, k.w));
+    let lambda = -(error + gamma * moved) / ((1.0 + gamma) * sum + alpha);
+    if w.x > 0.0 {
+        put(S_A, k.x, a + ga * lambda);
+    }
+    if w.y > 0.0 {
+        put(S_A, k.y, b + gb * lambda);
+    }
+    if w.z > 0.0 {
+        put(S_A, k.z, c + gc * lambda);
+    }
+    if w.w > 0.0 {
+        put(S_A, k.w, d + gd * lambda);
+    }
+}
+
+// Pass C: the pull back from the far half of a thigh.
+@compute @workgroup_size(64)
+fn settle(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= G.particles {
+        return;
+    }
+    let P = particles[i];
+    let st = step_of(P.body);
+    if st.felt_t.w == 0.0 || (P.flags & FREE) == 0u || skips(2u) {
+        return;
+    }
+    let h = st.gravity.w;
+    let here = at(S_A, i);
+    var across = false;
+    for (var j = 0u; j < P.contact_count; j++) {
+        let contact = contacts[P.contacts + j];
+        if contact.flags == 0u {
+            continue;
+        }
+        let posed = capsule_of(P.body, contact.capsule, 1u);
+        if posed.b.w > 0.0 && on_far_half(here, turned_by(posed.arc, contact.side.xyz), posed.a.xyz, posed.b.xyz) {
+            across = true;
+            break;
+        }
+    }
+    if across {
+        let goal = clear_of(i, P, st, here);
+        put(S_A, i, here - (here - goal) * (1.0 / (1.0 + G.untangle / (h * h))));
+    }
+}
+
+// Pass C2, once for each batch of edges: the edges' damping.
+@compute @workgroup_size(64)
+fn damp_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= BATCH.count || skips(3u) {
+        return;
+    }
+    let edge = edges[order[BATCH.first + id.x]];
+    let st = step_of(particles[edge.a].body);
+    if st.felt_t.w == 0.0 {
+        return;
+    }
+    let damped = 1.0 - exp(-G.edge_damping * st.gravity.w);
+    let wa = free(edge.a);
+    let wb = free(edge.b);
+    let pa = at(S_A, edge.a);
+    let pb = at(S_A, edge.b);
+    let between = pb - pa;
+    let long = length(between);
+    if damped <= 0.0 || long <= 1e-20 || wa + wb == 0.0 {
+        return;
+    }
+    let way = between / long;
+    let apart = dot((pb - at(S_START, edge.b)) - (pa - at(S_START, edge.a)), way) * damped / (wa + wb);
+    if wa > 0.0 {
+        put(S_A, edge.a, pa + way * (apart * wa));
+    }
+    if wb > 0.0 {
+        put(S_A, edge.b, pb - way * (apart * wb));
+    }
+}
+
+// Pass C3: the most a particle moves in a substep.
+@compute @workgroup_size(64)
+fn clamp_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= G.particles {
+        return;
+    }
+    let P = particles[i];
+    let st = step_of(P.body);
+    if st.felt_t.w == 0.0 || (P.flags & FREE) == 0u {
+        return;
+    }
+    let start = at(S_START, i);
+    put(S_A, i, start + capped(at(S_A, i) - start, G.max_step));
+}
+
+// Pass C4, once for each batch of edges: the most an edge stretches.
+@compute @workgroup_size(64)
+fn stretch_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= BATCH.count || skips(4u) {
+        return;
+    }
+    let edge = edges[order[BATCH.first + id.x]];
+    let st = step_of(particles[edge.a].body);
+    if st.felt_t.w == 0.0 {
+        return;
+    }
+    let wa = free(edge.a);
+    let wb = free(edge.b);
+    let pa = at(S_A, edge.a);
+    let pb = at(S_A, edge.b);
+    let between = pb - pa;
+    let long = length(between);
+    let most = edge.rest * (1.0 + G.most_stretch);
+    if long <= most || wa + wb == 0.0 || long < 1e-9 {
+        return;
+    }
+    let way = between / long;
+    let lambda = -(long - most) / (wa + wb);
+    if wa > 0.0 {
+        put(S_A, edge.a, pa - way * (lambda * wa));
+    }
+    if wb > 0.0 {
+        put(S_A, edge.b, pb + way * (lambda * wb));
+    }
+}
+
+// Pass D: the tether to the pinned band, and the reach of a legs skirt's
+// particle from its skinned place. `S_D` keeps the place before the body
+// pushes the particle.
+@compute @workgroup_size(64)
+fn limit(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= G.particles {
+        return;
+    }
+    let P = particles[i];
+    let st = step_of(P.body);
+    if st.felt_t.w == 0.0 || (P.flags & FREE) == 0u {
+        return;
+    }
+    var p = at(S_A, i);
+    if !skips(4u) {
+        if P.root != NONE {
+            let root = at(S_A, P.root);
+            let off = p - root;
+            let long = length(off);
+            if long > P.tether && long >= 1e-9 {
+                p = root + off / long * P.tether;
+            }
+        }
+        if P.reach >= 0.0 {
+            let goal = clear_of(i, P, st, p);
+            p = goal + capped(p - goal, P.reach);
+        }
+    }
+    put(S_A, i, p);
+    put(S_D, i, p);
+}
+
+// Pass E1, once for each batch of triangles: each triangle keeps off the
+// body's lines (`Cloth::keep_off_lines`). No two triangles of a batch
+// share a particle.
+@compute @workgroup_size(64)
+fn lines_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= BATCH.count || skips(5u) {
+        return;
+    }
+    let tri = tris[order[BATCH.first + id.x]];
+    let body = particles[tri.a].body;
+    let st = step_of(body);
+    if st.felt_t.w == 0.0 {
+        return;
+    }
+    var k = array<u32, 3>(tri.a, tri.b, tri.c);
+    var at3 = array<vec3<f32>, 3>(at(S_A, tri.a), at(S_A, tri.b), at(S_A, tri.c));
+    let goal = (target_now(tri.a, st) + target_now(tri.b, st) + target_now(tri.c, st)) / 3.0;
+    let s0 = at(S_START, tri.a);
+    let s1 = at(S_START, tri.b);
+    let s2 = at(S_START, tri.c);
+    let w = vec3<f32>(free(tri.a), free(tri.b), free(tri.c));
+    let part_base = bodies[body].parts;
+    var pushed = false;
+    for (var f = 0u; f < tri.face_count; f++) {
+        let contact = contacts[tri.faces + f];
+        let line = lines[contact.capsule];
+        let from_now = capsule_of(body, line.from_capsule, 1u);
+        let to_now = capsule_of(body, line.to_capsule, 1u);
+        let p = select(from_now.a.xyz, from_now.b.xyz, line.from_end == 1u);
+        let q = select(to_now.a.xyz, to_now.b.xyz, line.to_end == 1u);
+        let part = parts[part_base + line.capsule];
+        let own = line.from_capsule == line.capsule && line.from_end == 0u
+            && line.to_capsule == line.capsule && line.to_end == 1u;
+        let shaped = own && (part.flags & SHAPED) != 0u;
+        var bound = contact_now(contact.radius, contact.bare, p, q, goal);
+        if shaped {
+            bound = max(contact.radius, contact.bare) + FIT_MOST + G.thickness;
+        }
+        let p0 = at3[0];
+        let p1 = at3[1];
+        let p2 = at3[2];
+        if (tri.flags & 1u) != 0u {
+            if !on_own_side((p0 + p1 + p2) / 3.0, goal, p, q) {
+                continue;
+            }
+        }
+        let low = min(p0, min(p1, p2)) - vec3<f32>(bound);
+        let high = max(p0, max(p1, p2)) + vec3<f32>(bound);
+        if any(min(p, q) > high) || any(max(p, q) < low) {
+            continue;
+        }
+        let from_was = capsule_of(body, line.from_capsule, 0u);
+        let to_was = capsule_of(body, line.to_capsule, 0u);
+        let was_p = select(from_was.a.xyz, from_was.b.xyz, line.from_end == 1u);
+        let was_q = select(to_was.a.xyz, to_was.b.xyz, line.to_end == 1u);
+        if crosses(was_p, was_q, s0, s1, s2) {
+            continue;
+        }
+        let across = cross(p1 - p0, p2 - p0);
+        if length(across) <= 1e-20 {
+            continue;
+        }
+        let normal = normalize(across);
+        let near = nearest_to_segment(p, q, p0, p1, p2);
+        let on = p0 * near.shares.x + p1 * near.shares.y + p2 * near.shares.z;
+        let away = on - near.on_line;
+        var radius = bound;
+        if shaped {
+            radius = kept(contact.radius, contact.bare, part, capsule_of(body, line.capsule, 1u), on, goal);
+        }
+        let started = nearest_to_segment(was_p, was_q, s0, s1, s2);
+        let start_on = s0 * started.shares.x + s1 * started.shares.y + s2 * started.shares.z;
+        let start_normal = cross(s1 - s0, s2 - s0);
+        let side = dot(start_on - started.on_line, start_normal) * dot(normal, start_normal);
+        var way = normal;
+        if side < 0.0 {
+            way = -normal;
+        }
+        var depth = 0.0;
+        if crosses(p, q, p0, p1, p2) {
+            depth = max(dot(p - on, way), dot(q - on, way)) + radius;
+        } else if all(near.shares > vec3<f32>(FACING)) {
+            depth = radius - dot(away, way);
+        } else {
+            let far = length(away);
+            if dot(away, way) <= 0.0 || far < 1e-6 {
+                continue;
+            }
+            way = away / far;
+            depth = radius - far;
+        }
+        depth = min(depth, G.max_step);
+        let split = w * near.shares;
+        let sum = dot(split, near.shares);
+        if depth <= 0.0 || sum < 1e-9 {
+            continue;
+        }
+        let posed = capsule_of(body, line.capsule, 1u);
+        let along = axis_share(near.on_line, posed.a.xyz, posed.b.xyz);
+        for (var c = 0u; c < 3u; c++) {
+            if split[c] == 0.0 {
+                continue;
+            }
+            at3[c] += way * (depth * min(split[c] / sum, 1.0));
+            D[S_TOUCH_WAY * G.particles + k[c]] = vec4<f32>(way, along);
+            D[S_TOUCH * G.particles + k[c]] = vec4<f32>(f32(line.capsule), 0.0, 0.0, 0.0);
+            pushed = true;
+        }
+    }
+    if pushed {
+        for (var c = 0u; c < 3u; c++) {
+            if w[c] > 0.0 {
+                put(S_A, k[c], at3[c]);
+            }
+        }
+    }
+}
+
+// Pass E: the body. Each particle keeps off the floor, the trunk's
+// backstop and its capsules (`Cloth::collide`).
+@compute @workgroup_size(64)
+fn collide(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= G.particles {
+        return;
+    }
+    let P = particles[i];
+    let st = step_of(P.body);
+    if st.felt_t.w == 0.0 || (P.flags & FREE) == 0u {
+        return;
+    }
+    let touched = D[S_TOUCH_WAY * G.particles + i];
+    var touch = Touch(i32(D[S_TOUCH * G.particles + i].x), touched.xyz, touched.w);
+    var p = at(S_A, i);
+    let goal = target_now(i, st);
+    if skips(6u) {
+        put(S_E, i, p);
+        D[S_TOUCH_WAY * G.particles + i] = vec4<f32>(touch.way, touch.along);
+        D[S_TOUCH * G.particles + i] = vec4<f32>(f32(touch.what), 0.0, 0.0, 0.0);
+        return;
+    }
+    if st.wind.w > 0.0 && !skips(10u) {
+        let up = st.up.xyz;
+        let margin = max(G.thickness, FLOOR_MARGIN);
+        let height = max(min(st.up.w, dot(goal, up) - margin), st.up.w - P.floor_drop);
+        let above = dot(p, up) - height;
+        if above < margin {
+            p += up * (margin - above);
+            touch = Touch(-2, up, 0.0);
+        }
+    }
+    if P.stop != NONE && (P.flags & ONE_SIDED) == 0u && !skips(11u) {
+        let posed = capsule_of(P.body, P.stop, 1u);
+        let a = posed.a.xyz;
+        let b = posed.b.xyz;
+        let was = p;
+        p = backstop(p, goal, a, b, contact_now(P.stop_radius, P.stop_bare, a, b, goal));
+        if any(p != was) {
+            touch = touch_capsule(P.stop, a, b, p);
+        }
+    }
+    let outward = unit_or_zero(at(S_NORMAL, i));
+    let part_base = bodies[P.body].parts;
+    let count = min(P.contact_count, CAPS);
+    var radii: array<f32, 16>;
+    for (var j = 0u; j < count; j++) {
+        let contact = contacts[P.contacts + j];
+        let posed = capsule_of(P.body, contact.capsule, 1u);
+        radii[j] = kept(contact.radius, contact.bare, parts[part_base + contact.capsule], posed, p, goal);
+    }
+    for (var lap = 0u; lap < 2u; lap++) {
+        let started = p;
+        for (var j = 0u; j < count; j++) {
+            let contact = contacts[P.contacts + j];
+            let posed = capsule_of(P.body, contact.capsule, 1u);
+            let a = posed.a.xyz;
+            let b = posed.b.xyz;
+            if (P.flags & ONE_SIDED) != 0u && !on_own_side(p, goal, a, b) {
+                continue;
+            }
+            let was = p;
+            var along = p;
+            if (parts[part_base + contact.capsule].flags & LOWER_LEG) != 0u && !skips(13u) {
+                let out = out_along(p, a, b, radii[j], outward);
+                if out.some {
+                    along = out.place;
+                }
+            }
+            p = pushed_out(along, goal, a, b, radii[j]);
+            if any(p != was) && contact.flags != 0u && posed.b.w > 0.0 && !skips(12u) {
+                let side = turned_by(posed.arc, contact.side.xyz);
+                if on_far_half(p, side, a, b) {
+                    p = out_toward(p, side, a, b, radii[j]);
+                }
+            }
+            if any(p != was) {
+                touch = touch_capsule(contact.capsule, a, b, p);
+            }
+        }
+        if all(p == started) {
+            break;
+        }
+    }
+    // Still inside two capsules, such as thighs pressed together
+    // (`between`).
+    var found = 0u;
+    var one = vec3<f32>(0.0);
+    var other = vec3<f32>(0.0);
+    for (var j = 0u; j < count && found < 2u; j++) {
+        let contact = contacts[P.contacts + j];
+        let posed = capsule_of(P.body, contact.capsule, 1u);
+        let on_axis = on_segment(p, posed.a.xyz, posed.b.xyz);
+        if distance(p, on_axis) < radii[j] + G.edge {
+            if found == 0u {
+                one = on_axis;
+            } else {
+                other = on_axis;
+            }
+            found += 1u;
+        }
+    }
+    if found == 2u && !skips(14u) {
+        var apart = vec3<f32>(0.0);
+        if distance(one, other) > MEETING {
+            apart = unit_or_zero(one - other);
+        }
+        let middle = (one + other) / 2.0;
+        var off = p - middle;
+        var way = off - apart * dot(off, apart);
+        if length(way) <= 1e-20 {
+            off = goal - middle;
+            way = off - apart * dot(off, apart);
+        }
+        if length(way) > 1e-20 {
+            way = normalize(way);
+            for (var j = 0u; j < count; j++) {
+                let contact = contacts[P.contacts + j];
+                let posed = capsule_of(P.body, contact.capsule, 1u);
+                let out = out_along(p, posed.a.xyz, posed.b.xyz, radii[j], way);
+                if out.some {
+                    p = out.place;
+                    touch = Touch(i32(contact.capsule), way, axis_share(p, posed.a.xyz, posed.b.xyz));
+                }
+            }
+        }
+    }
+    put(S_E, i, p);
+    D[S_TOUCH_WAY * G.particles + i] = vec4<f32>(touch.way, touch.along);
+    D[S_TOUCH * G.particles + i] = vec4<f32>(f32(touch.what), 0.0, 0.0, 0.0);
+}
+
+fn tangled(i: u32) -> bool {
+    return atomicLoad(&TANGLED[i]) != 0u;
+}
+
+// The meeting of particle `point` and triangle `tri`, with the places of
+// slot `src` (`Cloth::separate`): what it asks of the point, and of each
+// corner as `-way * corners`.
+struct OnTriangle {
+    hit: bool,
+    moved: vec3<f32>,
+    way: vec3<f32>,
+    corners: vec3<f32>,
+}
+
+fn on_triangle(point: u32, tri: Tri, src: u32) -> OnTriangle {
+    var none = OnTriangle(false, vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0));
+    if tri.a == point || tri.b == point || tri.c == point {
+        return none;
+    }
+    let w = free(point);
+    if w == 0.0 {
+        return none;
+    }
+    if tangled(point) && (tangled(tri.a) || tangled(tri.b) || tangled(tri.c)) {
+        return none;
+    }
+    let p = at(src, point);
+    let pa = at(src, tri.a);
+    let pb = at(src, tri.b);
+    let pc = at(src, tri.c);
+    let reach = vec3<f32>(G.fold);
+    if any(p < min(pa, min(pb, pc)) - reach) || any(p > max(pa, max(pb, pc)) + reach) {
+        return none;
+    }
+    let across = cross(pb - pa, pc - pa);
+    if length(across) <= 1e-20 {
+        return none;
+    }
+    let normal = normalize(across);
+    let height = dot(p - pa, normal);
+    if abs(height) > G.fold {
+        return none;
+    }
+    let on = inside(p - normal * height, pa, pb, pc);
+    if !on.some {
+        return none;
+    }
+    let qa = at(S_START, tri.a);
+    let qb = at(S_START, tri.b);
+    let qc = at(S_START, tri.c);
+    let start = at(S_START, point);
+    let was = dot(start - qa, cross(qb - qa, qc - qa));
+    var side = 1.0;
+    if was < 0.0 {
+        side = -1.0;
+    }
+    let gap = side * height - G.fold;
+    if gap >= 0.0 {
+        return none;
+    }
+    let corner = vec3<f32>(free(tri.a), free(tri.b), free(tri.c));
+    let sum = w + dot(on.shares * on.shares, corner);
+    if sum < 1e-9 {
+        return none;
+    }
+    let lambda = -gap / sum;
+    let way = normal * side;
+    let corners = lambda * corner * on.shares;
+    let surface_moved = (pa - way * corners.x - qa) * on.shares.x
+        + (pb - way * corners.y - qb) * on.shares.y
+        + (pc - way * corners.z - qc) * on.shares.z;
+    var moved = way * (lambda * w);
+    let relative = p + moved - start - surface_moved;
+    let sliding = relative - way * dot(relative, way);
+    let long = length(sliding);
+    if long > 1e-9 {
+        moved -= sliding * (min(G.self_friction * (-gap), long) / long);
+    }
+    return OnTriangle(true, moved, way, corners);
+}
+
+// The meeting of the edges `a b` and `c d`, with the places of slot `src`
+// (`Cloth::separate_edges`): the way, and how far along it each of the
+// four ends is asked to move.
+struct OnEdge {
+    hit: bool,
+    way: vec3<f32>,
+    ends: vec4<f32>,
+}
+
+fn on_edge(a: u32, b: u32, c: u32, d: u32, st: Step, src: u32) -> OnEdge {
+    var none = OnEdge(false, vec3<f32>(0.0), vec4<f32>(0.0));
+    if a == c || a == d || b == c || b == d {
+        return none;
+    }
+    let pa = at(src, a);
+    let pb = at(src, b);
+    let pc = at(src, c);
+    let pd = at(src, d);
+    let space = max(max(min(pa, pb) - max(pc, pd), min(pc, pd) - max(pa, pb)), vec3<f32>(0.0));
+    if dot(space, space) > G.fold * G.fold {
+        return none;
+    }
+    if (tangled(a) || tangled(b)) && (tangled(c) || tangled(d)) {
+        return none;
+    }
+    let w = vec4<f32>(free(a), free(b), free(c), free(d));
+    if w.x + w.y + w.z + w.w == 0.0 {
+        return none;
+    }
+    let near = closest_between(pa, pb, pc, pd);
+    let s = near.share;
+    let apart = near.on_first - near.on_second;
+    if dot(apart, apart) > G.fold * G.fold {
+        return none;
+    }
+    let cd = pd - pc;
+    var t = 0.0;
+    if dot(cd, cd) > 0.0 {
+        t = clamp(dot(near.on_second - pc, cd) / dot(cd, cd), 0.0, 1.0);
+    }
+    let was = mix(at(S_START, a), at(S_START, b), s) - mix(at(S_START, c), at(S_START, d), t);
+    var way = was;
+    if length(way) <= 1e-20 {
+        way = apart;
+    }
+    if length(way) <= 1e-20 {
+        return none;
+    }
+    way = normalize(way);
+    let skinned = mix(target_now(a, st), target_now(b, st), s) - mix(target_now(c, st), target_now(d, st), t);
+    let fold = min(G.fold, length(skinned));
+    let gap = dot(apart, way) - fold;
+    if gap >= 0.0 {
+        return none;
+    }
+    let shares = vec4<f32>(1.0 - s, s, -(1.0 - t), -t);
+    let sum = dot(shares * shares, w);
+    if sum < 1e-9 {
+        return none;
+    }
+    return OnEdge(true, way, -gap * clamp(w * shares / sum, vec4<f32>(-1.0), vec4<f32>(1.0)));
+}
+
+// One more move asked of particle `i`.
+fn ask(i: u32, move_: vec3<f32>) {
+    let parts_ = vec3<i32>(round(move_ * ACC_SCALE));
+    atomicAdd(&ACC[i * 4u], parts_.x);
+    atomicAdd(&ACC[i * 4u + 1u], parts_.y);
+    atomicAdd(&ACC[i * 4u + 2u], parts_.z);
+    atomicAdd(&ACC[i * 4u + 3u], 1);
+}
+
+// Pass F1, as often as the cloth's own collision is solved in a substep:
+// each particle against the triangles of its body, and each edge against
+// the later edges of its body, with the places of slot `BATCH.first`.
+// What each meeting asks of its four particles goes to `ACC`.
+@compute @workgroup_size(64)
+fn meet_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+    let src = BATCH.first;
+    if id.x < G.particles {
+        if skips(7u) {
+            return;
+        }
+        let i = id.x;
+        let P = particles[i];
+        if step_of(P.body).felt_t.w == 0.0 || (P.flags & FREE) == 0u {
+            return;
+        }
+        let body = bodies[P.body];
+        for (var t = body.tris; t < body.tris + body.tri_count; t++) {
+            let tri = tris[t];
+            let met = on_triangle(i, tri, src);
+            if !met.hit {
+                continue;
+            }
+            ask(i, met.moved);
+            if met.corners.x != 0.0 {
+                ask(tri.a, -met.way * met.corners.x);
+            }
+            if met.corners.y != 0.0 {
+                ask(tri.b, -met.way * met.corners.y);
+            }
+            if met.corners.z != 0.0 {
+                ask(tri.c, -met.way * met.corners.z);
+            }
+        }
+    } else if id.x < G.particles + G.edges {
+        if skips(8u) {
+            return;
+        }
+        let e = id.x - G.particles;
+        let edge = edges[e];
+        let st = step_of(particles[edge.a].body);
+        if st.felt_t.w == 0.0 {
+            return;
+        }
+        let body = bodies[particles[edge.a].body];
+        let reach = vec3<f32>(G.fold);
+        let low = min(at(src, edge.a), at(src, edge.b)) - reach;
+        let high = max(at(src, edge.a), at(src, edge.b)) + reach;
+        for (var j = e + 1u; j < body.edges + body.edge_count; j++) {
+            let other = edges[j];
+            if (edge.flags | other.flags) == 0u {
+                continue;
+            }
+            let pc = at(src, other.a);
+            let pd = at(src, other.b);
+            if any(min(pc, pd) > high) || any(max(pc, pd) < low) {
+                continue;
+            }
+            let met = on_edge(edge.a, edge.b, other.a, other.b, st, src);
+            if !met.hit {
+                continue;
+            }
+            if met.ends.x != 0.0 {
+                ask(edge.a, met.way * met.ends.x);
+            }
+            if met.ends.y != 0.0 {
+                ask(edge.b, met.way * met.ends.y);
+            }
+            if met.ends.z != 0.0 {
+                ask(other.a, met.way * met.ends.z);
+            }
+            if met.ends.w != 0.0 {
+                ask(other.b, met.way * met.ends.w);
+            }
+        }
+    }
+}
+
+// Pass F2, after each `meet_pass`: each particle takes `G.relax` of the
+// mean of what its meetings asked of it. It reads the slot `BATCH.first`
+// and writes the slot `BATCH.count`.
+@compute @workgroup_size(64)
+fn apart_pass(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= G.particles {
+        return;
+    }
+    let P = particles[i];
+    if step_of(P.body).felt_t.w == 0.0 {
+        return;
+    }
+    var p = at(BATCH.first, i);
+    let sum = vec3<f32>(vec3<i32>(
+        atomicExchange(&ACC[i * 4u], 0),
+        atomicExchange(&ACC[i * 4u + 1u], 0),
+        atomicExchange(&ACC[i * 4u + 2u], 0),
+    )) / ACC_SCALE;
+    let count = f32(atomicExchange(&ACC[i * 4u + 3u], 0));
+    if count > 0.0 && (P.flags & (FREE | UNPUSHED)) == FREE {
+        p += sum / count * G.relax;
+    }
+    put(BATCH.count, i, p);
+}
+
+// Pass G: each particle that the body pushed keeps none of the push as
+// speed (`Cloth::respond_contacts`). It reads the slot `BATCH.first`.
+@compute @workgroup_size(64)
+fn respond(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if i >= G.particles {
+        return;
+    }
+    let P = particles[i];
+    let st = step_of(P.body);
+    if st.felt_t.w == 0.0 {
+        return;
+    }
+    let p = at(BATCH.first, i);
+    let start = at(S_START, i);
+    var before = start;
+    let what = i32(D[S_TOUCH * G.particles + i].x);
+    if (P.flags & FREE) != 0u && what != -1 && !skips(9u) {
+        let touched = D[S_TOUCH_WAY * G.particles + i];
+        let uncollided = at(S_D, i);
+        let depth = distance(at(S_E, i), uncollided);
+        var surface = vec3<f32>(0.0);
+        if what == -2 {
+            surface = turned_by(st.delta_r, uncollided) + st.delta_t.xyz - carried(uncollided, st);
+        } else {
+            let was = capsule_of(P.body, u32(what), 0u);
+            let now = capsule_of(P.body, u32(what), 1u);
+            surface = mix(now.a.xyz, now.b.xyz, touched.w) - carried(mix(was.a.xyz, was.b.xyz, touched.w), st);
+        }
+        let relative = p - before - surface;
+        let out = dot(relative, touched.xyz);
+        if out > 0.0 {
+            before += touched.xyz * out;
+        }
+        let sliding = relative - touched.xyz * out;
+        let long = length(sliding);
+        if long > 1e-9 {
+            before += sliding * (min(G.friction * depth, long) / long);
+        }
+    }
+    put(S_POS, i, p);
+    put(S_PREV, i, before);
+}

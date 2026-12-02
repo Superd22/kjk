@@ -27,6 +27,27 @@ pub struct Wearing {
     reset: bool,
     wind: Vec3,
     gusts: Gusts,
+    /// The graphics card that runs the cloth's substeps, when one does
+    /// (`Wearing::on_gpu`).
+    pub gpu: Option<Gpu>,
+}
+
+/// A body's cloth on a graphics card. The runner solves `copies` bodies
+/// that all move as this one, to measure what a crowd costs.
+pub struct Gpu {
+    pub runner: crate::gpu::Runner,
+    inputs: loose::gpu::Inputs,
+    copies: usize,
+    /// Whether each frame is also solved by the processor from the same
+    /// start, to compare the two (`check=1`), and what the comparison
+    /// found: the frames, the sum of the mean distances between the two
+    /// (metres), and the largest distance with its frame and particle.
+    check: bool,
+    pub differed: (u64, f64, f32, u64, usize),
+    /// The seconds the processor spent on the cloth around the graphics
+    /// card's run: before it (`Cloth::begin`) and after it
+    /// (`Cloth::finish`).
+    pub around: f64,
 }
 
 impl Wearing {
@@ -47,7 +68,51 @@ impl Wearing {
             reset: false,
             wind: Vec3::ZERO,
             gusts: Gusts::default(),
+            gpu: None,
         }
+    }
+
+    /// Runs the cloth's substeps on a graphics card from now on, as `spec`
+    /// says: `copies=27` solves that many bodies at once, `self=2` solves
+    /// the cloth's own collision twice in a substep (0 for never), and
+    /// `relax=1.2` sets the share of the mean of its meetings that a
+    /// particle takes each time. A body without cloth is left as
+    /// it is.
+    pub fn on_gpu(&mut self, spec: &str) -> Result<(), String> {
+        let Some(cloth) = &self.cloth else {
+            return Ok(());
+        };
+        let (mut copies, mut relax, mut selfs, mut check) = (1usize, 1.0f32, 4u32, false);
+        let mut sweeps = 2u32;
+        for pair in spec.split(',') {
+            match pair.split_once('=') {
+                Some(("copies", value)) => copies = value.parse().map_err(|_| pair.to_string())?,
+                Some(("relax", value)) => relax = value.parse().map_err(|_| pair.to_string())?,
+                Some(("self", value)) => selfs = value.parse().map_err(|_| pair.to_string())?,
+                Some(("check", value)) => check = value != "0",
+                Some(("edges", value)) => sweeps = value.parse().map_err(|_| pair.to_string())?,
+                _ => {}
+            }
+        }
+        let patterns = vec![cloth.pattern(); copies.max(1)];
+        let runner = crate::gpu::Runner::new(
+            &patterns,
+            cloth.fabric(),
+            cloth.settings(),
+            (relax, selfs, sweeps),
+        )?;
+        self.gpu = Some(Gpu {
+            runner,
+            inputs: loose::gpu::Inputs::default(),
+            copies: copies.max(1),
+            check,
+            differed: (0, 0.0, 0.0, 0, 0),
+            around: 0.0,
+        });
+        if let Some(gpu) = &self.gpu {
+            tracing::info!("the cloth's substeps run on {}", gpu.runner.name);
+        }
+        Ok(())
     }
 
     /// One step of `seconds` of game time. With `None`, the points go back
@@ -211,7 +276,48 @@ impl Wearing {
             }
             cloth.rise(risen);
             let body = &self.locals[..self.nodes.min(self.locals.len())];
-            let step = cloth.step(seconds.unwrap_or(0.0), model, body, floor);
+            let step = match &mut self.gpu {
+                Some(gpu) => {
+                    let mut twin = gpu.check.then(|| {
+                        let mut twin = cloth.clone();
+                        twin.set_state(gpu.runner.places(0), gpu.runner.before(0));
+                        twin
+                    });
+                    let started = std::time::Instant::now();
+                    cloth.begin(seconds.unwrap_or(0.0), model, body, floor, &mut gpu.inputs);
+                    gpu.around += started.elapsed().as_secs_f64();
+                    let inputs = vec![&gpu.inputs; gpu.copies];
+                    if let Err(why) = gpu.runner.run(&inputs) {
+                        tracing::error!("the cloth on the graphics card: {why}");
+                    }
+                    if let Some(twin) = &mut twin
+                        && gpu.inputs.substeps > 0
+                    {
+                        twin.step(seconds.unwrap_or(0.0), model, body, floor);
+                        let (theirs, _) = twin.state();
+                        let ours = gpu.runner.places(0);
+                        let far: Vec<f32> = (theirs.iter().zip(ours))
+                            .map(|(a, b)| a.distance(*b))
+                            .collect();
+                        let mean = far.iter().sum::<f32>() / far.len().max(1) as f32;
+                        let (worst, most) =
+                            (far.iter().copied().enumerate()).fold((0, 0.0), |best, one| {
+                                if one.1 > best.1 { one } else { best }
+                            });
+                        gpu.differed.0 += 1;
+                        gpu.differed.1 += f64::from(mean);
+                        if most > gpu.differed.2 {
+                            (gpu.differed.2, gpu.differed.3, gpu.differed.4) =
+                                (most, gpu.differed.0, worst);
+                        }
+                    }
+                    let started = std::time::Instant::now();
+                    let step = cloth.finish(gpu.runner.places(0));
+                    gpu.around += started.elapsed().as_secs_f64();
+                    step
+                }
+                None => cloth.step(seconds.unwrap_or(0.0), model, body, floor),
+            };
             self.substeps = self.substeps.max(step.substeps);
             self.reset |= step.reset;
         }

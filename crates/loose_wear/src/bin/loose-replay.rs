@@ -169,7 +169,7 @@ fn main() -> ExitCode {
         ),
     };
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => { eprintln!("PHASES {}", loose::phases::report()); ExitCode::SUCCESS }
         Err(why) => {
             eprintln!("{why}");
             ExitCode::FAILURE

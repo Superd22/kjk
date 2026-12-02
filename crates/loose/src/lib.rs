@@ -27,6 +27,7 @@
 //! changes what the points feel, because the pelvis turns the same way in
 //! the world either way.
 
+pub mod phases;
 mod air;
 mod body;
 mod cloth;
@@ -40,7 +41,7 @@ mod tress;
 
 pub use air::{Gusts, Puff};
 pub use body::Body;
-pub use cloth::{Cloth, ClothStep, Fabric, Limb, Pattern, Sheet};
+pub use cloth::{Cloth, ClothStep, Fabric, Limb, Pattern, Sheet, gpu};
 pub use profile::{Class, Override, Worn};
 pub use ragdoll::Frame;
 pub use solver::{Settings, Solver, Step, View};

@@ -1,0 +1,622 @@
+//! The cloth's substeps run on a graphics card (`loose::gpu`), for the
+//! prototype of `docs/research/2026-12-02-loose-parts-v3-gpu.md`. One
+//! `Runner` solves the cloth of every body it was made with in the same
+//! passes, so its cost follows the number of passes and not the number of
+//! bodies.
+
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use glam::Vec3;
+use loose::gpu::{
+    APART, CAPSULE_WORDS, CAPSULES, EDGES, FOLDS, INTEGRATE, Inputs, Layout, MEET, PASSES, Placed,
+    RESPOND, Runs, SHADER, SLOT_BEFORE, SLOT_PLACES, SLOT_TARGETS, SLOT_TARGETS_WAS, SLOTS,
+    SLOTS_APART, STEP_WORDS, TANGLES, TANGLES_CLEAR,
+};
+use loose::{Fabric, Pattern, Settings};
+
+/// The most substeps of a frame that the buffers have room for.
+const MOST_SUBSTEPS: usize = 32;
+/// How long a frame's passes may take before the run fails.
+const WAIT_LIMIT: Duration = Duration::from_secs(20);
+
+/// The cloth of some bodies on a graphics card.
+pub struct Runner {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    /// The graphics card's name, for the print.
+    pub name: String,
+    tangles: wgpu::ComputePipeline,
+    integrate: wgpu::ComputePipeline,
+    edges: wgpu::ComputePipeline,
+    folds: wgpu::ComputePipeline,
+    passes: Vec<(wgpu::ComputePipeline, Runs)>,
+    tangles_clear: wgpu::ComputePipeline,
+    meet: wgpu::ComputePipeline,
+    apart: wgpu::ComputePipeline,
+    respond: wgpu::ComputePipeline,
+    /// How often the cloth's own collision is solved in a substep.
+    selfs: u32,
+    /// How often the edges' lengths are solved in a substep.
+    sweeps: u32,
+    /// How many edges, then hinges, each batch has.
+    edge_batches: Vec<u32>,
+    hinge_batches: Vec<u32>,
+    tri_batches: Vec<u32>,
+    group: wgpu::BindGroup,
+    layout: Layout,
+    placed: Vec<Placed>,
+    values: wgpu::Buffer,
+    steps: wgpu::Buffer,
+    capsules: wgpu::Buffer,
+    pins: wgpu::Buffer,
+    staging: wgpu::Buffer,
+    /// How far apart the substeps' numbers lie in their buffer (bytes).
+    stride: u32,
+    places: Vec<Vec3>,
+    /// Each particle's place a substep before, read back with `places`.
+    before: Vec<Vec3>,
+    scratch: Vec<f32>,
+    /// The seconds spent in `run`, the frames and the substeps it ran.
+    pub laps: (f64, u64, u64),
+    /// The graphics card's clock at the start and the end of each frame's
+    /// passes, when it has one, and the seconds the passes took in all.
+    clock: Option<(wgpu::QuerySet, wgpu::Buffer)>,
+    pub busy: f64,
+}
+
+fn buffer(
+    device: &wgpu::Device,
+    label: &str,
+    words: &[u32],
+    usage: wgpu::BufferUsages,
+) -> wgpu::Buffer {
+    use wgpu::util::DeviceExt;
+    let mut padded;
+    let words = match words.len() < 16 {
+        true => {
+            padded = words.to_vec();
+            padded.resize(16, 0);
+            &padded[..]
+        }
+        false => words,
+    };
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(label),
+        contents: bytemuck::cast_slice(words),
+        usage,
+    })
+}
+
+impl Runner {
+    /// A runner for bodies that wear `patterns`, all of `fabric`. `selfs`
+    /// is how often the cloth's own collision is solved in a substep, and
+    /// `relax` the share of the mean of its meetings that a particle takes
+    /// each time.
+    pub fn new(
+        patterns: &[&Pattern],
+        fabric: &Fabric,
+        settings: &Settings,
+        (relax, selfs, sweeps): (f32, u32, u32),
+    ) -> Result<Runner, String> {
+        let mut layout = Layout::default();
+        let mut placed = Vec::new();
+        for pattern in patterns {
+            placed.push(
+                layout
+                    .add(pattern)
+                    .ok_or("a body has more capsules than the shader has room for")?,
+            );
+        }
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::VULKAN | wgpu::Backends::METAL | wgpu::Backends::DX12,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            compatible_surface: None,
+        }))
+        .map_err(|error| format!("no graphics card: {error}"))?;
+        let info = adapter.get_info();
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("loose"),
+            required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
+            required_limits: adapter.limits(),
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+            memory_hints: wgpu::MemoryHints::Performance,
+            trace: wgpu::Trace::Off,
+        }))
+        .map_err(|error| format!("{}: {error}", info.name))?;
+        let stride = device.limits().min_uniform_buffer_offset_alignment.max(16);
+        let bodies = placed.len();
+        let particles = layout.particle_count as usize;
+
+        let storage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST;
+        let fixed = |label: &str, words: &[u32]| buffer(&device, label, words, storage);
+        let empty = |label: &str, bytes: usize, usage: wgpu::BufferUsages| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: bytes.max(64) as u64,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let globals = buffer(
+            &device,
+            "loose globals",
+            &layout.globals(fabric, settings, relax),
+            wgpu::BufferUsages::UNIFORM,
+        );
+        let mut numbers = vec![0u32; MOST_SUBSTEPS * stride as usize / 4];
+        for k in 0..MOST_SUBSTEPS {
+            numbers[k * stride as usize / 4] = k as u32;
+        }
+        let subs = buffer(
+            &device,
+            "loose substeps",
+            &numbers,
+            wgpu::BufferUsages::UNIFORM,
+        );
+        let (order, [edge_batches, hinge_batches, tri_batches]) = layout.batches();
+        let all = edge_batches.len() + hinge_batches.len() + tri_batches.len();
+        let mut ranges = vec![0u32; (all + 2) * stride as usize / 4];
+        for turn in 0..2 {
+            let at = (all + turn) * stride as usize / 4;
+            ranges[at] = SLOTS_APART[turn];
+            ranges[at + 1] = SLOTS_APART[1 - turn];
+        }
+
+        let every = edge_batches
+            .iter()
+            .chain(&hinge_batches)
+            .chain(&tri_batches);
+        for (k, &(first, count)) in every.enumerate() {
+            ranges[k * stride as usize / 4] = first;
+            ranges[k * stride as usize / 4 + 1] = count;
+        }
+        let batches = buffer(
+            &device,
+            "loose batches",
+            &ranges,
+            wgpu::BufferUsages::UNIFORM,
+        );
+        let order = fixed("loose order", &order);
+        let statics = [
+            fixed("loose particles", &layout.particles),
+            fixed("loose edge refs", &layout.edge_refs),
+            fixed("loose edges", &layout.edges),
+            fixed("loose hinges", &layout.hinges),
+            fixed("loose hinge refs", &layout.hinge_refs),
+            fixed("loose tris", &layout.tris),
+            fixed("loose tri refs", &layout.tri_refs),
+            fixed("loose contacts", &layout.contacts),
+            fixed("loose lines", &layout.lines),
+            fixed("loose parts", &layout.parts),
+            fixed("loose shapes", &layout.shapes),
+            fixed("loose bodies", &layout.bodies),
+        ];
+        let steps = empty(
+            "loose steps",
+            MOST_SUBSTEPS * bodies * STEP_WORDS * 4,
+            storage,
+        );
+        let capsules = empty(
+            "loose capsules",
+            (MOST_SUBSTEPS + 1) * bodies * CAPSULES * CAPSULE_WORDS * 4,
+            storage,
+        );
+        let pins = empty(
+            "loose pins",
+            MOST_SUBSTEPS * layout.pin_count as usize * 16,
+            storage,
+        );
+        let values = empty(
+            "loose values",
+            SLOTS * particles * 16,
+            storage | wgpu::BufferUsages::COPY_SRC,
+        );
+        let grid = empty("loose tangled", particles * 4, storage);
+        let asked = empty("loose asked", particles * 16, storage);
+        let staging = empty(
+            "loose staging",
+            particles * 32 + 16,
+            wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        );
+
+        let clock = device
+            .features()
+            .contains(wgpu::Features::TIMESTAMP_QUERY)
+            .then(|| {
+                let set = device.create_query_set(&wgpu::QuerySetDescriptor {
+                    label: Some("loose clock"),
+                    ty: wgpu::QueryType::Timestamp,
+                    count: 2,
+                });
+                let usage = wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC;
+                (set, empty("loose clock", 16, usage))
+            });
+        let entry =
+            |binding: u32, ty: wgpu::BufferBindingType, dynamic: bool| wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty,
+                    has_dynamic_offset: dynamic,
+                    min_binding_size: None,
+                },
+                count: None,
+            };
+        let mut entries = vec![
+            entry(0, wgpu::BufferBindingType::Uniform, false),
+            entry(1, wgpu::BufferBindingType::Uniform, true),
+        ];
+        for binding in 2..=16 {
+            entries.push(entry(
+                binding,
+                wgpu::BufferBindingType::Storage { read_only: true },
+                false,
+            ));
+        }
+        entries.push(entry(
+            17,
+            wgpu::BufferBindingType::Storage { read_only: false },
+            false,
+        ));
+        entries.push(entry(18, wgpu::BufferBindingType::Uniform, true));
+        entries.push(entry(
+            19,
+            wgpu::BufferBindingType::Storage { read_only: true },
+            false,
+        ));
+        entries.push(entry(
+            20,
+            wgpu::BufferBindingType::Storage { read_only: false },
+            false,
+        ));
+        entries.push(entry(
+            21,
+            wgpu::BufferBindingType::Storage { read_only: false },
+            false,
+        ));
+        let group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("loose"),
+            entries: &entries,
+        });
+        fn whole(binding: u32, buffer: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
+            wgpu::BindGroupEntry {
+                binding,
+                resource: buffer.as_entire_binding(),
+            }
+        }
+        let mut bound = vec![
+            whole(0, &globals),
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &subs,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(16),
+                }),
+            },
+        ];
+        for (index, buffer) in statics.iter().enumerate() {
+            bound.push(whole(2 + index as u32, buffer));
+        }
+        bound.extend([
+            whole(14, &steps),
+            whole(15, &capsules),
+            whole(16, &pins),
+            whole(17, &values),
+            wgpu::BindGroupEntry {
+                binding: 18,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &batches,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(16),
+                }),
+            },
+            whole(19, &order),
+            whole(20, &grid),
+            whole(21, &asked),
+        ]);
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("loose"),
+            layout: &group_layout,
+            entries: &bound,
+        });
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("loose"),
+            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("loose"),
+            bind_group_layouts: &[Some(&group_layout)],
+            immediate_size: 0,
+        });
+        let pipeline = |entry: &str| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&pipeline_layout),
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                cache: None,
+            })
+        };
+        Ok(Runner {
+            tangles: pipeline(TANGLES),
+            integrate: pipeline(INTEGRATE),
+            edges: pipeline(EDGES),
+            folds: pipeline(FOLDS),
+            edge_batches: edge_batches.iter().map(|&(_, count)| count).collect(),
+            hinge_batches: hinge_batches.iter().map(|&(_, count)| count).collect(),
+            tri_batches: tri_batches.iter().map(|&(_, count)| count).collect(),
+            tangles_clear: pipeline(TANGLES_CLEAR),
+            meet: pipeline(MEET),
+            apart: pipeline(APART),
+            respond: pipeline(RESPOND),
+            selfs,
+            sweeps,
+            passes: (PASSES.iter())
+                .map(|&(entry, runs)| (pipeline(entry), runs))
+                .collect(),
+            name: format!("{} ({:?})", info.name, info.backend),
+            group,
+            placed,
+            values,
+            steps,
+            capsules,
+            pins,
+            staging,
+            stride,
+            places: vec![Vec3::ZERO; particles],
+            before: vec![Vec3::ZERO; particles],
+            scratch: Vec::new(),
+            laps: (0.0, 0, 0),
+            clock,
+            busy: 0.0,
+            layout,
+            device,
+            queue,
+        })
+    }
+
+    /// Body `body`'s particles in its anchor's space after the last run.
+    pub fn places(&self, body: usize) -> &[Vec3] {
+        let (first, count) = self.placed[body].particles;
+        &self.places[first as usize..(first + count) as usize]
+    }
+
+    /// How many batches of edges and of hinges a substep has.
+    pub fn batches(&self) -> (usize, usize) {
+        (
+            self.edge_batches.len(),
+            self.hinge_batches.len() + self.tri_batches.len(),
+        )
+    }
+
+    /// Body `body`'s particles a substep before the end of the last run.
+    pub fn before(&self, body: usize) -> &[Vec3] {
+        let (first, count) = self.placed[body].particles;
+        &self.before[first as usize..(first + count) as usize]
+    }
+
+    /// One frame of every body: `inputs` has each body's, in the order the
+    /// runner was made with.
+    pub fn run(&mut self, inputs: &[&Inputs]) -> Result<(), String> {
+        let started = Instant::now();
+        let bodies = self.placed.len();
+        assert_eq!(inputs.len(), bodies, "a run has the inputs of every body");
+        let particles = self.layout.particle_count as usize;
+        let slot = |slot: usize, first: u32| ((slot * particles + first as usize) * 16) as u64;
+        let substeps = inputs
+            .iter()
+            .map(|one| one.substeps as usize)
+            .max()
+            .unwrap_or(0);
+        let substeps = substeps.min(MOST_SUBSTEPS);
+        for (one, placed) in inputs.iter().zip(&self.placed) {
+            let (first, count) = placed.particles;
+            if one.reset {
+                let bytes = bytemuck::cast_slice(&one.places);
+                self.queue
+                    .write_buffer(&self.values, slot(SLOT_PLACES, first), bytes);
+                self.queue
+                    .write_buffer(&self.values, slot(SLOT_BEFORE, first), bytes);
+                let range = first as usize..(first + count) as usize;
+                for (k, at) in range.zip(one.places.chunks_exact(4)) {
+                    self.places[k] = Vec3::new(at[0], at[1], at[2]);
+                    self.before[k] = self.places[k];
+                }
+            }
+            if one.substeps > 0 {
+                self.queue.write_buffer(
+                    &self.values,
+                    slot(SLOT_TARGETS_WAS, first),
+                    bytemuck::cast_slice(&one.targets_was),
+                );
+                self.queue.write_buffer(
+                    &self.values,
+                    slot(SLOT_TARGETS, first),
+                    bytemuck::cast_slice(&one.targets),
+                );
+            }
+        }
+        if substeps == 0 {
+            self.laps.0 += started.elapsed().as_secs_f64();
+            return Ok(());
+        }
+        let scratch = &mut self.scratch;
+        scratch.clear();
+        scratch.resize(substeps * bodies * STEP_WORDS, 0.0);
+        for (body, one) in inputs.iter().enumerate() {
+            for k in 0..(one.substeps as usize).min(substeps) {
+                let to = (k * bodies + body) * STEP_WORDS;
+                scratch[to..to + STEP_WORDS]
+                    .copy_from_slice(&one.steps[k * STEP_WORDS..(k + 1) * STEP_WORDS]);
+            }
+        }
+        self.queue
+            .write_buffer(&self.steps, 0, bytemuck::cast_slice(scratch));
+        let set = CAPSULES * CAPSULE_WORDS;
+        scratch.clear();
+        scratch.resize((substeps + 1) * bodies * set, 0.0);
+        for (body, one) in inputs.iter().enumerate() {
+            for k in 0..=(one.substeps as usize).min(substeps) {
+                if one.capsules.len() < (k + 1) * set {
+                    break;
+                }
+                let to = (k * bodies + body) * set;
+                scratch[to..to + set].copy_from_slice(&one.capsules[k * set..(k + 1) * set]);
+            }
+        }
+        self.queue
+            .write_buffer(&self.capsules, 0, bytemuck::cast_slice(scratch));
+        let all_pins = self.layout.pin_count as usize;
+        scratch.clear();
+        scratch.resize(substeps * all_pins * 4, 0.0);
+        for (one, placed) in inputs.iter().zip(&self.placed) {
+            let (first, count) = (placed.pins.0 as usize, placed.pins.1 as usize);
+            for k in 0..(one.substeps as usize).min(substeps) {
+                let to = (k * all_pins + first) * 4;
+                scratch[to..to + count * 4]
+                    .copy_from_slice(&one.pins[k * count * 4..(k + 1) * count * 4]);
+            }
+        }
+        if !scratch.is_empty() {
+            self.queue
+                .write_buffer(&self.pins, 0, bytemuck::cast_slice(scratch));
+        }
+
+        let groups = (particles as u32).div_ceil(64);
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("loose"),
+            });
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("loose"),
+                timestamp_writes: self.clock.as_ref().map(|(set, _)| {
+                    wgpu::ComputePassTimestampWrites {
+                        query_set: set,
+                        beginning_of_pass_write_index: Some(0),
+                        end_of_pass_write_index: Some(1),
+                    }
+                }),
+            });
+            let turns = (self.edge_batches.len()
+                + self.hinge_batches.len()
+                + self.tri_batches.len()) as u32;
+            let (_, edges) = self.layout.sizes();
+            let met = (particles as u32 + edges).div_ceil(64);
+            pass.set_bind_group(0, &self.group, &[0, 0]);
+            pass.set_pipeline(&self.tangles_clear);
+            pass.dispatch_workgroups(groups, 1, 1);
+            if self.selfs > 0 {
+                pass.set_pipeline(&self.tangles);
+                pass.dispatch_workgroups(edges.div_ceil(64), 1, 1);
+            }
+            for k in 0..substeps as u32 {
+                pass.set_pipeline(&self.integrate);
+                pass.set_bind_group(0, &self.group, &[k * self.stride, 0]);
+                pass.dispatch_workgroups(groups, 1, 1);
+                let first_hinge = self.edge_batches.len() as u32;
+                for (pipeline, counts, first, sweeps) in [
+                    (&self.edges, &self.edge_batches, 0, self.sweeps),
+                    (&self.folds, &self.hinge_batches, first_hinge, 1),
+                ] {
+                    pass.set_pipeline(pipeline);
+                    for _ in 0..sweeps {
+                        for (batch, &count) in counts.iter().enumerate() {
+                            let slot = (first + batch as u32) * self.stride;
+                            pass.set_bind_group(0, &self.group, &[k * self.stride, slot]);
+                            pass.dispatch_workgroups(count.div_ceil(64), 1, 1);
+                        }
+                    }
+                }
+                for (pipeline, runs) in &self.passes {
+                    pass.set_pipeline(pipeline);
+                    match runs {
+                        Runs::Once => {
+                            pass.set_bind_group(0, &self.group, &[k * self.stride, 0]);
+                            pass.dispatch_workgroups(groups, 1, 1);
+                        }
+                        Runs::Edges | Runs::Triangles => {
+                            // (the batches of edges, then of hinges, then of triangles)
+                            let (first, counts) = match runs {
+                                Runs::Edges => (0, &self.edge_batches),
+                                _ => (
+                                    self.edge_batches.len() + self.hinge_batches.len(),
+                                    &self.tri_batches,
+                                ),
+                            };
+                            for (batch, &count) in counts.iter().enumerate() {
+                                let slot = (first + batch) as u32 * self.stride;
+                                pass.set_bind_group(0, &self.group, &[k * self.stride, slot]);
+                                pass.dispatch_workgroups(count.div_ceil(64), 1, 1);
+                            }
+                        }
+                    }
+                }
+                for turn in 0..self.selfs {
+                    let slot = (turns + turn % 2) * self.stride;
+                    pass.set_bind_group(0, &self.group, &[k * self.stride, slot]);
+                    pass.set_pipeline(&self.meet);
+                    pass.dispatch_workgroups(met, 1, 1);
+                    pass.set_pipeline(&self.apart);
+                    pass.dispatch_workgroups(groups, 1, 1);
+                }
+                pass.set_pipeline(&self.respond);
+                let slot = (turns + self.selfs % 2) * self.stride;
+                pass.set_bind_group(0, &self.group, &[k * self.stride, slot]);
+                pass.dispatch_workgroups(groups, 1, 1);
+            }
+        }
+        let bytes = (particles * 32) as u64;
+        encoder.copy_buffer_to_buffer(&self.values, 0, &self.staging, 0, bytes);
+        if let Some((set, resolved)) = &self.clock {
+            encoder.resolve_query_set(set, 0..2, resolved, 0);
+            encoder.copy_buffer_to_buffer(resolved, 0, &self.staging, bytes, 16);
+        }
+        self.queue.submit([encoder.finish()]);
+        let (sender, receiver) = mpsc::channel();
+        self.staging
+            .map_async(wgpu::MapMode::Read, .., move |result| {
+                let _ = sender.send(result);
+            });
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: None,
+                timeout: Some(WAIT_LIMIT),
+            })
+            .map_err(|error| format!("waiting for the graphics card: {error}"))?;
+        receiver
+            .recv()
+            .map_err(|error| format!("reading the particles back: {error}"))?
+            .map_err(|error| format!("reading the particles back: {error}"))?;
+        {
+            let view = self.staging.get_mapped_range(..);
+            if self.clock.is_some() {
+                let ticks: &[u64] =
+                    bytemuck::cast_slice(&view[bytes as usize..bytes as usize + 16]);
+                let period = f64::from(self.queue.get_timestamp_period());
+                self.busy += ticks[1].saturating_sub(ticks[0]) as f64 * period * 1e-9;
+            }
+            let read: &[f32] = bytemuck::cast_slice(&view[..bytes as usize]);
+            let (places, before) = read.split_at(particles * 4);
+            for (place, at) in self.places.iter_mut().zip(places.chunks_exact(4)) {
+                *place = Vec3::new(at[0], at[1], at[2]);
+            }
+            for (place, at) in self.before.iter_mut().zip(before.chunks_exact(4)) {
+                *place = Vec3::new(at[0], at[1], at[2]);
+            }
+        }
+        self.staging.unmap();
+        self.laps.0 += started.elapsed().as_secs_f64();
+        self.laps.1 += 1;
+        self.laps.2 += substeps as u64;
+        Ok(())
+    }
+}
