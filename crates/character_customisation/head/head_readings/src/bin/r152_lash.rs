@@ -903,7 +903,7 @@ fn main() {
                         with(&|c| c.cover > 0.6),
                     );
                     for &i in bad.iter().take(std::env::var("SHOW_BAD").ok().and_then(|v| v.parse().ok()).unwrap_or(3)) {
-                        println!("  {:?} {:?}", settings[i].map(|x| (x * 100.0).round() / 100.0), checks[i]);
+                        println!("  {:?} {:?}", if std::env::var("FULL").is_ok() { settings[i] } else { settings[i].map(|x| (x * 100.0).round() / 100.0) }, checks[i]);
                     }
                 }
             }
