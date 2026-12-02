@@ -86,9 +86,12 @@ impl Wearing {
         let Some(cloth) = &self.cloth else {
             return Ok(());
         };
-        let (mut copies, mut relax, mut selfs, mut check) = (1usize, 1.0f32, 4u32, false);
+        let (mut copies, mut relax, mut selfs, mut check) = (1usize, 1.0f32, 3u32, false);
         let (mut sweeps, mut probe, mut mean) = (2u32, 0u32, false);
-        let (mut tries, mut fold_relax) = (0u32, 1.0f32);
+        // (the edge damping and the stretch limit as one pass for each batch
+        // of edges, and three rounds of the cloth's own collision: David
+        // passed their look on 3 December 2026)
+        let (mut tries, mut fold_relax) = (8u32, 1.0f32);
         for pair in spec.split(',') {
             match pair.split_once('=') {
                 Some(("copies", value)) => copies = value.parse().map_err(|_| pair.to_string())?,
