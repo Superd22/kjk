@@ -15,6 +15,7 @@
 //! `rig`, `rig::FaceRig` places the face bones on each new shape and gives its face weights, and `Kit::build_rigged` builds the head
 //! with them.
 
+pub mod lash;
 pub mod lids;
 pub mod skin_lids;
 #[cfg(feature = "paint")]
@@ -81,6 +82,10 @@ pub struct Meta {
     /// The lid sliders move no vertex: they shape the lid pieces (`lids`).
     #[serde(default)]
     pub lids: Option<usize>,
+    /// The place of the first lash slider among `sliders` (`head_eyes::lash::SLIDERS`, which follow it in order), when the kit has a
+    /// lash. The lash sliders move no vertex: they shape the lash bands (`lash`).
+    #[serde(default)]
+    pub lash: Option<usize>,
 }
 
 impl Meta {
@@ -194,7 +199,13 @@ pub struct Built {
     pub key_scale: f32,
     /// The upper lid pieces, when the kit has lids. Their bones sit at their pivots.
     pub lids: Option<lids::Lids>,
+    /// The lash bands, when the kit has a lash, with each vertex's four bones and weights: its lid bone's share, and the rest as the
+    /// upper lid's edge next to it hangs.
+    pub lash: Option<Lashed>,
 }
+
+/// The lash bands with each vertex's four bones and their weights.
+pub type Lashed = (lash::Band, Vec<[u16; 4]>, Vec<[f32; 4]>);
 
 /// The weights of a midpoint: its two ends' weights, half each, the four largest kept and summing to 1.
 fn between(a: ([u16; 4], [f32; 4]), b: ([u16; 4], [f32; 4])) -> ([u16; 4], [f32; 4]) {
@@ -349,8 +360,10 @@ impl Kit {
                 }
             })
             .collect();
-        if downs.len() != meta.sliders.len() {
-            return Err(format!("the kit has {} movements for {} sliders", downs.len(), meta.sliders.len()));
+        // the lash sliders, at the end, move no vertex
+        let moving = meta.lash.unwrap_or(meta.sliders.len());
+        if downs.len() != moving {
+            return Err(format!("the kit has {} movements for {moving} sliders that move the head", downs.len()));
         }
         let to = |name: &str| -> Result<Vec<f32>, String> { a.f32s(name) };
         let mut kit = Kit {
@@ -461,6 +474,22 @@ impl Kit {
     /// The head with its lid pieces, and their bones moved to the pieces' pivots.
     fn with_lids(&self, mut built: Built, values: &[f32]) -> Built {
         built.lids = self.lids(&built.world, &built.eyes, values);
+        built.lash = self.band(&built.world, values).map(|band| {
+            let drawn: BTreeMap<u32, usize> = self.viewer_map.iter().enumerate().rev().map(|(d, v)| (*v, d)).collect();
+            let bone = |name: &str| self.meta.bones.iter().position(|b| b == name);
+            let lid_bones = [bone("eyellid"), bone("eyerlid")];
+            let (joints, weights) = (0..band.positions.len())
+                .map(|i| {
+                    let own = drawn.get(&(band.skin_at[i] as u32)).map_or(([0; 4], [1.0, 0.0, 0.0, 0.0]), |&d| (built.joints[d], built.weights[d]));
+                    // the edge's own share of the lid bone is replaced by the band's
+                    match lid_bones[usize::from(i >= band.first)] {
+                        Some(b) => skin_lids::hung(own, b as u16, band.lid_weights[i]),
+                        None => own,
+                    }
+                })
+                .unzip();
+            (band, joints, weights)
+        });
         if let (Some(lids), Some(bones)) = (&built.lids, built.bones.as_mut()) {
             for (name, place) in self.meta.bones.iter().zip(bones.iter_mut()) {
                 match name.as_str() {
@@ -510,13 +539,23 @@ impl Kit {
                 *p = [0, 1, 2].map(|k| now[k] + (p[k] - was[k]) * scale);
             }
         }
+        // the hood rule moves the upper lids' edges back where they stand far in front of the lower lids', as viewer 2 does
+        let lids = self.skin_lids(&world);
+        if let Some(lids) = &lids {
+            let moved: BTreeMap<usize, [f64; 3]> = lids.moved.iter().copied().collect();
+            for (d, v) in self.viewer_map.iter().enumerate() {
+                if let Some(q) = moved.get(&(*v as usize)) {
+                    let was = world[*v as usize];
+                    fit[d] = [0, 1, 2].map(|k| q[k] + fit[d][k] - was[k]);
+                }
+            }
+        }
         let mut weighted = base.clone();
         for &[a, b] in &self.edges {
             fit.push([0, 1, 2].map(|k| (fit[a as usize][k] + fit[b as usize][k]) / 2.0));
             weighted.push(between(base[a as usize], base[b as usize]));
         }
         // the upper lids' skin hangs from the lid bones: a midpoint by the mean of its two ends' shares, so that it stays between them
-        let lids = self.skin_lids(&world);
         if let Some(lids) = &lids {
             for (e, name) in ["eyellid", "eyerlid"].into_iter().enumerate() {
                 let Some(bone) = self.meta.bones.iter().position(|b| b == name) else { continue };
@@ -552,6 +591,7 @@ impl Kit {
             bones,
             key_scale: rigged.map_or(1.0, |r| r.key_scale as f32),
             lids: None,
+            lash: None,
         }
     }
 
