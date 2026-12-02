@@ -1318,6 +1318,10 @@ pub struct OdysseyMaterial {
     /// KOTOR's heads are. Its shader is compiled with `OUR_SKIN`, so no
     /// other surface carries this shading.
     pub our_skin: bool,
+    /// The lash bands of our own head (`our_head`). Under Enhanced lighting
+    /// a thin sheen runs along their strands (`odyssey.wgsl`, `lash_sheen`).
+    /// Its shader is compiled with `OUR_LASH`.
+    pub our_lash: bool,
 }
 
 /// What a surface changes in a material: the surface, the shader flags and
@@ -1837,6 +1841,7 @@ impl OdysseyMaterial {
             looks: None,
             on_top: false,
             our_skin: false,
+            our_lash: false,
         }
     }
 
@@ -1905,6 +1910,14 @@ impl OdysseyMaterial {
             self.our_skin = true;
             self.lightmap = Some(crate::our_head::ZONES);
             self.sphere_envmap = Some(crate::our_head::THIN);
+        }
+        self
+    }
+
+    /// The lash bands of our own head when `lash` (`our_lash`).
+    pub fn our_lash(mut self, lash: bool) -> OdysseyMaterial {
+        if lash {
+            self.our_lash = true;
         }
         self
     }
@@ -3003,8 +3016,10 @@ pub struct OdysseyKey {
     /// Material uses distance fog (`FOG`), compiling out fog math and world_position
     /// interpolation on fog-free surfaces (e.g. menu/UI particles).
     has_fog: bool,
-    /// Our own head's skin (`OdysseyMaterial::our_skin`).
+    /// Our own head's skin or lash bands (`OdysseyMaterial::our_skin`,
+    /// `our_lash`).
     our_skin: bool,
+    our_lash: bool,
 }
 
 impl OdysseyKey {
@@ -3054,6 +3069,7 @@ impl From<&OdysseyMaterial> for OdysseyKey {
             alpha_test: material.params.flags & (DISCARD_ZERO_ALPHA | PUNCH_THROUGH) != 0,
             has_fog: material.params.flags & FOG != 0,
             our_skin: material.our_skin,
+            our_lash: material.our_lash,
         }
     }
 }
@@ -3359,6 +3375,9 @@ impl Material for OdysseyMaterial {
             }
             if key.our_skin {
                 fragment.shader_defs.push("OUR_SKIN".into());
+            }
+            if key.our_lash {
+                fragment.shader_defs.push("OUR_LASH".into());
             }
             // A surface of the opaque pass is in the prepass the occlusion
             // is worked out from, so it takes the occlusion. What is truly

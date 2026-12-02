@@ -15,13 +15,18 @@ type V3 = [f64; 3];
 
 /// How far from an eye's centre the skin is read for its band, in mm of the head frame, as viewer 2 reads it.
 const NEAR: f64 = 40.0;
+/// The strands per mm along the lid (viewer 2's Strand density on a new head), and how many strands one width of the strands' picture
+/// holds (`kjk_head`'s `lash.png`): a vertex's first texture coordinate is its place along the band in widths of the picture.
+pub const STRAND_DENSITY: f64 = 5.0;
+pub const PICTURE_STRANDS: f64 = 8.0;
 
 /// Both eyes' bands, in the KOTOR head model's space.
 #[derive(Debug, Clone, Default)]
 pub struct Band {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
-    /// Each vertex's place on the strands: its share of the band's length from its inner end, and 0 at the root to 1 at the free edge.
+    /// Each vertex's place on the strands: how far along the band from its inner end, in widths of the strands' picture, and 0 at the
+    /// root to 1 at the free edge. On the skirt: how dark it is, 1 at the band's root and 0 at its top edge and its ends, and 0.
     pub uv: Vec<[f32; 2]>,
     pub triangles: Vec<u32>,
     /// Each vertex's weight on its eye's lid bone.
@@ -55,16 +60,17 @@ impl Kit {
         Some(Sliders::from_values(&v))
     }
 
-    /// Both eyes' bands on the head whose vertices are `world` (viewer 2's frame), shaped by the lash sliders among `values`. None when
-    /// the kit has no lash or no eyeballs, or when the lash is too thin to build.
-    pub fn band(&self, world: &[V3], values: &[f32]) -> Option<Band> {
+    /// Both eyes' bands on the head whose vertices are `world` (viewer 2's frame), shaped by the lash sliders among `values`, and their
+    /// skirts: the strips on the lid's skin above the bands' roots, which blend the band into the skin and do not shorten as the lid
+    /// closes. None when the kit has no lash or no eyeballs, or when the lash is too thin to build.
+    pub fn band(&self, world: &[V3], values: &[f32]) -> Option<(Band, Band)> {
         let sliders = self.lash_sliders(values)?;
         if self.lid_frame.len() != 13 || self.eyeball_centres.len() != 6 || self.eyeball_radii.len() != 6 {
             return None;
         }
         let frame = Frame::of(&self.lid_frame);
         let rings = Rings::both();
-        let mut out = Band::default();
+        let (mut out, mut skirt) = (Band::default(), Band::default());
         for e in 0..2 {
             let eye = self.eye_frame(world, &frame, e);
             let r = &rings[usize::from(eye.mx < 0.0)];
@@ -91,7 +97,6 @@ impl Kit {
             };
             let edge_vertices: Vec<usize> = (0..r.upper.len()).filter(|&s| r.upper[s]).map(|s| r.at[MARGIN][s][0]).collect();
             let base = out.positions.len() as u32;
-            let length = band.along.last().copied().unwrap_or(0.0).max(1e-9);
             let normals = band.normals(&band.positions);
             for (k, q) in band.positions.iter().enumerate() {
                 out.positions.push(back(*q));
@@ -100,16 +105,34 @@ impl Kit {
                 let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
                 out.normals.push(n.map(|x| x / l));
                 out.lid_weights.push(band.weights[k] as f32);
-                out.uv.push([(band.strands[k][0] / length) as f32, band.strands[k][1] as f32]);
-                let gap = |v: usize| (pts[v][0] - q[0]).powi(2) + (pts[v][1] - q[1]).powi(2);
-                out.skin_at.push(edge_vertices.iter().copied().min_by(|&a, &b| gap(a).total_cmp(&gap(b))).unwrap_or(0));
+                out.uv.push([(band.strands[k][0] * STRAND_DENSITY / PICTURE_STRANDS) as f32, band.strands[k][1] as f32]);
+                out.skin_at.push(nearest(&pts, &edge_vertices, *q));
             }
+            let skirt_base = skirt.positions.len() as u32;
+            for (k, q) in band.skirt.positions.iter().enumerate() {
+                skirt.positions.push(back(*q));
+                skirt.shut.push([0.0; 3]);
+                let n = towards(*q, [0.0, 0.0, 1.0]);
+                let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
+                skirt.normals.push(n.map(|x| x / l));
+                skirt.lid_weights.push(band.skirt.weights[k] as f32);
+                skirt.uv.push([band.skirt.fade[k] as f32, 0.0]);
+                skirt.skin_at.push(nearest(&pts, &edge_vertices, *q));
+            }
+            skirt.triangles.extend(band.skirt.triangles.iter().flat_map(|t| if eye.mx > 0.0 { *t } else { [t[0], t[2], t[1]] }.map(|i| skirt_base + i)));
             // the mirrored eye's triangles turn the other way round
             out.triangles.extend(band.triangles.iter().flat_map(|t| if eye.mx > 0.0 { *t } else { [t[0], t[2], t[1]] }.map(|i| base + i)));
             if e == 0 {
                 out.first = out.positions.len();
+                skirt.first = skirt.positions.len();
             }
         }
-        (!out.positions.is_empty()).then_some(out)
+        (!out.positions.is_empty()).then_some((out, skirt))
     }
+}
+
+/// Of the vertices `of`, the one nearest `q` seen from the front.
+fn nearest(pts: &[V3], of: &[usize], q: V3) -> usize {
+    let gap = |v: usize| (pts[v][0] - q[0]).powi(2) + (pts[v][1] - q[1]).powi(2);
+    of.iter().copied().min_by(|&a, &b| gap(a).total_cmp(&gap(b))).unwrap_or(0)
 }
