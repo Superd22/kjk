@@ -59,6 +59,11 @@ pub const LINES_MEAN: [&str; 2] = ["lines_mean", "lines_apply"];
 /// triangle can come near. They are given the frame's substeps as a
 /// batch's count.
 pub const NEAR_LINES: [&str; 2] = ["ends_pass", "near_lines"];
+/// Changes that are being tried (`KJK_LOOSE_GPU=try=`): the folds by the
+/// mean in two passes, and the edge damping with the stretch limit as one
+/// pass for each batch of edges.
+pub const FOLDS_MEAN: [&str; 2] = ["folds_mean", "folds_apply"];
+pub const TAME: &str = "tame_pass";
 /// How many entries of the shader's `LISTS` each particle and each edge
 /// has.
 pub const LIST_WORDS: usize = 16;

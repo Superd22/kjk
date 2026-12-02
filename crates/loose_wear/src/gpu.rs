@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use loose::gpu::{
-    APART, CAPSULE_WORDS, CAPSULES, COLLIDE_PLAIN, EDGES, FOLDS, INTEGRATE, Inputs, LINES_MEAN, LIST_WORDS, Layout, MANY, MEET, NEAR, NEAR_LINES, PASSES,
+    APART, CAPSULE_WORDS, CAPSULES, COLLIDE_PLAIN, EDGES, FOLDS, FOLDS_MEAN, TAME, INTEGRATE, Inputs, LINES_MEAN, LIST_WORDS, Layout, MANY, MEET, NEAR, NEAR_LINES, PASSES,
     Placed, RESPOND, Runs, SHADER, SLOT_BEFORE, SLOT_PLACES, SLOT_TARGETS, SLOT_TARGETS_WAS, SLOTS,
     SLOTS_APART, STEP_WORDS, TANGLES, TANGLES_CLEAR,
 };
@@ -34,6 +34,17 @@ pub struct Runner {
     tangles_clear: wgpu::ComputePipeline,
     near: [wgpu::ComputePipeline; 2],
     near_lines: [wgpu::ComputePipeline; 2],
+    folds_mean: [wgpu::ComputePipeline; 2],
+    tame: wgpu::ComputePipeline,
+    /// The changes that a run tries, a bit each. 1: the triangles off the
+    /// body's lines every second substep. 2: the folds every second
+    /// substep. 4: the edge damping and the stretch limit every second
+    /// substep, counting twice its length. 8: those two as one pass for
+    /// each batch of edges. 16: the folds by the mean. 32: with 2, the
+    /// folds count twice the substep's length.
+    tries: u32,
+    /// How many substeps all the runs had before this one.
+    ticks: u64,
     /// The triangles off the body's lines by the mean, and whether a run
     /// does it that way.
     lines_mean: [wgpu::ComputePipeline; 2],
@@ -119,6 +130,7 @@ impl Runner {
         fabric: &Fabric,
         settings: &Settings,
         (relax, selfs, sweeps, mean): (f32, u32, u32, bool),
+        (tries, fold_relax): (u32, f32),
     ) -> Result<Runner, String> {
         let mut layout = Layout::default();
         let mut placed = Vec::new();
@@ -163,10 +175,13 @@ impl Runner {
                 mapped_at_creation: false,
             })
         };
+        let mut numbers = layout.globals(fabric, settings, relax);
+        numbers[22] = tries;
+        numbers[23] = fold_relax.to_bits();
         let globals = buffer(
             &device,
             "loose globals",
-            &layout.globals(fabric, settings, relax),
+            &numbers,
             wgpu::BufferUsages::UNIFORM,
         );
         let mut numbers = vec![0u32; MOST_SUBSTEPS * stride as usize / 4];
@@ -404,6 +419,10 @@ impl Runner {
             tangles_clear: pipeline(TANGLES_CLEAR),
             near: NEAR.map(pipeline),
             near_lines: NEAR_LINES.map(pipeline),
+            folds_mean: FOLDS_MEAN.map(pipeline),
+            tame: pipeline(TAME),
+            tries,
+            ticks: 0,
             lines_mean: LINES_MEAN.map(pipeline),
             mean,
             meet: pipeline(MEET),
@@ -598,7 +617,11 @@ impl Runner {
                 pass.set_pipeline(&self.near[1]);
                 pass.dispatch_workgroups(met, 1, 1);
             }
+            let hinges = (self.layout.hinges.len() / 8) as u32;
             for k in 0..substeps as u32 {
+                // (a change that runs every second substep runs on this one)
+                let second = (self.ticks + u64::from(k)) % 2 == 1;
+                let tried = |bit: u32| self.tries & bit != 0;
                 pass.set_pipeline(&self.integrate);
                 pass.set_bind_group(0, &self.group, &[k * self.stride, 0]);
                 pass.dispatch_workgroups(groups, 1, 1);
@@ -607,6 +630,9 @@ impl Runner {
                     (&self.edges, &self.edge_batches, 0, self.sweeps),
                     (&self.folds, &self.hinge_batches, first_hinge, 1),
                 ] {
+                    if first != 0 && (tried(16) || (tried(2) && !second)) {
+                        continue;
+                    }
                     pass.set_pipeline(pipeline);
                     for _ in 0..sweeps {
                         for (batch, &count) in counts.iter().enumerate() {
@@ -616,7 +642,32 @@ impl Runner {
                         }
                     }
                 }
-                for (pipeline, runs) in &self.passes {
+                if tried(16) && !(tried(2) && !second) {
+                    pass.set_bind_group(0, &self.group, &[k * self.stride, 0]);
+                    pass.set_pipeline(&self.folds_mean[0]);
+                    pass.dispatch_workgroups(hinges.div_ceil(64), 1, 1);
+                    pass.set_pipeline(&self.folds_mean[1]);
+                    pass.dispatch_workgroups(groups, 1, 1);
+                }
+                for (index, (pipeline, runs)) in self.passes.iter().enumerate() {
+                    // (among `PASSES`: 1 the edge damping, 2 the largest
+                    // move, 3 the stretch limit, 5 the lines)
+                    let skipped = match index {
+                        1 | 3 => tried(8) || (tried(4) && !second),
+                        5 => tried(1) && !second,
+                        _ => false,
+                    };
+                    if index == 3 && tried(8) && !(tried(4) && !second) {
+                        pass.set_pipeline(&self.tame);
+                        for (batch, &count) in self.edge_batches.iter().enumerate() {
+                            let slot = batch as u32 * self.stride;
+                            pass.set_bind_group(0, &self.group, &[k * self.stride, slot]);
+                            pass.dispatch_workgroups(count.div_ceil(64), 1, 1);
+                        }
+                    }
+                    if skipped {
+                        continue;
+                    }
                     pass.set_pipeline(pipeline);
                     match runs {
                         Runs::Once => {
@@ -704,6 +755,7 @@ impl Runner {
         self.laps.0 += started.elapsed().as_secs_f64();
         self.laps.1 += 1;
         self.laps.2 += substeps as u64;
+        self.ticks += substeps as u64;
         self.last = substeps as u32;
         Ok(())
     }
@@ -732,12 +784,17 @@ impl Runner {
             one("folds", 2, range.1, range, 1.0);
         }
         one("far-half pull", 3, particles, (0, 0), 1.0);
+        let one_sweep = self.tries & 8 != 0;
+        let used = |used: bool| if used { 1.0 } else { -1.0 };
         for &range in edge_ranges {
-            one("edge damping", 4, range.1, range, 1.0);
+            one("edge damping", 4, range.1, range, used(!one_sweep));
         }
         one("largest move", 5, particles, (0, 0), 1.0);
         for &range in edge_ranges {
-            one("stretch limit", 6, range.1, range, 1.0);
+            one("stretch limit", 6, range.1, range, used(!one_sweep));
+        }
+        for &range in edge_ranges {
+            one("damping and limit as one", 17, range.1, range, used(one_sweep));
         }
         one("tethers and reach", 7, particles, (0, 0), 1.0);
         let runs = |used: bool| if used { 1.0 } else { -1.0 };
@@ -843,6 +900,7 @@ impl Runner {
                 14 => vec![(&self.near[0], one.items), (&self.near[1], one.items)],
                 15 => vec![(&self.lines_mean[0], one.items), (&self.lines_mean[1], one.items)],
                 16 => vec![(&self.near_lines[0], one.items), (&self.near_lines[1], one.items)],
+                17 => vec![(&self.tame, one.items)],
                 11 => vec![(&self.respond, one.items)],
                 13 => vec![(&self.collide_plain, one.items)],
                 _ => vec![(&self.tangles, one.items)],

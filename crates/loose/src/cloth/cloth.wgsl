@@ -85,8 +85,12 @@ struct Globals {
     // How many triangles and edges all the bodies have.
     tris: u32,
     edges: u32,
-    pad0: u32,
-    pad1: u32,
+    // Changes that are being tried, a bit each (`KJK_LOOSE_GPU=try=`).
+    // 4: the edge damping and the stretch limit run every second substep.
+    // 32: the folds run every second substep and count twice its length.
+    tries: u32,
+    // The share of the mean that a particle takes in `folds_apply`.
+    fold_relax: f32,
 }
 
 struct Sub {
@@ -891,22 +895,35 @@ fn edges_pass_at(id: vec3<u32>) {
     }
 }
 
-// Pass B2, once for each batch of hinges: each fold's angle (`keep_fold`).
-// No two hinges of a batch share a particle.
-fn folds_pass_at(id: vec3<u32>) {
-    if id.x >= BATCH.count || skips(1u) {
-        return;
-    }
-    let hinge = hinges[order[BATCH.first + id.x]];
+// What a fold asks of its four corners (`keep_fold`).
+struct Fold {
+    some: bool,
+    a: vec3<f32>,
+    b: vec3<f32>,
+    c: vec3<f32>,
+    d: vec3<f32>,
+    // Where the four corners lie now.
+    at_a: vec3<f32>,
+    at_b: vec3<f32>,
+    at_c: vec3<f32>,
+    at_d: vec3<f32>,
+}
+
+fn fold_of(hinge: Hinge) -> Fold {
+    let zero = vec3<f32>(0.0);
+    let none = Fold(false, zero, zero, zero, zero, zero, zero, zero, zero);
     let k = hinge.corners;
     let st = step_of(particles[k.x].body);
     if st.felt_t.w == 0.0 {
-        return;
+        return none;
     }
-    let h = st.gravity.w;
+    var h = st.gravity.w;
+    if (G.tries & 32u) != 0u {
+        h *= 2.0;
+    }
     let w = vec4<f32>(free(k.x), free(k.y), free(k.z), free(k.w));
     if w.x + w.y + w.z + w.w == 0.0 {
-        return;
+        return none;
     }
     let a = at(S_A, k.x);
     let b = at(S_A, k.y);
@@ -920,7 +937,7 @@ fn folds_pass_at(id: vec3<u32>) {
     let other_squared = dot(other, other);
     let thin = (THIN * long * long) * (THIN * long * long);
     if long < 1e-9 || one_squared < thin || other_squared < thin {
-        return;
+        return none;
     }
     let along = edge / long;
     let angle = atan2(dot(cross(one, other), along), dot(one, other));
@@ -942,17 +959,78 @@ fn folds_pass_at(id: vec3<u32>) {
     let moved = dot(ga, a - at(S_START, k.x)) + dot(gb, b - at(S_START, k.y))
         + dot(gc, c - at(S_START, k.z)) + dot(gd, d - at(S_START, k.w));
     let lambda = -(error + gamma * moved) / ((1.0 + gamma) * sum + alpha);
-    if w.x > 0.0 {
-        put(S_A, k.x, a + ga * lambda);
+    return Fold(true, ga * lambda * w.x, gb * lambda * w.y, gc * lambda * w.z, gd * lambda * w.w, a, b, c, d);
+}
+
+// Pass B2, once for each batch of hinges: each fold's angle (`keep_fold`).
+// No two hinges of a batch share a particle.
+fn folds_pass_at(id: vec3<u32>) {
+    if id.x >= BATCH.count || skips(1u) {
+        return;
     }
-    if w.y > 0.0 {
-        put(S_A, k.y, b + gb * lambda);
+    let hinge = hinges[order[BATCH.first + id.x]];
+    let k = hinge.corners;
+    let fold = fold_of(hinge);
+    if !fold.some {
+        return;
     }
-    if w.z > 0.0 {
-        put(S_A, k.z, c + gc * lambda);
+    if any(fold.a != vec3<f32>(0.0)) {
+        put(S_A, k.x, fold.at_a + fold.a);
     }
-    if w.w > 0.0 {
-        put(S_A, k.w, d + gd * lambda);
+    if any(fold.b != vec3<f32>(0.0)) {
+        put(S_A, k.y, fold.at_b + fold.b);
+    }
+    if any(fold.c != vec3<f32>(0.0)) {
+        put(S_A, k.z, fold.at_c + fold.c);
+    }
+    if any(fold.d != vec3<f32>(0.0)) {
+        put(S_A, k.w, fold.at_d + fold.d);
+    }
+}
+
+// Pass B2 another way, once a substep for all hinges: what each fold asks
+// of its corners goes to `ACC`, and each particle then takes
+// `G.fold_relax` of the mean (`folds_apply`).
+fn folds_mean_at(id: vec3<u32>) {
+    if id.x >= arrayLength(&hinges) || skips(1u) {
+        return;
+    }
+    let hinge = hinges[id.x];
+    let k = hinge.corners;
+    if k.x == k.y {
+        return;
+    }
+    let fold = fold_of(hinge);
+    if !fold.some {
+        return;
+    }
+    if any(fold.a != vec3<f32>(0.0)) {
+        ask(k.x, fold.a);
+    }
+    if any(fold.b != vec3<f32>(0.0)) {
+        ask(k.y, fold.b);
+    }
+    if any(fold.c != vec3<f32>(0.0)) {
+        ask(k.z, fold.c);
+    }
+    if any(fold.d != vec3<f32>(0.0)) {
+        ask(k.w, fold.d);
+    }
+}
+
+fn folds_apply_at(id: vec3<u32>) {
+    let i = id.x;
+    if i >= G.particles {
+        return;
+    }
+    let sum = vec3<f32>(vec3<i32>(
+        atomicExchange(&ACC[i * 4u], 0),
+        atomicExchange(&ACC[i * 4u + 1u], 0),
+        atomicExchange(&ACC[i * 4u + 2u], 0),
+    )) / ACC_SCALE;
+    let count = f32(atomicExchange(&ACC[i * 4u + 3u], 0));
+    if count > 0.0 {
+        put(S_A, i, at(S_A, i) + sum / count * G.fold_relax);
     }
 }
 
@@ -997,7 +1075,7 @@ fn damp_pass_at(id: vec3<u32>) {
     if st.felt_t.w == 0.0 {
         return;
     }
-    let damped = 1.0 - exp(-G.edge_damping * st.gravity.w);
+    let damped = damping_of(st);
     let wa = free(edge.a);
     let wb = free(edge.b);
     let pa = at(S_A, edge.a);
@@ -1014,6 +1092,58 @@ fn damp_pass_at(id: vec3<u32>) {
     }
     if wb > 0.0 {
         put(S_A, edge.b, pb - way * (apart * wb));
+    }
+}
+
+fn damping_of(st: Step) -> f32 {
+    var h = st.gravity.w;
+    if (G.tries & 4u) != 0u {
+        h *= 2.0;
+    }
+    return 1.0 - exp(-G.edge_damping * h);
+}
+
+// Passes C2 and C4 as one, once for each batch of edges: an edge's damping
+// and then the most it stretches.
+fn tame_pass_at(id: vec3<u32>) {
+    if id.x >= BATCH.count {
+        return;
+    }
+    let edge = edges[order[BATCH.first + id.x]];
+    let st = step_of(particles[edge.a].body);
+    if st.felt_t.w == 0.0 {
+        return;
+    }
+    let wa = free(edge.a);
+    let wb = free(edge.b);
+    if wa + wb == 0.0 {
+        return;
+    }
+    var pa = at(S_A, edge.a);
+    var pb = at(S_A, edge.b);
+    var between = pb - pa;
+    var long = length(between);
+    let damped = damping_of(st);
+    if damped > 0.0 && long > 1e-20 && !skips(3u) {
+        let way = between / long;
+        let apart = dot((pb - at(S_START, edge.b)) - (pa - at(S_START, edge.a)), way) * damped / (wa + wb);
+        pa += way * (apart * wa);
+        pb -= way * (apart * wb);
+        between = pb - pa;
+        long = length(between);
+    }
+    let most = edge.rest * (1.0 + G.most_stretch);
+    if long > most && long >= 1e-9 && !skips(4u) {
+        let way = between / long;
+        let lambda = -(long - most) / (wa + wb);
+        pa -= way * (lambda * wa);
+        pb += way * (lambda * wb);
+    }
+    if wa > 0.0 {
+        put(S_A, edge.a, pa);
+    }
+    if wb > 0.0 {
+        put(S_A, edge.b, pb);
     }
 }
 
@@ -1954,6 +2084,12 @@ fn collide_plain(@builtin(global_invocation_id) id: vec3<u32>) {
 @compute @workgroup_size(64)
 fn bounds_pass(@builtin(global_invocation_id) id: vec3<u32>) { bounds_pass_at(id); }
 @compute @workgroup_size(64)
+fn folds_mean(@builtin(global_invocation_id) id: vec3<u32>) { folds_mean_at(id); }
+@compute @workgroup_size(64)
+fn folds_apply(@builtin(global_invocation_id) id: vec3<u32>) { folds_apply_at(id); }
+@compute @workgroup_size(64)
+fn tame_pass(@builtin(global_invocation_id) id: vec3<u32>) { tame_pass_at(id); }
+@compute @workgroup_size(64)
 fn ends_pass(@builtin(global_invocation_id) id: vec3<u32>) { ends_pass_at(id); }
 @compute @workgroup_size(64)
 fn near_lines(@builtin(global_invocation_id) id: vec3<u32>) { near_lines_at(id); }
@@ -2003,6 +2139,7 @@ fn many(@builtin(global_invocation_id) id: vec3<u32>) {
                 storageBarrier();
                 lines_apply_at(id);
             }
+            case 17u { tame_pass_at(id); }
             case 16u {
                 ends_pass_at(id);
                 storageBarrier();
