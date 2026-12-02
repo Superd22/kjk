@@ -763,6 +763,10 @@ impl Plugin for OdysseyMaterialPlugin {
             .insert(&crate::our_head::ZONES, crate::our_head::no_zones());
         let _ = app
             .world_mut()
+            .resource_mut::<Assets<Image>>()
+            .insert(&crate::our_head::THIN, crate::our_head::no_zones());
+        let _ = app
+            .world_mut()
             .resource_mut::<Assets<ShaderBuffer>>()
             .insert(
                 &crate::fitted_lights::NO_GRID,
@@ -1894,11 +1898,13 @@ impl OdysseyMaterial {
     }
 
     /// The skin of our own head when `skin` (`our_skin`). It binds the
-    /// skin's shading zones in place of a lightmap, which our head has not.
+    /// skin's shading zones in place of a lightmap, and its thin skin's map
+    /// in place of a flat env map, neither of which our head has.
     pub fn our_skin(mut self, skin: bool) -> OdysseyMaterial {
         if skin {
             self.our_skin = true;
             self.lightmap = Some(crate::our_head::ZONES);
+            self.sphere_envmap = Some(crate::our_head::THIN);
         }
         self
     }

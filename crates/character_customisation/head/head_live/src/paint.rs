@@ -39,6 +39,8 @@ pub struct Painted {
     pub eye_size: u32,
     /// The skin's shading zones (`zone_map`), `ZONE_SIZE` texels square.
     pub zones: Vec<u8>,
+    /// Where the skin is thin enough to let light through (`thin_map`), `ZONE_SIZE` texels square.
+    pub thin: Vec<u8>,
 }
 
 /// The zone map's picture, square, in texels. The zones are a few centimetres wide, so a small picture holds them.
@@ -100,17 +102,78 @@ fn zones_at(p: [f64; 3], points: &[[f64; 3]]) -> [f64; 4] {
 /// own shadow colour. The layout keeps each part of the face in the same place on every head, so the map is made once, from the first
 /// head painted. It is empty on a mesh without the landmarks.
 fn zone_map(kit: &Kit, head: &head_paint_gpu::head::PreparedHead, points: Option<Vec<[f64; 3]>>) -> Vec<u8> {
+    let Some(points) = points else {
+        return vec![0u8; 4 * (ZONE_SIZE * ZONE_SIZE) as usize];
+    };
+    let mm = |v: u32| head.positions[kit.paint_to_head[v as usize] as usize].map(|x| 1000.0 * x);
+    layout_map(kit, |t, w| {
+        let p = t.map(mm);
+        zones_at([0, 1, 2].map(|k| w[0] * p[0][k] + w[1] * p[1][k] + w[2] * p[2][k]), &points)
+    })
+}
+
+/// The ear's vertices: where the Ears tab's "Position (down / up)" sliders move the skin up or down by at least 98% of their farthest,
+/// the flap and the bowl. MakeHuman's targets for those sliders move the whole ear by one length.
+fn ear_piece(kit: &Kit) -> Vec<bool> {
+    let mut piece = vec![false; kit.start.len() / 3];
+    for (m, s) in kit.movements.iter().zip(&kit.meta.sliders) {
+        if s.tab != crate::EAR_TAB || !s.name.starts_with("Position (down / up)") {
+            continue;
+        }
+        let up = |&(i, _): &&(u32, f32)| i % 3 == 1;
+        let most = m.up.iter().filter(up).map(|(_, d)| d.abs()).fold(0.0f32, f32::max);
+        for (i, d) in m.up.iter().filter(up) {
+            if d.abs() >= 0.98 * most {
+                piece[*i as usize / 3] = true;
+            }
+        }
+    }
+    piece
+}
+
+/// How far from an ear's root, in metres, its skin is thin at full: the rim of the flap is thin, the bowl near the root thicker.
+const THIN_FROM_ROOT: f64 = 0.012;
+
+/// Where the skin is thin, painted into the paint's layout as RGBA bytes with rows from the top. Red is 0 off the ears (`ear_piece`)
+/// and at an ear's root, its vertices next to the head's skin. It rises with the distance from the root, to 1 at `THIN_FROM_ROOT`. kjk's
+/// head shader reads it to let light scatter farther in the ears and shine through them from behind.
+fn thin_map(kit: &Kit) -> Vec<u8> {
+    let ear = ear_piece(kit);
+    let mut root = vec![false; ear.len()];
+    for t in kit.head_triangles.as_chunks::<3>().0 {
+        if t.iter().any(|&v| !ear[v as usize]) {
+            for &v in t.iter().filter(|&&v| ear[v as usize]) {
+                root[v as usize] = true;
+            }
+        }
+    }
+    let at = |v: usize| [0, 1, 2].map(|k| f64::from(kit.start[3 * v + k]));
+    let roots: Vec<[f64; 3]> = (0..ear.len()).filter(|&v| root[v]).map(at).collect();
+    let thin: Vec<f64> = (0..ear.len())
+        .map(|v| {
+            if !ear[v] || root[v] {
+                return 0.0;
+            }
+            let p = at(v);
+            let gap = roots.iter().map(|q| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt()).fold(f64::MAX, f64::min);
+            (gap / THIN_FROM_ROOT).min(1.0)
+        })
+        .collect();
+    layout_map(kit, |t, w| {
+        let at = t.map(|v| thin[kit.paint_to_head[v as usize] as usize]);
+        [w[0] * at[0] + w[1] * at[1] + w[2] * at[2], 0.0, 0.0, 0.0]
+    })
+}
+
+/// A `ZONE_SIZE` picture of the paint's layout, as RGBA bytes with rows from the top: each texel inside a layout triangle `t` takes
+/// `value(t, w)`, `w` being the texel's weights on the triangle's corners, and the patches then grow `ZONE_GROWTH` texels past their edges.
+fn layout_map(kit: &Kit, value: impl Fn([u32; 3], [f64; 3]) -> [f64; 4]) -> Vec<u8> {
     let n = ZONE_SIZE as usize;
     let mut texels = vec![0u8; 4 * n * n];
-    let Some(points) = points else {
-        return texels;
-    };
     let mut covered = vec![false; n * n];
     let uv = kit.paint_uv.as_chunks::<2>().0;
-    let mm = |v: u32| head.positions[kit.paint_to_head[v as usize] as usize].map(|x| 1000.0 * x);
     for t in kit.paint_triangles.as_chunks::<3>().0 {
         let at = t.map(|v| [uv[v as usize][0] * n as f64, (1.0 - uv[v as usize][1]) * n as f64]);
-        let p = t.map(mm);
         let area = (at[1][0] - at[0][0]) * (at[2][1] - at[0][1]) - (at[2][0] - at[0][0]) * (at[1][1] - at[0][1]);
         if area.abs() < 1e-12 {
             continue;
@@ -126,10 +189,9 @@ fn zone_map(kit: &Kit, head: &head_paint_gpu::head::PreparedHead, points: Option
                 if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
                     continue;
                 }
-                let point = [0, 1, 2].map(|k| w0 * p[0][k] + w1 * p[1][k] + w2 * p[2][k]);
-                let zones = zones_at(point, &points);
+                let values = value(*t, [w0, w1, w2]);
                 let at = row * n + column;
-                texels[4 * at..4 * at + 4].copy_from_slice(&zones.map(|z| (z.clamp(0.0, 1.0) * 255.0).round() as u8));
+                texels[4 * at..4 * at + 4].copy_from_slice(&values.map(|z| (z.clamp(0.0, 1.0) * 255.0).round() as u8));
                 covered[at] = true;
             }
         }
@@ -187,6 +249,8 @@ pub struct Painter {
     prepared: bool,
     /// The zone map (`zone_map`), made at the first paint.
     zones: Option<Vec<u8>>,
+    /// The thin skin's map (`thin_map`), made at the first paint.
+    thin: Option<Vec<u8>>,
 }
 
 fn rgba(path: &Path) -> Result<(Vec<u8>, u32), String> {
@@ -222,7 +286,7 @@ impl Painter {
         let own = |id: &str| kit.meta.paint.iter().find(|(k, _)| k == id).map(|(_, v)| *v);
         let values = controls().iter().map(|c| own(&c.id).unwrap_or_else(|| start(c))).collect();
         let balls = EyeballPainter::new(&gpu);
-        Ok(Painter { gpu, painter, balls, values, prepared: false, zones: None })
+        Ok(Painter { gpu, painter, balls, values, prepared: false, zones: None, thin: None })
     }
 
     /// Sets the paint control `id` to `value` for the next paint. It returns false when no control has that id.
@@ -251,6 +315,8 @@ impl Painter {
             let input = LayerInput { recipe: &recipe, layers: &LAYERS, head, new_head: true, hair_edit: None, hair_groups: &Default::default() };
             zone_map(kit, head, zone_points(&input))
         });
-        Painted { skin, eyes, eye_size: self.balls.size(), zones: zones.clone() }
+        let zones = zones.clone();
+        let thin = self.thin.get_or_insert_with(|| thin_map(kit)).clone();
+        Painted { skin, eyes, eye_size: self.balls.size(), zones, thin }
     }
 }
