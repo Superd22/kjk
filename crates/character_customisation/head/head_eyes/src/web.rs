@@ -353,7 +353,10 @@ impl LashMaker {
                 let near = |p: &V3| p[0] * p[0] + p[1] * p[1] + p[2] * p[2] < 40.0 * 40.0;
                 let skin: Vec<[V3; 3]> =
                     self.triangles.iter().map(|t| t.map(|i| pts[i as usize])).filter(|t| t.iter().all(near)).collect();
-                let edge = crate::lash::Edge::read(r, &|i| pts[i], &rig, &skin, radii);
+                let closed = crate::lid_close::turned(&pts, &rig, crate::lid::CLIP_TURN_DEG);
+                let shut: Vec<[V3; 3]> =
+                    self.triangles.iter().filter(|t| t.iter().all(|&i| near(&pts[i as usize]))).map(|t| t.map(|i| closed[i as usize])).collect();
+                let edge = crate::lash::Edge::read(r, &|i| pts[i], &rig, &skin, &shut, radii);
                 Some(LashEye { centre, mx, pts, rig, edge, hood })
             })
             .collect()

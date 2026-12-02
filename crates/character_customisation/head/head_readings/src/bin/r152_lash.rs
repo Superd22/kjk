@@ -87,13 +87,14 @@ fn eyes(kit: &head_readings::viewer2::Kit, fr: &Frame, h: &str) -> [Eye; 2] {
             let shut = turned(pts, &rig, CLIP_TURN_DEG);
             let on = |ps: &[P3], ts: &[[u32; 3]]| -> Vec<Tri> { ts.iter().map(|t| t.map(|i| ps[i as usize])).collect() };
             let skin_open = on(pts, &near);
-            let edge = Edge::read(r, &|i| pts[i], &rig, &skin_open, o.radii);
+            let skin_shut = on(&shut, &near);
+            let edge = Edge::read(r, &|i| pts[i], &rig, &skin_open, &skin_shut, o.radii);
             let rings: std::collections::HashSet<u32> =
                 (0..r.upper.len()).filter(|&s| r.upper[s]).flat_map(|s| r.at.iter().flat_map(move |k| k[s].iter().map(|&i| i as u32))).collect();
             let lid_tris: Vec<[u32; 3]> = near.iter().copied().filter(|t| t.iter().all(|i| rings.contains(i))).collect();
             Eye {
                 o: OurEye { frame: o.frame, skin: o.skin.clone(), skin_wide: o.skin_wide.clone(), ball: o.ball.clone(), ball_points: o.ball_points.clone(), radii: o.radii, opening: None },
-                skin: [skin_open, on(&shut, &near)],
+                skin: [skin_open, skin_shut],
                 lid: [on(pts, &lid_tris), on(&shut, &lid_tris)],
                 rig,
                 edge,
@@ -204,6 +205,8 @@ struct Check {
     through_mm: f64,
     /// Of `crossings`, those in the band while it closes or closed, at a third, two thirds and the whole of the closing turn.
     closing_crossings: usize,
+    /// The share of the eye opening's area, seen from the front, that the open band hides.
+    cover: f64,
 }
 
 impl Check {
@@ -260,6 +263,16 @@ impl Front {
         Front { z }
     }
 
+    /// Both layers' depths at `p`'s place seen from the front.
+    fn both(&self, p: P3) -> Option<[f64; 2]> {
+        let n = (2.0 * FRONT_HALF / FRONT_CELL) as usize;
+        let (i, j) = (((p[0] + FRONT_HALF) / FRONT_CELL).round(), ((p[1] + FRONT_HALF) / FRONT_CELL).round());
+        if i < 0.0 || j < 0.0 || i >= n as f64 || j >= n as f64 {
+            return None;
+        }
+        Some(self.z[j as usize * n + i as usize])
+    }
+
     /// The second layer's depth at `p`'s place seen from the front.
     fn at(&self, p: P3) -> Option<f64> {
         let n = (2.0 * FRONT_HALF / FRONT_CELL) as usize;
@@ -281,6 +294,21 @@ fn check(eye: &Eye, fronts: &[Front; 2], l: &Lash) -> Check {
         return out;
     }
     let closed = l.turned(eye.rig.hinge, CLIP_TURN_DEG);
+    let mut lowest: std::collections::HashMap<i64, f64> = std::collections::HashMap::new();
+    for p in &l.positions {
+        let low = lowest.entry((p[0] / FRONT_CELL).round() as i64).or_insert(f64::MAX);
+        *low = low.min(p[1]);
+    }
+    let (mut hidden, mut whole) = (0.0, 0.0);
+    for (&c, &low) in &lowest {
+        if let Some((up, down)) = eye.edge.opening(c as f64 * FRONT_CELL)
+            && up > down
+        {
+            hidden += (up - low).clamp(0.0, up - down);
+            whole += up - down;
+        }
+    }
+    out.cover = if whole > 0.0 { hidden / whole } else { 0.0 };
     let pairs = [crossings(&lash_tris(l, &l.positions)), crossings(&lash_tris(l, &closed))];
     let closing: usize = [1.0, 2.0].iter().map(|k| crossings(&lash_tris(l, &l.turned(eye.rig.hinge, CLIP_TURN_DEG * k / 3.0))).len()).sum();
     out.closing_crossings = pairs[1].len() + closing;
@@ -612,6 +640,31 @@ fn main() {
                         println!("  {a:5.1} mm: centre {:5.1} {:5.1} {:5.1}  weight {:.2}", c[0], c[1], c[2], l.weights[r.start]);
                     }
                 }
+                if std::env::var("ROOTS").is_ok() {
+                    let closed = l.turned(eye.rig.hinge, CLIP_TURN_DEG);
+                    for (k, r) in l.rings.iter().enumerate().take(12) {
+                        let j = if r.len() == 1 { r.start } else { r.start + 12 };
+                        let (o, c) = (l.positions[j], closed[j]);
+                        println!(
+                            "  ring {k} root open {:5.2?} front {:5.2?} | closed {:5.2?} front {:5.2?} w {:.3}",
+                            o, fronts[0].both(o), c, fronts[1].both(c), l.weights[j]
+                        );
+                    }
+                }
+                if let Some(from) = std::env::var("DUMP").ok().and_then(|v| v.parse::<usize>().ok()) {
+                    let closed = l.turned(eye.rig.hinge, CLIP_TURN_DEG);
+                    for r in l.rings.iter().skip(from).take(8) {
+                        let c = scale(closed[r.clone()].iter().fold([0.0; 3], |acc, q| add(acc, *q)), 1.0 / r.len() as f64);
+                        let o = scale(l.positions[r.clone()].iter().fold([0.0; 3], |acc, q| add(acc, *q)), 1.0 / r.len() as f64);
+                        let ext = closed[r.clone()].iter().map(|q| norm(sub(*q, c))).fold(0.0, f64::max);
+                        println!("  open {:6.2?} closed {:6.2?} size {ext:.3} w {:.3} shut0 {:5.2?}", o, c, l.weights[r.start], l.shut[r.start]);
+                        if std::env::var("POINTS").is_ok() {
+                            for p in &closed[r.clone()] {
+                                println!("    {:.4} {:.4} {:.4}", p[0], p[1], p[2]);
+                            }
+                        }
+                    }
+                }
                 println!("eye {e}: edge {:.1} mm, {} sections, {:?}", eye.edge.length(), l.along.len(), check(eye, &fronts, &l));
                 image::imageops::overlay(&mut sheet, &row(eye, &l), 0, (e as u32 * PIC) as i64);
             }
@@ -841,6 +894,13 @@ fn main() {
                         with(&|c| c.folds > 0),
                         with(&|c| c.in_ball > 0),
                         with(&|c| c.through > 0),
+                    );
+                    println!(
+                        "  open band hides at most {:.0}% of the opening; settings hiding over 25% {}, over 40% {}, over 60% {}",
+                        100.0 * checks.iter().map(|c| c.cover).fold(0.0, f64::max),
+                        with(&|c| c.cover > 0.25),
+                        with(&|c| c.cover > 0.4),
+                        with(&|c| c.cover > 0.6),
                     );
                     for &i in bad.iter().take(std::env::var("SHOW_BAD").ok().and_then(|v| v.parse().ok()).unwrap_or(3)) {
                         println!("  {:?} {:?}", settings[i].map(|x| (x * 100.0).round() / 100.0), checks[i]);
