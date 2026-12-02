@@ -223,6 +223,27 @@ pub fn hooded(r: &Rings, pts: &[V3], radii: V3) -> Vec<V3> {
     out
 }
 
+/// How fast, in mm per mm across the face, the depth by which the closed upper edge ends below the lower lid's edge may change from one
+/// spoke to the next. An edge that ends deep behind the lower lid next to one that ends flush in front of it crosses the lower lid's
+/// skin between them, and the line the closed eye shows breaks there into a tooth (reading 151's `sliver`). Above 0.15 the teeth stay;
+/// at 0.1 and under, white starts to show from above, where the edge no longer tucks deep enough.
+const SLOPE: f64 = 0.15;
+
+/// `feet` (per spoke, how far its foot travels down and how far in front of the lower lid's edge it ends) with no foot ending deeper
+/// below the lower lid's edge than its neighbours allow (`SLOPE`): the deep feet come up. `spokes` are the feet's open places and how
+/// far each stands above the lower edge, and `miss` gives how far in front of the lower edge a foot ends after travelling a distance.
+fn even(spokes: &[(V3, f64)], mut feet: Vec<(f64, f64)>, miss: &dyn Fn(V3, f64) -> f64) -> Vec<(f64, f64)> {
+    let below: Vec<f64> = feet.iter().zip(spokes).map(|(f, s)| f.0 - s.1).collect();
+    for (i, (foot, above)) in spokes.iter().enumerate() {
+        let most = (0..spokes.len()).map(|j| below[j] + SLOPE * (spokes[j].0[0] - foot[0]).abs()).fold(f64::INFINITY, f64::min);
+        if below[i] > most {
+            let need = (above + most).max(0.0);
+            feet[i] = (need, miss(*foot, need));
+        }
+    }
+    feet
+}
+
 /// The rig of one eye. `at` gives a head vertex's place in the eye's frame (mm), and `radii` are the eyeball's.
 ///
 /// Each spoke of the upper lid has a foot, the front of the lid's edge there. The foot travels down to the lower lid's edge and
@@ -306,7 +327,11 @@ pub fn rig(r: &Rings, at: &dyn Fn(usize) -> V3, radii: V3) -> Rig {
                 }
                 Some((need, miss))
             })
-            .collect()
+            .collect::<Option<Vec<(f64, f64)>>>()
+            .map(|feet| even(&spokes.iter().map(|sp| (sp.foot, sp.foot[1] - on_line(&line, sp.foot[0])[1])).collect::<Vec<_>>(), feet, &|foot, need| {
+                let a = turn_of(pivot, foot);
+                foot[2] + need / -a[1] * a[2] - on_line(&line, foot[0])[2]
+            }))
     };
     // every moved vertex and its weight
     let weights = |h: [f64; 2]| -> Option<Vec<(usize, f64, usize)>> {

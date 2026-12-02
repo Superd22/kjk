@@ -173,6 +173,111 @@ fn white_area(skin: &[Tri], ball: &[Tri]) -> f64 {
     white(skin, ball).1.iter().filter(|w| **w).count() as f64 * PX * PX
 }
 
+/// How deep a tooth or a notch in the closed lid's line may be before it counts as a sliver, in mm. The line's dip at a point is its
+/// height there against the mean of its heights a span to either side. A tooth or a step dips as deep over half a span as over a whole
+/// one, while a smooth bend dips a quarter as deep, so the depth read is four times the dip over half of `SPAN`, less the dip over
+/// `SPAN`, over three: nothing for a bend, the whole depth for a tooth.
+const TOOTH: f64 = 0.3;
+const SPAN: f64 = 1.0;
+/// How near a corner the line is not read, in mm: the corners themselves are sharp.
+const CORNER: f64 = 0.6;
+
+/// The lowest point of the closed upper lid's skin seen from the front, per column of `PX` mm across the eye, where any shows: the line
+/// a closed eye shows between the upper lid and the lower one. Also how much white shows, in mm2.
+struct Line {
+    x: Vec<f64>,
+    y: Vec<Option<f64>>,
+    white: f64,
+}
+
+fn closed_line(now: &[P3], tris: &[[u32; 3]], ball: &[Tri], rig: &Rig) -> Line {
+    let moved: std::collections::HashSet<u32> = rig.weights.iter().filter(|w| w.1 > 0.0).map(|w| w.0 as u32).collect();
+    let mut d = Depth::wide(20.0);
+    for t in tris.iter().filter(|t| t.iter().all(|&i| norm(now[i as usize]) < 25.0)) {
+        d.tri(&t.map(|i| now[i as usize]), if t.iter().any(|i| moved.contains(i)) { LID } else { common::SKIN });
+    }
+    for t in ball {
+        d.tri(t, BALL);
+    }
+    let (mut x, mut y) = (Vec::new(), Vec::new());
+    for i in 0..d.n {
+        x.push(d.xy(i, 0)[0]);
+        y.push((0..d.n).rev().find(|&j| d.label[j * d.n + i] == LID).map(|j| d.xy(i, j)[1]));
+    }
+    let white = d.label.iter().filter(|&&l| l == BALL).count() as f64 * PX * PX;
+    if std::env::var("CROSS").is_ok() {
+        // where the line is the closed lid passing through the lower lid's skin rather than the lower lid's own edge
+        let (mut lid, mut rest) = (Depth::wide(20.0), Depth::wide(20.0));
+        for t in tris.iter().filter(|t| t.iter().all(|&i| norm(now[i as usize]) < 25.0)) {
+            let q = t.map(|i| now[i as usize]);
+            if t.iter().any(|i| moved.contains(i)) { lid.tri(&q, LID) } else { rest.tri(&q, common::SKIN) }
+        }
+        let (mut cross, mut all) = (0, 0);
+        for (i, yy) in y.iter().enumerate() {
+            let Some(yy) = yy else { continue };
+            let j = ((d.half - yy) / PX - 0.5).round() as usize;
+            let k = j * d.n + i;
+            if rest.z[k].is_finite() && lid.z[k].is_finite() {
+                all += 1;
+                cross += usize::from((lid.z[k] - rest.z[k]).abs() < 0.1);
+            }
+        }
+        eprintln!("  line columns where the lid passes through the lower lid's skin: {cross} of {all}");
+    }
+    Line { x, y, white }
+}
+
+struct Teeth {
+    tooth: f64,
+    tooth_at: f64,
+    notch: f64,
+    notch_at: f64,
+    white: f64,
+}
+
+/// The deepest tooth (the line dips below its neighbours) and notch (it rises above them) between the corners `span`.
+fn teeth(line: &Line, span: [f64; 2]) -> Teeth {
+    let step = (SPAN / PX).round() as usize;
+    let half = step / 2;
+    let mut t = Teeth { tooth: 0.0, tooth_at: 0.0, notch: 0.0, notch_at: 0.0, white: line.white };
+    for i in step..line.x.len().saturating_sub(step) {
+        let x = line.x[i];
+        if x - SPAN < span[0] + CORNER || x + SPAN > span[1] - CORNER {
+            continue;
+        }
+        let (Some(a), Some(c), Some(m), Some(d), Some(b)) = (line.y[i - step], line.y[i - half], line.y[i], line.y[i + half], line.y[i + step]) else { continue };
+        let dip = (4.0 * ((c + d) / 2.0 - m) - ((a + b) / 2.0 - m)) / 3.0;
+        if dip > t.tooth {
+            (t.tooth, t.tooth_at) = (dip, x);
+        }
+        if -dip > t.notch {
+            (t.notch, t.notch_at) = (-dip, x);
+        }
+    }
+    t
+}
+
+/// The line as a picture: 40 pixels per mm over the eye, the corners in grey.
+fn line_picture(line: &Line, span: [f64; 2]) -> image::RgbImage {
+    let (x0, y0, s) = (span[0] - 1.0, 4.0, 40.0);
+    let w = ((span[1] - span[0] + 2.0) * s) as u32;
+    let mut img = image::RgbImage::from_pixel(w, (14.0 * s) as u32, image::Rgb([30, 30, 30]));
+    for c in span {
+        for j in 0..img.height() {
+            img.put_pixel((((c - x0) * s) as u32).min(w - 1), j, image::Rgb([90, 90, 90]));
+        }
+    }
+    for (x, y) in line.x.iter().zip(&line.y) {
+        if let Some(y) = y {
+            let (i, j) = ((x - x0) * s, (y0 - y) * s);
+            if i >= 0.0 && j >= 0.0 && (i as u32) < w && (j as u32) < img.height() {
+                img.put_pixel(i as u32, j as u32, image::Rgb([240, 220, 120]));
+            }
+        }
+    }
+    img
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let kotor = Kotor::load();
@@ -272,6 +377,42 @@ fn main() {
             }
             sheet.save(&args[1]).unwrap();
             println!("front {:.2} hinge {:?}", rig.front, rig.hinge);
+        }
+        Some("sliver") => {
+            // the closed lid's line seen from the front, and its teeth: `sliver <head> ...|all`, with `OUT=<dir>` a picture per eye
+            let out = std::env::var("OUT").ok().map(PathBuf::from);
+            let names = &args[1..];
+            let heads: Vec<String> = if names.first().map(String::as_str) == Some("all") { kotor.heads() } else { names.to_vec() };
+            let all = Rings::both();
+            let tris: Vec<[u32; 3]> = kit.triangles().chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+            let (mut eyes, mut faulty) = (0, 0);
+            println!("head and eye: the deepest tooth and notch of the closed lid's line (mm), where they are across the eye (mm from the outer corner), and the white left (mm2)");
+            for h in &heads {
+                let Ok(built) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| kit.build(h))) else { continue };
+                let raw: Vec<P3> = built.chunks_exact(3).map(|c| [f64::from(c[0]), f64::from(c[1]), f64::from(c[2])]).collect();
+                let open = our_eyes_of(&kit, &raw, &raw, &kotor.frame);
+                for e in 0..2 {
+                    let o = &open[e];
+                    let pts: Vec<P3> = raw.iter().map(|&q| o.frame.to(kotor.frame.local(q))).collect();
+                    let pts = head_eyes::lid_close::hooded(&all[e], &pts, o.radii);
+                    let rig = rig(&all[e], &|i| pts[i], o.radii);
+                    let now = turned(&pts, &rig, CLIP_TURN_DEG);
+                    let line = closed_line(&now, &tris, &o.ball, &rig);
+                    let s = teeth(&line, rig.span);
+                    eyes += 1;
+                    let bad = s.tooth > TOOTH || s.notch > TOOTH;
+                    faulty += usize::from(bad);
+                    println!(
+                        "{h:16} {e}  tooth {:4.2} at {:4.1}  notch {:4.2} at {:4.1}  white {:4.2}{}",
+                        s.tooth, rig.span[1] - s.tooth_at, s.notch, rig.span[1] - s.notch_at, s.white, if bad { "  SLIVER" } else { "" }
+                    );
+                    if let Some(out) = &out {
+                        std::fs::create_dir_all(out).unwrap();
+                        line_picture(&line, rig.span).save(out.join(format!("{h}_{e}.png"))).unwrap();
+                    }
+                }
+            }
+            println!("{faulty} of {eyes} eyes have a sliver (a tooth or notch deeper than {TOOTH} mm)");
         }
         Some("section") => {
             // per upper spoke, closed: x, then each ring's height and depth, and the lower lid's edge there
