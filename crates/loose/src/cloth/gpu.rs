@@ -51,6 +51,14 @@ pub const MEET: &str = "meet_pass";
 /// edge can meet. They are given the slot of the places to go by as a
 /// batch's first entry.
 pub const NEAR: [&str; 2] = ["bounds_pass", "near_pass"];
+/// The triangles off the body's lines in two passes, in place of one
+/// pass for each batch of triangles: every triangle asks, then every
+/// particle moves as the triangle that asks the most of it says.
+pub const LINES_MEAN: [&str; 2] = ["lines_mean", "lines_apply"];
+/// The two passes that find, once a frame, which of the body's lines each
+/// triangle can come near. They are given the frame's substeps as a
+/// batch's count.
+pub const NEAR_LINES: [&str; 2] = ["ends_pass", "near_lines"];
 /// How many entries of the shader's `LISTS` each particle and each edge
 /// has.
 pub const LIST_WORDS: usize = 16;

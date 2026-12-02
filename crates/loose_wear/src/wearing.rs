@@ -87,7 +87,7 @@ impl Wearing {
             return Ok(());
         };
         let (mut copies, mut relax, mut selfs, mut check) = (1usize, 1.0f32, 4u32, false);
-        let (mut sweeps, mut probe) = (2u32, 0u32);
+        let (mut sweeps, mut probe, mut mean) = (2u32, 0u32, false);
         for pair in spec.split(',') {
             match pair.split_once('=') {
                 Some(("copies", value)) => copies = value.parse().map_err(|_| pair.to_string())?,
@@ -96,6 +96,7 @@ impl Wearing {
                 Some(("check", value)) => check = value != "0",
                 Some(("edges", value)) => sweeps = value.parse().map_err(|_| pair.to_string())?,
                 Some(("probe", value)) => probe = value.parse().map_err(|_| pair.to_string())?,
+                Some(("mean", value)) => mean = value != "0",
                 _ => {}
             }
         }
@@ -104,7 +105,7 @@ impl Wearing {
             &patterns,
             cloth.fabric(),
             cloth.settings(),
-            (relax, selfs, sweeps),
+            (relax, selfs, sweeps, mean),
         )?;
         self.gpu = Some(Gpu {
             runner,

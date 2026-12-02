@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use loose::gpu::{
-    APART, CAPSULE_WORDS, CAPSULES, COLLIDE_PLAIN, EDGES, FOLDS, INTEGRATE, Inputs, LIST_WORDS, Layout, MANY, MEET, NEAR, PASSES,
+    APART, CAPSULE_WORDS, CAPSULES, COLLIDE_PLAIN, EDGES, FOLDS, INTEGRATE, Inputs, LINES_MEAN, LIST_WORDS, Layout, MANY, MEET, NEAR, NEAR_LINES, PASSES,
     Placed, RESPOND, Runs, SHADER, SLOT_BEFORE, SLOT_PLACES, SLOT_TARGETS, SLOT_TARGETS_WAS, SLOTS,
     SLOTS_APART, STEP_WORDS, TANGLES, TANGLES_CLEAR,
 };
@@ -33,6 +33,11 @@ pub struct Runner {
     passes: Vec<(wgpu::ComputePipeline, Runs)>,
     tangles_clear: wgpu::ComputePipeline,
     near: [wgpu::ComputePipeline; 2],
+    near_lines: [wgpu::ComputePipeline; 2],
+    /// The triangles off the body's lines by the mean, and whether a run
+    /// does it that way.
+    lines_mean: [wgpu::ComputePipeline; 2],
+    mean: bool,
     meet: wgpu::ComputePipeline,
     apart: wgpu::ComputePipeline,
     respond: wgpu::ComputePipeline,
@@ -113,7 +118,7 @@ impl Runner {
         patterns: &[&Pattern],
         fabric: &Fabric,
         settings: &Settings,
-        (relax, selfs, sweeps): (f32, u32, u32),
+        (relax, selfs, sweeps, mean): (f32, u32, u32, bool),
     ) -> Result<Runner, String> {
         let mut layout = Layout::default();
         let mut placed = Vec::new();
@@ -247,6 +252,9 @@ impl Runner {
             (all_tris + all_edges) as usize * 16,
             storage,
         );
+        let pushed = empty("loose pushed", particles * 4, storage);
+        let asks = empty("loose asks", all_tris as usize * 96, storage);
+        let near_lines = empty("loose near lines", all_tris as usize * 4, storage);
         let lists = empty(
             "loose lists",
             (particles + all_edges as usize) * LIST_WORDS * 4,
@@ -308,7 +316,7 @@ impl Runner {
             wgpu::BufferBindingType::Storage { read_only: false },
             false,
         ));
-        for binding in [21, 22, 23] {
+        for binding in [21, 22, 23, 24, 25, 26] {
             entries.push(entry(
                 binding,
                 wgpu::BufferBindingType::Storage { read_only: false },
@@ -357,6 +365,9 @@ impl Runner {
             whole(21, &asked),
             whole(22, &balls),
             whole(23, &lists),
+            whole(24, &pushed),
+            whole(25, &asks),
+            whole(26, &near_lines),
         ]);
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("loose"),
@@ -392,6 +403,9 @@ impl Runner {
             tri_batches: tri_batches.iter().map(|&(_, count)| count).collect(),
             tangles_clear: pipeline(TANGLES_CLEAR),
             near: NEAR.map(pipeline),
+            near_lines: NEAR_LINES.map(pipeline),
+            lines_mean: LINES_MEAN.map(pipeline),
+            mean,
             meet: pipeline(MEET),
             apart: pipeline(APART),
             respond: pipeline(RESPOND),
@@ -540,6 +554,13 @@ impl Runner {
                 .write_buffer(&self.pins, 0, bytemuck::cast_slice(scratch));
         }
 
+        // (the batch that the passes of the frame's start read: slot 0, and
+        // how many substeps the frame has)
+        self.queue.write_buffer(
+            &self.batches,
+            u64::from((self.probe_entry + 1) * self.stride),
+            bytemuck::cast_slice(&[0u32, substeps as u32]),
+        );
         let groups = (particles as u32).div_ceil(64);
         let mut encoder = self
             .device
@@ -562,13 +583,16 @@ impl Runner {
                 + self.tri_batches.len()) as u32;
             let (tris, edges) = self.layout.sizes();
             let met = (particles as u32 + edges).div_ceil(64);
-            pass.set_bind_group(0, &self.group, &[0, 0]);
+            pass.set_bind_group(0, &self.group, &[0, (turns + 3) * self.stride]);
             pass.set_pipeline(&self.tangles_clear);
             pass.dispatch_workgroups(groups, 1, 1);
+            pass.set_pipeline(&self.near_lines[0]);
+            pass.dispatch_workgroups(groups, 1, 1);
+            pass.set_pipeline(&self.near_lines[1]);
+            pass.dispatch_workgroups(tris.div_ceil(64), 1, 1);
             if self.selfs > 0 {
                 pass.set_pipeline(&self.tangles);
                 pass.dispatch_workgroups(edges.div_ceil(64), 1, 1);
-                pass.set_bind_group(0, &self.group, &[0, (turns + 3) * self.stride]);
                 pass.set_pipeline(&self.near[0]);
                 pass.dispatch_workgroups((tris + edges).div_ceil(64), 1, 1);
                 pass.set_pipeline(&self.near[1]);
@@ -597,6 +621,13 @@ impl Runner {
                     match runs {
                         Runs::Once => {
                             pass.set_bind_group(0, &self.group, &[k * self.stride, 0]);
+                            pass.dispatch_workgroups(groups, 1, 1);
+                        }
+                        Runs::Triangles if self.mean => {
+                            pass.set_bind_group(0, &self.group, &[k * self.stride, 0]);
+                            pass.set_pipeline(&self.lines_mean[0]);
+                            pass.dispatch_workgroups(tris.div_ceil(64), 1, 1);
+                            pass.set_pipeline(&self.lines_mean[1]);
                             pass.dispatch_workgroups(groups, 1, 1);
                         }
                         Runs::Edges | Runs::Triangles => {
@@ -709,9 +740,12 @@ impl Runner {
             one("stretch limit", 6, range.1, range, 1.0);
         }
         one("tethers and reach", 7, particles, (0, 0), 1.0);
+        let runs = |used: bool| if used { 1.0 } else { -1.0 };
         for &range in tri_ranges {
-            one("triangles off the body's lines", 8, range.1, range, 1.0);
+            one("triangles off the body's lines", 8, range.1, range, runs(!self.mean));
         }
+        one("the same by the farthest", 15, tris.max(particles), (0, 0), runs(self.mean));
+        one("lines near the triangles", 16, tris.max(particles), (0, self.last), 0.0);
         one("particles off the body", 9, particles, (0, 0), 1.0);
         // (measured to compare, as if it ran never)
         one("the same, every capsule", 13, particles, (0, 0), -1.0);
@@ -807,6 +841,8 @@ impl Runner {
                 3..=9 => vec![(&self.passes[one.kind as usize - 3].0, one.items)],
                 10 => vec![(&self.meet, one.items), (&self.apart, particles)],
                 14 => vec![(&self.near[0], one.items), (&self.near[1], one.items)],
+                15 => vec![(&self.lines_mean[0], one.items), (&self.lines_mean[1], one.items)],
+                16 => vec![(&self.near_lines[0], one.items), (&self.near_lines[1], one.items)],
                 11 => vec![(&self.respond, one.items)],
                 13 => vec![(&self.collide_plain, one.items)],
                 _ => vec![(&self.tangles, one.items)],

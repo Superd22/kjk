@@ -21,6 +21,9 @@ const AERO_LIFT: f32 = 0.5;
 // the capsule looked at in the body collision. Another capsule may push the
 // particle that far toward it within the substep.
 const NEAR: f32 = 0.06;
+// How much farther than a line's reach a triangle may lie at both ends of
+// a frame and still have the line looked at in that frame (metres).
+const NEAR_LINE: f32 = 0.08;
 
 
 const FREE: u32 = 1u;
@@ -42,6 +45,9 @@ const S_NORMAL: u32 = 4u;
 // The cloth's own collision reads `S_E` and writes here, then back.
 const S_F: u32 = 5u;
 const S_C: u32 = 6u;
+// Where each particle would lie at the frame's end if nothing but the
+// anchor's move acted on it (`ends_pass`).
+const S_END: u32 = 6u;
 const S_D: u32 = 7u;
 const S_E: u32 = 8u;
 const S_TOUCH_WAY: u32 = 9u;
@@ -261,6 +267,17 @@ struct Capsule {
 // (`near_pass`): `LISTED + 1` entries each, how many and then which
 // triangles or edges.
 @group(0) @binding(23) var<storage, read_write> LISTS: array<u32>;
+// The farthest move that a triangle asks of each particle in `lines_mean`:
+// how far in 16 bits, then which corner of which triangle of the body
+// (three times the triangle plus the corner).
+@group(0) @binding(24) var<storage, read_write> PUSHED: array<atomic<u32>>;
+// What each triangle asks of each of its corners in `lines_mean`, two
+// entries each: the move and the capsule, then the way and where along
+// the capsule.
+@group(0) @binding(25) var<storage, read_write> ASKS: array<vec4<f32>>;
+// Which of each triangle's lines can come within reach of it in this
+// frame, a bit each (`near_lines`).
+@group(0) @binding(26) var<storage, read_write> NEAR_LINES: array<u32>;
 
 const ACC_SCALE: f32 = 1048576.0;
 // The most triangles, or edges, whose ball `near_pass` looks closer at for
@@ -1080,18 +1097,88 @@ fn limit_at(id: vec3<u32>) {
 // Pass E1, once for each batch of triangles: each triangle keeps off the
 // body's lines (`Cloth::keep_off_lines`). No two triangles of a batch
 // share a particle.
-fn lines_pass_at(id: vec3<u32>) {
-    if id.x >= BATCH.count || skips(5u) {
+// Pass L0, once a frame: where each particle would lie at the frame's end
+// if nothing but the anchor's move acted on it. `BATCH.count` is how many
+// substeps the frame has.
+fn ends_pass_at(id: vec3<u32>) {
+    let i = id.x;
+    if i >= G.particles {
         return;
     }
-    let tri = tris[order[BATCH.first + id.x]];
+    let body = particles[i].body;
+    var p = at(S_POS, i);
+    for (var k = 0u; k < BATCH.count; k++) {
+        let st = steps[k * G.bodies + body];
+        if st.felt_t.w != 0.0 {
+            p = carried(p, st);
+        }
+    }
+    put(S_END, i, p);
+}
+
+// Pass L, once a frame after `ends_pass`: which of its lines each triangle
+// can come within reach of in this frame. A line counts when it lies
+// within its reach and `NEAR_LINE` of the triangle at the frame's start or
+// at its end.
+fn near_lines_at(id: vec3<u32>) {
+    if id.x >= G.tris {
+        return;
+    }
+    let tri = tris[id.x];
+    let body = particles[tri.a].body;
+    let a = at(S_POS, tri.a);
+    let b = at(S_POS, tri.b);
+    let c = at(S_POS, tri.c);
+    let middle = (a + b + c) / 3.0;
+    let middle_end = (at(S_END, tri.a) + at(S_END, tri.b) + at(S_END, tri.c)) / 3.0;
+    let radius = max(distance(middle, a), max(distance(middle, b), distance(middle, c)));
+    let first = body * CAPS;
+    let last = (BATCH.count * G.bodies + body) * CAPS;
+    var near = 0u;
+    for (var f = 0u; f < min(tri.face_count, 32u); f++) {
+        let contact = contacts[tri.faces + f];
+        let line = lines[contact.capsule];
+        let most = max(contact.radius, contact.bare) + FIT_MOST + G.thickness + radius + NEAR_LINE;
+        var p = capsules[first + line.from_capsule].a.xyz;
+        if line.from_end == 1u {
+            p = capsules[first + line.from_capsule].b.xyz;
+        }
+        var q = capsules[first + line.to_capsule].a.xyz;
+        if line.to_end == 1u {
+            q = capsules[first + line.to_capsule].b.xyz;
+        }
+        if distance(middle, on_segment(middle, p, q)) <= most {
+            near |= 1u << f;
+            continue;
+        }
+        p = capsules[last + line.from_capsule].a.xyz;
+        if line.from_end == 1u {
+            p = capsules[last + line.from_capsule].b.xyz;
+        }
+        q = capsules[last + line.to_capsule].a.xyz;
+        if line.to_end == 1u {
+            q = capsules[last + line.to_capsule].b.xyz;
+        }
+        if distance(middle_end, on_segment(middle_end, p, q)) <= most {
+            near |= 1u << f;
+        }
+    }
+    NEAR_LINES[id.x] = near;
+}
+
+// What the body's lines ask of triangle `tri`'s corners (`at3` goes in as
+// their places and comes out moved), and whether they ask anything.
+// `touches` takes, for each corner that a line moved, the last such line's
+// way and where along its capsule, and `whats` that capsule.
+fn off_lines(
+    tri: Tri,
+    near: u32,
+    at3: ptr<function, array<vec3<f32>, 3>>,
+    touches: ptr<function, array<vec4<f32>, 3>>,
+    whats: ptr<function, array<u32, 3>>,
+) -> bool {
     let body = particles[tri.a].body;
     let st = step_of(body);
-    if st.felt_t.w == 0.0 {
-        return;
-    }
-    var k = array<u32, 3>(tri.a, tri.b, tri.c);
-    var at3 = array<vec3<f32>, 3>(at(S_A, tri.a), at(S_A, tri.b), at(S_A, tri.c));
     let goal = (target_now(tri.a, st) + target_now(tri.b, st) + target_now(tri.c, st)) / 3.0;
     let s0 = at(S_START, tri.a);
     let s1 = at(S_START, tri.b);
@@ -1099,7 +1186,8 @@ fn lines_pass_at(id: vec3<u32>) {
     let w = vec3<f32>(free(tri.a), free(tri.b), free(tri.c));
     let part_base = bodies[body].parts;
     var pushed = false;
-    for (var f = 0u; f < tri.face_count; f++) {
+    for (var left = near; left != 0u; left &= left - 1u) {
+        let f = countTrailingZeros(left);
         let contact = contacts[tri.faces + f];
         let line = lines[contact.capsule];
         let from_now = capsule_of(body, line.from_capsule, 1u);
@@ -1114,9 +1202,9 @@ fn lines_pass_at(id: vec3<u32>) {
         if shaped {
             bound = max(contact.radius, contact.bare) + FIT_MOST + G.thickness;
         }
-        let p0 = at3[0];
-        let p1 = at3[1];
-        let p2 = at3[2];
+        let p0 = (*at3)[0];
+        let p1 = (*at3)[1];
+        let p2 = (*at3)[2];
         if (tri.flags & 1u) != 0u {
             if !on_own_side((p0 + p1 + p2) / 3.0, goal, p, q) {
                 continue;
@@ -1131,6 +1219,21 @@ fn lines_pass_at(id: vec3<u32>) {
         let to_was = capsule_of(body, line.to_capsule, 0u);
         let was_p = select(from_was.a.xyz, from_was.b.xyz, line.from_end == 1u);
         let was_q = select(to_was.a.xyz, to_was.b.xyz, line.to_end == 1u);
+        // (nothing comes of a line that lies farther than its reach from
+        // the triangle, on the same side of it as when the substep began)
+        let middle = (p0 + p1 + p2) / 3.0;
+        let around = max(distance(middle, p0), max(distance(middle, p1), distance(middle, p2)));
+        if distance(middle, on_segment(middle, p, q)) >= around + bound {
+            let face = cross(p1 - p0, p2 - p0);
+            let face_was = cross(s1 - s0, s2 - s0);
+            let turned = dot(face, face_was);
+            let now = vec2<f32>(dot(p - p0, face), dot(q - p0, face));
+            let then = vec2<f32>(dot(was_p - s0, face_was), dot(was_q - s0, face_was)) * turned;
+            if (all(now > vec2<f32>(0.0)) && all(then > vec2<f32>(0.0)))
+                || (all(now < vec2<f32>(0.0)) && all(then < vec2<f32>(0.0))) {
+                continue;
+            }
+        }
         if crosses(was_p, was_q, s0, s1, s2) {
             continue;
         }
@@ -1179,19 +1282,97 @@ fn lines_pass_at(id: vec3<u32>) {
             if split[c] == 0.0 {
                 continue;
             }
-            at3[c] += way * (depth * min(split[c] / sum, 1.0));
-            D[S_TOUCH_WAY * G.particles + k[c]] = vec4<f32>(way, along);
-            D[S_TOUCH * G.particles + k[c]] = vec4<f32>(f32(line.capsule), 0.0, 0.0, 0.0);
+            (*at3)[c] += way * (depth * min(split[c] / sum, 1.0));
+            (*touches)[c] = vec4<f32>(way, along);
+            (*whats)[c] = line.capsule;
             pushed = true;
         }
     }
-    if pushed {
+    return pushed;
+}
+
+fn lines_pass_at(id: vec3<u32>) {
+    if id.x >= BATCH.count || skips(5u) {
+        return;
+    }
+    let t = order[BATCH.first + id.x];
+    let near = NEAR_LINES[t];
+    if near == 0u {
+        return;
+    }
+    let tri = tris[t];
+    if step_of(particles[tri.a].body).felt_t.w == 0.0 {
+        return;
+    }
+    var k = array<u32, 3>(tri.a, tri.b, tri.c);
+    var at3 = array<vec3<f32>, 3>(at(S_A, tri.a), at(S_A, tri.b), at(S_A, tri.c));
+    var touches: array<vec4<f32>, 3>;
+    var whats = array<u32, 3>(NONE, NONE, NONE);
+    if off_lines(tri, near, &at3, &touches, &whats) {
         for (var c = 0u; c < 3u; c++) {
-            if w[c] > 0.0 {
+            if whats[c] != NONE {
+                D[S_TOUCH_WAY * G.particles + k[c]] = touches[c];
+                D[S_TOUCH * G.particles + k[c]] = vec4<f32>(f32(whats[c]), 0.0, 0.0, 0.0);
+            }
+            if free(k[c]) > 0.0 {
                 put(S_A, k[c], at3[c]);
             }
         }
     }
+}
+
+// Pass E1 another way, once a substep for all triangles: what the body's
+// lines ask of each triangle's corners goes to `ASKS`, and each particle
+// then moves as the triangle that asks the farthest move of it says
+// (`lines_apply`). In `lines_pass` a triangle sees what the ones before
+// it did, so the last word is close to the largest.
+fn lines_mean_at(id: vec3<u32>) {
+    if id.x >= G.tris || skips(5u) {
+        return;
+    }
+    let near = NEAR_LINES[id.x];
+    if near == 0u {
+        return;
+    }
+    let tri = tris[id.x];
+    let body = particles[tri.a].body;
+    if step_of(body).felt_t.w == 0.0 {
+        return;
+    }
+    var k = array<u32, 3>(tri.a, tri.b, tri.c);
+    var was = array<vec3<f32>, 3>(at(S_A, tri.a), at(S_A, tri.b), at(S_A, tri.c));
+    var at3 = was;
+    var touches: array<vec4<f32>, 3>;
+    var whats = array<u32, 3>(NONE, NONE, NONE);
+    if !off_lines(tri, near, &at3, &touches, &whats) {
+        return;
+    }
+    for (var c = 0u; c < 3u; c++) {
+        if whats[c] == NONE {
+            continue;
+        }
+        let slot = (id.x - bodies[body].tris) * 3u + c;
+        ASKS[2u * (id.x * 3u + c)] = vec4<f32>(at3[c] - was[c], f32(whats[c]));
+        ASKS[2u * (id.x * 3u + c) + 1u] = touches[c];
+        let far = min(u32(distance(at3[c], was[c]) * 262144.0) + 1u, 65535u);
+        atomicMax(&PUSHED[k[c]], (far << 16u) | (slot & 65535u));
+    }
+}
+
+fn lines_apply_at(id: vec3<u32>) {
+    let i = id.x;
+    if i >= G.particles {
+        return;
+    }
+    let farthest = atomicExchange(&PUSHED[i], 0u);
+    if farthest == 0u {
+        return;
+    }
+    let slot = bodies[particles[i].body].tris * 3u + (farthest & 65535u);
+    let asked = ASKS[2u * slot];
+    put(S_A, i, at(S_A, i) + asked.xyz);
+    D[S_TOUCH_WAY * G.particles + i] = ASKS[2u * slot + 1u];
+    D[S_TOUCH * G.particles + i] = vec4<f32>(asked.w, 0.0, 0.0, 0.0);
 }
 
 // Pass E: the body. Each particle keeps off the floor, the trunk's
@@ -1773,6 +1954,14 @@ fn collide_plain(@builtin(global_invocation_id) id: vec3<u32>) {
 @compute @workgroup_size(64)
 fn bounds_pass(@builtin(global_invocation_id) id: vec3<u32>) { bounds_pass_at(id); }
 @compute @workgroup_size(64)
+fn ends_pass(@builtin(global_invocation_id) id: vec3<u32>) { ends_pass_at(id); }
+@compute @workgroup_size(64)
+fn near_lines(@builtin(global_invocation_id) id: vec3<u32>) { near_lines_at(id); }
+@compute @workgroup_size(64)
+fn lines_mean(@builtin(global_invocation_id) id: vec3<u32>) { lines_mean_at(id); }
+@compute @workgroup_size(64)
+fn lines_apply(@builtin(global_invocation_id) id: vec3<u32>) { lines_apply_at(id); }
+@compute @workgroup_size(64)
 fn near_pass(@builtin(global_invocation_id) id: vec3<u32>) { near_pass_at(id); }
 @compute @workgroup_size(64)
 fn meet_pass(@builtin(global_invocation_id) id: vec3<u32>) { meet_pass_at(id); }
@@ -1808,6 +1997,16 @@ fn many(@builtin(global_invocation_id) id: vec3<u32>) {
                 if id.x < G.particles {
                     collide_one(id.x, false);
                 }
+            }
+            case 15u {
+                lines_mean_at(id);
+                storageBarrier();
+                lines_apply_at(id);
+            }
+            case 16u {
+                ends_pass_at(id);
+                storageBarrier();
+                near_lines_at(id);
             }
             case 14u {
                 bounds_pass_at(id);
