@@ -1,5 +1,6 @@
 //! Writes the skin's shading zones of the kit's head (`head_live::paint::Painted::zones`) to a picture, for viewer 2, which has no painter
-//! of its own for them. The zones stay in the same place of the layout on every head, so one picture serves every head.
+//! of its own for them. The zones stay in the same place of the layout on every head, so one picture serves every head. It also writes
+//! where the skin is thin (`Painted::thin`) next to it, with `_thin` added to its name.
 //!
 //! `zone_map <out.png> [<kit folder>]`
 
@@ -14,4 +15,6 @@ fn main() {
     let painted = painter.paint(&kit, kit.world(&kit.meta.values()));
     let size = head_live::paint::ZONE_SIZE;
     image::RgbaImage::from_raw(size, size, painted.zones).expect("texels").save(&out).expect("a picture");
+    let thin = out.with_file_name(format!("{}_thin.png", out.file_stem().and_then(|s| s.to_str()).unwrap_or("zones")));
+    image::RgbaImage::from_raw(size, size, painted.thin).expect("texels").save(&thin).expect("a picture");
 }

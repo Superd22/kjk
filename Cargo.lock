@@ -3872,6 +3872,7 @@ dependencies = [
 name = "head_readings"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "head_eyes",
  "head_paint",
  "image",

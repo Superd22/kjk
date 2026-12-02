@@ -885,11 +885,20 @@ fn made_figure(
             let body = &models[0];
             Quat::from_rotation_z(body.facing) * hook.w_axis.truncate() + Vec3::from(body.offset)
         });
-        let lights: Vec<GpuLight> = stage
+        let mut lights: Vec<GpuLight> = stage
             .lights
             .iter()
             .map(|light| posed_light(&stage, light, None))
             .collect();
+        if let (Some(lamp), Some(pivot)) = (view_lamp(), pivot) {
+            let at = pivot + lamp.x * eye.x_axis.truncate() + lamp.y * eye.y_axis.truncate()
+                - lamp.z * eye.z_axis.truncate();
+            lights.push(GpuLight {
+                position_radius: at.extend(4.0),
+                color_multiplier: Vec4::ONE,
+                ..Default::default()
+            });
+        }
         // The head plays the expression asked for, else the body's idle,
         // found along its own model's chain, as the game finds a talking
         // clip. The idle keys the lid bones, so the head blinks as it does
@@ -1815,6 +1824,23 @@ fn view_shift() -> (f32, f32) {
     })
 }
 
+/// Where `KJK_VIEW_LAMP` ("right,up,beyond") puts one more white lamp on
+/// the made character's stage, in metres from the figure's pivot along the
+/// camera's right, its up and its line of sight, so that a picture can light
+/// a head from behind (none when unset).
+fn view_lamp() -> Option<Vec3> {
+    static LAMP: std::sync::OnceLock<Option<Vec3>> = std::sync::OnceLock::new();
+    *LAMP.get_or_init(|| {
+        let v = std::env::var("KJK_VIEW_LAMP").ok()?;
+        let mut parts = v.split(',').map(|x| x.trim().parse().unwrap_or(0.0));
+        Some(Vec3::new(
+            parts.next().unwrap_or(0.0),
+            parts.next().unwrap_or(0.0),
+            parts.next().unwrap_or(0.0),
+        ))
+    })
+}
+
 /// A view camera's place and lens, which `pose_views` changes.
 type ViewEye = (&'static mut Transform, &'static mut Projection);
 
@@ -1886,7 +1912,7 @@ fn design_views(
     mut transforms: Query<&mut Transform>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut binds: ResMut<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
-    materials: Res<Assets<crate::material::OdysseyMaterial>>,
+    mut materials: ResMut<Assets<crate::material::OdysseyMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut repaint: Local<Option<crate::our_head::Repaint>>,
 ) {
@@ -1900,7 +1926,7 @@ fn design_views(
         (&mut meshes, &mut binds),
         repaint,
     );
-    crate::our_head::repainted(repaint, &parts, &materials, &mut images);
+    crate::our_head::repainted(repaint, &parts, &mut materials, &mut images);
 }
 
 /// A view's root: its meshes go on this layer.

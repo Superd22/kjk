@@ -374,6 +374,18 @@ const SKIN_SHADE_JAW: vec3<f32> = vec3<f32>(0.97, 1.01, 0.9);
 // the darkening falls off toward the middle of the face.
 const SKIN_RIM: vec3<f32> = vec3<f32>(0.22, 0.3, 0.34);
 const SKIN_RIM_POWER: f32 = 3.0;
+// How much farther a lamp's light reaches past the edge between light and
+// shadow on thin skin (the ears), as a share of `SKIN_WRAP`. MPFB gives
+// its ears a scattering radius 0.8 times the face's and 15% more
+// scattering, so thin skin softens over about twice the face's reach.
+const THIN_WRAP: f32 = 2.0;
+// The light a lamp behind thin skin sends through it, by colour, at its
+// strongest, and how far past the skin's edge, as a cosine, it still
+// reaches. Light through about 2 mm of skin comes out deep red, as
+// Jimenez's transmittance profile has it (Jimenez et al., "Real-Time
+// Realistic Skin Translucency", 2010): `saturate(0.3 - cosine)` of it.
+const THIN_GLOW: vec3<f32> = vec3<f32>(0.45, 0.07, 0.03);
+const THIN_GLOW_REACH: f32 = 0.3;
 const FIGHT_CORE: f32 = 0.45;
 const FIGHT_GAIN: f32 = 1.5;
 // The same under Enhanced lighting. It is lower, because the bolt, the
@@ -719,6 +731,20 @@ fn skin_facing(cosine: f32, zones: vec4<f32>) -> vec3<f32> {
     let band = SKIN_BAND * exp(-(c * c) / (2.0 * SKIN_BAND_WIDTH * SKIN_BAND_WIDTH));
     let shade = mix(skin_shadow_colour(zones), vec3<f32>(1.0), smoothstep(-0.1, SKIN_LIT_FROM - 0.1, c));
     return (max(wrapped, vec3<f32>(plateau)) + band) * shade;
+}
+
+// The light our head's thin skin takes from a lamp beyond what
+// `skin_facing` gives it, by colour, where the skin is `thin` (0 to 1) and
+// the cosine between its normal and the lamp's direction is `cosine`: the
+// light reaches farther past the edge of its shadow (`THIN_WRAP`), and a
+// lamp behind it shines through it (`THIN_GLOW`).
+fn thin_facing(cosine: f32, thin: f32, facing: vec3<f32>) -> vec3<f32> {
+    let wrap = SKIN_WRAP * THIN_WRAP;
+    let c = vec3<f32>(cosine);
+    let soft = max(c + wrap, vec3<f32>(0.0));
+    let wide = select(soft * soft / (4.0 * wrap), c, c >= wrap);
+    let glow = THIN_GLOW * saturate(THIN_GLOW_REACH - cosine);
+    return thin * (max(wide - facing, vec3<f32>(0.0)) + glow);
 }
 
 // The factor on the light that reaches our head's skin's shadow, from its
@@ -3983,8 +4009,10 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     }
 #ifdef OUR_SKIN
     // Our head's skin binds its zones in place of a lightmap, read on the
-    // first UV set.
+    // first UV set, and where it is thin (the ears) in place of a flat env
+    // map.
     lightmap_texel = textureSample(lightmap_texture, lightmap_sampler, uv);
+    let thin = textureSample(sphere_texture, sphere_sampler, uv).r;
 #endif
     var dir_lm_texel = vec4<f32>(0.5, 0.5, 1.0, 0.0);
 #ifdef HAS_BUMP_OR_NORMAL
@@ -4410,6 +4438,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
 #ifdef OUR_SKIN
             if enhanced {
                 facing = skin_facing(cosine, lightmap_texel);
+                facing = facing + thin_facing(cosine, thin, facing);
             }
 #endif
             let falloff = (radius * radius) / ((radius + distance) * (radius + distance));

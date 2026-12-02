@@ -48,14 +48,22 @@ pub fn folder() -> PathBuf {
 const PREFIX: &str = "kjkhead_";
 
 /// Our head's skin's shading zones (`head_live::paint::zone_map`), which
-/// its material binds in place of a lightmap (`OdysseyMaterial::our_skin`).
-/// Until the first paint it holds a single texel with no zone.
+/// its material binds in place of a lightmap (`OdysseyMaterial::our_skin`)
+/// until the first paint gives the material its own (`repainted`). It holds
+/// a single texel with no zone.
 pub const ZONES: Handle<Image> = uuid_handle!("6e1d4b82-3f97-4a5c-8d20-b7c9e4f1a365");
 
 /// The stand-in zone map: one texel with no zone.
 pub fn no_zones() -> Image {
     crate::scene::upload(&texture(1, 1, vec![0; 4]))
 }
+
+/// Where our head's skin is thin, the ears (`head_live::paint::thin_map`),
+/// which its material binds in place of a flat env map
+/// (`OdysseyMaterial::our_skin`) until the first paint gives the material
+/// its own. It holds a single texel of skin that is not thin, as the
+/// stand-in zone map does.
+pub const THIN: Handle<Image> = uuid_handle!("732d2f3f-881e-4062-8025-6e5e2425b346");
 
 /// The numbers of `field` of a mesh of `head.json`.
 fn numbers(mesh: &Value, field: &str) -> Result<Vec<f32>, String> {
@@ -555,11 +563,14 @@ fn texture(width: u32, height: u32, rgba: Vec<u8>) -> TextureIr {
 }
 
 /// The paint's thread's last answer put on our head's meshes: each mesh's
-/// picture replaced by the new skin or the new eyeballs.
+/// picture replaced by the new skin or the new eyeballs, and the skin's
+/// material given the new zone map and thin skin's map. Those two are new
+/// pictures each time: a material keeps the pictures it was first bound
+/// with until it changes.
 pub fn repainted(
     repaint: &Repaint,
     parts: &Query<Parts>,
-    materials: &Assets<crate::material::OdysseyMaterial>,
+    materials: &mut Assets<crate::material::OdysseyMaterial>,
     images: &mut Assets<Image>,
 ) {
     let Ok(answers) = repaint.answers.lock() else {
@@ -573,13 +584,22 @@ pub fn repainted(
     let n = painted.pictures.eye_size;
     let skin = crate::scene::upload(&texture(size, size, painted.pictures.skin));
     let eyes = crate::scene::upload(&texture(2 * n, n, painted.pictures.eyes));
-    let zones = head_live::paint::ZONE_SIZE;
-    let _ = images.insert(
-        &ZONES,
-        crate::scene::upload(&texture(zones, zones, painted.pictures.zones)),
-    );
+    let side = head_live::paint::ZONE_SIZE;
+    let zones = images.add(crate::scene::upload(&texture(
+        side,
+        side,
+        painted.pictures.zones,
+    )));
+    let thin = images.add(crate::scene::upload(&texture(
+        side,
+        side,
+        painted.pictures.thin,
+    )));
     for (_, material, part, _) in parts.iter() {
-        let Some(base) = materials.get(&material.0).and_then(|m| m.base.clone()) else {
+        let Some(mut material) = materials.get_mut(&material.0) else {
+            continue;
+        };
+        let Some(base) = material.base.clone() else {
             continue;
         };
         let _ = images.insert(
@@ -590,5 +610,9 @@ pub fn repainted(
                 skin.clone()
             },
         );
+        if part.kind == Kind::Skin {
+            material.lightmap = Some(zones.clone());
+            material.sphere_envmap = Some(thin.clone());
+        }
     }
 }
