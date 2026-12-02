@@ -47,6 +47,14 @@ pub fn folder() -> PathBuf {
 /// KOTOR texture has.
 const PREFIX: &str = "kjkhead_";
 
+/// The names of the lash's strands' picture and its skirt's (`kjk_head`).
+const LASH: &str = "lash";
+const SKIRT: &str = "lashskirt";
+
+/// The skirt's mesh alpha: under 1, so that the skirt blends by its
+/// picture's alpha (`material::surface`).
+const SKIRT_ALPHA: f32 = 0.999;
+
 /// Our head's skin's shading zones (`head_live::paint::zone_map`), which
 /// its material binds in place of a lightmap (`OdysseyMaterial::our_skin`)
 /// until the first paint gives the material its own (`repainted`). It holds
@@ -162,7 +170,19 @@ pub fn put_on(
         let name = mesh["texture"].as_str().ok_or("a mesh has no texture")?;
         let texture = format!("{PREFIX}{}", name.trim_end_matches(".png"));
         if !textures.contains_key(&texture) {
-            textures.insert(texture.clone(), picture(&folder.join(name))?);
+            let mut picture = picture(&folder.join(name))?;
+            // the lash's strands are cut out where their alpha is low, as
+            // KOTOR's hair is, and drawn from both sides; the skirt blends
+            match texture.strip_prefix(PREFIX) {
+                Some(LASH) => {
+                    picture.facts.alpha = true;
+                    picture.facts.blending = asset_odyssey::texture::Blending::PunchThrough;
+                    picture.facts.two_sided = true;
+                }
+                Some(SKIRT) => picture.facts.alpha = true,
+                _ => {}
+            }
+            textures.insert(texture.clone(), picture);
         }
         let triples = |v: Vec<f32>| v.as_chunks::<3>().0.to_vec();
         let uv: Vec<[f32; 2]> = (numbers(mesh, "uv")?.as_chunks::<2>().0.iter())
@@ -184,6 +204,8 @@ pub fn put_on(
             skinned: true,
             skin: Some(skin(mesh, &joints, &worn.ir)?),
             dangly: None,
+            // a mesh alpha under 1 blends the skirt by its picture's alpha
+            alpha: if name == "lashskirt.png" { SKIRT_ALPHA } else { template.alpha },
             ..template.clone()
         });
     }
@@ -246,8 +268,11 @@ enum Kind {
     /// skin's paint.
     Lids,
     /// The lash bands, which hang from the lid bones, get shorter as the
-    /// lids close (`blink`) and keep their own dark picture.
+    /// lids close (`blink`) and keep their own picture of strands.
     Lash,
+    /// The strips on the lids' skin above the bands' roots, which blend
+    /// the bands into the skin.
+    Skirt,
 }
 
 /// A mesh of our head, as `put_on` makes it: which one, and the slider
@@ -267,13 +292,19 @@ pub fn is_skin(texture: &str) -> bool {
     texture.strip_prefix(PREFIX) == Some("skin")
 }
 
+/// Whether `texture` is the name of our head's lash's strands' picture.
+pub fn is_lash(texture: &str) -> bool {
+    texture.strip_prefix(PREFIX) == Some(LASH)
+}
+
 /// The mesh `part` of a model as our head's, when it is one of `put_on`'s.
 pub fn part_of(part: &MeshIr) -> Option<OurHeadPart> {
     let kind = match part.texture.as_deref()?.strip_prefix(PREFIX)? {
         "skin" => Kind::Skin,
         "eyes" => Kind::Eyes,
         "lids" => Kind::Lids,
-        "lash" => Kind::Lash,
+        LASH => Kind::Lash,
+        SKIRT => Kind::Skirt,
         _ => return None,
     };
     Some(OurHeadPart { kind, shown: None, band: None, closed: [0.0; 2] })
@@ -525,6 +556,10 @@ pub fn follow(
                 .lash
                 .as_ref()
                 .map_or(Vec::new(), |(band, _, _)| band.positions.clone()),
+            Kind::Skirt => head
+                .skirt
+                .as_ref()
+                .map_or(Vec::new(), |(skirt, _, _)| skirt.positions.clone()),
         };
         if mesh.count_vertices() != positions.len() {
             continue;
@@ -539,7 +574,12 @@ pub fn follow(
                 VertexAttributeValues::Float32x3(lids.normals.clone()),
             );
         }
-        if let (Kind::Lash, Some((band, joints, weights))) = (part.kind, &head.lash) {
+        let lashed = match part.kind {
+            Kind::Lash => head.lash.as_ref(),
+            Kind::Skirt => head.skirt.as_ref(),
+            _ => None,
+        };
+        if let Some((band, joints, weights)) = lashed {
             mesh.insert_attribute(
                 Mesh::ATTRIBUTE_NORMAL,
                 VertexAttributeValues::Float32x3(band.normals.clone()),
@@ -705,7 +745,7 @@ pub fn repainted(
         let picture = match part.kind {
             Kind::Eyes => eyes.clone(),
             Kind::Skin | Kind::Lids => skin.clone(),
-            Kind::Lash => continue,
+            Kind::Lash | Kind::Skirt => continue,
         };
         let _ = images.insert(&base, picture);
         if part.kind == Kind::Skin {

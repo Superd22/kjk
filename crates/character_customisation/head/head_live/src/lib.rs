@@ -202,6 +202,8 @@ pub struct Built {
     /// The lash bands, when the kit has a lash, with each vertex's four bones and weights: its lid bone's share, and the rest as the
     /// upper lid's edge next to it hangs.
     pub lash: Option<Lashed>,
+    /// The strips on the lids' skin above the bands' roots, likewise.
+    pub skirt: Option<Lashed>,
 }
 
 /// The lash bands with each vertex's four bones and their weights.
@@ -474,22 +476,26 @@ impl Kit {
     /// The head with its lid pieces, and their bones moved to the pieces' pivots.
     fn with_lids(&self, mut built: Built, values: &[f32]) -> Built {
         built.lids = self.lids(&built.world, &built.eyes, values);
-        built.lash = self.band(&built.world, values).map(|band| {
+        if let Some((band, skirt)) = self.band(&built.world, values) {
             let drawn: BTreeMap<u32, usize> = self.viewer_map.iter().enumerate().rev().map(|(d, v)| (*v, d)).collect();
             let bone = |name: &str| self.meta.bones.iter().position(|b| b == name);
             let lid_bones = [bone("eyellid"), bone("eyerlid")];
-            let (joints, weights) = (0..band.positions.len())
-                .map(|i| {
-                    let own = drawn.get(&(band.skin_at[i] as u32)).map_or(([0; 4], [1.0, 0.0, 0.0, 0.0]), |&d| (built.joints[d], built.weights[d]));
-                    // the edge's own share of the lid bone is replaced by the band's
-                    match lid_bones[usize::from(i >= band.first)] {
-                        Some(b) => skin_lids::hung(own, b as u16, band.lid_weights[i]),
-                        None => own,
-                    }
-                })
-                .unzip();
-            (band, joints, weights)
-        });
+            let hang = |band: lash::Band| -> Lashed {
+                let (joints, weights) = (0..band.positions.len())
+                    .map(|i| {
+                        let own = drawn.get(&(band.skin_at[i] as u32)).map_or(([0; 4], [1.0, 0.0, 0.0, 0.0]), |&d| (built.joints[d], built.weights[d]));
+                        // the edge's own share of the lid bone is replaced by the band's
+                        match lid_bones[usize::from(i >= band.first)] {
+                            Some(b) => skin_lids::hung(own, b as u16, band.lid_weights[i]),
+                            None => own,
+                        }
+                    })
+                    .unzip();
+                (band, joints, weights)
+            };
+            built.lash = Some(hang(band));
+            built.skirt = Some(hang(skirt));
+        }
         if let (Some(lids), Some(bones)) = (&built.lids, built.bones.as_mut()) {
             for (name, place) in self.meta.bones.iter().zip(bones.iter_mut()) {
                 match name.as_str() {
@@ -592,6 +598,7 @@ impl Kit {
             key_scale: rigged.map_or(1.0, |r| r.key_scale as f32),
             lids: None,
             lash: None,
+            skirt: None,
         }
     }
 

@@ -40,8 +40,12 @@ const FRESH: &str = include_str!("../../data/fresh_recipes.json");
 /// The lash's fitted values per head (reading 152), in the served folder, and the tab its sliders are shown under.
 const LASH_FIT: &str = "lids/data/lash_fit.json";
 const LASH_TAB: &str = "mh_eyes";
-/// The lash band's colour, a dark brown, as its one-texel picture.
-const LASH_COLOUR: [u8; 4] = [24, 18, 16, 255];
+/// The strands' picture's size, in texels: one width holds `head_live::lash::PICTURE_STRANDS` strands of each layer's spacing, so that
+/// it tiles along the band; its height runs from the free edge (top) to the root (bottom).
+const STRANDS_SIZE: [u32; 2] = [256, 64];
+/// Where the solid band gives way to the strands alone, from the root (0) to the free edge (1): viewer 2 breaks the band's outline into
+/// strands where the camera sees it edge-on, and the picture breaks its free edge, which the camera mostly sees there.
+const SOLID_TO: [f64; 2] = [0.72, 0.86];
 /// The eyeballs keep every this many rings of the front and columns of `head_eyes::ball`'s grid.
 const BALL_STEP: usize = 4;
 
@@ -516,20 +520,27 @@ fn main() {
     let live = head_live::Kit::read(&out).unwrap_or_else(|e| panic!("{e}"));
 
     let mut meshes = vec![skin.json(&normals(&skin.positions, &skin.triangles), &to), eyes];
-    // the lash bands, built through the kit at the head's own values, already in the KOTOR head model's space
-    if let Some((band, joints, weights)) = live.build(&live.meta.values()).lash {
+    // the lash bands and their skirts, built through the kit at the head's own values, already in the KOTOR head model's space
+    let built = live.build(&live.meta.values());
+    let lashed = |name: &str, picture: &str, (band, joints, weights): &head_live::Lashed| {
         let flat = |v: &[[f32; 3]]| v.iter().flatten().copied().collect::<Vec<f32>>();
-        meshes.push(json!({
-            "name": "lash",
-            "texture": "lash.png",
+        json!({
+            "name": name,
+            "texture": picture,
             "positions": flat(&band.positions),
             "normals": flat(&band.normals),
             "uv": band.uv.iter().flatten().copied().collect::<Vec<f32>>(),
             "indices": band.triangles,
-            "bone_index": joints.iter().zip(&weights).flat_map(|(j, w)| (0..4).map(move |k| if w[k] > 0.0 { j[k] as u8 } else { 255 })).collect::<Vec<u8>>(),
+            "bone_index": joints.iter().zip(weights).flat_map(|(j, w)| (0..4).map(move |k| if w[k] > 0.0 { j[k] as u8 } else { 255 })).collect::<Vec<u8>>(),
             "bone_weight": weights.iter().flatten().copied().collect::<Vec<f32>>(),
-        }));
-        image::RgbaImage::from_raw(1, 1, LASH_COLOUR.to_vec()).expect("the lash's texel").save(out.join("lash.png")).expect("lash.png");
+        })
+    };
+    if let (Some(band), Some(skirt)) = (&built.lash, &built.skirt) {
+        let (root_colour, tip_colour) = lash_colours(&root, &name);
+        meshes.push(lashed("lash", "lash.png", band));
+        meshes.push(lashed("lash_skirt", "lashskirt.png", skirt));
+        strands_picture(root_colour, tip_colour).save(out.join("lash.png")).expect("lash.png");
+        skirt_picture(root_colour).save(out.join("lashskirt.png")).expect("lashskirt.png");
     }
     let head = json!({
         "head": name,
@@ -547,4 +558,85 @@ fn main() {
     let n = painted.eye_size;
     image::RgbaImage::from_raw(2 * n, n, painted.eyes).expect("the eyeballs' texels").save(out.join("eyes.png")).expect("eyes.png");
     println!("{name} of set {}: {} skin vertices, {count} eyeball vertices, written to {}", kit.set, skin.positions.len(), out.display());
+}
+
+/// The lash's colours at its root and at its tips, linear, as viewer 2's `lashColours` picks them: the darker half of the colours the
+/// head's KOTOR hair reads from its picture, darkened to a lash's brightness, or a dark brown when the head has no hair.
+fn lash_colours(root: &Path, name: &str) -> ([f64; 3], [f64; 3]) {
+    let tint = (|| -> Option<[f64; 3]> {
+        let hair = std::fs::read(root.join(format!("viewer2/data/hair/{name}.json"))).ok()?;
+        let hair: Value = serde_json::from_slice(&hair).ok()?;
+        let part = hair["parts"].as_array()?.iter().find(|p| p["texture"].as_str().is_some())?;
+        let picture = image::open(root.join("viewer2/data/tex").join(part["texture"].as_str()?)).ok()?.to_rgb8();
+        let picture = image::imageops::resize(&picture, 64, 64, image::imageops::FilterType::Triangle);
+        let uv = base64::engine::general_purpose::STANDARD.decode(part["uv"].as_str()?).ok()?;
+        let mut got: Vec<[f64; 3]> = uv
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| {
+                let (u, v) = (f32::from_le_bytes([c[0], c[1], c[2], c[3]]), f32::from_le_bytes([c[4], c[5], c[6], c[7]]));
+                let (x, y) = ((u * 64.0).floor().clamp(0.0, 63.0) as u32, ((1.0 - v) * 64.0).floor().clamp(0.0, 63.0) as u32);
+                picture.get_pixel(x, y).0.map(|c| (f64::from(c) / 255.0).powf(2.2))
+            })
+            .collect();
+        got.sort_by(|a, b| (a[0] + a[1] + a[2]).total_cmp(&(b[0] + b[1] + b[2])));
+        let dark = &got[..(got.len() / 2).max(1)];
+        Some([0, 1, 2].map(|k| dark.iter().map(|q| q[k]).sum::<f64>() / dark.len() as f64))
+    })();
+    let base = tint.unwrap_or([0.05, 0.03, 0.02]);
+    let lum = 0.2126 * base[0] + 0.7152 * base[1] + 0.0722 * base[2];
+    let tip = [0, 1, 2].map(|k| ((0.5 * base[k] + 0.5 * lum) * 0.06 / lum.max(1e-4)).min(0.1) + [0.004, 0.002, 0.0][k]);
+    (tip.map(|v| v * 0.6), tip)
+}
+
+fn hash(n: f64) -> f64 {
+    ((n * 127.1).sin() * 43758.5453).rem_euclid(1.0)
+}
+
+/// A linear colour as a texel of a picture, gamma-encoded as the game's pictures are.
+fn texel(c: [f64; 3], alpha: f64) -> image::Rgba<u8> {
+    let e = |v: f64| (v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
+    image::Rgba([e(c[0]), e(c[1]), e(c[2]), (alpha.clamp(0.0, 1.0) * 255.0).round() as u8])
+}
+
+/// The lash's strands as viewer 2's band draws them (`lashMaterial`), on a picture that tiles along the band: three layers of strands,
+/// each a little uneven, thinner toward the tip, darker at the root, and the solid band giving way to the strands alone toward the
+/// free edge, where the game's alpha test breaks it up.
+fn strands_picture(root: [f64; 3], tip: [f64; 3]) -> image::RgbaImage {
+    let [w, h] = STRANDS_SIZE;
+    let smooth = |a: f64, b: f64, x: f64| {
+        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    image::RgbaImage::from_fn(w, h, |i, j| {
+        let (u, v) = ((f64::from(i) + 0.5) / f64::from(w), 1.0 - (f64::from(j) + 0.5) / f64::from(h));
+        let (mut cover, mut tone) = (0.0f64, 0.0);
+        // each layer's spacing a whole number of strands per picture, so that the picture tiles
+        for (l, per) in [8.0, 11.0, 14.0].into_iter().enumerate() {
+            let fl = l as f64;
+            let x = u * per * head_live::lash::PICTURE_STRANDS / 8.0 + 0.31 * fl + v * v * (hash(fl + 3.0) - 0.5);
+            let id = x.floor().rem_euclid(per);
+            let r = hash(id * 1.7 + fl * 13.1);
+            let half = (0.45 + (0.22 - 0.45) * v) * (0.7 + 0.6 * r);
+            let aa = per / f64::from(w) + 0.02;
+            let c = 1.0 - smooth(half - aa, half + aa, (x.rem_euclid(1.0) - 0.5 + (r - 0.5) * 0.3).abs());
+            if c > cover {
+                (cover, tone) = (c, r);
+            }
+        }
+        let body = 1.0 - smooth(SOLID_TO[0], SOLID_TO[1], v);
+        let shade = (0.8 + 0.4 * tone) * (0.65 + 0.35 * cover);
+        let along = smooth(0.3, 1.0, v);
+        texel([0, 1, 2].map(|k| (root[k] + (tip[k] - root[k]) * along) * shade), body.max(cover))
+    })
+}
+
+/// The skirt's picture: its first texture coordinate is how dark the skirt is there (`head_live::lash::Band::uv`), and the picture
+/// gives the root's colour at viewer 2's coverage for it, 0.6 times its square.
+fn skirt_picture(root: [f64; 3]) -> image::RgbaImage {
+    image::RgbaImage::from_fn(64, 1, |i, _| {
+        let f = (f64::from(i) + 0.5) / 64.0;
+        texel(root, 0.6 * f * f)
+    })
 }

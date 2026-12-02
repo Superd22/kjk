@@ -305,6 +305,10 @@ const HAS_DIR_LIGHTMAP: u32 = 268435456u;
 const OPAQUE_SURFACE: u32 = 536870912u;
 const OPAQUE_WATER: u32 = 1073741824u;
 const SHORE_WATER: u32 = 2147483648u;
+// How bright the sheen of our own head's lash bands (`OUR_LASH`) is
+// against their own colour. Viewer 2's 2 against its linear colours was a
+// grey shine here, on the stored, gamma-encoded ones.
+const LASH_SHEEN: f32 = 0.6;
 // Bits of `LightList::enhanced` (`material.rs`).
 const ENHANCED_BIT: u32 = 1u;
 const LINEAR_MAIN_BIT: u32 = 2u;
@@ -2923,6 +2927,26 @@ fn water_shine(in: VertexOutput, uv: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(envmap_texture, envmap_sampler, lookup, 0.0);
 }
 
+// The thin highlight along a lash band's strands, as viewer 2 draws it
+// (`lashMaterial`): strongest where the half-way direction between the
+// eye and a light above it lies square to the strands, which run along the
+// texture's second coordinate, and on a line across the band that moves
+// with that direction. Its slopes are taken where every fragment runs.
+fn lash_sheen(world: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>) -> f32 {
+    let dp1 = dpdx(world);
+    let dp2 = dpdy(world);
+    let du1 = dpdx(uv);
+    let du2 = dpdy(uv);
+    let n = normalize(normal);
+    let along = normalize(cross(dp2, n) * du1.y + cross(n, dp1) * du2.y + vec3<f32>(1e-6));
+    let eye = normalize(view.world_position - world);
+    let h = normalize(normalize(eye + vec3<f32>(0.0, 1.0, 0.0)) + eye);
+    let th = dot(along, h);
+    let sheen = pow(sqrt(max(0.0, 1.0 - th * th)), 80.0);
+    let line = (1.0 - uv.y - 0.55 - 0.35 * dot(n, h)) / 0.07;
+    return sheen * exp(-line * line);
+}
+
 // Interleaved gradient noise for temporally jittered screen-space raymarching.
 fn ign_noise(pixel_xy: vec2<f32>, phase: f32) -> f32 {
     let shifted = pixel_xy + vec2<f32>(phase * 5.588238, phase * 5.588238);
@@ -3957,6 +3981,12 @@ fn shade(in: VertexOutput) -> vec4<f32> {
         shade = vec4<f32>(1.0, 1.0, 1.0, tint.a);
     }
     let base = texel * shade;
+#ifdef OUR_LASH
+    let sheen = lash_sheen(in.world_position.xyz, in.world_normal, uv);
+    let seen = base.a;
+#else
+    let seen = base.a;
+#endif
 #ifdef ENHANCED_LIGHTING
     let enhanced = (lights.enhanced & ENHANCED_BIT) != 0u;
 #ifdef LEGACY_BLEND
@@ -4060,7 +4090,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
 #ifdef TRANSPARENT_SURFACE
 #ifdef SRC_ALPHA_BLEND
     if (params.flags & (OPAQUE_ALPHA | ENVMAP | WATER | OPAQUE_WATER | SHORE_WATER)) == 0u {
-        var early_a = base.a;
+        var early_a = seen;
 #ifdef VERTEX_COLORS
         if (params.flags & VERTEX_LIGHT) == 0u && (params.flags & VERTEX_ALPHA) != 0u {
             early_a = early_a * in.color.a;
@@ -4076,7 +4106,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     if (params.flags & (DISCARD_ZERO_ALPHA | PUNCH_THROUGH)) != 0u
         && (params.flags & (OPAQUE_ALPHA | ENVMAP | WATER | OPAQUE_WATER | SHORE_WATER)) == 0u
     {
-        var early_a = base.a;
+        var early_a = seen;
 #ifdef VERTEX_COLORS
         if (params.flags & VERTEX_LIGHT) == 0u && (params.flags & VERTEX_ALPHA) != 0u {
             early_a = early_a * in.color.a;
@@ -4788,6 +4818,11 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     }
     let diffuse_scale = select(1.0, (1.0 - pbr.metalness * 0.72) * pbr.cavity, pbr_on);
     var colour = lighting * base.rgb;
+#ifdef OUR_LASH
+    if enhanced {
+        colour = colour + LASH_SHEEN * base.rgb * sheen;
+    }
+#endif
     var env_shine = vec3<f32>(0.0);
     var has_env_shine = false;
 #ifdef HAS_ENVMAP
@@ -5232,7 +5267,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     // see-through mesh takes only its own alpha (reone's OIT model does the
     // same), so Dantooine's crystals (alpha 0.9, DXT5 masks) stay solid.
     let coverage = select(
-        select(base.a, tint.a, (params.flags & ENVMAP) != 0u) * water_alpha,
+        select(seen, tint.a, (params.flags & ENVMAP) != 0u) * water_alpha,
         water_alpha,
         modern_water,
     );
