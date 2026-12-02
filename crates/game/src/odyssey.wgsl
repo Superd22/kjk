@@ -306,9 +306,13 @@ const OPAQUE_SURFACE: u32 = 536870912u;
 const OPAQUE_WATER: u32 = 1073741824u;
 const SHORE_WATER: u32 = 2147483648u;
 // How bright the sheen of our own head's lash bands (`OUR_LASH`) is
-// against their own colour. Viewer 2's 2 against its linear colours was a
-// grey shine here, on the stored, gamma-encoded ones.
-const LASH_SHEEN: f32 = 0.6;
+// against their own colour. `kjk_head` stores the strands 4 times darker
+// than viewer 2's colours, and at 1.7 the sheen's brightest texels on the
+// Handmaiden match viewer 2's (about 120 of 255).
+const LASH_SHEEN: f32 = 1.7;
+// How wide a part of a lash band's outline shows only its strands, as
+// viewer 2's Fringe slider sets it on a new head.
+const LASH_FRINGE: f32 = 0.12;
 // Bits of `LightList::enhanced` (`material.rs`).
 const ENHANCED_BIT: u32 = 1u;
 const LINEAR_MAIN_BIT: u32 = 2u;
@@ -2947,6 +2951,16 @@ fn lash_sheen(world: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>) -> f32 {
     return sheen * exp(-line * line);
 }
 
+// How solid a lash band is, as viewer 2 draws it (`lashMaterial`): solid
+// where the camera sees its faces, and gone along its outline, where the
+// camera sees them edge-on, so that only the strands of its picture are left
+// there and the outline breaks up. The prepass reads the strands alone, so it
+// covers no more than this pass draws.
+fn lash_body(world: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let rim = 1.0 - abs(dot(normalize(normal), normalize(view.world_position - world)));
+    return 1.0 - smoothstep(1.0 - LASH_FRINGE - 0.04, 1.0 - LASH_FRINGE + 0.02, rim);
+}
+
 // Interleaved gradient noise for temporally jittered screen-space raymarching.
 fn ign_noise(pixel_xy: vec2<f32>, phase: f32) -> f32 {
     let shifted = pixel_xy + vec2<f32>(phase * 5.588238, phase * 5.588238);
@@ -3983,7 +3997,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     let base = texel * shade;
 #ifdef OUR_LASH
     let sheen = lash_sheen(in.world_position.xyz, in.world_normal, uv);
-    let seen = base.a;
+    let seen = max(base.a, lash_body(in.world_position.xyz, in.world_normal));
 #else
     let seen = base.a;
 #endif
@@ -4819,8 +4833,9 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     let diffuse_scale = select(1.0, (1.0 - pbr.metalness * 0.72) * pbr.cavity, pbr_on);
     var colour = lighting * base.rgb;
 #ifdef OUR_LASH
+    // only on the strands themselves, which the picture's alpha marks
     if enhanced {
-        colour = colour + LASH_SHEEN * base.rgb * sheen;
+        colour = colour + LASH_SHEEN * base.rgb * base.a * sheen;
     }
 #endif
     var env_shine = vec3<f32>(0.0);

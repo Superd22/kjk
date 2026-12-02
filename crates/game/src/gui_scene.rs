@@ -1932,20 +1932,21 @@ fn design_views(
 }
 
 /// Our head's lash bands shortened as far as its lids are closed, after
-/// the clips have turned the lid bones (`our_head::blink`).
+/// the clips have turned the lid bones (`our_head::blink`). A time held by
+/// `anim` (the console's `record`) holds the blink too.
 fn blink_views(
     mut parts: Query<crate::our_head::Parts>,
     models: Query<&crate::our_head::OurHeadModel>,
     mut transforms: Query<&mut Transform>,
     mut meshes: ResMut<Assets<Mesh>>,
-    time: Res<Time>,
+    (time, held): (Res<Time>, Res<console::AnimationTime>),
 ) {
     crate::our_head::blink(
         &mut parts,
         &models,
         &mut transforms,
         &mut meshes,
-        time.elapsed_secs(),
+        crate::scene::animation_seconds(&time, &held),
     );
 }
 

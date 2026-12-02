@@ -43,9 +43,10 @@ const LASH_TAB: &str = "mh_eyes";
 /// The strands' picture's size, in texels: one width holds `head_live::lash::PICTURE_STRANDS` strands of each layer's spacing, so that
 /// it tiles along the band; its height runs from the free edge (top) to the root (bottom).
 const STRANDS_SIZE: [u32; 2] = [256, 64];
-/// Where the solid band gives way to the strands alone, from the root (0) to the free edge (1): viewer 2 breaks the band's outline into
-/// strands where the camera sees it edge-on, and the picture breaks its free edge, which the camera mostly sees there.
-const SOLID_TO: [f64; 2] = [0.72, 0.86];
+/// How bright the strands' picture is against viewer 2's colours, on the picture's gamma-encoded values. The game multiplies those
+/// values by its lighting, which left the band about 4 times brighter than viewer 2 lights it: at the full colours the Handmaiden's
+/// band read 40 of 255 in the game, and 11 in viewer 2.
+const STRANDS_SHOWN: f64 = 0.25;
 /// The eyeballs keep every this many rings of the front and columns of `head_eyes::ball`'s grid.
 const BALL_STEP: usize = 4;
 
@@ -601,8 +602,8 @@ fn texel(c: [f64; 3], alpha: f64) -> image::Rgba<u8> {
 }
 
 /// The lash's strands as viewer 2's band draws them (`lashMaterial`), on a picture that tiles along the band: three layers of strands,
-/// each a little uneven, thinner toward the tip, darker at the root, and the solid band giving way to the strands alone toward the
-/// free edge, where the game's alpha test breaks it up.
+/// each a little uneven, thinner toward the tip and darker at the root. Its alpha is where the strands are. The game draws the band
+/// solid except along its outline, where the camera sees it edge-on and only the strands are left (`odyssey.wgsl`, `lash_body`).
 fn strands_picture(root: [f64; 3], tip: [f64; 3]) -> image::RgbaImage {
     let [w, h] = STRANDS_SIZE;
     let smooth = |a: f64, b: f64, x: f64| {
@@ -625,10 +626,11 @@ fn strands_picture(root: [f64; 3], tip: [f64; 3]) -> image::RgbaImage {
                 (cover, tone) = (c, r);
             }
         }
-        let body = 1.0 - smooth(SOLID_TO[0], SOLID_TO[1], v);
         let shade = (0.8 + 0.4 * tone) * (0.65 + 0.35 * cover);
         let along = smooth(0.3, 1.0, v);
-        texel([0, 1, 2].map(|k| (root[k] + (tip[k] - root[k]) * along) * shade), body.max(cover))
+        let mut t = texel([0, 1, 2].map(|k| (root[k] + (tip[k] - root[k]) * along) * shade), cover);
+        t.0[..3].iter_mut().for_each(|c| *c = (f64::from(*c) * STRANDS_SHOWN).round() as u8);
+        t
     })
 }
 
