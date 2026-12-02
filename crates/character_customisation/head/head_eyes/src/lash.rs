@@ -870,6 +870,14 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
             hi
         })
         .collect();
+    // a section in a capped end turns as the nearest whole section does. Near the corners the sections lean sideways with the edge, so
+    // their own turn would come out far larger, up to 90 degrees, and a band curled down would then hook back in toward the face
+    let turns: Vec<f64> = (0..n)
+        .map(|i| {
+            let near = (0..n).filter(|&k| !shrunk[k]).min_by_key(|&k| k.abs_diff(i));
+            near.map_or(turns[i], |k| turns[k])
+        })
+        .collect();
     let spread = ((WEIGHT_SPREAD / STEP).round() as usize).max(1);
     let most: Vec<f64> = (0..n).map(|i| turns[i.saturating_sub(spread)..=(i + spread).min(n - 1)].iter().copied().fold(0.0, f64::max)).collect();
     let turns = smoothed(&most, spread, 2, |t: &[f64]| t.iter().sum::<f64>() / t.len() as f64);
