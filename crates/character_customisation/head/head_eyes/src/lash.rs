@@ -517,6 +517,13 @@ impl Skirt {
     }
 }
 
+/// `weights` with sections `i` and `i + 1` moved toward each other.
+fn ease(weights: &mut [f64], i: usize) {
+    let mid = 0.5 * (weights[i] + weights[i + 1]);
+    weights[i] += 0.5 * (mid - weights[i]);
+    weights[i + 1] += 0.5 * (mid - weights[i + 1]);
+}
+
 /// The sections' weights on the lid bone, moved toward each other's where a section would not stay `AHEAD` of its open way ahead of
 /// the section before it (of its way once squeezed by `squeeze` past the outer corner), at any of `TURN_STEPS` steps of the closing turn about `pivot`. `sections` are round `places`.
 #[allow(clippy::too_many_arguments)]
@@ -545,9 +552,7 @@ fn untangled(places: &[V3], sections: &[Vec<V3>], shrunk: &[bool], mut weights: 
             });
             if behind {
                 tangled = true;
-                let mid = 0.5 * (weights[i] + weights[i + 1]);
-                weights[i] += 0.5 * (mid - weights[i]);
-                weights[i + 1] += 0.5 * (mid - weights[i + 1]);
+                ease(&mut weights, i);
             }
         }
         if !tangled {
@@ -625,9 +630,7 @@ fn apart(places: &[V3], sections: &[Vec<V3>], mut weights: Vec<f64>, pivot: V3, 
         }
         for i in 0..n {
             if behind_root[i] {
-                let mid = 0.5 * (weights[i] + weights[i + 1]);
-                weights[i] += 0.5 * (mid - weights[i]);
-                weights[i + 1] += 0.5 * (mid - weights[i + 1]);
+                ease(&mut weights, i);
             }
         }
         let easing: Vec<bool> = (0..n).map(|i| behind_root[i] || (i > 0 && behind_root[i - 1])).collect();
@@ -664,6 +667,31 @@ fn lift(edge: &Edge, places: &[V3], sections: &mut [Vec<V3>], outs: &[V3]) {
             *q = add(*q, scale(outs[i], by));
         }
     }
+}
+
+/// `pulls` with each section's closed move changed so that, fully closed, the roots lie on a smooth line: where the true weights fall
+/// steeply, the untangling leaves a run of equal weights, and the closed band would follow the open edge's dive along that run, as a
+/// kink. The closed roots are smoothed along the band over `WEIGHT_SPREAD` mm on each side, its two ends held.
+fn smooth_line(weights: &[f64], roots: &[V3], pulls: Vec<V3>, pivot: V3) -> Vec<V3> {
+    let n = roots.len();
+    let (sin, cos) = CLIP_TURN_DEG.to_radians().sin_cos();
+    let closed: Vec<V3> = (0..n)
+        .map(|i| {
+            let p = add(roots[i], pulls[i]);
+            add(p, scale(sub(turn(p, pivot, CLIP_TURN_DEG), p), weights[i]))
+        })
+        .collect();
+    let reach = ((WEIGHT_SPREAD / STEP).round() as usize).max(1);
+    let line = smoothed(&closed, reach, 2, mean3);
+    // skinning moves an offset by (1 - w) + w turn, a turn about the x axis: the open move that comes out as `d` once closed
+    (0..n)
+        .map(|i| {
+            let d = sub(line[i], closed[i]);
+            let (a, b) = (1.0 - weights[i] + weights[i] * cos, weights[i] * sin);
+            let k = a * a + b * b;
+            add(pulls[i], [d[0], (a * d[1] + b * d[2]) / k, (a * d[2] - b * d[1]) / k])
+        })
+        .collect()
 }
 
 /// `pulls` with each section's closed move brought forward where, fully closed, its root (from `roots`) would lie more than `SINK`
@@ -1038,9 +1066,11 @@ pub fn build(edge: &Edge, s: &Sliders) -> Lash {
     // closed and at every step of the closing turn, each section stays ahead of the one before it: where the two take different
     // shares of the turn they would pass through each other, so their weights move toward each other until they do not
     let weights = untangled(&places, &sections, &shrunk, weights.clone(), pivot, &squeezed(shut_keeps(&sections, &weights), &squeeze), &pulls, &squeeze);
+
     let root = roots(&places, &sections, &shrunk);
     let keeps = squeezed(shut_keeps(&sections, &weights), &squeeze);
     // closed, no root lies more than SINK behind the closed skin; then the sections are kept apart, and their roots checked again
+    let pulls = smooth_line(&weights, &root, pulls, pivot);
     let pulls = forward(edge, &weights, &root, pulls, pivot);
     let (weights, keeps) = apart(&places, &sections, weights, pivot, keeps, &root, &pulls, &squeeze);
     let pulls = forward(edge, &weights, &root, pulls, pivot);
