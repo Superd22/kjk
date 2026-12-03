@@ -918,6 +918,20 @@ impl Runner {
         );
         one("response to the body", 11, particles, slots, 1.0);
         one("crossings of the frame", 12, edges, (0, 0), 0.0);
+        // (what a read costs, measured as if it ran never: `reads_at`)
+        let reads = [
+            (35, "8 reads of nothing", "32 reads of nothing"),
+            (30, "8 of four numbers, far apart", "32 of four numbers, far apart"),
+            (31, "8 of four numbers, in a row", "32 of four numbers, in a row"),
+            (36, "8 of one number of four", "32 of one number of four"),
+            (32, "8 of a record of 20 words", "32 of a record of 20 words"),
+            (34, "8 of one word, known ahead", "32 of one word, known ahead"),
+            (33, "8 of one word, from the last", "32 of one word, from the last"),
+        ];
+        for (kind, few, many) in reads {
+            one(few, kind, particles, (8, 0), -1.0);
+            one(many, kind, particles, (32, 0), -1.0);
+        }
         all
     }
 

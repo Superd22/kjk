@@ -2615,6 +2615,56 @@ fn substep_self(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocati
     }
 }
 
+// A measurement of what a read costs, for `many`: each thread of a
+// particle makes `count` reads and writes their sum. `kind` says what it
+// reads. 30: a place's four numbers, at places far apart that are known
+// ahead. 31: the same at places next to each other. 32: a whole particle
+// record of 20 words. 33: one word of `order`, at the place the read
+// before gave. 34: one word of `order` at places known ahead. 35: nothing.
+// 36: as 30, one number of the four.
+fn reads_at(id: vec3<u32>, kind: u32, count: u32) {
+    let i = id.x;
+    if i >= G.particles {
+        return;
+    }
+    let size = 14u * G.particles;
+    var sum = 0.0;
+    var place = i;
+    for (var j = 0u; j < count; j++) {
+        let far = i * 7u + j * 977u;
+        switch kind {
+            case 30u {
+                let v = D[far % size];
+                sum += v.x + v.y + v.z + v.w;
+            }
+            case 31u {
+                let v = D[(i + j) % size];
+                sum += v.x + v.y + v.z + v.w;
+            }
+            case 32u {
+                let P = particles[far % G.particles];
+                sum += f32(P.body + P.flags + P.pin + P.root + P.edges + P.edge_count + P.hinges + P.hinge_count);
+                sum += f32(P.tris + P.tri_count + P.contacts + P.contact_count + P.stop + P.pad);
+                sum += P.tether + P.lift + P.floor_drop + P.reach + P.stop_radius + P.stop_bare;
+            }
+            case 33u {
+                place = order[place % G.edges];
+                sum += f32(place);
+            }
+            case 34u {
+                sum += f32(order[far % G.edges]);
+            }
+            case 36u {
+                sum += D[far % size].x;
+            }
+            default {
+                sum += f32(far % 7u);
+            }
+        }
+    }
+    D[S_A * G.particles + i] = vec4<f32>(sum);
+}
+
 // A measurement for `Runner::probe`: the step `BATCH.kind` solved
 // `BATCH.steps` times in one pass, with a barrier after each time.
 @compute @workgroup_size(256)
@@ -2666,6 +2716,7 @@ fn many(@builtin(global_invocation_id) id: vec3<u32>) {
                 storageBarrier();
                 near_pass_at(id);
             }
+            case 30u, 31u, 32u, 33u, 34u, 35u, 36u { reads_at(id, BATCH.kind, BATCH.first); }
             default {}
         }
         storageBarrier();
