@@ -933,6 +933,9 @@ impl Runner {
             (32, "8 of a record of 20 words", "32 of a record of 20 words"),
             (34, "8 of one word, known ahead", "32 of one word, known ahead"),
             (33, "8 of one word, from the last", "32 of one word, from the last"),
+            (39, "8 of four, in a small range", "32 of four, in a small range"),
+            (37, "8 of four, workgroup, far", "32 of four, workgroup, far"),
+            (38, "8 of four, workgroup, in a row", "32 of four, workgroup, in a row"),
         ];
         for (kind, few, many) in reads {
             one(few, kind, particles, (8, 0), -1.0);

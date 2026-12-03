@@ -2627,7 +2627,12 @@ fn substep_self(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocati
 // ahead. 31: the same at places next to each other. 32: a whole particle
 // record of 20 words. 33: one word of `order`, at the place the read
 // before gave. 34: one word of `order` at places known ahead. 35: nothing.
-// 36: as 30, one number of the four.
+// 36: as 30, one number of the four. 37 and 38: as 30 and 31 from `KEPT`,
+// the workgroup's own memory. 39: as 30 within the first `KEPT_SIZE`
+// places of the buffer.
+var<workgroup> KEPT: array<vec4<f32>, KEPT_SIZE>;
+const KEPT_SIZE: u32 = 1000u;
+
 fn reads_at(id: vec3<u32>, kind: u32, count: u32) {
     let i = id.x;
     if i >= G.particles {
@@ -2636,9 +2641,24 @@ fn reads_at(id: vec3<u32>, kind: u32, count: u32) {
     let size = 14u * G.particles;
     var sum = 0.0;
     var place = i;
+    if kind == 37u || kind == 38u {
+        KEPT[i % KEPT_SIZE] = vec4<f32>(f32(i));
+    }
     for (var j = 0u; j < count; j++) {
         let far = i * 7u + j * 977u;
         switch kind {
+            case 37u {
+                let v = KEPT[far % KEPT_SIZE];
+                sum += v.x + v.y + v.z + v.w;
+            }
+            case 38u {
+                let v = KEPT[(i + j) % KEPT_SIZE];
+                sum += v.x + v.y + v.z + v.w;
+            }
+            case 39u {
+                let v = D[far % KEPT_SIZE];
+                sum += v.x + v.y + v.z + v.w;
+            }
             case 30u {
                 let v = D[far % size];
                 sum += v.x + v.y + v.z + v.w;
@@ -2722,7 +2742,7 @@ fn many(@builtin(global_invocation_id) id: vec3<u32>) {
                 storageBarrier();
                 near_pass_at(id);
             }
-            case 30u, 31u, 32u, 33u, 34u, 35u, 36u { reads_at(id, BATCH.kind, BATCH.first); }
+            case 30u, 31u, 32u, 33u, 34u, 35u, 36u, 37u, 38u, 39u { reads_at(id, BATCH.kind, BATCH.first); }
             default {}
         }
         storageBarrier();
