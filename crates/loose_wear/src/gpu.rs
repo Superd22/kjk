@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use loose::gpu::{
-    APART, CAPSULE_WORDS, CAPSULES, COLLIDE_PLAIN, EDGES, FOLDS, FOLDS_MEAN, TAME, INTEGRATE, Inputs, LINE_ENDS, LINES_MEAN, LINES_POINTS, LINES_POINTS_ALL, LIST_WORDS, Layout, MANY, MEET, NEAR, NEAR_LINES, PASSES, SUBSTEP, SUBSTEP_THREADS,
+    APART, CAPSULE_WORDS, CAPSULES, COLLIDE_PLAIN, EDGES, FOLDS, FOLDS_MEAN, TAME, INTEGRATE, Inputs, LINE_ENDS, LINES_MEAN, LINES_POINTS, LINES_POINTS_ALL, LIST_WORDS, Layout, MANY, MEET, NEAR, NEAR_LINES, PASSES, SELF_THREADS, SUBSTEP, SUBSTEP_SELF, SUBSTEP_THREADS,
     Placed, RESPOND, Runs, SHADER, SLOT_BEFORE, SLOT_PLACES, SLOT_TARGETS, SLOT_TARGETS_WAS, SLOTS,
     SLOTS_APART, STEP_WORDS, TANGLES, TANGLES_CLEAR,
 };
@@ -66,6 +66,9 @@ pub struct Runner {
     /// whether a run does it that way (`one=1`).
     substep: wgpu::ComputePipeline,
     one: bool,
+    /// The rest of the substep as one pass, when the graphics card has
+    /// workgroups wide enough for a body's particles and edges.
+    substep_self: Option<wgpu::ComputePipeline>,
     collide_plain: wgpu::ComputePipeline,
     /// The batches' buffer and its entry that `probe` writes.
     batches: wgpu::Buffer,
@@ -195,10 +198,18 @@ impl Runner {
         numbers[27] = sweeps;
         numbers[28] = if mean { line_rounds.max(1) } else { 0 };
         let (body_batches, most) = layout.body_batches();
+        let most_meeting = (0..layout.body_count() as usize)
+            .map(|body| layout.bodies[body * 8 + 1] + layout.bodies[body * 8 + 3])
+            .max()
+            .unwrap_or(0);
+        let wide_enough = most_meeting <= SELF_THREADS
+            && device.limits().max_compute_invocations_per_workgroup >= SELF_THREADS
+            && device.limits().max_compute_workgroup_size_x >= SELF_THREADS;
         // (each body's batches are listed after the order of the batches)
         let (all_tris, all_edges) = layout.sizes();
         let batched = all_edges + (layout.hinges.len() / 8) as u32 + all_tris;
         numbers[29] = batched;
+        numbers[30] = selfs;
         // (`substep` has the passes of the default and of the seven points,
         // and a thread for each of a body's particles or a batch's items)
         if one && (tries & !64 != 8 || (mean && tries & 64 == 0) || most > SUBSTEP_THREADS) {
@@ -478,6 +489,7 @@ impl Runner {
             many: pipeline(MANY),
             substep: pipeline(SUBSTEP),
             one,
+            substep_self: (one && wide_enough).then(|| pipeline(SUBSTEP_SELF)),
             collide_plain: pipeline(COLLIDE_PLAIN),
             probe_entry: all as u32 + 2,
             ranges: [
@@ -767,6 +779,12 @@ impl Runner {
                             }
                         }
                     }
+                }
+                if let Some(rest) = &self.substep_self {
+                    pass.set_pipeline(rest);
+                    pass.set_bind_group(0, &self.group, &[k * self.stride, 0]);
+                    pass.dispatch_workgroups(bodies as u32, 1, 1);
+                    continue;
                 }
                 for turn in 0..self.selfs {
                     let slot = (turns + turn % 2) * self.stride;

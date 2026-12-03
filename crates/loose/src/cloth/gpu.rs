@@ -91,6 +91,11 @@ pub const MANY: &str = "many";
 /// `PASSES`. Each workgroup of `SUBSTEP_THREADS` threads takes one body.
 pub const SUBSTEP: &str = "substep";
 pub const SUBSTEP_THREADS: u32 = 256;
+/// The rest of a substep as one pass, after `SUBSTEP`: the cloth's own
+/// collision and the response to the body, in place of `MEET`, `APART` and
+/// `RESPOND`. Each workgroup of `SELF_THREADS` threads takes one body.
+pub const SUBSTEP_SELF: &str = "substep_self";
+pub const SELF_THREADS: u32 = 1024;
 /// The body collision that looks at every capsule of a particle, for
 /// `Runner::probe` to compare.
 pub const COLLIDE_PLAIN: &str = "collide_plain";

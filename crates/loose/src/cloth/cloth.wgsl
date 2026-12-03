@@ -112,7 +112,9 @@ struct Globals {
     // has. A body's batches follow one another: those of edges, then of
     // hinges, then of triangles.
     body_batches: u32,
-    pad1: u32,
+    // For `substep_self`: how often a substep solves the cloth's own
+    // collision.
+    selfs: u32,
     pad2: u32,
 }
 
@@ -2311,8 +2313,8 @@ fn near_pass_at(id: vec3<u32>) {
 // each particle against the triangles, and each edge against the edges,
 // that `near_pass` listed for it, with the places of slot `BATCH.first`.
 // What each meeting asks of its four particles goes to `ACC`.
-fn meet_pass_at(id: vec3<u32>) {
-    let src = BATCH.first;
+fn meet_pass_at(id: vec3<u32>, slots: vec2<u32>) {
+    let src = slots.x;
     if id.x < G.particles {
         if skips(7u) {
             return;
@@ -2379,7 +2381,7 @@ fn meet_pass_at(id: vec3<u32>) {
 // Pass F2, after each `meet_pass`: each particle takes `G.relax` of the
 // mean of what its meetings asked of it. It reads the slot `BATCH.first`
 // and writes the slot `BATCH.count`.
-fn apart_pass_at(id: vec3<u32>) {
+fn apart_pass_at(id: vec3<u32>, slots: vec2<u32>) {
     let i = id.x;
     if i >= G.particles {
         return;
@@ -2388,7 +2390,7 @@ fn apart_pass_at(id: vec3<u32>) {
     if step_of(P.body).felt_t.w == 0.0 {
         return;
     }
-    var p = at(BATCH.first, i);
+    var p = at(slots.x, i);
     let sum = vec3<f32>(vec3<i32>(
         atomicExchange(&ACC[i * 4u], 0),
         atomicExchange(&ACC[i * 4u + 1u], 0),
@@ -2398,12 +2400,12 @@ fn apart_pass_at(id: vec3<u32>) {
     if count > 0.0 && (P.flags & (FREE | UNPUSHED)) == FREE {
         p += sum / count * G.relax;
     }
-    put(BATCH.count, i, p);
+    put(slots.y, i, p);
 }
 
 // Pass G: each particle that the body pushed keeps none of the push as
 // speed (`Cloth::respond_contacts`). It reads the slot `BATCH.first`.
-fn respond_at(id: vec3<u32>) {
+fn respond_at(id: vec3<u32>, slots: vec2<u32>) {
     let i = id.x;
     if i >= G.particles {
         return;
@@ -2413,7 +2415,7 @@ fn respond_at(id: vec3<u32>) {
     if st.felt_t.w == 0.0 {
         return;
     }
-    let p = at(BATCH.first, i);
+    let p = at(slots.x, i);
     let start = at(S_START, i);
     var before = start;
     let what = i32(D[S_TOUCH * G.particles + i].x);
@@ -2497,11 +2499,11 @@ fn lines_apply(@builtin(global_invocation_id) id: vec3<u32>) { lines_apply_at(id
 @compute @workgroup_size(64)
 fn near_pass(@builtin(global_invocation_id) id: vec3<u32>) { near_pass_at(id); }
 @compute @workgroup_size(64)
-fn meet_pass(@builtin(global_invocation_id) id: vec3<u32>) { meet_pass_at(id); }
+fn meet_pass(@builtin(global_invocation_id) id: vec3<u32>) { meet_pass_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
 @compute @workgroup_size(64)
-fn apart_pass(@builtin(global_invocation_id) id: vec3<u32>) { apart_pass_at(id); }
+fn apart_pass(@builtin(global_invocation_id) id: vec3<u32>) { apart_pass_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
 @compute @workgroup_size(64)
-fn respond(@builtin(global_invocation_id) id: vec3<u32>) { respond_at(id); }
+fn respond(@builtin(global_invocation_id) id: vec3<u32>) { respond_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
 
 // Batch `j` of body `body`, counting the batches of edges, then of hinges,
 // then of triangles: its first entry in `order` and how many it has.
@@ -2581,6 +2583,38 @@ fn substep(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_in
     }
 }
 
+// The rest of a body's substep as the steps of one pass, after `substep`:
+// the cloth's own collision as often as `G.selfs` says, then the response
+// to the body. A workgroup takes a body. Its first threads take the body's
+// particles and the next ones its edges, as `meet_pass` has them. The
+// places go from slot `S_E` to `S_F` and back, as the separate passes have
+// them.
+@compute @workgroup_size(1024)
+fn substep_self(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) thread: u32) {
+    let body = bodies[group.x];
+    let particle = vec3<u32>(body.particles + thread, 0u, 0u);
+    let has_particle = thread < body.particle_count;
+    let edge = vec3<u32>(G.particles + body.edges + thread - body.particle_count, 0u, 0u);
+    let has_edge = !has_particle && thread < body.particle_count + body.edge_count;
+    var slots = vec2<u32>(S_E, S_F);
+    for (var turn = 0u; turn < G.selfs; turn++) {
+        if has_particle {
+            meet_pass_at(particle, slots);
+        } else if has_edge {
+            meet_pass_at(edge, slots);
+        }
+        storageBarrier();
+        if has_particle {
+            apart_pass_at(particle, slots);
+        }
+        storageBarrier();
+        slots = slots.yx;
+    }
+    if has_particle {
+        respond_at(particle, slots);
+    }
+}
+
 // A measurement for `Runner::probe`: the step `BATCH.kind` solved
 // `BATCH.steps` times in one pass, with a barrier after each time.
 @compute @workgroup_size(256)
@@ -2598,11 +2632,11 @@ fn many(@builtin(global_invocation_id) id: vec3<u32>) {
             case 8u { lines_pass_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
             case 9u { collide_at(id); }
             case 10u {
-                meet_pass_at(id);
+                meet_pass_at(id, vec2<u32>(BATCH.first, BATCH.count));
                 storageBarrier();
-                apart_pass_at(id);
+                apart_pass_at(id, vec2<u32>(BATCH.first, BATCH.count));
             }
-            case 11u { respond_at(id); }
+            case 11u { respond_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
             case 12u { tangles_at(id); }
             case 13u {
                 if id.x < G.particles {
