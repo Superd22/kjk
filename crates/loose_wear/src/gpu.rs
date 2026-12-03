@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use loose::gpu::{
-    APART, CAPSULE_WORDS, CAPSULES, COLLIDE_PLAIN, EDGES, FOLDS, FOLDS_MEAN, TAME, INTEGRATE, Inputs, LINES_MEAN, LIST_WORDS, Layout, MANY, MEET, NEAR, NEAR_LINES, PASSES,
+    APART, CAPSULE_WORDS, CAPSULES, COLLIDE_PLAIN, EDGES, FOLDS, FOLDS_MEAN, TAME, INTEGRATE, Inputs, LINE_ENDS, LINES_MEAN, LINES_POINTS, LINES_POINTS_ALL, LIST_WORDS, Layout, MANY, MEET, NEAR, NEAR_LINES, PASSES,
     Placed, RESPOND, Runs, SHADER, SLOT_BEFORE, SLOT_PLACES, SLOT_TARGETS, SLOT_TARGETS_WAS, SLOTS,
     SLOTS_APART, STEP_WORDS, TANGLES, TANGLES_CLEAR,
 };
@@ -41,7 +41,8 @@ pub struct Runner {
     /// substep. 4: the edge damping and the stretch limit every second
     /// substep, counting twice its length. 8: those two as one pass for
     /// each batch of edges. 16: the folds by the mean. 32: with 2, the
-    /// folds count twice the substep's length.
+    /// folds count twice the substep's length. 64: the triangles off the
+    /// body's lines by seven points of each triangle.
     tries: u32,
     /// How many substeps all the runs had before this one.
     ticks: u64,
@@ -49,6 +50,14 @@ pub struct Runner {
     /// does it that way.
     lines_mean: [wgpu::ComputePipeline; 2],
     mean: bool,
+    /// How often a substep does it that way (`lines=`).
+    line_rounds: u32,
+    /// The lines' ends once a frame, the triangles off the lines by their
+    /// points, and how many lines the shader counts.
+    line_ends: wgpu::ComputePipeline,
+    lines_points: wgpu::ComputePipeline,
+    lines_points_all: wgpu::ComputePipeline,
+    lines: u32,
     meet: wgpu::ComputePipeline,
     apart: wgpu::ComputePipeline,
     respond: wgpu::ComputePipeline,
@@ -130,7 +139,7 @@ impl Runner {
         fabric: &Fabric,
         settings: &Settings,
         (relax, selfs, sweeps, mean): (f32, u32, u32, bool),
-        (tries, fold_relax): (u32, f32),
+        (tries, fold_relax, line_rounds): (u32, f32, u32),
     ) -> Result<Runner, String> {
         let mut layout = Layout::default();
         let mut placed = Vec::new();
@@ -269,7 +278,17 @@ impl Runner {
         );
         let pushed = empty("loose pushed", particles * 4, storage);
         let asks = empty("loose asks", all_tris as usize * 96, storage);
-        let near_lines = empty("loose near lines", all_tris as usize * 4, storage);
+        let near_lines = empty("loose near lines", all_tris as usize * 8, storage);
+        // (the shader counts the lines by their buffer's length, which
+        // `buffer` never leaves under 16 words)
+        let lines = (layout.lines.len().max(16) / 8) as u32;
+        let ends = empty(
+            "loose line ends",
+            (MOST_SUBSTEPS + 1) * lines as usize * 32,
+            storage,
+        );
+        let goals = empty("loose triangle goals", all_tris as usize * 32, storage);
+        let radii = empty("loose face radii", layout.contacts.len() / 8 * 4, storage);
         let lists = empty(
             "loose lists",
             (particles + all_edges as usize) * LIST_WORDS * 4,
@@ -331,7 +350,7 @@ impl Runner {
             wgpu::BufferBindingType::Storage { read_only: false },
             false,
         ));
-        for binding in [21, 22, 23, 24, 25, 26] {
+        for binding in [21, 22, 23, 24, 25, 26, 27, 28, 29] {
             entries.push(entry(
                 binding,
                 wgpu::BufferBindingType::Storage { read_only: false },
@@ -383,6 +402,9 @@ impl Runner {
             whole(24, &pushed),
             whole(25, &asks),
             whole(26, &near_lines),
+            whole(27, &ends),
+            whole(28, &goals),
+            whole(29, &radii),
         ]);
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("loose"),
@@ -425,6 +447,11 @@ impl Runner {
             ticks: 0,
             lines_mean: LINES_MEAN.map(pipeline),
             mean,
+            line_rounds: line_rounds.max(1),
+            line_ends: pipeline(LINE_ENDS),
+            lines_points: pipeline(LINES_POINTS),
+            lines_points_all: pipeline(LINES_POINTS_ALL),
+            lines,
             meet: pipeline(MEET),
             apart: pipeline(APART),
             respond: pipeline(RESPOND),
@@ -605,6 +632,8 @@ impl Runner {
             pass.set_bind_group(0, &self.group, &[0, (turns + 3) * self.stride]);
             pass.set_pipeline(&self.tangles_clear);
             pass.dispatch_workgroups(groups, 1, 1);
+            pass.set_pipeline(&self.line_ends);
+            pass.dispatch_workgroups((self.lines * (substeps as u32 + 1)).div_ceil(64), 1, 1);
             pass.set_pipeline(&self.near_lines[0]);
             pass.dispatch_workgroups(groups, 1, 1);
             pass.set_pipeline(&self.near_lines[1]);
@@ -676,10 +705,15 @@ impl Runner {
                         }
                         Runs::Triangles if self.mean => {
                             pass.set_bind_group(0, &self.group, &[k * self.stride, 0]);
-                            pass.set_pipeline(&self.lines_mean[0]);
-                            pass.dispatch_workgroups(tris.div_ceil(64), 1, 1);
-                            pass.set_pipeline(&self.lines_mean[1]);
-                            pass.dispatch_workgroups(groups, 1, 1);
+                            for _ in 0..self.line_rounds {
+                                pass.set_pipeline(match tried(64) {
+                                    true => &self.lines_points_all,
+                                    false => &self.lines_mean[0],
+                                });
+                                pass.dispatch_workgroups(tris.div_ceil(64), 1, 1);
+                                pass.set_pipeline(&self.lines_mean[1]);
+                                pass.dispatch_workgroups(groups, 1, 1);
+                            }
                         }
                         Runs::Edges | Runs::Triangles => {
                             // (the batches of edges, then of hinges, then of triangles)
@@ -690,6 +724,9 @@ impl Runner {
                                     &self.tri_batches,
                                 ),
                             };
+                            if *runs == Runs::Triangles && tried(64) {
+                                pass.set_pipeline(&self.lines_points);
+                            }
                             for (batch, &count) in counts.iter().enumerate() {
                                 let slot = (first + batch) as u32 * self.stride;
                                 pass.set_bind_group(0, &self.group, &[k * self.stride, slot]);
@@ -798,11 +835,18 @@ impl Runner {
         }
         one("tethers and reach", 7, particles, (0, 0), 1.0);
         let runs = |used: bool| if used { 1.0 } else { -1.0 };
+        let points = self.tries & 64 != 0;
         for &range in tri_ranges {
-            one("triangles off the body's lines", 8, range.1, range, runs(!self.mean));
+            one("triangles off the body's lines", 8, range.1, range, runs(!self.mean && !points));
         }
-        one("the same by the farthest", 15, tris.max(particles), (0, 0), runs(self.mean));
+        let rounds = self.line_rounds as f32;
+        one("the same by the farthest", 15, tris.max(particles), (0, 0), rounds * runs(self.mean && !points));
+        for &range in tri_ranges {
+            one("the same by seven points", 18, range.1, range, runs(points && !self.mean));
+        }
+        one("seven points by the farthest", 20, tris.max(particles), (0, 0), rounds * runs(points && self.mean));
         one("lines near the triangles", 16, tris.max(particles), (0, self.last), 0.0);
+        one("the lines' ends", 19, self.lines * (self.last + 1), (0, self.last), 0.0);
         one("particles off the body", 9, particles, (0, 0), 1.0);
         // (measured to compare, as if it ran never)
         one("the same, every capsule", 13, particles, (0, 0), -1.0);
@@ -901,6 +945,9 @@ impl Runner {
                 15 => vec![(&self.lines_mean[0], one.items), (&self.lines_mean[1], one.items)],
                 16 => vec![(&self.near_lines[0], one.items), (&self.near_lines[1], one.items)],
                 17 => vec![(&self.tame, one.items)],
+                18 => vec![(&self.lines_points, one.items)],
+                20 => vec![(&self.lines_points_all, one.items), (&self.lines_mean[1], one.items)],
+                19 => vec![(&self.line_ends, one.items)],
                 11 => vec![(&self.respond, one.items)],
                 13 => vec![(&self.collide_plain, one.items)],
                 _ => vec![(&self.tangles, one.items)],

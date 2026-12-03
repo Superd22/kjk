@@ -59,6 +59,17 @@ pub const LINES_MEAN: [&str; 2] = ["lines_mean", "lines_apply"];
 /// triangle can come near. They are given the frame's substeps as a
 /// batch's count.
 pub const NEAR_LINES: [&str; 2] = ["ends_pass", "near_lines"];
+/// The pass that works out, once a frame before `NEAR_LINES`, the two ends
+/// of every line for every set of capsules of the frame. It is given the
+/// frame's substeps as a batch's count.
+pub const LINE_ENDS: &str = "line_ends";
+/// The triangles off the body's lines a cheaper way, in place of
+/// `lines_pass` (`KJK_LOOSE_GPU=try=64`): a line moves the nearest of seven
+/// points of a triangle, as it would move a particle.
+pub const LINES_POINTS: &str = "lines_points";
+/// The same for all triangles at once, in place of the first pass of
+/// `LINES_MEAN`.
+pub const LINES_POINTS_ALL: &str = "lines_points_all";
 /// Changes that are being tried (`KJK_LOOSE_GPU=try=`): the folds by the
 /// mean in two passes, and the edge damping with the stretch limit as one
 /// pass for each batch of edges.
@@ -265,7 +276,7 @@ impl Layout {
                 line.ends[1].0 as u32,
                 line.ends[1].1 as u32,
                 bits(line.radii[0]),
-                bits(line.radii[1]),
+                body,
                 bits(line.bare),
                 line.capsule as u32,
             ]);
@@ -315,11 +326,14 @@ impl Layout {
             let faces = &pattern.faces[index];
             let first_face = (self.contacts.len() / 8) as u32;
             for face in faces {
+                let line = &pattern.lines[face.capsule];
+                let axis = line.ends == [(line.capsule, 0), (line.capsule, 1)];
+                let shaped = axis && parts[line.capsule].shape.is_some();
                 self.contacts.extend([
                     first_line + face.capsule as u32,
                     bits(face.radius),
                     bits(face.bare),
-                    0,
+                    u32::from(shaped) | (line.capsule as u32) << 8,
                     0,
                     0,
                     0,
@@ -327,11 +341,12 @@ impl Layout {
                 ]);
             }
             self.tris.extend(corners.map(|k| first + k));
+            let free = |corner: usize| u32::from(pattern.weights[corners[corner] as usize] > 0.0);
             self.tris.extend([
-                u32::from(pattern.faces_one_sided[index]),
+                u32::from(pattern.faces_one_sided[index]) | free(0) << 1 | free(1) << 2 | free(2) << 3,
                 first_face,
                 faces.len() as u32,
-                0,
+                body,
                 0,
             ]);
             for (slot, &corner) in corners.iter().enumerate() {
