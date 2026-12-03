@@ -52,6 +52,9 @@ pub struct Runner {
     mean: bool,
     /// How often a substep does it that way (`lines=`).
     line_rounds: u32,
+    /// How often a substep solves all folds at once, when it does
+    /// (`folds=`).
+    fold_rounds: u32,
     /// The lines' ends once a frame, the triangles off the lines by their
     /// points, and how many lines the shader counts.
     line_ends: wgpu::ComputePipeline,
@@ -146,7 +149,7 @@ impl Runner {
         fabric: &Fabric,
         settings: &Settings,
         (relax, selfs, sweeps, mean): (f32, u32, u32, bool),
-        (tries, fold_relax, line_rounds): (u32, f32, u32),
+        (tries, fold_relax, line_rounds, fold_rounds): (u32, f32, u32, u32),
         one: bool,
     ) -> Result<Runner, String> {
         let mut layout = Layout::default();
@@ -479,6 +482,7 @@ impl Runner {
             lines_mean: LINES_MEAN.map(pipeline),
             mean,
             line_rounds: line_rounds.max(1),
+            fold_rounds: fold_rounds.max(1),
             line_ends: pipeline(LINE_ENDS),
             lines_points: pipeline(LINES_POINTS),
             lines_points_all: pipeline(LINES_POINTS_ALL),
@@ -715,10 +719,12 @@ impl Runner {
                 }
                 if tried(16) && !(tried(2) && !second) {
                     pass.set_bind_group(0, &self.group, &[k * self.stride, 0]);
-                    pass.set_pipeline(&self.folds_mean[0]);
-                    pass.dispatch_workgroups(hinges.div_ceil(64), 1, 1);
-                    pass.set_pipeline(&self.folds_mean[1]);
-                    pass.dispatch_workgroups(groups, 1, 1);
+                    for _ in 0..self.fold_rounds {
+                        pass.set_pipeline(&self.folds_mean[0]);
+                        pass.dispatch_workgroups(hinges.div_ceil(64), 1, 1);
+                        pass.set_pipeline(&self.folds_mean[1]);
+                        pass.dispatch_workgroups(groups, 1, 1);
+                    }
                 }
                 for (index, (pipeline, runs)) in self.passes.iter().enumerate() {
                     if !own_passes {

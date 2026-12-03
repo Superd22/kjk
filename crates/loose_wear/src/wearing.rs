@@ -94,6 +94,7 @@ impl Wearing {
         // of edges, and three rounds of the cloth's own collision: David
         // passed their look on 3 December 2026)
         let (mut tries, mut fold_relax, mut rounds, mut one) = (8u32, 1.0f32, 1u32, false);
+        let mut folds = 1u32;
         for pair in spec.split(',') {
             match pair.split_once('=') {
                 Some(("copies", value)) => copies = value.parse().map_err(|_| pair.to_string())?,
@@ -106,6 +107,7 @@ impl Wearing {
                 Some(("try", value)) => tries = value.parse().map_err(|_| pair.to_string())?,
                 Some(("lines", value)) => rounds = value.parse().map_err(|_| pair.to_string())?,
                 Some(("one", value)) => one = value != "0",
+                Some(("folds", value)) => folds = value.parse().map_err(|_| pair.to_string())?,
                 Some(("foldrelax", value)) => {
                     fold_relax = value.parse().map_err(|_| pair.to_string())?
                 }
@@ -118,7 +120,7 @@ impl Wearing {
             cloth.fabric(),
             cloth.settings(),
             (relax, selfs, sweeps, mean),
-            (tries, fold_relax, rounds),
+            (tries, fold_relax, rounds, folds),
             one,
         )?;
         self.gpu = Some(Gpu {

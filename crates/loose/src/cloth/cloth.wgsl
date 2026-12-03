@@ -95,6 +95,8 @@ struct Globals {
     // Changes that are being tried, a bit each (`KJK_LOOSE_GPU=try=`).
     // 4: the edge damping and the stretch limit run every second substep.
     // 32: the folds run every second substep and count twice its length.
+    // 128: with the folds solved at once, a particle takes `fold_relax` of
+    // the sum of what its folds ask, not of the mean.
     tries: u32,
     // The share of the mean that a particle takes in `folds_apply`.
     fold_relax: f32,
@@ -1071,7 +1073,11 @@ fn folds_apply_at(id: vec3<u32>) {
     )) / ACC_SCALE;
     let count = f32(atomicExchange(&ACC[i * 4u + 3u], 0));
     if count > 0.0 {
-        put(S_A, i, at(S_A, i) + sum / count * G.fold_relax);
+        var share = G.fold_relax;
+        if (G.tries & 128u) == 0u {
+            share /= count;
+        }
+        put(S_A, i, at(S_A, i) + sum * share);
     }
 }
 
