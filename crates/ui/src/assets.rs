@@ -13,6 +13,8 @@ use asset_odyssey::font::Font;
 use fmt_odyssey::CodePage;
 use fmt_odyssey::ResType;
 use fmt_odyssey::gui::Gui;
+
+use crate::layout_files;
 use fmt_odyssey::texture::{Texture, texture_txi};
 use fmt_odyssey::tlk::Tlk;
 use fmt_odyssey::twoda::TwoDa;
@@ -25,6 +27,17 @@ use vfs::{DirIndex, Discovery, Game};
 /// another module is entered.
 const MODULE_ART: [&str; 2] = ["load_", "lbl_map"];
 
+/// The "Damage" heading of a weapon's base damage in both games' talk
+/// tables, "Physical" for `baseitems.2da`'s `damageflags` bits 0 to 2
+/// (Bludgeoning, Piercing, Slashing), and the first strref before the
+/// remaining damage types (Universal at `38553`, Acid/Unstoppable at
+/// `38554`, ..., Energy at `38562`, matching `iprp_damagetype.2da` rows
+/// 3 to 12).
+const DAMAGE: u32 = 31385;
+const DAMAGE_PHYSICAL: u32 = 38552;
+const DAMAGE_TYPE_BASE: u32 = 38550;
+const PHYSICAL_DAMAGE_BITS: u32 = 0b111;
+const KNOWN_DAMAGE_BITS: u32 = 13;
 /// The heading of a weapon's critical threat in its description, "Critical
 /// Threat" in both games' talk tables.
 const CRITICAL_THREAT: u32 = 38571;
@@ -114,7 +127,7 @@ pub struct ItemLook {
 /// A line of an item's stats, and the `upgrade.2da` row it comes with:
 /// none, always in force; else only with that upgrade fitted (KOTOR's
 /// lightsabers and upgradable gear list every crystal's and part's).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Stat {
     pub upgrade: Option<u8>,
     pub line: Vec<u8>,
@@ -124,7 +137,7 @@ pub struct Stat {
 /// line for each thing it requires. A line that comes from a property with
 /// an `upgrade.2da` row counts only while that upgrade is fitted, as a
 /// stat does.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Requirements {
     pub heading: Vec<u8>,
     pub lines: Vec<Stat>,
@@ -184,7 +197,7 @@ fn requirement_name(name: Vec<u8>) -> Vec<u8> {
 /// roll that threatens a critical hit, "-20", and the multiplier
 /// ("19-20,x2"). The damage that Massive Criticals adds to a critical hit
 /// follows as "+min-max".
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Critical {
     pub heading: Vec<u8>,
     /// The base item's `critthreat`: how many of the highest rolls threaten.
@@ -194,7 +207,7 @@ pub struct Critical {
 
 /// A Keen property (`massive` none) or a Massive Criticals property (the
 /// least and most damage it adds), and the `upgrade.2da` row it comes with.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Edge {
     pub upgrade: Option<u8>,
     pub massive: Option<(i64, i64)>,
@@ -264,6 +277,18 @@ struct Skin {
     code_page: CodePage,
 }
 
+/// One font sheet of an install (`GuiAssets::font_sheets`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FontSheet {
+    pub file: String,
+    /// A glyph's height on the sheet, in its pixels.
+    pub height: f32,
+    /// How many glyphs have a size.
+    pub glyphs: usize,
+    /// Why it draws nothing, if it draws nothing.
+    pub draws: Result<(), String>,
+}
+
 pub struct GuiAssets {
     pub game: Game,
     skin: Option<Skin>,
@@ -304,11 +329,20 @@ pub struct GuiAssets {
     /// Fonts at the sizing's text size when it is not 1, by the size's
     /// bits. The unscaled ones are `fonts`.
     scaled_fonts: BTreeMap<(FontKey, u32), Option<LoadedFont>>,
+    /// What `font_fault` found, by the source, the font and the sheets'
+    /// letter.
+    font_faults: std::sync::Mutex<BTreeMap<FontFaultKey, Option<String>>>,
     /// How large text and borders are drawn now (`Textures::set_sizing`).
     sizing: Sizing,
+    /// Whether kjk's overrides of KOTOR's layouts are applied
+    /// (`layout_files`).
+    overrides: bool,
 }
 
 type LoadedFont = (TextureId, Arc<Font>);
+/// A font as `font_fault` checks it: where from, its name and the sheets'
+/// letter.
+type FontFaultKey = (Source, String, Option<char>);
 
 /// A font as asked for: where it is read, the game that side's art comes
 /// from, whether it is recoloured, its name as written (lower case,
@@ -390,7 +424,9 @@ impl GuiAssets {
             names: BTreeMap::new(),
             fonts: BTreeMap::new(),
             scaled_fonts: BTreeMap::new(),
+            font_faults: Default::default(),
             sizing: Sizing::default(),
+            overrides: false,
         }
     }
 
@@ -480,22 +516,148 @@ impl GuiAssets {
         font
     }
 
+    fn read_font_sheet(&self, source: Source, file: &str) -> Option<(Loaded, Font)> {
+        let (loaded, txi) = self.decode(source, file, true)?;
+        let font = Font::from_txi(file, &txi, loaded.pixels.width, loaded.pixels.height).ok()?;
+        Some((loaded, font))
+    }
+
     fn read_font(
         &mut self,
         source: Source,
         name: &str,
         suffix: Option<char>,
     ) -> Option<LoadedFont> {
-        let resolver = self.resolver_of(source);
-        let file = font_file(name, suffix, |file| {
-            resolver
+        let exists = |file: &str| {
+            self.resolver_of(source)
                 .find_any(file, &[ResType::TPC, ResType::TGA])
                 .is_some()
-        });
-        let (id, txi) = self.load(source, &file, true)?;
-        let (width, height) = self.size(id);
-        let font = Font::from_txi(&file, &txi, width, height).ok()?;
+        };
+        let file = font_file(name, suffix, exists);
+        let (mut loaded, mut font) = self.read_font_sheet(source, &file)?;
+        // TSL's unsuffixed `dialogfont10x10` (256 × 128) has no `"a"` sheet
+        // and draws the same placeholder box for every byte 0x80..=0xFF. When
+        // Small Fonts or a narrow window picks such a sheet, fall back to its
+        // `"b"` sheet so Russian and Western names keep their letters.
+        if name != CONSOLE_FONT && !has_upper_glyphs(&font, &loaded.pixels) {
+            let large = format!("{name}b");
+            if file != large
+                && exists(&large)
+                && let Some((fallback_loaded, fallback_font)) = self.read_font_sheet(source, &large)
+                && has_upper_glyphs(&fallback_font, &fallback_loaded.pixels)
+            {
+                loaded = fallback_loaded;
+                font = fallback_font;
+            }
+        }
+        self.loaded.push(Some(loaded));
+        let id = TextureId(self.loaded.len() as u32);
         Some((id, Arc::new(font)))
+    }
+
+    /// Why the font `name`, as a layout writes it, draws nothing when read
+    /// from `source` at the sheets the sizing reads (`font_file`), or `None`
+    /// when it draws.
+    pub fn font_fault(&self, source: Source, name: &str) -> Option<String> {
+        let key = (source, name.to_ascii_lowercase(), self.sizing.suffix);
+        let mut known =
+            (self.font_faults.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(fault) = known.get(&key) {
+            return fault.clone();
+        }
+        let fault = self.find_font_fault(source, name);
+        known.insert(key, fault.clone());
+        fault
+    }
+
+    fn find_font_fault(&self, source: Source, name: &str) -> Option<String> {
+        let name = font_alias(&name.to_ascii_lowercase()).to_string();
+        // A font the campaign lacks is read from the layout's own install,
+        // as `own_font` reads it.
+        let (side, own) = (self.font_side(source), self.side(source));
+        let sheet_of = |side: Source| {
+            let resolver = self.resolver_of(side);
+            let exists = |file: &str| {
+                resolver
+                    .find_any(file, &[ResType::TPC, ResType::TGA])
+                    .is_some()
+            };
+            let file = font_file(&name, self.sizing.suffix, exists);
+            let sheet = self.font_sheet(side, &file);
+            (file, sheet)
+        };
+        let (mut file, mut sheet) = sheet_of(side);
+        if sheet.draws.is_err() && own != side {
+            (file, sheet) = sheet_of(own);
+        }
+        match sheet.draws {
+            Ok(()) => None,
+            Err(why) if file == name => Some(format!("font {name}: {why}")),
+            Err(why) => Some(format!("font {name} (its sheet {file}): {why}")),
+        }
+    }
+
+    /// The font sheet `file` of `source`: its size, and whether it draws.
+    pub fn font_sheet(&self, source: Source, file: &str) -> FontSheet {
+        let mut sheet = FontSheet {
+            file: file.to_string(),
+            height: 0.0,
+            glyphs: 0,
+            draws: Ok(()),
+        };
+        let Some((texture, txi, _)) = self.read(source, file) else {
+            sheet.draws = Err("no such texture".into());
+            return sheet;
+        };
+        let (width, height) = (texture.width() as u32, texture.height() as u32);
+        let font = match Font::from_txi(file, &txi, width, height) {
+            Ok(font) => font,
+            Err(error) => {
+                sheet.draws = Err(format!("its glyph table is not read ({error:?})"));
+                return sheet;
+            }
+        };
+        sheet.height = font.height;
+        sheet.glyphs = (font.glyphs.iter())
+            .filter(|glyph| glyph.width > 0.0 && glyph.height > 0.0)
+            .count();
+        let inked = texture
+            .rgba(0, 0)
+            .is_some_and(|rgba| rgba.as_chunks::<4>().0.iter().any(|texel| texel[3] > 8));
+        sheet.draws = if sheet.glyphs == 0 {
+            Err("its glyphs have no size".into())
+        } else if !inked {
+            Err("its sheet is clear, so every glyph is invisible".into())
+        } else {
+            Ok(())
+        };
+        sheet
+    }
+
+    /// Every font sheet of `source`'s install: the textures with a glyph
+    /// table whose names are a font's (`dialogfont`, `fnt_`, `font` in the
+    /// name).
+    pub fn font_sheets(&self, source: Source) -> Vec<FontSheet> {
+        let side = self.font_side(source);
+        let resolver = self.resolver_of(side);
+        let mut files: Vec<String> = [ResType::TPC, ResType::TGA]
+            .into_iter()
+            .flat_map(|restype| resolver.names(restype))
+            .map(|name| name.to_ascii_lowercase())
+            .filter(|name| name.starts_with("fnt_") || name.contains("font"))
+            .collect();
+        files.sort();
+        files.dedup();
+        files
+            .iter()
+            .map(|file| self.font_sheet(side, file))
+            .filter(|sheet| {
+                !sheet
+                    .draws
+                    .as_ref()
+                    .is_err_and(|why| why.contains("glyph table"))
+            })
+            .collect()
     }
 
     /// The game the screens' layouts and art come from.
@@ -523,11 +685,94 @@ impl GuiAssets {
     /// for one of the campaign's own world (`skin::own`), which a KOTOR 2
     /// campaign names as KOTOR 2 does (`skin::moved`).
     pub fn screen_layout(&self, name: &str) -> Result<(Gui, Source), String> {
+        if let Some(path) = layout_files::standalone_path(name) {
+            return Ok((self.standalone_layout(name, &path)?, Source::Skin));
+        }
         if skin::own(name) {
-            let gui = GuiAssets::layout(self, &self.own_layout_name(name))?;
+            let mut gui = GuiAssets::layout(self, &self.own_layout_name(name))?;
+            self.override_layout(name, &mut gui)?;
             return Ok((gui, Source::Campaign));
         }
-        Ok((self.skin_layout(name)?, Source::Skin))
+        let mut gui = self.skin_layout(name)?;
+        self.override_layout(name, &mut gui)?;
+        Ok((gui, Source::Skin))
+    }
+
+    /// Whether kjk's overrides of KOTOR's layouts are applied from now on.
+    /// Whether that changed anything.
+    pub fn set_overrides(&mut self, on: bool) -> bool {
+        std::mem::replace(&mut self.overrides, on) != on
+    }
+
+    /// Whether kjk's overrides of KOTOR's layouts are applied.
+    pub fn overrides(&self) -> bool {
+        self.overrides
+    }
+
+    /// `gui`, KOTOR's layout `name`, with kjk's override of it applied, if
+    /// overrides are on and `data/ui/layouts` has one.
+    fn override_layout(&self, name: &str, gui: &mut Gui) -> Result<(), String> {
+        let path = layout_files::override_path(name);
+        if !self.overrides || !path.is_file() {
+            return Ok(());
+        }
+        let tokens = layout_files::Tokens::read()?;
+        let file = layout_files::read(&path, &tokens)?;
+        let label = format!("{name}.toml");
+        layout_files::apply_override(gui, name, &label, &file, &tokens, &mut |part| {
+            self.skin_layout(part)
+        })?;
+        let layout_files::File::Override { controls, .. } = &file else {
+            return Ok(());
+        };
+        let written: Vec<&str> = controls.iter().map(|spec| spec.tag.as_str()).collect();
+        self.check_fonts(&label, gui, &tokens, Some(&written))
+    }
+
+    /// Every font that the design tokens and `gui`'s controls name draws
+    /// something, or the first that draws nothing, as an error naming the
+    /// layout file `label`. Only the controls tagged in `written` are
+    /// checked, where it is given: those an override writes.
+    fn check_fonts(
+        &self,
+        label: &str,
+        gui: &Gui,
+        tokens: &layout_files::Tokens,
+        written: Option<&[&str]>,
+    ) -> Result<(), String> {
+        let source = Source::Skin;
+        for (token, font) in tokens.fonts() {
+            if let Some(why) = self.font_fault(source, font) {
+                return Err(format!("tokens.json: {token}: {why}"));
+            }
+        }
+        let checked = |control: &&fmt_odyssey::gui::Control| {
+            written.is_none_or(|tags| {
+                tags.iter()
+                    .any(|tag| tag.eq_ignore_ascii_case(&control.tag))
+            })
+        };
+        for control in gui.walk().filter(checked) {
+            let Some(text) = control.text.as_ref().filter(|text| !text.font.is_empty()) else {
+                continue;
+            };
+            if let Some(why) = self.font_fault(source, &text.font) {
+                return Err(format!("{label}: control {}: {why}", control.tag));
+            }
+        }
+        Ok(())
+    }
+
+    /// The layout of the standalone file `path`, built from KOTOR 2's parts.
+    fn standalone_layout(&self, name: &str, path: &std::path::Path) -> Result<Gui, String> {
+        let tokens = layout_files::Tokens::read()?;
+        let file = layout_files::read(path, &tokens)?;
+        let label = format!("{}.toml", name.trim_start_matches(layout_files::PREFIX));
+        let gui = layout_files::standalone_gui(&label, &file, &tokens, &mut |part| {
+            self.skin_layout(part)
+        })?;
+        self.check_fonts(&label, &gui, &tokens, None)?;
+        Ok(gui)
     }
 
     /// The name the campaign's own layout for `name` has: `name` where the
@@ -752,6 +997,11 @@ impl GuiAssets {
             .is_some_and(|value| value.trim() == "1");
         self.searched.insert(template.to_string(), searched);
         searched
+    }
+
+    /// The campaign's talk table, when it reads.
+    pub fn talk(&self) -> Option<&Tlk> {
+        self.tlk.as_deref()
     }
 
     /// The campaign's files (its module's own first, once one is set).
@@ -1117,7 +1367,8 @@ impl GuiAssets {
         }
     }
 
-    /// An item's stats, a line each: a weapon's damage and an armour's
+    /// An item's stats, a line each: a weapon's damage (with its base
+    /// damage type from `baseitems.2da`'s `damageflags`) and an armour's
     /// defence (base item `base`'s `numdice`/`dietoroll`, `baseac`), then
     /// each of `properties` as the games' tables name it: its
     /// `itempropdef.2da` name, its subtype's, its cost's and its
@@ -1142,9 +1393,7 @@ impl GuiAssets {
                 && dice > 0
                 && sides > 0
             {
-                lines.push(always(
-                    format!("Damage: {}-{}", dice, dice * sides).into_bytes(),
-                ));
+                lines.push(always(self.weapon_damage_line(row, dice, sides)));
             }
             if let Some(ac) = int(self, "baseac").filter(|ac| *ac > 0) {
                 lines.push(always(format!("Defense: +{ac}").into_bytes()));
@@ -1201,6 +1450,34 @@ impl GuiAssets {
             });
         }
         lines
+    }
+
+    /// A weapon's base damage stat line as both games write it:
+    /// `"Damage: "` (localized), each base damage type from
+    /// `baseitems.2da`'s `damageflags` followed by `", "` (physical bits
+    /// 0 to 2 as "Physical", bits 3 to 12 by strrefs `38553` to `38562`,
+    /// any higher mod bits via `iprp_damagetype.2da`), then `"{min}-{max}"`.
+    fn weapon_damage_line(&mut self, base_row: usize, dice: i64, sides: i64) -> Vec<u8> {
+        let flags = self
+            .table("baseitems")
+            .and_then(|table| table.int(base_row, "damageflags"))
+            .and_then(|flags| u32::try_from(flags).ok())
+            .unwrap_or(0);
+        let mut extras: [Option<Vec<u8>>; (u32::BITS - KNOWN_DAMAGE_BITS) as usize] =
+            Default::default();
+        if flags >> KNOWN_DAMAGE_BITS != 0 {
+            for (bit, slot) in (KNOWN_DAMAGE_BITS..u32::BITS).zip(extras.iter_mut()) {
+                if flags & (1u32 << bit) != 0 {
+                    *slot = self.named_row("iprp_damagetype", bit as usize);
+                }
+            }
+        }
+        let strref = |id| self.text(Source::Campaign, id);
+        format_weapon_damage(flags, dice, sides, strref, |bit| {
+            extras
+                .get_mut(bit - KNOWN_DAMAGE_BITS as usize)
+                .and_then(Option::take)
+        })
     }
 
     /// The critical threat of a weapon of base item `base`: its
@@ -1308,23 +1585,23 @@ impl GuiAssets {
     }
 
     /// `name` read from `source`; a font's sheet is a shape (`Pixels`).
-    fn load(&mut self, source: Source, name: &str, font: bool) -> Option<(TextureId, Txi)> {
+    fn decode(&self, source: Source, name: &str, font: bool) -> Option<(Loaded, Txi)> {
         // A pad's buttons and the headgear eye are drawn here, not read
-        // (`icons`).
-        let drawn = crate::icons::pad_icon(name)
-            .or_else(|| crate::icons::eye_icon(name))
-            .or_else(|| crate::icons::key_icon(name));
+        // (`icons::MADE`).
+        let drawn = crate::icons::made(name, self.recoloured(Source::Skin));
         if let Some((width, height, rgba)) = drawn {
-            self.loaded.push(Some(Loaded {
-                pixels: Pixels {
-                    width,
-                    height,
-                    shape: false,
-                    rgba,
+            return Some((
+                Loaded {
+                    pixels: Pixels {
+                        width,
+                        height,
+                        shape: false,
+                        rgba,
+                    },
+                    additive: false,
                 },
-                additive: false,
-            }));
-            return Some((TextureId(self.loaded.len() as u32), Txi::default()));
+                Txi::default(),
+            ));
         }
         let (texture, txi, modded) = self.read(source, name)?;
         let mut rgba = texture.rgba(0, 0)?;
@@ -1337,17 +1614,68 @@ impl GuiAssets {
             .get("blending")
             .and_then(|values| values.first())
             .is_some_and(|mode| mode.eq_ignore_ascii_case("additive"));
-        self.loaded.push(Some(Loaded {
-            pixels: Pixels {
-                width: texture.width() as u32,
-                height: texture.height() as u32,
-                shape: font || crate::raster::is_shape(&rgba),
-                rgba,
+        Some((
+            Loaded {
+                pixels: Pixels {
+                    width: texture.width() as u32,
+                    height: texture.height() as u32,
+                    shape: font || crate::raster::is_shape(&rgba),
+                    rgba,
+                },
+                additive,
             },
-            additive,
-        }));
+            txi,
+        ))
+    }
+
+    /// `name` read from `source`; a font's sheet is a shape (`Pixels`).
+    fn load(&mut self, source: Source, name: &str, font: bool) -> Option<(TextureId, Txi)> {
+        let (loaded, txi) = self.decode(source, name, font)?;
+        self.loaded.push(Some(loaded));
         Some((TextureId(self.loaded.len() as u32), txi))
     }
+}
+
+/// Whether `font`'s upper-byte glyphs (`0xC0..=0xFF`, used for Cyrillic and
+/// Western accented letters) hold distinct shapes rather than a repeated
+/// missing-glyph placeholder box.
+fn has_upper_glyphs(font: &Font, pixels: &Pixels) -> bool {
+    if font.glyphs.len() <= 0xC0 || pixels.width == 0 || pixels.height == 0 {
+        return false;
+    }
+    let alpha_shaped = pixels.rgba.as_chunks::<4>().0.iter().any(|p| p[3] < 240);
+    let (w, h) = (pixels.width as usize, pixels.height as usize);
+    let mut seen = std::collections::BTreeSet::new();
+    for glyph in &font.glyphs[0xC0..font.glyphs.len().min(256)] {
+        let x0 = ((glyph.uv[0].min(glyph.uv[2]) * w as f32).round() as isize).clamp(0, w as isize)
+            as usize;
+        let x1 = ((glyph.uv[0].max(glyph.uv[2]) * w as f32).round() as isize).clamp(0, w as isize)
+            as usize;
+        let y0 = ((glyph.uv[1].min(glyph.uv[3]) * h as f32).round() as isize).clamp(0, h as isize)
+            as usize;
+        let y1 = ((glyph.uv[1].max(glyph.uv[3]) * h as f32).round() as isize).clamp(0, h as isize)
+            as usize;
+        if x1 <= x0 || y1 <= y0 {
+            continue;
+        }
+        let mut bits = Vec::with_capacity((x1 - x0) * (y1 - y0));
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = &pixels.rgba[(y * w + x) * 4..];
+                let lit = if alpha_shaped {
+                    p[3] > 128
+                } else {
+                    p[0].max(p[1]).max(p[2]) > 128
+                };
+                bits.push(u8::from(lit));
+            }
+        }
+        seen.insert((x1 - x0, y1 - y0, bits));
+        if seen.len() >= 16 {
+            return true;
+        }
+    }
+    false
 }
 
 /// What screens draw from: textures, fonts, text, and layouts by name.
@@ -1356,6 +1684,11 @@ pub trait Assets: Textures {
     fn layout(&mut self, name: &str) -> Result<(Gui, Source), String>;
     /// The layout `name` as `source` has it (one drawn under a screen's).
     fn layout_in(&mut self, name: &str, source: Source) -> Result<Gui, String>;
+    /// Whether kjk's overrides of KOTOR's layouts apply from now on
+    /// (`layout_files`). Whether that changed anything.
+    fn set_overrides(&mut self, _on: bool) -> bool {
+        false
+    }
     /// Whether the layout `name` read from `source` (`layout`) is a mod's
     /// (`Resolved::is_mod`), which the stack stretches plainly as KOTOR 2
     /// does, its pictures not kept in shape (`screen::stretch`).
@@ -1384,10 +1717,16 @@ impl Assets for GuiAssets {
     }
 
     fn layout_in(&mut self, name: &str, source: Source) -> Result<Gui, String> {
-        match source {
-            Source::Skin => self.skin_layout(name),
-            Source::Campaign => GuiAssets::layout(self, name),
-        }
+        let mut gui = match source {
+            Source::Skin => self.skin_layout(name)?,
+            Source::Campaign => GuiAssets::layout(self, name)?,
+        };
+        self.override_layout(name, &mut gui)?;
+        Ok(gui)
+    }
+
+    fn set_overrides(&mut self, on: bool) -> bool {
+        GuiAssets::set_overrides(self, on)
     }
 }
 
@@ -1485,4 +1824,43 @@ fn read_layout(resolver: &Resolver, name: &str) -> Result<Gui, String> {
 fn parse_layout(name: &str, location: &Location) -> Result<Gui, String> {
     let bytes = location.read().map_err(|error| error.to_string())?;
     Gui::parse(&bytes).map_err(|error| format!("{name}.gui: {error}"))
+}
+
+/// Formats a weapon's base damage line (`"Damage: Energy, 2-16"`) from
+/// the localized `"Damage"` heading, `baseitems.2da`'s `damageflags` bits,
+/// `dice` and `sides`, and lookups for campaign strrefs and custom
+/// `iprp_damagetype.2da` rows (`bit >= 13`).
+pub(crate) fn format_weapon_damage(
+    flags: u32,
+    dice: i64,
+    sides: i64,
+    mut strref: impl FnMut(u32) -> Option<Vec<u8>>,
+    mut extra_type: impl FnMut(usize) -> Option<Vec<u8>>,
+) -> Vec<u8> {
+    let mut line = strref(DAMAGE)
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| b"Damage".to_vec());
+    line.extend_from_slice(b": ");
+    if flags & PHYSICAL_DAMAGE_BITS != 0
+        && let Some(name) = strref(DAMAGE_PHYSICAL).filter(|name| !name.is_empty())
+    {
+        line.extend(name);
+        line.extend_from_slice(b", ");
+    }
+    for bit in 3..u32::BITS {
+        if flags & (1u32 << bit) == 0 {
+            continue;
+        }
+        let name = if bit < KNOWN_DAMAGE_BITS {
+            strref(DAMAGE_TYPE_BASE + bit)
+        } else {
+            extra_type(bit as usize)
+        };
+        if let Some(name) = name.filter(|name| !name.is_empty()) {
+            line.extend(name);
+            line.extend_from_slice(b", ");
+        }
+    }
+    line.extend(format!("{}-{}", dice, dice * sides).into_bytes());
+    line
 }

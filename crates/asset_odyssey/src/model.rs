@@ -442,6 +442,13 @@ impl ModelIr {
         self.mesh_bounds(&self.rest())
     }
 
+    /// The mesh hangs under this model's animated room node, the node named
+    /// after the model with an "a" added. The games make that node and
+    /// everything under it an object of its own when a room loads.
+    pub fn in_room_object(&self, mesh: &MeshIr) -> bool {
+        self.under(mesh.node, &format!("{}a", self.name))
+    }
+
     /// Each node's place in the rest pose, by node index.
     fn rest(&self) -> Vec<Matrix> {
         self.nodes.iter().map(|node| node.world).collect()
@@ -619,6 +626,8 @@ impl ModelIr {
             transparency_hint: mesh.transparency_hint,
             skinned: mesh.skin.is_some(),
             shadow: mesh.shadow,
+            // `mesh.background` (`backgroundgeometry`) is intentionally not
+            // forwarded: TSL sets it on foreground terrain, buildings, and trees.
             skin: None,
             self_illum: first_row(source, SELF_ILLUM)
                 .filter(|row| row.len() >= 3)
