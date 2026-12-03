@@ -52,6 +52,8 @@ pub struct Gpu {
     /// card's run: before it (`Cloth::begin`) and after it
     /// (`Cloth::finish`).
     pub around: f64,
+    /// `Runner::busy` when the passes' cost was last written to the log.
+    logged: f64,
 }
 
 impl Wearing {
@@ -128,6 +130,7 @@ impl Wearing {
             check,
             differed: (0, 0.0, 0.0, 0, 0),
             around: 0.0,
+            logged: 0.0,
         });
         if let Some(gpu) = &self.gpu {
             tracing::info!("the cloth's substeps run on {}", gpu.runner.name);
@@ -311,6 +314,13 @@ impl Wearing {
                         tracing::error!("the cloth on the graphics card: {why}");
                     }
                     gpu.frames += 1;
+                    if gpu.frames % 300 == 0 {
+                        tracing::info!(
+                            "the cloth's passes took {:.0} µs a frame on the graphics card over the last 300 frames",
+                            (gpu.runner.busy - gpu.logged) * 1e6 / 300.0
+                        );
+                        gpu.logged = gpu.runner.busy;
+                    }
                     if gpu.probe > 0
                         && gpu.inputs.substeps > 0
                         && gpu.frames % 60 == 0
