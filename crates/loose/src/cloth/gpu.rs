@@ -86,6 +86,11 @@ pub const RESPOND: &str = "respond";
 /// One step solved many times in one pass with a barrier after each time,
 /// for the measurement `Runner::probe`.
 pub const MANY: &str = "many";
+/// A body's whole substep up to its collision with the body as one pass
+/// (`KJK_LOOSE_GPU=one=1`), in place of `INTEGRATE`, `EDGES`, `FOLDS` and
+/// `PASSES`. Each workgroup of `SUBSTEP_THREADS` threads takes one body.
+pub const SUBSTEP: &str = "substep";
+pub const SUBSTEP_THREADS: u32 = 256;
 /// The body collision that looks at every capsule of a particle, for
 /// `Runner::probe` to compare.
 pub const COLLIDE_PLAIN: &str = "collide_plain";
@@ -137,6 +142,8 @@ pub struct Layout {
     edge_batches: Vec<Vec<u32>>,
     hinge_batches: Vec<Vec<u32>>,
     tri_batches: Vec<Vec<u32>>,
+    /// Each body's first hinge and how many it has.
+    hinge_ranges: Vec<(u32, u32)>,
     /// How many particles and pinned particles all the bodies have.
     pub particle_count: u32,
     pub pin_count: u32,
@@ -209,7 +216,58 @@ impl Layout {
             (self.edges.len() / 4) as u32,
             0,
             0,
+            self.edge_batches.len() as u32,
+            self.hinge_batches.len() as u32,
+            self.tri_batches.len() as u32,
+            0,
+            0,
+            0,
+            0,
+            0,
         ]
+    }
+
+    /// Where each body's share of each batch lies in the order of
+    /// `batches`: its first entry and how many it has. A body's batches
+    /// follow one another, those of edges, then of hinges, then of
+    /// triangles. Also the most particles, or edges, hinges or triangles of
+    /// one batch, that a body has: `SUBSTEP` gives a body that many threads.
+    pub fn body_batches(&self) -> (Vec<u32>, u32) {
+        let bodies = self.body_count() as usize;
+        let mut table = Vec::new();
+        let mut most = 0;
+        for body in 0..bodies {
+            let words = &self.bodies[body * 8..body * 8 + 8];
+            let ranges = [
+                (words[2], words[3]),
+                self.hinge_ranges[body],
+                (words[4], words[5]),
+            ];
+            most = most.max(words[1]).max(words[5]);
+            let mut first = 0u32;
+            let mut starts = Vec::new();
+            for batches in [&self.edge_batches, &self.hinge_batches, &self.tri_batches] {
+                starts.push(first);
+                first += batches.iter().map(|batch| batch.len() as u32).sum::<u32>();
+            }
+            for (kind, batches) in [&self.edge_batches, &self.hinge_batches, &self.tri_batches]
+                .into_iter()
+                .enumerate()
+            {
+                let (from, count) = ranges[kind];
+                let mut at = starts[kind];
+                for batch in batches {
+                    let before = batch.iter().filter(|&&item| item < from).count() as u32;
+                    let own = (batch.iter())
+                        .filter(|&&item| item >= from && item < from + count)
+                        .count() as u32;
+                    table.extend([at + before, own]);
+                    most = most.max(own);
+                    at += batch.len() as u32;
+                }
+            }
+        }
+        (table, most)
     }
 
     /// The edges, the hinges and the triangles in the order of their
@@ -436,6 +494,8 @@ impl Layout {
                 0,
             ]);
         }
+        self.hinge_ranges
+            .push((first_hinge, pattern.bends.len() as u32));
         self.bodies.extend([
             first,
             count as u32,

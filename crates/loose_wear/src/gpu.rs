@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use loose::gpu::{
-    APART, CAPSULE_WORDS, CAPSULES, COLLIDE_PLAIN, EDGES, FOLDS, FOLDS_MEAN, TAME, INTEGRATE, Inputs, LINE_ENDS, LINES_MEAN, LINES_POINTS, LINES_POINTS_ALL, LIST_WORDS, Layout, MANY, MEET, NEAR, NEAR_LINES, PASSES,
+    APART, CAPSULE_WORDS, CAPSULES, COLLIDE_PLAIN, EDGES, FOLDS, FOLDS_MEAN, TAME, INTEGRATE, Inputs, LINE_ENDS, LINES_MEAN, LINES_POINTS, LINES_POINTS_ALL, LIST_WORDS, Layout, MANY, MEET, NEAR, NEAR_LINES, PASSES, SUBSTEP, SUBSTEP_THREADS,
     Placed, RESPOND, Runs, SHADER, SLOT_BEFORE, SLOT_PLACES, SLOT_TARGETS, SLOT_TARGETS_WAS, SLOTS,
     SLOTS_APART, STEP_WORDS, TANGLES, TANGLES_CLEAR,
 };
@@ -62,6 +62,10 @@ pub struct Runner {
     apart: wgpu::ComputePipeline,
     respond: wgpu::ComputePipeline,
     many: wgpu::ComputePipeline,
+    /// A body's substep up to its collision with the body as one pass, and
+    /// whether a run does it that way (`one=1`).
+    substep: wgpu::ComputePipeline,
+    one: bool,
     collide_plain: wgpu::ComputePipeline,
     /// The batches' buffer and its entry that `probe` writes.
     batches: wgpu::Buffer,
@@ -140,6 +144,7 @@ impl Runner {
         settings: &Settings,
         (relax, selfs, sweeps, mean): (f32, u32, u32, bool),
         (tries, fold_relax, line_rounds): (u32, f32, u32),
+        one: bool,
     ) -> Result<Runner, String> {
         let mut layout = Layout::default();
         let mut placed = Vec::new();
@@ -187,6 +192,18 @@ impl Runner {
         let mut numbers = layout.globals(fabric, settings, relax);
         numbers[22] = tries;
         numbers[23] = fold_relax.to_bits();
+        numbers[27] = sweeps;
+        numbers[28] = if mean { line_rounds.max(1) } else { 0 };
+        let (body_batches, most) = layout.body_batches();
+        // (each body's batches are listed after the order of the batches)
+        let (all_tris, all_edges) = layout.sizes();
+        let batched = all_edges + (layout.hinges.len() / 8) as u32 + all_tris;
+        numbers[29] = batched;
+        // (`substep` has the passes of the default and of the seven points,
+        // and a thread for each of a body's particles or a batch's items)
+        if one && (tries & !64 != 8 || (mean && tries & 64 == 0) || most > SUBSTEP_THREADS) {
+            return Err("one=1 goes with try=8 or try=72, and bodies of 256 particles at most".into());
+        }
         let globals = buffer(
             &device,
             "loose globals",
@@ -203,7 +220,9 @@ impl Runner {
             &numbers,
             wgpu::BufferUsages::UNIFORM,
         );
-        let (order, [edge_batches, hinge_batches, tri_batches]) = layout.batches();
+        let (mut order, [edge_batches, hinge_batches, tri_batches]) = layout.batches();
+        assert_eq!(order.len(), batched as usize, "every edge, hinge and triangle is in one batch");
+        order.extend(&body_batches);
         let all = edge_batches.len() + hinge_batches.len() + tri_batches.len();
         // (after the batches: the two slots of the cloth's own collision
         // each way round, the entry that `probe` writes, and slot 0)
@@ -357,6 +376,7 @@ impl Runner {
                 false,
             ));
         }
+
         let group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("loose"),
             entries: &entries,
@@ -456,6 +476,8 @@ impl Runner {
             apart: pipeline(APART),
             respond: pipeline(RESPOND),
             many: pipeline(MANY),
+            substep: pipeline(SUBSTEP),
+            one,
             collide_plain: pipeline(COLLIDE_PLAIN),
             probe_entry: all as u32 + 2,
             ranges: [
@@ -651,15 +673,23 @@ impl Runner {
                 // (a change that runs every second substep runs on this one)
                 let second = (self.ticks + u64::from(k)) % 2 == 1;
                 let tried = |bit: u32| self.tries & bit != 0;
-                pass.set_pipeline(&self.integrate);
-                pass.set_bind_group(0, &self.group, &[k * self.stride, 0]);
-                pass.dispatch_workgroups(groups, 1, 1);
+                if self.one {
+                    pass.set_pipeline(&self.substep);
+                    pass.set_bind_group(0, &self.group, &[k * self.stride, 0]);
+                    pass.dispatch_workgroups(bodies as u32, 1, 1);
+                }
+                let own_passes = !self.one;
+                if own_passes {
+                    pass.set_pipeline(&self.integrate);
+                    pass.set_bind_group(0, &self.group, &[k * self.stride, 0]);
+                    pass.dispatch_workgroups(groups, 1, 1);
+                }
                 let first_hinge = self.edge_batches.len() as u32;
                 for (pipeline, counts, first, sweeps) in [
                     (&self.edges, &self.edge_batches, 0, self.sweeps),
                     (&self.folds, &self.hinge_batches, first_hinge, 1),
                 ] {
-                    if first != 0 && (tried(16) || (tried(2) && !second)) {
+                    if !own_passes || (first != 0 && (tried(16) || (tried(2) && !second))) {
                         continue;
                     }
                     pass.set_pipeline(pipeline);
@@ -679,6 +709,9 @@ impl Runner {
                     pass.dispatch_workgroups(groups, 1, 1);
                 }
                 for (index, (pipeline, runs)) in self.passes.iter().enumerate() {
+                    if !own_passes {
+                        break;
+                    }
                     // (among `PASSES`: 1 the edge damping, 2 the largest
                     // move, 3 the stretch limit, 5 the lines)
                     let skipped = match index {

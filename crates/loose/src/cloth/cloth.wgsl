@@ -98,6 +98,22 @@ struct Globals {
     tries: u32,
     // The share of the mean that a particle takes in `folds_apply`.
     fold_relax: f32,
+    // For `substep`: how many batches of edges, of hinges and of triangles
+    // there are, how often a substep goes over the edges' lengths, and how
+    // often all triangles keep off the body's lines at once (0 when they do
+    // it batch by batch).
+    edge_batches: u32,
+    hinge_batches: u32,
+    tri_batches: u32,
+    sweeps: u32,
+    line_rounds: u32,
+    // Where, in `order`, each body's share of each batch is listed after
+    // the batches themselves: its first entry in `order` and how many it
+    // has. A body's batches follow one another: those of edges, then of
+    // hinges, then of triangles.
+    body_batches: u32,
+    pad1: u32,
+    pad2: u32,
 }
 
 struct Sub {
@@ -889,11 +905,11 @@ fn integrate_at(id: vec3<u32>) {
 
 // Pass B, once for each batch of edges: each edge's length
 // (`keep_distance`). No two edges of a batch share a particle.
-fn edges_pass_at(id: vec3<u32>) {
-    if id.x >= BATCH.count || skips(0u) {
+fn edges_pass_at(id: vec3<u32>, batch: vec2<u32>) {
+    if id.x >= batch.y || skips(0u) {
         return;
     }
-    let edge = edges[order[BATCH.first + id.x]];
+    let edge = edges[order[batch.x + id.x]];
     let st = step_of(particles[edge.a].body);
     if st.felt_t.w == 0.0 {
         return;
@@ -987,11 +1003,11 @@ fn fold_of(hinge: Hinge) -> Fold {
 
 // Pass B2, once for each batch of hinges: each fold's angle (`keep_fold`).
 // No two hinges of a batch share a particle.
-fn folds_pass_at(id: vec3<u32>) {
-    if id.x >= BATCH.count || skips(1u) {
+fn folds_pass_at(id: vec3<u32>, batch: vec2<u32>) {
+    if id.x >= batch.y || skips(1u) {
         return;
     }
-    let hinge = hinges[order[BATCH.first + id.x]];
+    let hinge = hinges[order[batch.x + id.x]];
     let k = hinge.corners;
     let fold = fold_of(hinge);
     if !fold.some {
@@ -1128,11 +1144,11 @@ fn damping_of(st: Step) -> f32 {
 
 // Passes C2 and C4 as one, once for each batch of edges: an edge's damping
 // and then the most it stretches.
-fn tame_pass_at(id: vec3<u32>) {
-    if id.x >= BATCH.count {
+fn tame_pass_at(id: vec3<u32>, batch: vec2<u32>) {
+    if id.x >= batch.y {
         return;
     }
-    let edge = edges[order[BATCH.first + id.x]];
+    let edge = edges[order[batch.x + id.x]];
     let st = step_of(particles[edge.a].body);
     if st.felt_t.w == 0.0 {
         return;
@@ -1489,11 +1505,11 @@ fn off_lines(
     return pushed;
 }
 
-fn lines_pass_at(id: vec3<u32>) {
-    if id.x >= BATCH.count || skips(5u) {
+fn lines_pass_at(id: vec3<u32>, batch: vec2<u32>) {
+    if id.x >= batch.y || skips(5u) {
         return;
     }
-    let t = order[BATCH.first + id.x];
+    let t = order[batch.x + id.x];
     let near = NEAR_LINES[2u * t];
     if near == 0u {
         return;
@@ -1756,11 +1772,11 @@ fn points_off_lines(
     return Touches(touch0, touch1, touch2, whats);
 }
 
-fn lines_points_at(id: vec3<u32>) {
-    if id.x >= BATCH.count || skips(5u) {
+fn lines_points_at(id: vec3<u32>, batch: vec2<u32>) {
+    if id.x >= batch.y || skips(5u) {
         return;
     }
-    let t = order[BATCH.first + id.x];
+    let t = order[batch.x + id.x];
     let near = NEAR_LINES[2u * t];
     if near == 0u {
         return;
@@ -2433,9 +2449,9 @@ fn tangles(@builtin(global_invocation_id) id: vec3<u32>) { tangles_at(id); }
 @compute @workgroup_size(64)
 fn integrate(@builtin(global_invocation_id) id: vec3<u32>) { integrate_at(id); }
 @compute @workgroup_size(64)
-fn edges_pass(@builtin(global_invocation_id) id: vec3<u32>) { edges_pass_at(id); }
+fn edges_pass(@builtin(global_invocation_id) id: vec3<u32>) { edges_pass_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
 @compute @workgroup_size(64)
-fn folds_pass(@builtin(global_invocation_id) id: vec3<u32>) { folds_pass_at(id); }
+fn folds_pass(@builtin(global_invocation_id) id: vec3<u32>) { folds_pass_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
 @compute @workgroup_size(64)
 fn settle(@builtin(global_invocation_id) id: vec3<u32>) { settle_at(id); }
 @compute @workgroup_size(64)
@@ -2447,7 +2463,7 @@ fn stretch_pass(@builtin(global_invocation_id) id: vec3<u32>) { stretch_pass_at(
 @compute @workgroup_size(64)
 fn limit(@builtin(global_invocation_id) id: vec3<u32>) { limit_at(id); }
 @compute @workgroup_size(64)
-fn lines_pass(@builtin(global_invocation_id) id: vec3<u32>) { lines_pass_at(id); }
+fn lines_pass(@builtin(global_invocation_id) id: vec3<u32>) { lines_pass_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
 @compute @workgroup_size(64)
 fn collide(@builtin(global_invocation_id) id: vec3<u32>) { collide_at(id); }
 @compute @workgroup_size(64)
@@ -2463,7 +2479,7 @@ fn folds_mean(@builtin(global_invocation_id) id: vec3<u32>) { folds_mean_at(id);
 @compute @workgroup_size(64)
 fn folds_apply(@builtin(global_invocation_id) id: vec3<u32>) { folds_apply_at(id); }
 @compute @workgroup_size(64)
-fn tame_pass(@builtin(global_invocation_id) id: vec3<u32>) { tame_pass_at(id); }
+fn tame_pass(@builtin(global_invocation_id) id: vec3<u32>) { tame_pass_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
 @compute @workgroup_size(64)
 fn ends_pass(@builtin(global_invocation_id) id: vec3<u32>) { ends_pass_at(id); }
 @compute @workgroup_size(64)
@@ -2471,7 +2487,7 @@ fn near_lines(@builtin(global_invocation_id) id: vec3<u32>) { near_lines_at(id);
 @compute @workgroup_size(64)
 fn line_ends(@builtin(global_invocation_id) id: vec3<u32>) { line_ends_at(id); }
 @compute @workgroup_size(64)
-fn lines_points(@builtin(global_invocation_id) id: vec3<u32>) { lines_points_at(id); }
+fn lines_points(@builtin(global_invocation_id) id: vec3<u32>) { lines_points_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
 @compute @workgroup_size(64)
 fn lines_points_all(@builtin(global_invocation_id) id: vec3<u32>) { lines_points_all_at(id); }
 @compute @workgroup_size(64)
@@ -2487,6 +2503,84 @@ fn apart_pass(@builtin(global_invocation_id) id: vec3<u32>) { apart_pass_at(id);
 @compute @workgroup_size(64)
 fn respond(@builtin(global_invocation_id) id: vec3<u32>) { respond_at(id); }
 
+// Batch `j` of body `body`, counting the batches of edges, then of hinges,
+// then of triangles: its first entry in `order` and how many it has.
+fn body_batch(body: u32, j: u32) -> vec2<u32> {
+    let all = G.edge_batches + G.hinge_batches + G.tri_batches;
+    let listed = G.body_batches + 2u * (body * all + j);
+    return vec2<u32>(order[listed], order[listed + 1u]);
+}
+
+// A substep of one body up to its collision with the body, as the steps of
+// one pass: each workgroup takes a body, its threads take the body's
+// particles, or the edges, hinges or triangles of one of its batches, and a
+// barrier ends each step. The passes of the cloth's own collision follow as
+// passes of their own. It does what `integrate`, `edges_pass`,
+// `folds_pass`, `settle`, `tame_pass`, `clamp_pass`, `limit`, the lines'
+// passes and `collide` do one after the other.
+@compute @workgroup_size(256)
+fn substep(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) thread: u32) {
+    let body = bodies[group.x];
+    let particle = vec3<u32>(body.particles + thread, 0u, 0u);
+    let has_particle = thread < body.particle_count;
+    let item = vec3<u32>(thread, 0u, 0u);
+    if has_particle {
+        integrate_at(particle);
+    }
+    storageBarrier();
+    for (var sweep = 0u; sweep < G.sweeps; sweep++) {
+        for (var j = 0u; j < G.edge_batches; j++) {
+            edges_pass_at(item, body_batch(group.x, j));
+            storageBarrier();
+        }
+    }
+    for (var j = 0u; j < G.hinge_batches; j++) {
+        folds_pass_at(item, body_batch(group.x, G.edge_batches + j));
+        storageBarrier();
+    }
+    if has_particle {
+        settle_at(particle);
+    }
+    storageBarrier();
+    if has_particle {
+        clamp_pass_at(particle);
+    }
+    storageBarrier();
+    for (var j = 0u; j < G.edge_batches; j++) {
+        tame_pass_at(item, body_batch(group.x, j));
+        storageBarrier();
+    }
+    if has_particle {
+        limit_at(particle);
+    }
+    storageBarrier();
+    let points = (G.tries & 64u) != 0u;
+    for (var round = 0u; round < G.line_rounds; round++) {
+        if thread < body.tri_count {
+            lines_points_all_at(vec3<u32>(body.tris + thread, 0u, 0u));
+        }
+        storageBarrier();
+        if has_particle {
+            lines_apply_at(particle);
+        }
+        storageBarrier();
+    }
+    if G.line_rounds == 0u {
+        for (var j = 0u; j < G.tri_batches; j++) {
+            let batch = body_batch(group.x, G.edge_batches + G.hinge_batches + j);
+            if points {
+                lines_points_at(item, batch);
+            } else {
+                lines_pass_at(item, batch);
+            }
+            storageBarrier();
+        }
+    }
+    if has_particle {
+        collide_at(particle);
+    }
+}
+
 // A measurement for `Runner::probe`: the step `BATCH.kind` solved
 // `BATCH.steps` times in one pass, with a barrier after each time.
 @compute @workgroup_size(256)
@@ -2494,14 +2588,14 @@ fn many(@builtin(global_invocation_id) id: vec3<u32>) {
     for (var phase = 0u; phase < BATCH.steps; phase++) {
         switch BATCH.kind {
             case 0u { integrate_at(id); }
-            case 1u { edges_pass_at(id); }
-            case 2u { folds_pass_at(id); }
+            case 1u { edges_pass_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
+            case 2u { folds_pass_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
             case 3u { settle_at(id); }
             case 4u { damp_pass_at(id); }
             case 5u { clamp_pass_at(id); }
             case 6u { stretch_pass_at(id); }
             case 7u { limit_at(id); }
-            case 8u { lines_pass_at(id); }
+            case 8u { lines_pass_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
             case 9u { collide_at(id); }
             case 10u {
                 meet_pass_at(id);
@@ -2520,8 +2614,8 @@ fn many(@builtin(global_invocation_id) id: vec3<u32>) {
                 storageBarrier();
                 lines_apply_at(id);
             }
-            case 17u { tame_pass_at(id); }
-            case 18u { lines_points_at(id); }
+            case 17u { tame_pass_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
+            case 18u { lines_points_at(id, vec2<u32>(BATCH.first, BATCH.count)); }
             case 20u {
                 lines_points_all_at(id);
                 storageBarrier();
