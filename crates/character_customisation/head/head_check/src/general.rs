@@ -1,7 +1,7 @@
 //! The general detections: each reads the whole skin, or the eyeballs against the skin, of a head in each pose against the base in
 //! the same pose.
 
-use crate::geometry::{V3, add, angle, area_normal, crossings, crossings_of_moved, norm, scale, sub, unit};
+use crate::geometry::{V3, add, angle, area_normal, crossings, crossings_of_moved, dot, norm, scale, sub, unit};
 use crate::{Base, Detection, Fault, Head, Kind, Part};
 use std::collections::HashSet;
 
@@ -13,8 +13,9 @@ const FOLD_WAS: f64 = 60.0;
 const CREASE: f64 = 60.0;
 const CREASE_MORE: f64 = 40.0;
 /// A spike: a vertex that stands at least `SPIKE` mm further out of the mean of its neighbours than on the base, and at least
-/// `SPIKE_TIMES` as far. A part that only grows, such as an ear, stands its curls out further in mm, but not twice as far.
-const SPIKE: f64 = 1.0;
+/// `SPIKE_TIMES` as far. A part that only grows, such as an ear, stands its curls out further in mm, but not twice as far. On
+/// 2026-12-04 David read a point 1.4 mm high on the ear's rim as too small to be a fault.
+const SPIKE: f64 = 2.0;
 const SPIKE_TIMES: f64 = 2.0;
 /// An edge torn or stretched: longer than `STRETCH` times its length on the base. Skin squeezed together is a fold or a crease.
 const STRETCH: f64 = 3.0;
@@ -25,6 +26,20 @@ const KEPT: usize = 3;
 /// A triangle with no corner more than this far from where it is on the base in the same pose, in mm, keeps the base's crossings:
 /// only pairs with a triangle that moved further are tested.
 const STILL: f64 = 0.05;
+
+/// A fault counts only when at least this much of its skin shows, in mm², from one of `VIEWS`: no other skin, eyeball or lash hides
+/// it. About 2 mm by 2 mm. On 2026-12-04 David read folds of 2.3 mm² in the eye's margin, crossings along the line where the lips meet
+/// and a point 1.4 mm high on the ear's rim as too small to be faults: none shows from a normal distance.
+const SHOWN: f64 = 4.0;
+/// A fault counts only when one of its spots goes at least this far wrong, in mm, in its detection's own way (`Spot::mm`).
+const DEEP: f64 = 2.0;
+/// Spots of a detection closer than this, in mm, are one fault.
+const LINK: f64 = 4.0;
+/// The size of the pixels that measure what shows, in mm.
+const SHOWN_PX: f64 = 0.1;
+/// The directions a fault is looked at from, in degrees round the head from the front: the front, both three quarter views and both
+/// sides, as the game's cameras see a head.
+const VIEWS: [f64; 5] = [0.0, 45.0, -45.0, 90.0, -90.0];
 
 pub fn detections() -> Vec<Box<dyn Detection>> {
     vec![Box::new(Folds), Box::new(SkinCrossings), Box::new(Stretch), Box::new(Spikes)]
@@ -97,6 +112,251 @@ fn grown(base: &Base, from: HashSet<u32>, rings: usize) -> HashSet<u32> {
     all
 }
 
+/// One spot a detection found: its triangles, how bad it is in the detection's own measure, and how far the skin goes wrong there in
+/// mm: how far it turns back over itself, goes through other skin, stretches or stands out.
+struct Spot {
+    tris: Vec<u32>,
+    value: f64,
+    mm: f64,
+}
+
+/// How far the skin turns back over itself at two folded neighbours, in mm: the height, across their shared edge, of the one of the
+/// two that turned further from where it faced on the base (`was`).
+fn fold_mm(base: &Base, (pts, was): (&[V3], &[V3]), s: u32, t: u32) -> f64 {
+    let turned = |x: u32| angle(area_normal(&base.skin.tri(x, pts)), area_normal(&base.skin.tri(x, was)));
+    let (over, other) = if turned(s) >= turned(t) { (s, t) } else { (t, s) };
+    let tri = base.skin.tri(over, pts);
+    let g = base.skin.triangles[over as usize].map(|v| base.skin.group[v as usize]);
+    let h = base.skin.triangles[other as usize].map(|v| base.skin.group[v as usize]);
+    let Some(k) = (0..3).find(|&k| !h.contains(&g[k])) else { return 0.0 };
+    let (p, q, r) = (tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]);
+    norm(crate::geometry::cross(sub(q, p), sub(r, p))) / norm(sub(r, q)).max(1e-9)
+}
+
+/// How many rings of vertices round a crossing are read for its depth.
+const THROUGH_RINGS: usize = 3;
+
+/// The groups within `rings` rings of the vertices of triangle `t`.
+fn ring_groups(base: &Base, t: u32, rings: usize) -> HashSet<u32> {
+    let mut seen: HashSet<u32> = base.skin.triangles[t as usize].iter().map(|&v| base.skin.group[v as usize]).collect();
+    let mut edge: Vec<u32> = seen.iter().copied().collect();
+    for _ in 0..rings {
+        edge = edge.iter().flat_map(|&g| base.skin.around[g as usize].iter().map(|&v| base.skin.group[v as usize])).filter(|g| seen.insert(*g)).collect();
+    }
+    seen
+}
+
+/// How near the other sheet a vertex must lie on the base to be measured against it, in mm.
+const THROUGH_NEAR: f64 = 3.0;
+
+/// How deep two crossing triangles' skin has gone through each other since the base, in mm. Each sheet is the skin within
+/// `THROUGH_RINGS` rings of its triangle. Each vertex of one sheet is paired with the other sheet's triangle right under or over it on
+/// the base, within `THROUGH_NEAR` mm. Where the vertex now lies on the other side of that triangle's plane than on the base, it has
+/// gone through by its distance from it. Skin that sits against other skin on the base, as the lips do, goes through only by what
+/// it has moved since.
+fn through_mm(base: &Base, (pts, was): (&[V3], &[V3]), s: u32, t: u32) -> f64 {
+    let (gs, gt) = (ring_groups(base, s, THROUGH_RINGS), ring_groups(base, t, THROUGH_RINGS));
+    let sheet = |groups: &HashSet<u32>| -> Vec<u32> {
+        (0..base.skin.triangles.len() as u32).filter(|&x| base.skin.triangles[x as usize].iter().all(|v| groups.contains(&base.skin.group[*v as usize]))).collect()
+    };
+    let side = |p: V3, tri: &[V3; 3]| -> Option<f64> {
+        let n = unit(area_normal(tri));
+        let d = dot(sub(p, tri[0]), n);
+        let q = sub(p, scale(n, d));
+        let (e1, e2, w) = (sub(tri[1], tri[0]), sub(tri[2], tri[0]), sub(q, tri[0]));
+        let (d11, d12, d22, w1, w2) = (dot(e1, e1), dot(e1, e2), dot(e2, e2), dot(w, e1), dot(w, e2));
+        let den = d11 * d22 - d12 * d12;
+        if den.abs() < 1e-12 {
+            return None;
+        }
+        let (u, v) = ((d22 * w1 - d12 * w2) / den, (d11 * w2 - d12 * w1) / den);
+        (u >= 0.0 && v >= 0.0 && u + v <= 1.0).then_some(d)
+    };
+    let through = |vertices: &HashSet<u32>, others: &HashSet<u32>, surface: &[u32]| {
+        let mut deepest = 0.0f64;
+        for g in vertices.iter().filter(|g| !others.contains(g)) {
+            let v = base.skin.first[*g as usize] as usize;
+            let paired = surface
+                .iter()
+                .filter_map(|&x| side(was[v], &base.skin.tri(x, was)).filter(|d| d.abs() < THROUGH_NEAR).map(|d| (x, d)))
+                .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()));
+            if let Some((x, d_was)) = paired {
+                let tri = base.skin.tri(x, pts);
+                let d_now = dot(sub(pts[v], tri[0]), unit(area_normal(&tri)));
+                if d_now * d_was < 0.0 {
+                    deepest = deepest.max(d_now.abs());
+                }
+            }
+        }
+        deepest
+    };
+    through(&gs, &gt, &sheet(&gt)).max(through(&gt, &gs, &sheet(&gs)))
+}
+
+/// The spots grouped into faults: spots whose middles lie within `LINK` mm of each other, directly or through others, are one.
+fn group(base: &Base, pts: &[V3], spots: Vec<Spot>) -> Vec<Vec<Spot>> {
+    let mid = |s: &Spot| {
+        let sum = s.tris.iter().fold([0.0; 3], |a, &t| add(a, base.skin.tri(t, pts).iter().fold([0.0; 3], |b, p| add(b, scale(*p, 1.0 / 3.0)))));
+        scale(sum, 1.0 / s.tris.len().max(1) as f64)
+    };
+    let mids: Vec<V3> = spots.iter().map(mid).collect();
+    let mut parent: Vec<usize> = (0..spots.len()).collect();
+    fn root(parent: &mut [usize], i: usize) -> usize {
+        let mut i = i;
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    let cell = |p: V3| p.map(|x| (x / LINK).floor() as i64);
+    let mut cells: std::collections::HashMap<[i64; 3], Vec<usize>> = std::collections::HashMap::new();
+    for (i, m) in mids.iter().enumerate() {
+        cells.entry(cell(*m)).or_default().push(i);
+    }
+    for (i, m) in mids.iter().enumerate() {
+        let c = cell(*m);
+        for d in 0..27 {
+            let key = [c[0] + d % 3 - 1, c[1] + (d / 3) % 3 - 1, c[2] + d / 9 - 1];
+            for &j in cells.get(&key).into_iter().flatten() {
+                if j > i && norm(sub(mids[j], *m)) < LINK {
+                    let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+                    parent[a] = b;
+                }
+            }
+        }
+    }
+    let mut groups: std::collections::BTreeMap<usize, Vec<Spot>> = std::collections::BTreeMap::new();
+    for (i, s) in spots.into_iter().enumerate() {
+        let r = root(&mut parent, i);
+        groups.entry(r).or_default().push(s);
+    }
+    groups.into_values().collect()
+}
+
+/// How much of the skin triangles `tris` shows from the direction where most of it shows (`VIEWS`), in mm².
+fn shown(base: &Base, head: &Head, pose: usize, tris: &[u32]) -> f64 {
+    VIEWS.iter().map(|&yaw| shown_from(base, head, pose, tris, yaw)).fold(0.0, f64::max)
+}
+
+/// How much of the skin triangles `tris` shows from `yaw` degrees round the head from the front, in mm²: the pixels of `SHOWN_PX` mm
+/// where one of them is the front-most of the skin, the eyeballs and the lash.
+fn shown_from(base: &Base, head: &Head, pose: usize, tris: &[u32], yaw: f64) -> f64 {
+    let (sin, cos) = yaw.to_radians().sin_cos();
+    // across, up, and toward the camera
+    let turn = |p: &V3| [cos * p[0] - sin * p[1], p[2], sin * p[0] + cos * p[1]];
+    let turned = |pts: &[V3]| pts.iter().map(turn).collect::<Vec<V3>>();
+    let posed = crate::pose::Posed { skin: turned(&head.poses[pose].skin), eyes: turned(&head.poses[pose].eyes), lash: turned(&head.poses[pose].lash) };
+    let ours: HashSet<u32> = tris.iter().copied().collect();
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for &t in tris {
+        for p in base.skin.tri(t, &posed.skin) {
+            for (k, x) in [p[0], p[1]].into_iter().enumerate() {
+                lo[k] = lo[k].min(x - 1.0);
+                hi[k] = hi[k].max(x + 1.0);
+            }
+        }
+    }
+    let size = [0, 1].map(|k| (((hi[k] - lo[k]) / SHOWN_PX).ceil() as usize).min(2000));
+    let mut depth = vec![f64::NEG_INFINITY; size[0] * size[1]];
+    let mut mine = vec![false; size[0] * size[1]];
+    let mut draw = |t: &[V3; 3], is_ours: bool| {
+        let q = t.map(|p| [(p[0] - lo[0]) / SHOWN_PX, (p[1] - lo[1]) / SHOWN_PX, p[2]]);
+        let [a, b, c] = q;
+        let den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+        if den.abs() < 1e-12 {
+            return;
+        }
+        let x0 = q.iter().map(|p| p[0]).fold(f64::MAX, f64::min).ceil().max(0.0) as usize;
+        let x1 = q.iter().map(|p| p[0]).fold(f64::MIN, f64::max).floor().min(size[0] as f64 - 1.0);
+        let y0 = q.iter().map(|p| p[1]).fold(f64::MAX, f64::min).ceil().max(0.0) as usize;
+        let y1 = q.iter().map(|p| p[1]).fold(f64::MIN, f64::max).floor().min(size[1] as f64 - 1.0);
+        if x1 < 0.0 || y1 < 0.0 {
+            return;
+        }
+        for j in y0..=y1 as usize {
+            for i in x0..=x1 as usize {
+                let (x, y) = (i as f64, j as f64);
+                let w0 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / den;
+                let w1 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / den;
+                let w2 = 1.0 - w0 - w1;
+                if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                    continue;
+                }
+                let z = w0 * a[2] + w1 * b[2] + w2 * c[2];
+                let k = j * size[0] + i;
+                if z > depth[k] {
+                    depth[k] = z;
+                    mine[k] = is_ours;
+                }
+            }
+        }
+    };
+    let inside = |t: &[V3; 3]| t.iter().any(|p| p[0] >= lo[0] && p[0] <= hi[0]) && t.iter().any(|p| p[1] >= lo[1] && p[1] <= hi[1]);
+    for t in 0..base.skin.triangles.len() as u32 {
+        let tri = base.skin.tri(t, &posed.skin);
+        if inside(&tri) {
+            draw(&tri, ours.contains(&t));
+        }
+    }
+    for t in 0..base.eyes.triangles.len() as u32 {
+        let tri = base.eyes.tri(t, &posed.eyes);
+        if inside(&tri) {
+            draw(&tri, false);
+        }
+    }
+    if let Some((band, _, _)) = &head.built.lash
+        && band.positions.len() == posed.lash.len()
+    {
+        for t in band.triangles.as_chunks::<3>().0 {
+            let tri = t.map(|i| posed.lash[i as usize]);
+            if inside(&tri) {
+                draw(&tri, false);
+            }
+        }
+    }
+    mine.iter().filter(|m| **m).count() as f64 * SHOWN_PX * SHOWN_PX
+}
+
+/// The faults of a detection's spots in pose `pose`: each group of spots with a spot going at least `DEEP` mm wrong, whose skin shows
+/// over `SHOWN` mm² (`shown`). `what`
+/// words a fault from its number of spots and its worst value.
+fn faults_of(
+    d: &dyn Detection,
+    (base, head, pose): (&Base, &Head, usize),
+    spots: Vec<Spot>,
+    (kind, unit): (Kind, &'static str),
+    what: impl Fn(usize, f64) -> String,
+) -> Vec<Fault> {
+    let mut out = Vec::new();
+    for g in group(base, &head.poses[pose].skin, spots) {
+        let mut tris: Vec<u32> = g.iter().flat_map(|s| s.tris.iter().copied()).collect();
+        tris.sort_unstable();
+        tris.dedup();
+        let deepest = g.iter().map(|s| s.mm).fold(0.0, f64::max);
+        if deepest < DEEP {
+            continue;
+        }
+        let area = shown(base, head, pose, &tris);
+        if area < SHOWN {
+            continue;
+        }
+        let worst = g.iter().map(|s| s.value).fold(f64::MIN, f64::max);
+        out.push(Fault {
+            detection: d.name(),
+            kind,
+            pose,
+            size: worst,
+            unit,
+            at: centre(base, &head.poses[pose].skin, &tris),
+            what: format!("{}, going {deepest:.1} mm wrong, {area:.1} mm2 of it showing", what(g.len(), worst)),
+            place: "",
+            marks: vec![(Part::Skin, tris)],
+        });
+    }
+    out
+}
+
 struct Folds;
 
 impl Detection for Folds {
@@ -110,46 +370,33 @@ impl Detection for Folds {
         &[Kind::Folding]
     }
     fn rule(&self) -> &'static str {
-        "Two neighbouring triangles of skin whose faces stand more than 120 degrees apart, where they stood less than 60 degrees apart on the base in the same pose."
+        "Two neighbouring triangles of skin whose faces stand more than 120 degrees apart, where they stood less than 60 degrees apart on the base in the same pose. Folds within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 4 mm2 of it shows from the front, a three quarter view or a side."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let mut out = Vec::new();
         for (p, (now, was)) in head.poses.iter().zip(&against.poses).enumerate() {
             let (n, m) = (normals(base, &now.skin), normals(base, &was.skin));
-            let mut marks = Vec::new();
-            let mut worst = 0.0f64;
+            let mut spots = Vec::new();
             for &(s, t) in &base.skin.neighbours {
                 let a = angle(n[s as usize], n[t as usize]);
                 if a > FOLD && angle(m[s as usize], m[t as usize]) < FOLD_WAS {
-                    marks.extend([s, t]);
-                    worst = worst.max(a);
+                    spots.push(Spot { tris: vec![s, t], value: a, mm: fold_mm(base, (&now.skin, &was.skin), s, t) });
                 }
             }
-            if !marks.is_empty() {
-                let area: f64 = marks.iter().map(|&t| norm(area_normal(&base.skin.tri(t, &now.skin))) / 2.0).sum();
-                out.push(Fault {
-                    detection: self.name(),
-                    kind: Kind::Folding,
-                    pose: p,
-                    size: worst,
-                    unit: "degrees",
-                    at: centre(base, &now.skin, &marks),
-                    what: format!("{} pairs of neighbouring triangles folded, {area:.2} mm2 of skin, the worst {worst:.0} degrees apart", marks.len() / 2),
-                    place: "",
-                    marks: vec![(Part::Skin, marks)],
-                });
-            }
+            out.extend(faults_of(self, (base, head, p), spots, (Kind::Folding, "degrees"), |n, worst| {
+                format!("{n} pairs of neighbouring triangles folded, the worst {worst:.0} degrees apart")
+            }));
         }
         out
     }
     fn broken(&self, base: &Base) -> (Head, &'static str) {
         let mut head = base.head(&base.neutral.values);
         let v = cheek(base, &head);
-        // slid 4 mm along the skin, past its neighbours, so that the triangles behind it turn over
+        // slid 6 mm along the skin, past its neighbours, so that the triangles behind it turn over
         let normals = vertex_normals(base, &head.poses[0].skin);
         let along = unit(sub([0.0, 0.0, 1.0], scale(normals[v], normals[v][2])));
-        plant(base, &mut head, v, |_, _| scale(along, 4.0));
-        (head, "one cheek vertex slid 4 mm upward along the skin, past its neighbours")
+        plant(base, &mut head, v, |_, _| scale(along, 6.0));
+        (head, "one cheek vertex slid 6 mm upward along the skin, past its neighbours")
     }
 }
 
@@ -166,7 +413,7 @@ impl Detection for SkinCrossings {
         &[Kind::SkinThroughSkin]
     }
     fn rule(&self) -> &'static str {
-        "Pairs of skin triangles that cut through each other, neither of them within 3 triangles of a pair that does on the base in the same pose."
+        "Pairs of skin triangles that cut through each other, neither of them within 3 triangles of a pair that does on the base in the same pose. Pairs within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 4 mm2 of it shows from the front, a three quarter view or a side."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let was = against.skin_crossings(base);
@@ -181,30 +428,31 @@ impl Detection for SkinCrossings {
             let kept = grown(base, d.iter().flat_map(|&(s, t)| [s, t]).collect(), KEPT);
             let mut new: Vec<(u32, u32)> = c.iter().copied().filter(|(s, t)| !kept.contains(s) && !kept.contains(t)).collect();
             new.sort_unstable();
-            if new.len() >= CROSSINGS {
-                let marks: Vec<u32> = new.iter().flat_map(|&(s, t)| [s, t]).collect();
-                out.push(Fault {
-                    detection: self.name(),
-                    kind: Kind::SkinThroughSkin,
-                    pose: p,
-                    size: new.len() as f64,
-                    unit: "pairs",
-                    at: centre(base, &head.poses[p].skin, &marks),
-                    what: format!("{} pairs of skin triangles cut through each other", new.len()),
-                    place: "",
-                    marks: vec![(Part::Skin, marks)],
-                });
-            }
+            let spots = new.iter().map(|&(s, t)| Spot { tris: vec![s, t], value: 1.0, mm: through_mm(base, (now, then), s, t) }).collect();
+            let found = faults_of(self, (base, head, p), spots, (Kind::SkinThroughSkin, "pairs"), |n, _| format!("{n} pairs of skin triangles cut through each other"));
+            out.extend(found.into_iter().filter(|f| f.marks[0].1.len() >= 2 * CROSSINGS).map(|mut f| {
+                f.size = f.marks[0].1.len() as f64 / 2.0;
+                f
+            }));
         }
         out
     }
     fn broken(&self, base: &Base) -> (Head, &'static str) {
         let mut head = base.head(&base.neutral.values);
-        let poser = crate::pose::Poser::new(&base.kit);
-        for (p, pose) in base.poses.iter().enumerate().filter(|(_, p)| p.closed) {
-            head.poses[p] = poser.pose_turned(&head.built, pose, head_live::skin_lids::CLIP_TURN_DEG + 30.0);
+        // the left ear, the kit's ear flap at -X, pushed 12 mm into the side of the head
+        let flaps: HashSet<u32> = base.kit.ear_members.iter().flatten().copied().collect();
+        let n = base.kit.viewer_map.len();
+        let on = |d: usize| {
+            if d < n { flaps.contains(&base.kit.viewer_map[d]) } else { base.kit.edges[d - n].iter().all(|&e| flaps.contains(&base.kit.viewer_map[e as usize])) }
+        };
+        let rest = &head.poses[0].skin;
+        let ear: Vec<usize> = (0..rest.len()).filter(|&d| on(d) && rest[d][0] < 0.0).collect();
+        for p in &mut head.poses {
+            for &v in &ear {
+                p.skin[v][0] += 12.0;
+            }
         }
-        (head, "the closed upper lids turned 30 degrees past shut, down through the lower lids")
+        (head, "the left ear pushed 12 mm into the side of the head")
     }
 }
 
@@ -221,46 +469,40 @@ impl Detection for Stretch {
         &[Kind::Tearing]
     }
     fn rule(&self) -> &'static str {
-        "An edge of the skin more than 3 times as long as on the base in the same pose."
+        "An edge of the skin more than 3 times as long as on the base in the same pose. Edges within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 4 mm2 of it shows from the front, a three quarter view or a side."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let mut out = Vec::new();
         for (p, (now, was)) in head.poses.iter().zip(&against.poses).enumerate() {
-            let mut worst = (1.0f64, None);
-            let mut marks = Vec::new();
+            let mut stretched: std::collections::HashMap<(u32, u32), (f64, f64)> = std::collections::HashMap::new();
             for &[a, b] in &base.skin.edges {
-                let (a, b) = (a as usize, b as usize);
-                let rest = norm(sub(was.skin[a], was.skin[b]));
+                let rest = norm(sub(was.skin[a as usize], was.skin[b as usize]));
                 if rest < 0.05 {
                     continue;
                 }
-                let r = norm(sub(now.skin[a], now.skin[b])) / rest;
-                if r > STRETCH {
-                    marks.push((a, b));
-                    if r > worst.0 {
-                        worst = (r, Some(r));
+                let long = norm(sub(now.skin[a as usize], now.skin[b as usize]));
+                if long / rest > STRETCH {
+                    let (g, h) = (base.skin.group[a as usize], base.skin.group[b as usize]);
+                    stretched.insert((g.min(h), g.max(h)), (long / rest, long - rest));
+                }
+            }
+            if stretched.is_empty() {
+                continue;
+            }
+            let mut tris_of: std::collections::BTreeMap<(u32, u32), Vec<u32>> = std::collections::BTreeMap::new();
+            for (t, tri) in base.skin.triangles.iter().enumerate() {
+                let g = tri.map(|v| base.skin.group[v as usize]);
+                for k in 0..3 {
+                    let key = (g[k].min(g[(k + 1) % 3]), g[k].max(g[(k + 1) % 3]));
+                    if stretched.contains_key(&key) {
+                        tris_of.entry(key).or_default().push(t as u32);
                     }
                 }
             }
-            if let Some(r) = worst.1 {
-                let tris: Vec<u32> = (0..base.skin.triangles.len() as u32)
-                    .filter(|&t| {
-                        let g = base.skin.triangles[t as usize].map(|v| base.skin.group[v as usize]);
-                        marks.iter().any(|&(a, b)| g.contains(&base.skin.group[a]) && g.contains(&base.skin.group[b]))
-                    })
-                    .collect();
-                out.push(Fault {
-                    detection: self.name(),
-                    kind: Kind::Tearing,
-                    pose: p,
-                    size: r,
-                    unit: "times the base's length",
-                    at: centre(base, &now.skin, &tris),
-                    what: format!("{} edges stretched, the worst to {r:.2} times its length on the base", marks.len()),
-                    place: "",
-                    marks: vec![(Part::Skin, tris)],
-                });
-            }
+            let spots = tris_of.into_iter().map(|(key, tris)| Spot { tris, value: stretched[&key].0, mm: stretched[&key].1 }).collect();
+            out.extend(faults_of(self, (base, head, p), spots, (Kind::Tearing, "times the base's length"), |n, worst| {
+                format!("{n} edges stretched, the worst to {worst:.2} times its length on the base")
+            }));
         }
         out
     }
@@ -287,7 +529,7 @@ impl Detection for Spikes {
         &[Kind::SpikeOrCrease]
     }
     fn rule(&self) -> &'static str {
-        "A vertex that stands at least 1 mm further out of the mean of its neighbours than on the base in the same pose, and at least twice as far (a spike), or two neighbouring triangles more than 60 degrees apart and at least 40 degrees sharper than on the base (a crease)."
+        "A vertex that stands at least 2 mm further out of the mean of its neighbours than on the base in the same pose, and at least twice as far (a spike), or two neighbouring triangles more than 60 degrees apart and at least 40 degrees sharper than on the base (a crease). Spikes, and creases, within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 4 mm2 of it shows from the front, a three quarter view or a side."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let mut out = Vec::new();
@@ -298,60 +540,45 @@ impl Detection for Spikes {
         };
         for (p, (now, was)) in head.poses.iter().zip(&against.poses).enumerate() {
             let (n, m) = (normals(base, &now.skin), normals(base, &was.skin));
-            let mut creased = Vec::new();
-            let mut worst_crease = 0.0f64;
+            let mut creases = Vec::new();
             for &(s, t) in &base.skin.neighbours {
                 let a = angle(n[s as usize], n[t as usize]);
-                if a > CREASE && a <= FOLD {
-                    let w = angle(m[s as usize], m[t as usize]);
-                    if a - w > CREASE_MORE {
-                        creased.extend([s, t]);
-                        worst_crease = worst_crease.max(a);
-                    }
+                if a > CREASE && a <= FOLD && a - angle(m[s as usize], m[t as usize]) > CREASE_MORE {
+                    // how far the crease's edge stands out more than on the base
+                    let gs = base.skin.triangles[s as usize].map(|v| base.skin.group[v as usize] as usize);
+                    let gt = base.skin.triangles[t as usize].map(|v| base.skin.group[v as usize] as usize);
+                    let mm = gs.iter().filter(|g| gt.contains(g)).map(|&g| off(&now.skin, g) - off(&was.skin, g)).fold(0.0, f64::max);
+                    creases.push(Spot { tris: vec![s, t], value: a, mm });
                 }
             }
-            let mut spiked = HashSet::new();
-            let mut worst_spike = 0.0f64;
+            let mut spiked: std::collections::BTreeMap<u32, f64> = std::collections::BTreeMap::new();
             for g in 0..base.skin.first.len() {
                 if base.skin.first[g] == u32::MAX || base.skin.around[g].len() < 3 {
                     continue;
                 }
                 let (now_off, was_off) = (off(&now.skin, g), off(&was.skin, g));
-                let more = now_off - was_off;
-                if more > SPIKE && now_off > SPIKE_TIMES * was_off {
-                    spiked.insert(g as u32);
-                    worst_spike = worst_spike.max(more);
+                if now_off - was_off > SPIKE && now_off > SPIKE_TIMES * was_off {
+                    spiked.insert(g as u32, now_off - was_off);
                 }
             }
-            let spike_tris: Vec<u32> = (0..base.skin.triangles.len() as u32)
-                .filter(|&t| base.skin.triangles[t as usize].iter().any(|v| spiked.contains(&base.skin.group[*v as usize])))
-                .collect();
-            if !spike_tris.is_empty() {
-                out.push(Fault {
-                    detection: self.name(),
-                    kind: Kind::SpikeOrCrease,
-                    pose: p,
-                    size: worst_spike,
-                    unit: "mm out of its neighbours",
-                    at: centre(base, &now.skin, &spike_tris),
-                    what: format!("{} vertices stand out of their neighbours as spikes, the worst {worst_spike:.2} mm more than on the base", spiked.len()),
-                    place: "",
-                    marks: vec![(Part::Skin, spike_tris)],
-                });
+            let mut round: std::collections::BTreeMap<u32, Vec<u32>> = std::collections::BTreeMap::new();
+            if !spiked.is_empty() {
+                for (t, tri) in base.skin.triangles.iter().enumerate() {
+                    for v in tri {
+                        let g = base.skin.group[*v as usize];
+                        if spiked.contains_key(&g) {
+                            round.entry(g).or_default().push(t as u32);
+                        }
+                    }
+                }
             }
-            if !creased.is_empty() {
-                out.push(Fault {
-                    detection: self.name(),
-                    kind: Kind::SpikeOrCrease,
-                    pose: p,
-                    size: worst_crease,
-                    unit: "degrees",
-                    at: centre(base, &now.skin, &creased),
-                    what: format!("{} pairs of neighbouring triangles creased, the sharpest {worst_crease:.0} degrees apart", creased.len() / 2),
-                    place: "",
-                    marks: vec![(Part::Skin, creased)],
-                });
-            }
+            let spikes = round.into_iter().map(|(g, tris)| Spot { tris, value: spiked[&g], mm: spiked[&g] }).collect();
+            out.extend(faults_of(self, (base, head, p), spikes, (Kind::SpikeOrCrease, "mm out of its neighbours"), |n, worst| {
+                format!("{n} vertices stand out of their neighbours as spikes, the worst {worst:.2} mm more than on the base")
+            }));
+            out.extend(faults_of(self, (base, head, p), creases, (Kind::SpikeOrCrease, "degrees"), |n, worst| {
+                format!("{n} pairs of neighbouring triangles creased, the sharpest {worst:.0} degrees apart")
+            }));
         }
         out
     }

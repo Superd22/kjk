@@ -85,6 +85,9 @@ pub struct Head {
     pub eye_plant: Option<eyes::Plant>,
 }
 
+/// Each eye detection's faults on an eye, by the detection's name, the eye and the eye's state (`eyes::each_eye`).
+pub type EyeCache = std::collections::HashMap<(&'static str, usize, u64), Vec<Fault>>;
+
 /// One base: its kit, the faces each head takes, the skin's topology, and the base itself built and posed.
 pub struct Base {
     pub name: String,
@@ -96,7 +99,7 @@ pub struct Base {
     /// The head's vertices near each eye on the base (`eyes::near`).
     pub eye_near: [Vec<u32>; 2],
     /// Each eye detection's faults on an eye, by the eye's state (`eyes::each_eye`).
-    pub eye_cache: std::sync::Mutex<std::collections::HashMap<(&'static str, usize, u64), Vec<Fault>>>,
+    pub eye_cache: std::sync::Mutex<EyeCache>,
     /// The base at its neutral values, and the base with every pose at rest with the eyes open, which the base is read against.
     pub neutral: Head,
     pub rest: Head,
