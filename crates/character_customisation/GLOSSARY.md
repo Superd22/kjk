@@ -47,3 +47,11 @@ _Avoid_: The system
 **Style check**:
 Judging whether our heads look like they belong in KOTOR, against KOTOR's own faces. A KOTOR face is never a target to copy.
 _Avoid_: Likeness
+
+**Broken**:
+A head with skin that folds over itself, skin that passes through skin, skin that tears or stretches, one part poking through another, or spikes and creases. A head that only looks wrong, such as crossed eyes, is ugly, not broken.
+_Avoid_: Monster, fault (for looks problems)
+
+**Can't-break check**:
+The standing test that builds heads across the sliders' ranges and looks for broken heads. Features add their own ways of detecting the same kinds of broken.
+_Avoid_: Fault checks, the frame
