@@ -20,7 +20,7 @@ Read this whole note before working on the head. It is the plan. Then follow the
 - If another conversation is working on another feature at the same time, read "Working in parallel on the head" below before you start. It says what the HQ commits first, how to get a viewer, a browser module and a slider data folder of your own, and what happens at merge time.
 - Work that runs builds, tests, clippy, benchmarks, slider solves, renders or the game is done by a full conversation, started by the conversation that leads the area. It is never handed to a sub-agent, because a sub-agent loses its cache after 5 minutes and most of these commands take longer. A conversation launches sub-agents only for work that never waits on a long command: research, judging pictures, code review, quick lookups or a browser check. The user set this on 2026-11-20.
 - A conversation started to do a task does it without asking the user for a go-ahead. It stops for the user only when something goes against its brief, or when a choice would change what is being built. The user set this on 2026-11-21.
-- When your work changes what is done or what comes next, update "Now and next" below.
+- Since 2026-12-04 the one roadmap is the map [Character designer v1.0](https://github.com/Superd22/kjk/issues/46) on GitHub. When your work changes what is done or what comes next, update its tickets, not this note.
 - Commit the head work yourself, with a plain `git commit` and no flag. The pre-commit hook runs `cargo xtask publish-check`, which reads the whole tree rather than the staged files, and the branch `character-customisation` already carries 429 findings David has deferred, so no head commit could ever pass whatever it held. Since 2026-11-22 the hook skips itself in any worktree under `.claude/worktrees/` and on `character-customisation`, and prints a line saying so. Every other branch is still checked. The exemption lasts until the head work is distributed, packaged or merged upstream. If your own session still refuses a commit, stop and hand the HQ the branch and the files rather than working around your own permissions.
 - A conversation past about 600,000 tokens of context is stopped and replaced by a fresh one, which works from the step's note rather than from the old transcript. The HQ does this without being asked. Make sure the note is current and committed first. David set this on 2026-11-22.
 - One feature at a time with David. David cannot give feedback on two features at the same time. When two or more conversations finish together, the HQ first writes every feedback, question and next step for every feature into the board under "Now and next". Then it puts one feature to David, waits for the answer, dispatches that work, and only then opens the next feature with them. Never ask David about two features in one message. David set this on 2026-11-22.
@@ -219,6 +219,8 @@ So any two features can now be worked on at the same time without
 colliding outside git.
 
 ## Now and next
+
+**Replaced on 2026-12-04.** The map [Character designer v1.0](https://github.com/Superd22/kjk/issues/46) is now the one roadmap. What follows is history.
 
 Updated on 2026-11-22. Each line says what the work serves, who is on it, and what "done" means.
 
