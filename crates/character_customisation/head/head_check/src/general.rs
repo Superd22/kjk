@@ -139,20 +139,58 @@ fn fold_mm(base: &Base, (pts, was): (&[V3], &[V3]), s: u32, t: u32) -> f64 {
 }
 
 /// How many rings of vertices round a crossing are read for its depth.
-const THROUGH_RINGS: usize = 3;
+/// It is `CRUMPLE_RINGS`, so that `Base::crumple_rings` gives each ring at once.
+const THROUGH_RINGS: usize = CRUMPLE_RINGS;
 
-/// The groups within `rings` rings of the vertices of triangle `t`.
-fn ring_groups(base: &Base, t: u32, rings: usize) -> HashSet<u32> {
-    let mut seen: HashSet<u32> = base.skin.triangles[t as usize].iter().map(|&v| base.skin.group[v as usize]).collect();
-    let mut edge: Vec<u32> = seen.iter().copied().collect();
-    for _ in 0..rings {
-        edge = edge.iter().flat_map(|&g| base.skin.around[g as usize].iter().map(|&v| base.skin.group[v as usize])).filter(|g| seen.insert(*g)).collect();
-    }
-    seen
+/// The groups within `THROUGH_RINGS` rings of the vertices of triangle `t`, sorted.
+fn ring_groups(base: &Base, t: u32) -> Vec<u32> {
+    let mut out: Vec<u32> = base.skin.triangles[t as usize].iter().flat_map(|&v| base.crumple_rings[base.skin.group[v as usize] as usize].iter().copied()).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// How near the other sheet a vertex must lie on the base to be measured against it, in mm.
 const THROUGH_NEAR: f64 = 3.0;
+
+/// A triangle of a sheet on the base, ready to have points projected onto it.
+struct Plane {
+    tri: u32,
+    corner: V3,
+    normal: V3,
+    e1: V3,
+    e2: V3,
+    d11: f64,
+    d12: f64,
+    d22: f64,
+    den: f64,
+    /// Its corners' middle, and the furthest corner's distance from it.
+    mid: V3,
+    reach: f64,
+}
+
+impl Plane {
+    fn new(tri: u32, t: [V3; 3]) -> Plane {
+        let (e1, e2) = (sub(t[1], t[0]), sub(t[2], t[0]));
+        let (d11, d12, d22) = (dot(e1, e1), dot(e1, e2), dot(e2, e2));
+        let mid = scale(add(add(t[0], t[1]), t[2]), 1.0 / 3.0);
+        let reach = t.iter().map(|p| norm(sub(*p, mid))).fold(0.0, f64::max);
+        Plane { tri, corner: t[0], normal: unit(area_normal(&t)), e1, e2, d11, d12, d22, den: d11 * d22 - d12 * d12, mid, reach }
+    }
+
+    /// The signed distance of `p` from the plane, when `p` lies right over or under the triangle.
+    fn side(&self, p: V3) -> Option<f64> {
+        let d = dot(sub(p, self.corner), self.normal);
+        let q = sub(p, scale(self.normal, d));
+        let w = sub(q, self.corner);
+        let (w1, w2) = (dot(w, self.e1), dot(w, self.e2));
+        if self.den.abs() < 1e-12 {
+            return None;
+        }
+        let (u, v) = ((self.d22 * w1 - self.d12 * w2) / self.den, (self.d11 * w2 - self.d12 * w1) / self.den);
+        (u >= 0.0 && v >= 0.0 && u + v <= 1.0).then_some(d)
+    }
+}
 
 /// How deep two crossing triangles' skin has gone through each other since the base, in mm. Each sheet is the skin within
 /// `THROUGH_RINGS` rings of its triangle. Each vertex of one sheet is paired with the other sheet's triangle right under or over it on
@@ -160,37 +198,26 @@ const THROUGH_NEAR: f64 = 3.0;
 /// gone through by its distance from it. Skin that sits against other skin on the base, as the lips do, goes through only by what
 /// it has moved since.
 fn through_mm(base: &Base, (pts, was): (&[V3], &[V3]), s: u32, t: u32) -> f64 {
-    let (gs, gt) = (ring_groups(base, s, THROUGH_RINGS), ring_groups(base, t, THROUGH_RINGS));
-    let sheet = |groups: &HashSet<u32>| -> Vec<u32> {
+    let (gs, gt) = (ring_groups(base, s), ring_groups(base, t));
+    let sheet = |groups: &[u32]| -> Vec<Plane> {
         let mut tris: Vec<u32> = groups
             .iter()
             .flat_map(|&g| base.skin.tris_of[g as usize].iter().copied())
-            .filter(|&x| base.skin.triangles[x as usize].iter().all(|v| groups.contains(&base.skin.group[*v as usize])))
+            .filter(|&x| base.skin.triangles[x as usize].iter().all(|v| groups.binary_search(&base.skin.group[*v as usize]).is_ok()))
             .collect();
         tris.sort_unstable();
         tris.dedup();
-        tris
+        tris.into_iter().map(|x| Plane::new(x, base.skin.tri(x, was))).collect()
     };
-    let side = |p: V3, tri: &[V3; 3]| -> Option<f64> {
-        let n = unit(area_normal(tri));
-        let d = dot(sub(p, tri[0]), n);
-        let q = sub(p, scale(n, d));
-        let (e1, e2, w) = (sub(tri[1], tri[0]), sub(tri[2], tri[0]), sub(q, tri[0]));
-        let (d11, d12, d22, w1, w2) = (dot(e1, e1), dot(e1, e2), dot(e2, e2), dot(w, e1), dot(w, e2));
-        let den = d11 * d22 - d12 * d12;
-        if den.abs() < 1e-12 {
-            return None;
-        }
-        let (u, v) = ((d22 * w1 - d12 * w2) / den, (d11 * w2 - d12 * w1) / den);
-        (u >= 0.0 && v >= 0.0 && u + v <= 1.0).then_some(d)
-    };
-    let through = |vertices: &HashSet<u32>, others: &HashSet<u32>, surface: &[u32]| {
+    let through = |vertices: &[u32], others: &[u32], surface: &[Plane]| {
         let mut deepest = 0.0f64;
-        for g in vertices.iter().filter(|g| !others.contains(g)) {
+        for g in vertices.iter().filter(|g| others.binary_search(g).is_err()) {
             let v = base.skin.first[*g as usize] as usize;
+            // a triangle further than `THROUGH_NEAR` from the vertex everywhere cannot pair with it
             let paired = surface
                 .iter()
-                .filter_map(|&x| side(was[v], &base.skin.tri(x, was)).filter(|d| d.abs() < THROUGH_NEAR).map(|d| (x, d)))
+                .filter(|x| norm(sub(was[v], x.mid)) - x.reach < THROUGH_NEAR)
+                .filter_map(|x| x.side(was[v]).filter(|d| d.abs() < THROUGH_NEAR).map(|d| (x.tri, d)))
                 .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()));
             if let Some((x, d_was)) = paired {
                 let tri = base.skin.tri(x, pts);
@@ -381,19 +408,24 @@ fn faults_of(
     what: impl Fn(usize, f64) -> String,
     measure: impl Fn(&Spot) -> f64,
 ) -> Vec<Fault> {
-    let mm = |s: &Spot| if s.mm.is_nan() { measure(s) } else { s.mm };
     let mut out = Vec::new();
-    for g in group(base, &head.poses[pose].skin, spots) {
-        if !g.iter().any(|s| mm(s) >= DEEP) {
+    for mut g in group(base, &head.poses[pose].skin, spots) {
+        // each spot is measured once, and only until one of them goes deep enough
+        let Some(deep) = g.iter_mut().position(|s| {
+            if s.mm.is_nan() {
+                s.mm = measure(s);
+            }
+            s.mm >= DEEP
+        }) else {
             continue;
-        }
+        };
         let mut tris: Vec<u32> = g.iter().flat_map(|s| s.tris.iter().copied()).collect();
         tris.sort_unstable();
         tris.dedup();
         let Some(area) = shown(base, head, pose, &tris, SHOWN) else {
             continue;
         };
-        let deepest = g.iter().map(mm).fold(0.0, f64::max);
+        let deepest = g.iter().map(|s| if s.mm.is_nan() { measure(s) } else { s.mm }).fold(g[deep].mm, f64::max);
         let worst = g.iter().map(|s| s.value).fold(f64::MIN, f64::max);
         out.push(Fault {
             detection: d.name(),
