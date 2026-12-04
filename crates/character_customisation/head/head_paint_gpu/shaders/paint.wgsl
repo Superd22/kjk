@@ -13,8 +13,10 @@ struct VertexIn {
     @location(2) b: vec4<f32>,
     // The form at its two scales in millimetres.
     @location(3) c: vec2<f32>,
-    // KOTOR's painted structure: the change of L*, a* and b*, then the painted light and shade in L*.
+    // KOTOR's painted structure: the change of L*, a* and b*, then the painted light and shade in L* for light skin.
     @location(4) d: vec4<f32>,
+    // The painted light and shade in L* for dark skin.
+    @location(5) e: f32,
 }
 
 struct VertexOut {
@@ -23,6 +25,7 @@ struct VertexOut {
     @location(1) b: vec4<f32>,
     @location(2) c: vec2<f32>,
     @location(3) d: vec4<f32>,
+    @location(4) e: f32,
 }
 
 @vertex
@@ -33,6 +36,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     out.b = v.b;
     out.c = v.c;
     out.d = v.d;
+    out.e = v.e;
     return out;
 }
 
@@ -48,7 +52,7 @@ const LIP_GRAIN: f32 = 0.33;
 
 @fragment
 fn fs_main(v: VertexOut) -> PaintOut {
-    let pt = Point(v.a.x, v.a.y, vec3<f32>(v.a.z, v.a.w, v.b.x), v.b.yzw + frame.origin.xyz, v.c, v.d.xyz, v.d.w);
+    let pt = Point(v.a.x, v.a.y, vec3<f32>(v.a.z, v.a.w, v.b.x), v.b.yzw + frame.origin.xyz, v.c, v.d.xyz, v.d.w, v.e);
     let maps = maps_on();
     maps_height = 0.0;
     maps_gloss = 0.0;

@@ -274,6 +274,8 @@ fn zone_report(heads: &[Head], names: &[String], pictures: &[image::RgbImage]) {
         })
     };
     for (n, p) in names.iter().zip(pictures) {
+        let m = face_mean(&heads[0], p);
+        println!("face mean KOTOR {n:<4} L* {:.1} a* {:.1} b* {:.1}", m[0], m[1], m[2]);
         let s = spread(&heads[0], p);
         println!("spread KOTOR {n:<8} L* {:.1} a* {:.1} b* {:.1}", s[0], s[1], s[2]);
     }
@@ -305,7 +307,7 @@ fn zone_report(heads: &[Head], names: &[String], pictures: &[image::RgbImage]) {
         return;
     }
     for h in heads {
-        let pattern = head_paint::light_shade::pattern(&h.positions, &h.mesh_triangles, &h.maps, &h.lm);
+        let [pattern, _] = head_paint::light_shade::patterns(&h.positions, &h.mesh_triangles, &h.maps, &h.lm);
         let mut sums = [(0.0, 0usize); ZONES.len()];
         for (m, z) in h.zone.iter().enumerate() {
             if let Some(z) = z {
@@ -327,6 +329,10 @@ fn zone_report(heads: &[Head], names: &[String], pictures: &[image::RgbImage]) {
         show(&format!("ours {}", h.name), &contrast(&zone_means(h, &picture)));
         let sp = spread(h, &picture);
         println!("spread ours {:<8} L* {:.1} a* {:.1} b* {:.1}", h.name, sp[0], sp[1], sp[2]);
+        let c = cheek_of(h, &picture);
+        println!("cheek ours {:<9} L* {:.1} a* {:.1} b* {:.1}", h.name, c[0], c[1], c[2]);
+        let m = face_mean(h, &picture);
+        println!("face mean ours {:<5} L* {:.1} a* {:.1} b* {:.1}", h.name, m[0], m[1], m[2]);
         if let Ok(dir) = std::env::var("OURS_MAPS") {
             let mut lab: Vec<Option<[f64; 3]>> = vec![None; h.terms.len()];
             for (l, uv) in h.uv.iter().enumerate() {
@@ -1094,4 +1100,25 @@ fn fit_lips(h: &Head, kit: &head_live::Kit, painter: &mut head_live::paint::Pain
     eval(&values, painter);
     let set: Vec<String> = fit.iter().zip(&values).map(|((id, ..), v)| format!("{id}={:.3}", v)).collect();
     println!("fit {} loss {first:.0} to {best:.0} in {evals} paints, {:.0} s: {}", h.name, started.elapsed().as_secs_f64(), set.join(","));
+}
+
+/// The mean Lab colour of a picture over the face's skin, on one head's masks.
+fn face_mean(head: &Head, picture: &image::RgbImage) -> [f64; 3] {
+    let mut sum = [0.0; 3];
+    let mut count = 0usize;
+    let mut seen = vec![false; head.terms.len()];
+    for (l, uv) in head.uv.iter().enumerate() {
+        let m = head.layout_to_mesh[l];
+        if seen[m] || !head.skin[m] {
+            continue;
+        }
+        seen[m] = true;
+        if let Some(c) = sample(picture, *uv) {
+            for k in 0..3 {
+                sum[k] += c[k];
+            }
+            count += 1;
+        }
+    }
+    sum.map(|s| s / count.max(1) as f64)
 }

@@ -235,35 +235,103 @@ pub fn terms(positions: &[[f64; 3]], normals: &[[f64; 3]], maps: &ShapeMaps, lm:
     }).collect()
 }
 
-/// The measured gain of each term, in L* per unit of the term, at the layer's strength of 1. They were fitted on 2026-11-30 by
-/// `shade_measure` to the median, over the 14 KOTOR player heads, of each point's L* less the head's cheek, on the five test heads' shapes.
-/// Together the terms explain 56% of that median's spread over the face skin, which leaves out only the 4.5 mm round each eye's opening.
-/// The fit also holds four contrasts of the median as if each were 300 points: the cheek against the forehead, and the nose's tip, the skin
-/// under the eyes and the jaw against the cheek. The brow ridge and the chin are left at 0: on the men they
-/// only picked up painted brow hair and stubble, and on the five women alone they were near 0.
-pub const GAINS: [f64; TERMS] = [-7.164, 1.748, 0.776, -1.572, -7.788, 3.38, 15.446, 0.0, 0.0, -18.912, 13.762, -4.478, 1.173, -3.595, 3.307, 25.455];
+/// How many terms the painter's light adds (`light_terms`).
+pub const LIGHT_TERMS: usize = 4;
 
-/// The painted light and shade at every vertex, in L*, at the layer's strength of 1. The pattern was measured on the face only, so it fades
-/// out past the face: over 55 mm above the forehead, over 35 mm behind the cheeks and over 30 mm under the jaw. The fades are wide, so
-/// the face blends into the base tone of the scalp and the neck without a step. The middle of the cheeks is at 0, so the cheeks keep the
-/// base tone.
-pub fn pattern(positions: &[[f64; 3]], triangles: &[[u32; 3]], maps: &ShapeMaps, lm: &ShadeLandmarks) -> Vec<f64> {
+/// The light terms' names, in the order of `light_terms`.
+pub const LIGHT_NAMES: [&str; LIGHT_TERMS] = ["key light 30 degrees up", "key light 60 degrees up", "small form (3 mm)", "facing sideways"];
+
+/// How many terms the whole pattern has: the terms of `terms`, then those of `light_terms`.
+pub const ALL_TERMS: usize = TERMS + LIGHT_TERMS;
+
+/// The mean of `f` over a light's disc of 25 degrees' radius round the direction `up` degrees above the face's forward direction, from
+/// 16 directions on a sunflower spiral.
+fn over_disc(frame: &FaceFrame, up: f64, f: impl Fn([f64; 3]) -> f64) -> f64 {
+    const SAMPLES: usize = 16;
+    let u = up.to_radians();
+    let centre = add(frame.forward.map(|x| x * u.cos()), frame.up, u.sin());
+    let above = add(frame.up.map(|x| x * u.cos()), frame.forward, -u.sin());
+    let radius = 25f64.to_radians().tan();
+    (0..SAMPLES)
+        .map(|k| {
+            let r = ((k as f64 + 0.5) / SAMPLES as f64).sqrt() * radius;
+            let a = k as f64 * 2.399_963;
+            let l = add(add(centre, frame.across, r * a.cos()), above, r * a.sin());
+            f(l.map(|x| x / length(l)))
+        })
+        .sum::<f64>()
+        / SAMPLES as f64
+}
+
+/// The painter's light at every vertex: a soft key light from the front and above at two heights, how far the skin stands out of the skin
+/// round it at 3 mm, and how far it faces sideways. The light is matte. The key light's sheen seen from the front, at roughnesses of
+/// 0.25, 0.4 and 0.6, explained 0.2% more of KOTOR's painted light and made the nose's ridge look glossy, so it is left out.
+pub fn light_terms(normals: &[[f64; 3]], maps: &ShapeMaps, frame: &FaceFrame) -> Vec<[f64; LIGHT_TERMS]> {
+    normals
+        .iter()
+        .enumerate()
+        .map(|(i, &n)| {
+            let key = |up: f64| over_disc(frame, up, |l| dot(n, l).max(0.0));
+            [key(30.0), key(60.0), maps.form_mm[i][0], dot(n, frame.across).abs()]
+        })
+        .collect()
+}
+
+/// Every term of the pattern at every vertex, `terms` then `light_terms`.
+pub fn all_terms(positions: &[[f64; 3]], normals: &[[f64; 3]], maps: &ShapeMaps, lm: &ShadeLandmarks, at: &Places) -> Vec<[f64; ALL_TERMS]> {
+    terms(positions, normals, maps, lm, at)
+        .iter()
+        .zip(light_terms(normals, maps, &lm.frame))
+        .map(|(t, l)| std::array::from_fn(|k| if k < TERMS { t[k] } else { l[k - TERMS] }))
+        .collect()
+}
+
+/// The gains of every term of `all_terms`, in L* per unit of the term, at the layer's strength of 1, for light skin and for dark skin.
+/// They were fitted on 2026-12-05 by `light_fit` (POOL), each KOTOR player head weighing the same: the light skin's on the 12 light
+/// heads, carried onto the head fitted to pmha04, and the dark skin's on pmba01 and pfhb04, carried onto the head fitted to pmba01. One
+/// set for all 14 heads explained less than nothing of pmba01, because KOTOR painted its dark heads another way: darker at the sides of
+/// the face and under it, with a narrow light down the nose's ridge and over the middle of the forehead. A least-squares fit is flatter
+/// than what it fits, so each set is scaled until the fit's spread of L* over the face is the median of its heads' spread in KOTOR.
+pub const GAINS_LIGHT_SKIN: [f64; ALL_TERMS] = [
+    -29.595, 3.84, 0.528, -2.106, 4.472, 5.665, 30.977, -14.85, 3.979, -49.457, 30.921, -23.782, 1.931, 7.024, -25.554, 39.934, 37.742, 6.966, 4.263,
+    7.932,
+];
+pub const GAINS_DARK_SKIN: [f64; ALL_TERMS] = [
+    5.225, 1.131, 0.052, -1.269, -25.826, 15.286, 28.91, -15.859, -8.278, -19.787, 14.411, -17.697, -2.982, 2.312, 12.002, 18.104, -27.75, 10.899, 5.241,
+    -36.042,
+];
+
+/// The painted light and shade at every vertex, in L*, at the layer's strength of 1: the light skin's pattern, then the dark skin's. The
+/// paint blends them by how light the skin is. The pattern was measured on the face only, so it fades out past the face: over 55 mm above
+/// the forehead, over 35 mm behind the cheeks and over 30 mm under the jaw. The fades are wide, so the face blends into the base tone of
+/// the scalp and the neck without a step. The pattern's mean over the face is 0, so the face keeps the base tone on average. The base
+/// tones were fitted to KOTOR's heads as a whole, and KOTOR's cheeks are among the lightest skin of its faces, 12 to 15 L* above the
+/// face's mean.
+pub fn patterns(positions: &[[f64; 3]], triangles: &[[u32; 3]], maps: &ShapeMaps, lm: &ShadeLandmarks) -> [Vec<f64>; 2] {
     let normals = vertex_normals(positions, triangles, lm);
-    let raw: Vec<f64> = terms(positions, &normals, maps, lm, &Places::MEASURED).iter().map(|t| t.iter().zip(GAINS).map(|(x, g)| x * g).sum()).collect();
+    let all = all_terms(positions, &normals, maps, lm, &Places::MEASURED);
+    let raw = |gains: &[f64; ALL_TERMS]| -> Vec<f64> { all.iter().map(|t| t.iter().zip(gains).map(|(x, g)| x * g).sum()).collect() };
     let f = lm.frame;
     let eyes = [0, 1, 2].map(|k| 0.25 * (lm.eye_inner[0][k] + lm.eye_outer[0][k] + lm.eye_inner[1][k] + lm.eye_outer[1][k]));
-    let face: Vec<f64> = positions
+    let places: Vec<[f64; 3]> = positions
         .iter()
         .map(|p| {
             let r = sub(p.map(|x| 1000.0 * x), eyes);
-            let (x, y, z) = (dot(r, f.across), dot(r, f.up), dot(r, f.forward));
+            [dot(r, f.across), dot(r, f.up), dot(r, f.forward)]
+        })
+        .collect();
+    let face: Vec<f64> = places
+        .iter()
+        .map(|&[x, y, z]| {
             (1.0 - smooth_step(40.0, 95.0, y)) * smooth_step(-130.0, -100.0, y) * smooth_step(-80.0, -45.0, z) * (1.0 - smooth_step(68.0, 95.0, x.abs()))
         })
         .collect();
-    let cheeks = [0, 1].map(|s| add(add(lm.lower_lid[s], f.up, -17.0), f.out(s), 4.0));
-    let mut at_cheeks: Vec<f64> =
-        positions.iter().zip(&raw).filter(|(p, _)| cheeks.iter().any(|c| length(sub(p.map(|x| 1000.0 * x), *c)) < 12.0)).map(|(_, v)| *v).collect();
-    at_cheeks.sort_by(f64::total_cmp);
-    let zero = at_cheeks.get(at_cheeks.len() / 2).copied().unwrap_or(0.0);
-    raw.iter().zip(&face).map(|(v, w)| w * (v - zero)).collect()
+    // The face where the pattern was measured, as `light_fit` and `shade_measure` take it.
+    let measured: Vec<bool> = places.iter().map(|&[x, y, z]| y < 40.0 && y > -100.0 && z > -45.0 && x.abs() < 68.0).collect();
+    [GAINS_LIGHT_SKIN, GAINS_DARK_SKIN].map(|gains| {
+        let raw = raw(&gains);
+        let on_face: Vec<f64> = raw.iter().zip(&measured).filter(|(_, m)| **m).map(|(v, _)| *v).collect();
+        let zero = on_face.iter().sum::<f64>() / on_face.len().max(1) as f64;
+        raw.iter().zip(&face).map(|(v, w)| w * (v - zero)).collect()
+    })
 }

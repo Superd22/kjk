@@ -149,6 +149,7 @@ impl GpuPainter {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 24, shader_location: 2 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 40, shader_location: 3 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 48, shader_location: 4 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 64, shader_location: 5 },
         ];
         let pipeline = |topology: wgpu::PrimitiveTopology| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("paint"),

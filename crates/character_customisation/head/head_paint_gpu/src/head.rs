@@ -10,8 +10,9 @@ use head_paint::sheen::{SheenLandmarks, sheen_weights};
 
 /// How many 32-bit floats the vertex buffer holds per layout vertex: the layout point (2), the sky light, the bump in millimetres, the
 /// three sheen weights, the point of the head in millimetres (3), the form at its two scales in millimetres (2), and KOTOR's painted
-/// structure (3), and the painted light and shade in L* (`head_paint::light_shade`, 0 on a mesh without the landmarks).
-pub const VERTEX_FLOATS: usize = 16;
+/// structure (3), and the painted light and shade in L* for light skin and for dark skin (`head_paint::light_shade`, 0 on a mesh without
+/// the landmarks).
+pub const VERTEX_FLOATS: usize = 17;
 
 /// KOTOR's painted structure at each vertex of our mesh: the median, over the 14 player heads and Bastila, of how much the bake's L*, a*
 /// and b* differ from that head's typical skin colour. The eyes, the brows, the lips, the nostrils and the hair are left out and fade to
@@ -56,14 +57,14 @@ impl PreparedHead {
         }
         let origin_mm = [0, 1, 2].map(|a| (0.5 * (low[a] + high[a])).round());
         let detail = HeadDetail::new(&layout.uv, &layout.triangles, &layout.layout_to_mesh, &positions);
-        let shade = detail
+        let [shade, shade_dark] = detail
             .as_ref()
             .and_then(ShadeLandmarks::of)
-            .map_or_else(|| vec![0.0; positions.len()], |lm| light_shade::pattern(&positions, &layout.mesh_triangles, &maps, &lm));
+            .map_or_else(|| [vec![0.0; positions.len()], vec![0.0; positions.len()]], |lm| light_shade::patterns(&positions, &layout.mesh_triangles, &maps, &lm));
         let mut vertices = Vec::with_capacity(VERTEX_FLOATS * layout.uv.len());
         for (uv, &m) in layout.uv.iter().zip(&layout.layout_to_mesh) {
             let p = positions[m];
-            let fields = [uv[0], uv[1], maps.sky[m], maps.bump_mm[m], sheen[m][0], sheen[m][1], sheen[m][2], 1000.0 * p[0] - origin_mm[0], 1000.0 * p[1] - origin_mm[1], 1000.0 * p[2] - origin_mm[2], maps.form_mm[m][0], maps.form_mm[m][1], kotor_structure(m)[0], kotor_structure(m)[1], kotor_structure(m)[2], shade[m]];
+            let fields = [uv[0], uv[1], maps.sky[m], maps.bump_mm[m], sheen[m][0], sheen[m][1], sheen[m][2], 1000.0 * p[0] - origin_mm[0], 1000.0 * p[1] - origin_mm[1], 1000.0 * p[2] - origin_mm[2], maps.form_mm[m][0], maps.form_mm[m][1], kotor_structure(m)[0], kotor_structure(m)[1], kotor_structure(m)[2], shade[m], shade_dark[m]];
             vertices.extend(fields.map(|v| v as f32));
         }
         PreparedHead { positions, detail, vertices, origin_mm, eye_edge: Default::default() }
