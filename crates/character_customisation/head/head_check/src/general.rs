@@ -28,9 +28,10 @@ const KEPT: usize = 3;
 const STILL: f64 = 0.05;
 
 /// A fault counts only when at least this much of its skin shows, in mm², from one of `VIEWS`: no other skin, eyeball or lash hides
-/// it. About 2 mm by 2 mm. On 2026-12-04 David read folds of 2.3 mm² in the eye's margin, crossings along the line where the lips meet
-/// and a point 1.4 mm high on the ear's rim as too small to be faults: none shows from a normal distance.
-const SHOWN: f64 = 4.0;
+/// it. On 2026-12-04 David read folds of 2.3 mm² in the eye's margin, crossings along the line where the lips meet, a point 1.4 mm
+/// high on the ear's rim, and creases and folds of a couple of triangles with 3 to 5 mm² showing as too small to be faults: none shows
+/// on the whole face. He read a flap of skin cutting through the neck, with 29 mm² showing, as a fault.
+const SHOWN: f64 = 20.0;
 /// A fault counts only when one of its spots goes at least this far wrong, in mm, in its detection's own way (`Spot::mm`).
 const DEEP: f64 = 2.0;
 /// Spots of a detection closer than this, in mm, are one fault.
@@ -380,7 +381,7 @@ impl Detection for Folds {
         &[Kind::Folding]
     }
     fn rule(&self) -> &'static str {
-        "Two neighbouring triangles of skin whose faces stand more than 120 degrees apart, where they stood less than 60 degrees apart on the base in the same pose. Folds within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 4 mm2 of it shows from the front, a three quarter view or a side."
+        "Two neighbouring triangles of skin whose faces stand more than 120 degrees apart, where they stood less than 60 degrees apart on the base in the same pose. Folds within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 20 mm2 of it shows from the front, a three quarter view or a side."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let mut out = Vec::new();
@@ -407,11 +408,15 @@ impl Detection for Folds {
     fn broken(&self, base: &Base) -> (Head, &'static str) {
         let mut head = base.head(&base.neutral.values);
         let v = cheek(base, &head);
-        // slid 6 mm along the skin, past its neighbours, so that the triangles behind it turn over
+        // a cheek vertex and its ring of neighbours slid 6 mm along the skin, past the next ring, so that the triangles behind them
+        // turn over
         let normals = vertex_normals(base, &head.poses[0].skin);
         let along = unit(sub([0.0, 0.0, 1.0], scale(normals[v], normals[v][2])));
-        plant(base, &mut head, v, |_, _| scale(along, 6.0));
-        (head, "one cheek vertex slid 6 mm upward along the skin, past its neighbours")
+        let ring: Vec<usize> = base.skin.around[base.skin.group[v] as usize].iter().map(|&w| w as usize).collect();
+        for w in std::iter::once(v).chain(ring) {
+            plant(base, &mut head, w, |_, _| scale(along, 6.0));
+        }
+        (head, "a cheek vertex and its ring of neighbours slid 6 mm upward along the skin, past the next ring")
     }
 }
 
@@ -428,7 +433,7 @@ impl Detection for SkinCrossings {
         &[Kind::SkinThroughSkin]
     }
     fn rule(&self) -> &'static str {
-        "Pairs of skin triangles that cut through each other, neither of them within 3 triangles of a pair that does on the base in the same pose. Pairs within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 4 mm2 of it shows from the front, a three quarter view or a side."
+        "Pairs of skin triangles that cut through each other, neither of them within 3 triangles of a pair that does on the base in the same pose. Pairs within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 20 mm2 of it shows from the front, a three quarter view or a side."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let was = against.skin_crossings(base);
@@ -491,7 +496,7 @@ impl Detection for Stretch {
         &[Kind::Tearing]
     }
     fn rule(&self) -> &'static str {
-        "An edge of the skin more than 3 times as long as on the base in the same pose. Edges within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 4 mm2 of it shows from the front, a three quarter view or a side."
+        "An edge of the skin more than 3 times as long as on the base in the same pose. Edges within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 20 mm2 of it shows from the front, a three quarter view or a side."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let mut out = Vec::new();
@@ -556,7 +561,7 @@ impl Detection for Spikes {
         &[Kind::SpikeOrCrease]
     }
     fn rule(&self) -> &'static str {
-        "A vertex that stands at least 2 mm further out of the mean of its neighbours than on the base in the same pose, and at least twice as far (a spike), or two neighbouring triangles more than 60 degrees apart and at least 40 degrees sharper than on the base (a crease). Spikes, and creases, within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 4 mm2 of it shows from the front, a three quarter view or a side."
+        "A vertex that stands at least 2 mm further out of the mean of its neighbours than on the base in the same pose, and at least twice as far (a spike), or two neighbouring triangles more than 60 degrees apart and at least 40 degrees sharper than on the base (a crease). Spikes, and creases, within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 20 mm2 of it shows from the front, a three quarter view or a side."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let mut out = Vec::new();

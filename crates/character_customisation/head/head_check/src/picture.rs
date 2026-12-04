@@ -8,17 +8,13 @@ use image::{Rgb, RgbImage};
 
 const SIZE: u32 = 420;
 /// Half the width the close-ups show, in mm, unless `CLOSE_UP_HALF` gives another, and half the width the whole face shows.
-const HALF: f64 = 14.0;
+const HALF: f64 = 25.0;
 const FACE_HALF: f64 = 120.0;
 const SKIN: [f64; 3] = [205.0, 170.0, 150.0];
 const EYE: [f64; 3] = [235.0, 235.0, 230.0];
 const LASH: [f64; 3] = [60.0, 40.0, 50.0];
 const MARK: [f64; 3] = [230.0, 30.0, 30.0];
 const BACKGROUND: Rgb<u8> = Rgb([70, 74, 82]);
-/// How far in front of the fault, toward the camera, the three quarter and side close-ups still draw, in mm: what lies further out,
-/// such as the cheek seen from the side, would hide it. The front close-up draws everything.
-const NEAR: f64 = 15.0;
-
 fn half() -> f64 {
     std::env::var("CLOSE_UP_HALF").ok().and_then(|h| h.parse().ok()).unwrap_or(HALF)
 }
@@ -128,8 +124,8 @@ pub fn close_up(base: &Base, head: &Head, fault: &Fault) -> RgbImage {
     let views = [
         View::new(0.0, [0.0, fault.at[1], fault.at[2]], FACE_HALF, f64::INFINITY),
         View::new(0.0, fault.at, half(), f64::INFINITY),
-        View::new(35.0 * side, fault.at, half(), NEAR),
-        View::new(90.0 * side, fault.at, half(), NEAR),
+        View::new(35.0 * side, fault.at, half(), f64::INFINITY),
+        View::new(90.0 * side, fault.at, half(), f64::INFINITY),
     ];
     let mut out = RgbImage::from_pixel(SIZE * 4, SIZE, BACKGROUND);
     for (k, v) in views.iter().enumerate() {
@@ -158,9 +154,9 @@ pub fn close_up(base: &Base, head: &Head, fault: &Fault) -> RgbImage {
                 draw(&mut img, &mut depth, v, &pts, [n; 3], LASH);
             }
         }
-        // the ring is 16 mm across on the whole face and 2.5 mm across close up
+        // the ring is 16 mm across on the whole face and 5 mm across close up
         let p = v.pixel(fault.at);
-        let mm = if whole { 8.0 } else { 1.25 };
+        let mm = if whole { 8.0 } else { 2.5 };
         ring(&mut img, [p[0], p[1]], mm * f64::from(SIZE) / (2.0 * v.half));
         image::imageops::overlay(&mut out, &img, i64::from(k as u32 * SIZE), 0);
     }

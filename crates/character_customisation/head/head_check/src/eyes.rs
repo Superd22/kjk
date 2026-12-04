@@ -178,6 +178,9 @@ const SPAN: f64 = 1.0;
 /// How near a corner the line is not read, in mm: the corners themselves are sharp.
 const CORNER: f64 = 0.6;
 
+/// The least weight on the lid bone of each corner of a triangle that counts as the closed lid's.
+const LID_SHARE: f64 = 0.5;
+
 const NONE: u8 = 0;
 const SKIN: u8 = 1;
 const BALL: u8 = 2;
@@ -244,10 +247,12 @@ struct Line {
 }
 
 fn closed_line(eye: &Eye) -> Line {
-    let moved: HashSet<u32> = eye.rig.weights.iter().filter(|w| w.1 > 0.0).map(|w| w.0 as u32).collect();
+    // the lid is the skin that hangs at least half on the lid bone: round the corners the rig gives small weights to skin below the
+    // lid's line, which reading 151 counted as the lid and read as a tooth where nothing shows
+    let lid: HashSet<u32> = eye.rig.weights.iter().filter(|w| w.1 >= LID_SHARE).map(|w| w.0 as u32).collect();
     let mut d = Depth::new();
     for t in eye.near.iter().filter(|t| t.iter().all(|&i| norm(eye.shut[i as usize]) < 25.0)) {
-        d.tri(&t.map(|i| eye.shut[i as usize]), if t.iter().any(|i| moved.contains(i)) { LID } else { SKIN });
+        d.tri(&t.map(|i| eye.shut[i as usize]), if t.iter().all(|i| lid.contains(i)) { LID } else { SKIN });
     }
     for t in &eye.ball {
         d.tri(t, BALL);
@@ -293,7 +298,7 @@ impl Detection for Tooth {
         &[Kind::SkinThroughSkin]
     }
     fn rule(&self) -> &'static str {
-        "Reading 151's sliver: a tooth or a notch deeper than 0.3 mm in the line a closed eye shows between its upper and lower lid, seen from the front, more than 0.6 mm from the corners. There the closed upper lid passes through the lower lid's skin."
+        "Reading 151's sliver: a tooth or a notch deeper than 0.3 mm in the line a closed eye shows between its upper and lower lid, seen from the front, more than 0.6 mm from the corners. There the closed upper lid passes through the lower lid's skin. The lid is the skin whose every corner hangs at least half on the lid bone."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         each_eye(self.name(), base, head, against, |e| {
@@ -575,6 +580,9 @@ impl Detection for LashBand {
 /// opening is taken to reach.
 const POKE: f64 = 0.2;
 const OPENING_EDGE: f64 = 0.3;
+/// How far behind a point of the eyeball the skin it came through may lie, in mm. Skin further back, such as the socket seen through
+/// the opening near its corners, is not what the eyeball pokes through.
+const POKE_FROM: f64 = 3.0;
 
 struct EyeballThrough;
 
@@ -589,6 +597,7 @@ impl EyeballThrough {
                 if let Some(z) = front.first(*p)
                     && !inside
                     && p[2] - z > POKE
+                    && p[2] - z < POKE_FROM
                 {
                     out[k].0 += 1;
                     if p[2] - z > out[k].1 {
@@ -612,7 +621,7 @@ impl Detection for EyeballThrough {
         &[Kind::PartThrough]
     }
     fn rule(&self) -> &'static str {
-        "A point of the eyeball more than 0.2 mm in front of the skin seen from the front: with the eyes open, outside the eye opening (and 0.3 mm round its edge); with them closed, anywhere."
+        "A point of the eyeball more than 0.2 mm and less than 3 mm in front of the skin seen from the front: with the eyes open, outside the eye opening (and 0.3 mm round its edge); with them closed, anywhere."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let open = base.poses.iter().position(|p| !p.closed && p.keys.is_none()).unwrap_or(0);
