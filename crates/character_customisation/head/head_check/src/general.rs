@@ -496,10 +496,14 @@ impl Detection for Stretch {
         &[Kind::Tearing]
     }
     fn rule(&self) -> &'static str {
-        "An edge of the skin more than 3 times as long as on the base in the same pose. Edges within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 20 mm2 of it shows from the front, a three quarter view or a side."
+        "An edge of the skin more than 3 times as long as on the base in the same pose. The base itself is not read against its pose with the eyes open, since a pose stretches the skin as the rig means it to. Edges within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 20 mm2 of it shows from the front, a three quarter view or a side."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let mut out = Vec::new();
+        // the base read against itself with the eyes open: a pose stretches the skin as the rig means it to, as the closing lid does
+        if std::ptr::eq(against, &base.rest) {
+            return out;
+        }
         for (p, (now, was)) in head.poses.iter().zip(&against.poses).enumerate() {
             let mut stretched: std::collections::HashMap<(u32, u32), (f64, f64)> = std::collections::HashMap::new();
             for &[a, b] in &base.skin.edges {
