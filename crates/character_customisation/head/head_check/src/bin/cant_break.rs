@@ -1,6 +1,8 @@
 //! The can't-break check (`head_check`).
 //!
 //! - `cant_break run [options]`: builds every setting of `head_check::settings` on each base, in every pose, and runs every detection.
+//!   A pair of two sliders that move places far apart takes its faults from each slider alone (`sweep`). With `--no-pairs` it is a
+//!   quick sweep of the ends and the random mixes, about a minute for both bases; the full sweep with every pair runs before a merge.
 //!   It first checks each base itself, in every pose, against the base with the eyes open. It writes `report.json` (every broken
 //!   setting with its faults) and `summary.txt` (what it tried, how many settings each detection flagged, and the worst ones), and a
 //!   close-up of the worst fault of each detection on each base (`<base>_<detection>.png`).
@@ -114,18 +116,15 @@ fn run(o: &Options) {
             let _ = writeln!(summary, "  - {} in pose \"{}\", {}: {}", f.detection, base.poses[f.pose].name, f.place, f.what);
         }
         report.push(json!({ "base": base.name, "setting": "the base itself", "faults": own.iter().map(|f| fault_json(&base, f)).collect::<Vec<_>>() }));
-        let done = std::sync::atomic::AtomicUsize::new(0);
-        let found: Vec<Vec<Fault>> = par_map(list.len(), |i| {
-            let head = base.head(&list[i].values);
-            let out = faults(&all, &base, &head, &base.neutral);
-            let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-            if n.is_multiple_of(200) {
-                eprintln!("{}: {n} of {} settings, {:.0} s", base.name, list.len(), started.elapsed().as_secs_f64());
-            }
-            out
-        });
+        let (found, joined) = sweep(&all, &base, &list, started);
         let broken: Vec<usize> = (0..list.len()).filter(|&i| !found[i].is_empty()).collect();
-        let _ = writeln!(summary, "{} settings tried in {:.0} s: {} broken", list.len(), started.elapsed().as_secs_f64(), broken.len());
+        let _ = writeln!(
+            summary,
+            "{} settings tried in {:.0} s, {joined} of them pairs of sliders far apart that took their faults from each slider alone: {} broken",
+            list.len(),
+            started.elapsed().as_secs_f64(),
+            broken.len()
+        );
         let mut by_area: Vec<(usize, f64)> = par_map(broken.len(), |k| (broken[k], broken_area(&base, &list[broken[k]].values, &found[broken[k]])));
         by_area.sort_by(|a, b| b.1.total_cmp(&a.1));
         let _ = writeln!(summary, "  The worst heads, by how much of their skin is broken (whole_{}_<n>.png):", base.name);
@@ -179,6 +178,119 @@ fn run(o: &Options) {
     std::fs::write(o.out.join("report.json"), serde_json::to_string_pretty(&report).expect("the report")).expect("report.json");
     std::fs::write(o.out.join("summary.txt"), &summary).expect("summary.txt");
     print!("{summary}");
+}
+
+/// How far apart, in mm, the places two sliders move must lie, beyond how far each moves them, for a pair of the two to take its
+/// faults from each slider alone. Every detection reads the skin within 16 mm of a change: the lumpy skin's mean reaches 8 mm round
+/// each side of it.
+const APART: f64 = 16.0;
+/// The cells, in mm, that a slider's moved places are kept in.
+const REACH_CELL: f64 = 4.0;
+/// How far a place may move, in mm, and still count as left where it was: a slider moves the rig's bones a little, and the poses then
+/// move the whole head by up to a few hundredths of a mm. It is the skin crossings' own floor for skin that moved.
+const STILL: f64 = 0.05;
+
+/// Where one slider at one end moves the head: the cells of the base's places with the eyes open that it moves in any pose, how far it
+/// moves any of them, and how much of the head it leaves lumpy.
+struct Reach {
+    cells: Vec<[i32; 3]>,
+    far: f64,
+    lumpy: f64,
+}
+
+fn reach(base: &Base, head: &Head) -> Reach {
+    let rest = &base.neutral.poses[0];
+    let mut cells = std::collections::BTreeSet::new();
+    let mut far = 0.0f64;
+    for (now, was) in head.poses.iter().zip(&base.neutral.poses) {
+        // the lash bands are read only by the eye detections, which read each eye on its own (`eyes::each_eye`)
+        for (a, b, at) in [(&now.skin, &was.skin, &rest.skin), (&now.eyes, &was.eyes, &rest.eyes)] {
+            for (i, (p, q)) in a.iter().zip(b).enumerate() {
+                let d = head_check::geometry::norm(head_check::geometry::sub(*p, *q));
+                if d > STILL {
+                    far = far.max(d);
+                    cells.insert(at[i].map(|x| (x / REACH_CELL).floor() as i32));
+                }
+            }
+        }
+    }
+    Reach { cells: cells.into_iter().collect(), far, lumpy: head_check::general::lumpy_area(base, head, &base.neutral) }
+}
+
+/// Whether two sliders' reaches lie far enough apart that a pair of them breaks the head as each alone does, and their lumpy skin
+/// together stays under the lumpy skin's floor.
+fn apart(a: &Reach, b: &Reach) -> bool {
+    if a.lumpy + b.lumpy >= head_check::general::LUMPY_AREA {
+        return false;
+    }
+    let need = APART + a.far + b.far;
+    if !need.is_finite() || a.cells.len() * b.cells.len() > 4_000_000 {
+        return false;
+    }
+    // two cells whose numbers differ by k along an axis hold places at least k - 1 cells apart along it
+    a.cells.iter().all(|p| {
+        b.cells.iter().all(|q| {
+            let gap = |k: usize| ((p[k] - q[k]).abs() - 1).max(0) as f64 * REACH_CELL;
+            (gap(0).powi(2) + gap(1).powi(2) + gap(2).powi(2)).sqrt() > need
+        })
+    })
+}
+
+/// Every setting's faults on `base`. Each slider at one end is built and read first. A pair of two of them whose reaches lie `apart`
+/// takes the faults of each alone; every other setting is built and read. The faults, and how many pairs took them from the sliders
+/// alone.
+fn sweep(all: &[Box<dyn head_check::Detection>], base: &Base, list: &[Setting], started: std::time::Instant) -> (Vec<Vec<Fault>>, usize) {
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    let tick = || {
+        let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        if n.is_multiple_of(200) {
+            eprintln!("{}: {n} of {} settings, {:.0} s", base.name, list.len(), started.elapsed().as_secs_f64());
+        }
+    };
+    let neutral = &base.neutral.values;
+    let moved: Vec<Vec<usize>> = list.iter().map(|s| (0..s.values.len()).filter(|&k| s.values[k] != neutral[k]).collect()).collect();
+    let singles: Vec<usize> = (0..list.len()).filter(|&i| moved[i].len() == 1).collect();
+    let first: Vec<(Vec<Fault>, Reach)> = par_map(singles.len(), |n| {
+        let head = base.head(&list[singles[n]].values);
+        let found = faults(all, base, &head, &base.neutral);
+        tick();
+        (found, reach(base, &head))
+    });
+    let single_of: std::collections::HashMap<(usize, u32), usize> =
+        singles.iter().enumerate().map(|(n, &i)| ((moved[i][0], list[i].values[moved[i][0]].to_bits()), n)).collect();
+    let mut out: Vec<Option<Vec<Fault>>> = vec![None; list.len()];
+    for (n, &i) in singles.iter().enumerate() {
+        out[i] = Some(first[n].0.clone());
+    }
+    let pending: Vec<usize> = (0..list.len()).filter(|&i| out[i].is_none()).collect();
+    let alone: Vec<Option<(usize, usize)>> = par_map(pending.len(), |n| {
+        let i = pending[n];
+        let single = |k: usize| single_of.get(&(k, list[i].values[k].to_bits())).copied();
+        match moved[i][..] {
+            [a, b] => single(a).zip(single(b)).filter(|&(a, b)| apart(&first[a].1, &first[b].1)),
+            _ => None,
+        }
+    });
+    let (mut rest, mut joined) = (Vec::new(), 0);
+    for (i, pair) in pending.into_iter().zip(alone) {
+        if let Some((a, b)) = pair {
+            out[i] = Some(first[a].0.iter().chain(&first[b].0).cloned().collect());
+            joined += 1;
+            tick();
+        } else {
+            rest.push(i);
+        }
+    }
+    let second: Vec<Vec<Fault>> = par_map(rest.len(), |n| {
+        let head = base.head(&list[rest[n]].values);
+        let found = faults(all, base, &head, &base.neutral);
+        tick();
+        found
+    });
+    for (i, found) in rest.into_iter().zip(second) {
+        out[i] = Some(found);
+    }
+    (out.into_iter().map(|f| f.expect("every setting read")).collect(), joined)
 }
 
 /// How many of the worst heads the run draws whole.

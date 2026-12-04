@@ -847,9 +847,26 @@ const LUMP: f64 = 1.0;
 /// How much of the head must be lumpy for the head to be broken, in mm² with the eyes open. On the bases, the 20 gentle mixes reached
 /// 3 cm², one slider at an end at most 53 cm² (the chin's height, which David passed), and every random mix of every slider at least
 /// 78 cm².
-const LUMPY_AREA: f64 = 6500.0;
+pub const LUMPY_AREA: f64 = 6500.0;
 
 struct Lumps;
+
+/// The lumpy skin of `head` against `against`, with the eyes open: its area in mm², its triangles, and its highest lump in mm.
+fn lumpy(base: &Base, head: &Head, against: &Head) -> (f64, Vec<u32>, f64) {
+    let (now, was) = (&head.poses[0], &against.poses[0]);
+    let lump = Lumps::lumps(base, &now.skin, &was.skin);
+    let lumpy: Vec<u32> = (0..lump.len() as u32).filter(|&g| lump[g as usize].abs() > LUMP).collect();
+    let mut tris: Vec<u32> = lumpy.iter().flat_map(|&g| base.skin.tris_of[g as usize].iter().copied()).collect();
+    tris.sort_unstable();
+    tris.dedup();
+    let area = tris.iter().map(|&t| norm(area_normal(&base.skin.tri(t, &now.skin))) / 2.0).sum();
+    (area, tris, lumpy.iter().map(|&g| lump[g as usize].abs()).fold(0.0, f64::max))
+}
+
+/// How much of `head`'s skin is lumpy against `against`, in mm², with the eyes open.
+pub fn lumpy_area(base: &Base, head: &Head, against: &Head) -> f64 {
+    lumpy(base, head, against).0
+}
 
 impl Lumps {
     /// Each place's lump on `now` against `was`, in mm.
@@ -888,17 +905,11 @@ impl Detection for Lumps {
         "Skin covered in lumps about a centimetre across, with the eyes open: the skin's change from the base, less its mean over the skin within 8 mm, along its normal, beyond 1 mm. The mesh's open edge is not read. The head is broken when its lumpy skin covers at least 65 cm2."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
-        let (now, was) = (&head.poses[0], &against.poses[0]);
-        let lump = Self::lumps(base, &now.skin, &was.skin);
-        let lumpy: Vec<u32> = (0..lump.len() as u32).filter(|&g| lump[g as usize].abs() > LUMP).collect();
-        let mut tris: Vec<u32> = lumpy.iter().flat_map(|&g| base.skin.tris_of[g as usize].iter().copied()).collect();
-        tris.sort_unstable();
-        tris.dedup();
-        let area: f64 = tris.iter().map(|&t| norm(area_normal(&base.skin.tri(t, &now.skin))) / 2.0).sum();
+        let now = &head.poses[0];
+        let (area, tris, worst) = lumpy(base, head, against);
         if area < LUMPY_AREA {
             return Vec::new();
         }
-        let worst = lumpy.iter().map(|&g| lump[g as usize].abs()).fold(0.0, f64::max);
         vec![Fault {
             detection: self.name(),
             kind: Kind::SpikeOrCrease,
