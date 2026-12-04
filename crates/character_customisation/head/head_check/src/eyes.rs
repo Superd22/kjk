@@ -169,12 +169,12 @@ fn closed_pose(base: &Base) -> usize {
 /// The depth map's pixel and half width, in mm.
 const PX: f64 = 0.05;
 const HALF: f64 = 20.0;
-/// How deep a tooth or a notch in the closed lid's line may be before it counts, in mm. The line's dip at a point is its height there
-/// against the mean of its heights a span to either side. A tooth or a step dips as deep over half a span as over a whole one, while a
-/// smooth bend dips a quarter as deep, so the depth read is four times the dip over half of `SPAN`, less the dip over `SPAN`, over
-/// three: nothing for a bend, the whole depth for a tooth.
-const TOOTH: f64 = 0.3;
-const SPAN: f64 = 1.0;
+/// How far a tooth or a notch must leave the closed lid's smoothed line to count, in mm (`teeth`). On 2026-12-04 David read a jag of
+/// about 1 mm near the outer corner as barely showing in a close-up and not on the whole face.
+const TOOTH: f64 = 2.0;
+/// How far to either side the line is smoothed, and how far from the smooth line a column must lie to be part of a tooth, in mm.
+const SMOOTH: f64 = 3.0;
+const LEAST: f64 = 0.1;
 /// How near a corner the line is not read, in mm: the corners themselves are sharp.
 const CORNER: f64 = 0.6;
 
@@ -265,21 +265,46 @@ fn closed_line(eye: &Eye) -> Line {
     Line { x, y }
 }
 
-/// The deepest tooth (the line dips below its neighbours) or notch (it rises above them) between the corners `span`: its depth and
-/// where it is.
-fn teeth(line: &Line, span: [f64; 2]) -> (f64, usize) {
-    let step = (SPAN / PX).round() as usize;
-    let half = step / 2;
-    let mut worst = (0.0, 0);
-    for i in step..line.x.len().saturating_sub(step) {
-        let x = line.x[i];
-        if x - SPAN < span[0] + CORNER || x + SPAN > span[1] - CORNER {
-            continue;
-        }
-        let (Some(a), Some(c), Some(m), Some(d), Some(b)) = (line.y[i - step], line.y[i - half], line.y[i], line.y[i + half], line.y[i + step]) else { continue };
-        let dip = (4.0 * ((c.0 + d.0) / 2.0 - m.0) - ((a.0 + b.0) / 2.0 - m.0)) / 3.0;
-        if dip.abs() > worst.0 {
-            worst = (dip.abs(), i);
+/// The largest tooth (the line dips below its neighbours) or notch (it rises above them) between the corners `span`, more than `CORNER`
+/// mm from them, as it shows on the whole face. Each column's line is compared with the mean of the line over `SMOOTH` mm to either
+/// side. A run of columns that leave that smooth line on the same side by more than `LEAST` mm is one tooth, and its size is the area
+/// between the two lines over the run. A tooth narrower than a hair adds almost nothing, and a wide notch adds its whole area. The
+/// area in mm², the column of its deepest point and its depth there.
+fn teeth(line: &Line, span: [f64; 2]) -> (f64, usize, f64) {
+    let reach = (SMOOTH / PX).round() as usize;
+    let n = line.x.len();
+    let off: Vec<Option<f64>> = (0..n)
+        .map(|i| {
+            let x = line.x[i];
+            if x < span[0] + CORNER || x > span[1] - CORNER {
+                return None;
+            }
+            let m = line.y[i]?.0;
+            let around: Vec<f64> = (i.saturating_sub(reach)..(i + reach + 1).min(n)).filter_map(|k| line.y[k].map(|y| y.0)).collect();
+            Some(m - around.iter().sum::<f64>() / around.len() as f64)
+        })
+        .collect();
+    let mut worst = (0.0, 0, 0.0);
+    let mut run = (0.0, 0, 0.0f64, 0.0f64);
+    for i in 0..=n {
+        let d = off.get(i).copied().flatten().filter(|d| d.abs() > LEAST);
+        match d {
+            Some(d) if run.0 == 0.0 || d.signum() == run.3 => {
+                run.0 += d.abs() * PX;
+                if d.abs() > run.2 {
+                    (run.1, run.2) = (i, d.abs());
+                }
+                run.3 = d.signum();
+            }
+            _ => {
+                if run.0 > worst.0 {
+                    worst = (run.0, run.1, run.2);
+                }
+                run = match d {
+                    Some(d) => (d.abs() * PX, i, d.abs(), d.signum()),
+                    None => (0.0, 0, 0.0, 0.0),
+                };
+            }
         }
     }
     worst
@@ -298,19 +323,19 @@ impl Detection for Tooth {
         &[Kind::SkinThroughSkin]
     }
     fn rule(&self) -> &'static str {
-        "Reading 151's sliver: a tooth or a notch deeper than 0.3 mm in the line a closed eye shows between its upper and lower lid, seen from the front, more than 0.6 mm from the corners. There the closed upper lid passes through the lower lid's skin. The lid is the skin whose every corner hangs at least half on the lid bone."
+        "A tooth or a notch in the line a closed eye shows between its upper and lower lid, seen from the front, more than 0.6 mm from the corners: the line leaves its mean over 3 mm to either side by 2 mm or more. There the closed upper lid passes through the lower lid's skin. The lid is the skin whose every corner hangs at least half on the lid bone. Moved from reading 151, whose 0.3 mm sliver only shows in close-ups."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         each_eye(self.name(), base, head, against, |e| {
             let mut out = Vec::new();
             let Some(eye) = eye_built(base, head, e) else { return out };
             let line = closed_line(eye);
-            let (depth, i) = teeth(&line, eye.rig.span);
+            let (area, i, depth) = teeth(&line, eye.rig.span);
             // a tooth the base already has is the base's
             let base_has = head.values != against.values
-                && *against.eye_memo.tooth[e].get_or_init(|| eye_built(base, against, e).map_or(0.0, |w| teeth(&closed_line(w), w.rig.span).0))
+                && *against.eye_memo.tooth[e].get_or_init(|| eye_built(base, against, e).map_or(0.0, |w| teeth(&closed_line(w), w.rig.span).2))
                     > TOOTH;
-            if depth > TOOTH && !base_has {
+            if depth >= TOOTH && !base_has {
                 let (y, z) = line.y[i].expect("the line at the tooth");
                 out.push(Fault {
                     detection: self.name(),
@@ -320,7 +345,7 @@ impl Detection for Tooth {
                     unit: "mm",
                     at: back(&base.kit, eye, [line.x[i], y, z]),
                     what: format!(
-                        "the closed {} eye's lid line has a tooth or notch {depth:.2} mm deep, {:.1} mm from its outer corner",
+                        "the closed {} eye's lid line has a tooth or notch of {area:.1} mm2, {depth:.2} mm deep, {:.1} mm from its outer corner",
                         if e == 0 { "left" } else { "right" },
                         (eye.rig.span[1] - line.x[i]).abs()
                     ),
@@ -334,20 +359,20 @@ impl Detection for Tooth {
     fn broken(&self, base: &Base) -> (Head, &'static str) {
         let mut head = base.head(&base.neutral.values);
         head.eye_plant = Some(|e, r, shut, _| {
-            // one whole spoke in the middle of the left upper lid, from the eyeball to the brow, 5 mm higher once closed: the spokes are about 4 mm apart there, and the measure reads a notch that wide only when it is about as deep
+            // three whole spokes in the middle of the left upper lid, from the eyeball to the brow, 8 mm higher once closed
             let spokes: Vec<usize> = (0..r.upper.len()).filter(|&s| r.upper[s]).collect();
             let mid = spokes.len() / 2;
             if e == 0 {
-                for &s in &spokes[mid..=mid] {
+                for &s in &spokes[mid - 1..=mid + 1] {
                     for ring in &r.at {
                         for &v in &ring[s] {
-                            shut[v][1] += 5.0;
+                            shut[v][1] += 8.0;
                         }
                     }
                 }
             }
         });
-        (head, "one whole spoke of skin in the middle of the closed left upper lid, from the eyeball to the brow, moved 5 mm up, leaving a notch")
+        (head, "three whole spokes of skin in the middle of the closed left upper lid, from the eyeball to the brow, moved 8 mm up, leaving a notch")
     }
 }
 
