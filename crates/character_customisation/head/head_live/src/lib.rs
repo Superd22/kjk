@@ -450,7 +450,7 @@ impl Kit {
         world
     }
 
-    pub(crate) fn point(&self, p: [f64; 3]) -> [f32; 3] {
+    pub fn point(&self, p: [f64; 3]) -> [f32; 3] {
         let m = &self.to_kotor;
         [0, 1, 2].map(|r| (0..3).map(|c| f64::from(m[4 * r + c]) * p[c]).sum::<f64>() as f32 + m[4 * r + 3])
     }

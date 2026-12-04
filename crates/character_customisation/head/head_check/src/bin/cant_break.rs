@@ -1,0 +1,297 @@
+//! The can't-break check (`head_check`).
+//!
+//! - `cant_break run [options]`: builds every setting of `head_check::settings` on each base, in every pose, and runs every detection.
+//!   It first checks each base itself, in every pose, against the base with the eyes open. It writes `report.json` (every broken
+//!   setting with its faults) and `summary.txt` (what it tried, how many settings each detection flagged, and the worst ones), and a
+//!   close-up of the worst fault of each detection on each base (`<base>_<detection>.png`).
+//! - `cant_break prove [options]`: each detection on its known broken head, which it must flag, and on the fine heads, where it must
+//!   stay quiet. The fine heads are 20 gentle mixes on each base (`settings::gentle`: every slider within a quarter of its range round
+//!   neutral), in every pose, read against the base in the same pose. It writes a close-up of each planted fault
+//!   (`proof_<base>_<detection>.png`), and of the first gentle mix a detection flags (`gentle_<base>_<detection>.png`). It also reads
+//!   each base in every pose against the base with the eyes open (`base_<base>_<detection>_<pose>.png`), and each kit's own head (the head `kjk_head` wrote it from, a fit to a
+//!   KOTOR head) and draws the worst of what it finds (`own_<base>_<detection>.png`), for information: those fits were never passed
+//!   as fine, and pmhc04's has a crumpled outer eye corner.
+//! - `cant_break try <base number> "<tab>: <slider>=<value>" ... [options]`: every fault of one setting, with a close-up of each
+//!   (`try_<n>.png`).
+//!
+//! Options:
+//! - `--kits <dir>,<dir>`: the bases' kits, written by `kjk_head` from a female and a male head, by default
+//!   `kjk-artifacts/check-f,kjk-artifacts/check-m`. Make them with
+//!   `cargo run --release -p head_live --features export --bin kjk_head kjk-artifacts/check-f p_bastilah` and the same with
+//!   `kjk-artifacts/check-m pmhc04`.
+//! - `--clips <dir>`: the folder of viewer 2's `common.json`, which holds KOTOR's clips, by default viewer 2's served data.
+//! - `--feature <tab key>`: only this feature's settings (repeatable). The random mixes of every slider at once are then left out.
+//! - `--no-pairs`: only the ends and the random mixes.
+//! - `--mixes <n>`: random mixes per feature and of every slider, 20 by default.
+//! - `--out <dir>`: where the report goes, by default `kjk-artifacts/cant-break`.
+
+use head_check::settings::{Plan, Setting, settings};
+use head_check::{Base, Fault, Head, Kind, detections, faults, par_map, picture};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+struct Options {
+    kits: Vec<PathBuf>,
+    clips: PathBuf,
+    plan: Plan,
+    out: PathBuf,
+}
+
+fn options(args: &[String]) -> Options {
+    let mut o = Options {
+        kits: vec!["kjk-artifacts/check-f".into(), "kjk-artifacts/check-m".into()],
+        clips: PathBuf::from(head_readings::viewer2::ROOT).join("viewer2/data"),
+        plan: Plan { features: Vec::new(), ends: true, pairs: true, mixes: 20 },
+        out: "kjk-artifacts/cant-break".into(),
+    };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let mut value = || it.next().unwrap_or_else(|| panic!("{a} takes a value")).clone();
+        match a.as_str() {
+            "--kits" => o.kits = value().split(',').map(PathBuf::from).collect(),
+            "--clips" => o.clips = value().into(),
+            "--feature" => o.plan.features.push(value()),
+            "--no-pairs" => o.plan.pairs = false,
+            "--mixes" => o.plan.mixes = value().parse().expect("a number of mixes"),
+            "--out" => o.out = value().into(),
+            _ => panic!("unknown option {a}"),
+        }
+    }
+    o
+}
+
+fn bases(o: &Options) -> Vec<Base> {
+    let common = head_rig::calibrate::data::Common::read(&o.clips);
+    o.kits.iter().map(|k| Base::read(k, &common).unwrap_or_else(|e| panic!("{e}"))).collect()
+}
+
+/// The sliders a setting moves off neutral, by name.
+fn moved(base: &Base, values: &[f32]) -> BTreeMap<String, f32> {
+    let neutral = &base.neutral.values;
+    (base.kit.meta.sliders.iter().zip(values).zip(neutral))
+        .filter(|((_, v), n)| (*v - *n).abs() > 1e-6)
+        .map(|((s, v), _)| (format!("{}: {}", s.tab, s.name), *v))
+        .collect()
+}
+
+fn fault_json(base: &Base, f: &Fault) -> serde_json::Value {
+    json!({
+        "detection": f.detection,
+        "kind": f.kind.words(),
+        "pose": base.poses[f.pose].name,
+        "size": f.size,
+        "unit": f.unit,
+        "at_mm": f.at.map(|x| (x * 100.0).round() / 100.0),
+        "place": f.place,
+        "what": f.what,
+    })
+}
+
+fn run(o: &Options) {
+    std::fs::create_dir_all(&o.out).expect("the report's folder");
+    let all = detections();
+    let mut report = Vec::new();
+    let mut summary = String::new();
+    let _ = writeln!(summary, "The can't-break check\n");
+    for d in &all {
+        let _ = writeln!(summary, "- {} ({}, {}): {}", d.name(), d.feature().unwrap_or("general"), d.kinds().iter().map(|k| k.words()).collect::<Vec<_>>().join(", "), d.rule());
+    }
+    for base in bases(o) {
+        let list: Vec<Setting> = settings(&base.kit, &o.plan);
+        let started = std::time::Instant::now();
+        let _ = writeln!(summary, "\nBase {} ({} sliders), poses: {}", base.name, base.kit.meta.sliders.len(), base.poses.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", "));
+        // the base itself, in every pose, against the base with the eyes open
+        let own = faults(&all, &base, &base.neutral, &base.rest);
+        for f in &own {
+            let name = format!("{}_itself_{}_{}.png", base.name, f.detection.replace(' ', "_"), f.pose);
+            picture::close_up(&base, &base.neutral, f).save(o.out.join(name)).expect("a close-up");
+        }
+        let _ = writeln!(summary, "The base itself: {} faults", own.len());
+        for f in &own {
+            let _ = writeln!(summary, "  - {} in pose \"{}\", {}: {}", f.detection, base.poses[f.pose].name, f.place, f.what);
+        }
+        report.push(json!({ "base": base.name, "setting": "the base itself", "faults": own.iter().map(|f| fault_json(&base, f)).collect::<Vec<_>>() }));
+        let done = std::sync::atomic::AtomicUsize::new(0);
+        let found: Vec<Vec<Fault>> = par_map(list.len(), |i| {
+            let head = base.head(&list[i].values);
+            let out = faults(&all, &base, &head, &base.neutral);
+            let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            if n.is_multiple_of(200) {
+                eprintln!("{}: {n} of {} settings, {:.0} s", base.name, list.len(), started.elapsed().as_secs_f64());
+            }
+            out
+        });
+        let broken: Vec<usize> = (0..list.len()).filter(|&i| !found[i].is_empty()).collect();
+        let _ = writeln!(summary, "{} settings tried in {:.0} s: {} broken", list.len(), started.elapsed().as_secs_f64(), broken.len());
+        for d in &all {
+            let hits: Vec<usize> = broken.iter().copied().filter(|&i| found[i].iter().any(|f| f.detection == d.name())).collect();
+            let _ = writeln!(summary, "  - {}: {} settings", d.name(), hits.len());
+            let worst = hits.iter().flat_map(|&i| found[i].iter().filter(|f| f.detection == d.name()).map(move |f| (i, f))).max_by(|a, b| a.1.size.total_cmp(&b.1.size));
+            if let Some((i, f)) = worst {
+                let _ = writeln!(summary, "    the worst: {} (pose \"{}\"): {}", list[i].label, base.poses[f.pose].name, f.what);
+                let head = base.head(&list[i].values);
+                let name = format!("{}_{}.png", base.name, d.name().replace(' ', "_"));
+                picture::close_up(&base, &head, f).save(o.out.join(&name)).expect("a close-up");
+            }
+        }
+        let _ = writeln!(summary, "  Settings per detection and place on the head:");
+        for d in &all {
+            let mut by_place: BTreeMap<&str, usize> = BTreeMap::new();
+            for &i in &broken {
+                for p in found[i].iter().filter(|f| f.detection == d.name()).map(|f| f.place).collect::<std::collections::BTreeSet<_>>() {
+                    *by_place.entry(p).or_default() += 1;
+                }
+            }
+            if !by_place.is_empty() {
+                let _ = writeln!(summary, "    - {}: {}", d.name(), by_place.iter().map(|(p, n)| format!("{p} {n}")).collect::<Vec<_>>().join(", "));
+            }
+        }
+        let mut by_kind: BTreeMap<Kind, usize> = BTreeMap::new();
+        for &i in &broken {
+            for k in found[i].iter().map(|f| f.kind).collect::<std::collections::BTreeSet<_>>() {
+                *by_kind.entry(k).or_default() += 1;
+            }
+        }
+        for (k, n) in by_kind {
+            let _ = writeln!(summary, "  {n} settings with {}", k.words());
+        }
+        for &i in &broken {
+            report.push(json!({
+                "base": base.name,
+                "setting": list[i].label,
+                "feature": list[i].feature,
+                "moved": moved(&base, &list[i].values),
+                "faults": found[i].iter().map(|f| fault_json(&base, f)).collect::<Vec<_>>(),
+            }));
+        }
+    }
+    std::fs::write(o.out.join("report.json"), serde_json::to_string_pretty(&report).expect("the report")).expect("report.json");
+    std::fs::write(o.out.join("summary.txt"), &summary).expect("summary.txt");
+    print!("{summary}");
+}
+
+/// How many gentle mixes (`settings::gentle`) the proof reads as fine heads.
+const GENTLE_MIXES: usize = 20;
+
+fn prove(o: &Options) {
+    std::fs::create_dir_all(&o.out).expect("the report's folder");
+    let all = detections();
+    let mut passed = true;
+    for base in bases(o) {
+        let own: Head = base.head(&base.kit.meta.values());
+        let fine: Vec<Head> = head_check::settings::gentle(&base.kit, GENTLE_MIXES).iter().map(|s| base.head(&s.values)).collect();
+        println!("Base {}, its own head {}", base.name, base.kit.meta.head);
+        for d in &all {
+            let (broken, how) = d.broken(&base);
+            let flagged = d.find(&base, &broken, &base.neutral);
+            let quiet_base = d.find(&base, &base.neutral, &base.rest);
+            let quiet_own = d.find(&base, &own, &base.neutral);
+            let loud: Vec<(usize, Vec<Fault>)> = par_map(fine.len(), |i| (i, d.find(&base, &fine[i], &base.neutral))).into_iter().filter(|(_, f)| !f.is_empty()).collect();
+            let ok = !flagged.is_empty() && loud.is_empty();
+            passed &= ok;
+            println!("  {} {}", if ok { "PASS" } else { "FAIL" }, d.name());
+            println!("    broken ({how}): {}", if flagged.is_empty() { "not flagged".to_string() } else { format!("flagged, {}", flagged[0].what) });
+            match loud.first() {
+                None => println!("    {GENTLE_MIXES} gentle mixes: quiet"),
+                Some((i, f)) => {
+                    println!("    {GENTLE_MIXES} gentle mixes: {} flagged, the first in pose \"{}\": {}", loud.len(), base.poses[f[0].pose].name, f[0].what);
+                    let name = format!("gentle_{}_{}.png", base.name, d.name().replace(' ', "_"));
+                    picture::close_up(&base, &fine[*i], &f[0]).save(o.out.join(name)).expect("a close-up");
+                }
+            }
+            for (what, found) in [("the base in every pose, against the base with the eyes open (information only)", &quiet_base), (&*format!("the kit's own head {} (information only)", base.kit.meta.head), &quiet_own)] {
+                match found.first() {
+                    None => println!("    {what}: quiet"),
+                    Some(f) => println!("    {what}: flagged {} times, first in pose \"{}\": {}", found.len(), base.poses[f.pose].name, f.what),
+                }
+            }
+            for (pose, _) in base.poses.iter().enumerate() {
+                if let Some(f) = quiet_base.iter().filter(|f| f.pose == pose).max_by(|a, b| a.size.total_cmp(&b.size)) {
+                    let name = format!("base_{}_{}_{pose}.png", base.name, d.name().replace(' ', "_"));
+                    picture::close_up(&base, &base.neutral, f).save(o.out.join(name)).expect("a close-up");
+                }
+            }
+            if let Some(f) = quiet_own.iter().max_by(|a, b| a.size.total_cmp(&b.size)) {
+                let name = format!("own_{}_{}.png", base.name, d.name().replace(' ', "_"));
+                picture::close_up(&base, &own, f).save(o.out.join(name)).expect("a close-up");
+            }
+            if let Some(f) = flagged.iter().max_by(|a, b| a.size.total_cmp(&b.size)) {
+                let name = format!("proof_{}_{}.png", base.name, d.name().replace(' ', "_"));
+                picture::close_up(&base, &broken, f).save(o.out.join(name)).expect("a close-up");
+            }
+        }
+    }
+    println!("{}", if passed { "Every detection flags its broken head and stays quiet on the fine heads." } else { "Some detections failed their proof." });
+    if !passed {
+        std::process::exit(1);
+    }
+}
+
+fn try_one(o: &Options, words: &[String]) {
+    std::fs::create_dir_all(&o.out).expect("the report's folder");
+    let all = detections();
+    let mut bases = bases(o);
+    let base = bases.swap_remove(words[0].parse::<usize>().expect("a base number"));
+    let mut values = base.neutral.values.clone();
+    for w in &words[1..] {
+        let (name, v) = w.rsplit_once('=').expect("<slider>=<value>");
+        let k = (base.kit.meta.sliders.iter()).position(|s| format!("{}: {}", s.tab, s.name) == name).unwrap_or_else(|| panic!("no slider {name}"));
+        values[k] = v.parse().expect("a value");
+    }
+    let head = base.head(&values);
+    let found = faults(&all, &base, &head, &base.neutral);
+    for (n, f) in found.iter().enumerate() {
+        println!("{} in pose \"{}\": {} ({:.2} {})", f.detection, base.poses[f.pose].name, f.what, f.size, f.unit);
+        picture::close_up(&base, &head, f).save(o.out.join(format!("try_{n}.png"))).expect("a close-up");
+    }
+    if found.is_empty() {
+        println!("no faults");
+    }
+}
+
+/// `time`: on one core, how long each step takes per head on the first base, over every 8th setting of the ends and 4 random mixes
+/// per feature and of every slider.
+fn time(o: &Options) {
+    let all = detections();
+    let base = bases(o).swap_remove(0);
+    let list = settings(&base.kit, &Plan { features: Vec::new(), ends: true, pairs: false, mixes: 4 });
+    let list: Vec<&Setting> = list.iter().step_by(8).collect();
+    let mut spent: BTreeMap<String, f64> = BTreeMap::new();
+    let mut add = |what: &str, t: std::time::Instant| *spent.entry(what.to_string()).or_default() += t.elapsed().as_secs_f64() / list.len() as f64;
+    for s in &list {
+        let t = std::time::Instant::now();
+        let head = base.head(&s.values);
+        add("1 build and pose", t);
+        for d in &all {
+            let t = std::time::Instant::now();
+            let _ = d.find(&base, &head, &base.neutral);
+            add(&format!("3 {}", d.name()), t);
+        }
+    }
+    for (what, secs) in spent {
+        println!("{what}: {:.0} ms per head", secs * 1000.0);
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some(command) = args.first() else {
+        eprintln!("Usage: cant_break run|prove [--kits <dir>,<dir>] [--clips <dir>] [--feature <tab>] [--no-pairs] [--mixes <n>] [--out <dir>]");
+        std::process::exit(2);
+    };
+    if command == "try" {
+        let split = args.iter().position(|a| a.starts_with("--")).unwrap_or(args.len());
+        try_one(&options(&args[split..]), &args[1..split]);
+        return;
+    }
+    let o = options(&args[1..]);
+    match command.as_str() {
+        "run" => run(&o),
+        "prove" => prove(&o),
+        "time" => time(&o),
+        _ => panic!("unknown command {command}"),
+    }
+}
+

@@ -3798,6 +3798,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "head_check"
+version = "0.0.0"
+dependencies = [
+ "head_eyes",
+ "head_live",
+ "head_readings",
+ "head_rig",
+ "image",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "head_eye_curve"
 version = "0.0.0"
 dependencies = [

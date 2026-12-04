@@ -33,20 +33,20 @@ pub struct SkinLids {
 
 /// An eye in its own frame, round its eyeball's centre in the head frame (`Kit::lid_frame`), the eye "L" first: x toward the temple,
 /// y up and z forward, in mm.
-pub(crate) struct EyeFrame {
-    pub(crate) centre: V3,
+pub struct EyeFrame {
+    pub centre: V3,
     /// -1 for the eye whose frame is mirrored.
-    pub(crate) mx: f64,
-    pub(crate) radii: V3,
+    pub mx: f64,
+    pub radii: V3,
 }
 
 impl EyeFrame {
-    pub(crate) fn to(&self, frame: &Frame, p: V3) -> V3 {
+    pub fn to(&self, frame: &Frame, p: V3) -> V3 {
         let l = frame.local(p);
         [(l[0] - self.centre[0]) * self.mx, l[1] - self.centre[1], l[2] - self.centre[2]]
     }
 
-    pub(crate) fn back(&self, frame: &Frame, q: V3) -> V3 {
+    pub fn back(&self, frame: &Frame, q: V3) -> V3 {
         frame.world([q[0] * self.mx + self.centre[0], q[1] + self.centre[1], q[2] + self.centre[2]])
     }
 }
@@ -66,7 +66,7 @@ impl Kit {
 
     /// Eye `e`'s frame on the head whose vertices are `world` (viewer 2's frame): the eyeball's centre moves and scales with the eye's
     /// centre vertices, as the eyeballs do.
-    pub(crate) fn eye_frame(&self, world: &[V3], frame: &Frame, e: usize) -> EyeFrame {
+    pub fn eye_frame(&self, world: &[V3], frame: &Frame, e: usize) -> EyeFrame {
         let ((was, r0), (now, r1)) = (self.own_eyes[e], self.eye(world, e));
         let s = (r1 / r0.max(1e-9)) as f32;
         let own = [0, 1, 2].map(|k| self.eyeball_centres[3 * e + k]);
