@@ -7,7 +7,8 @@
 //! - `cant_break prove [options]`: each detection on its known broken head, which it must flag, and on the fine heads, where it must
 //!   stay quiet. The fine heads are 20 gentle mixes on each base (`settings::gentle`: every slider within a quarter of its range round
 //!   neutral), in every pose, read against the base in the same pose. It writes a close-up of each planted fault
-//!   (`proof_<base>_<detection>.png`), and of the first gentle mix a detection flags (`gentle_<base>_<detection>.png`). It also reads
+//!   (`proof_<base>_<detection>.png`), and of the first fault a detection flags on the gentle mixes at each place on the head, with the
+//!   eyes open (`gentle_<base>_<detection>_<place>.png`). It also reads
 //!   each base in every pose against the base with the eyes open (`base_<base>_<detection>_<pose>.png`), and each kit's own head (the head `kjk_head` wrote it from, a fit to a
 //!   KOTOR head) and draws the worst of what it finds (`own_<base>_<detection>.png`), for information: those fits were never passed
 //!   as fine, and pmhc04's has a crumpled outer eye corner.
@@ -197,8 +198,16 @@ fn prove(o: &Options) {
                 None => println!("    {GENTLE_MIXES} gentle mixes: quiet"),
                 Some((i, f)) => {
                     println!("    {GENTLE_MIXES} gentle mixes: {} flagged, the first in pose \"{}\": {}", loud.len(), base.poses[f[0].pose].name, f[0].what);
-                    let name = format!("gentle_{}_{}.png", base.name, d.name().replace(' ', "_"));
-                    picture::close_up(&base, &fine[*i], &f[0]).save(o.out.join(name)).expect("a close-up");
+                    let _ = (i, f);
+                    // the first fault at each place on the head, eyes open where one is
+                    let mut drawn = std::collections::BTreeSet::new();
+                    for (i, f) in loud.iter().flat_map(|(i, fs)| fs.iter().map(move |f| (*i, f))) {
+                        let place = head_check::place(&base, &fine[i], f);
+                        if f.pose == 0 && drawn.insert(place) {
+                            let name = format!("gentle_{}_{}_{}.png", base.name, d.name().replace(' ', "_"), place.replace(' ', "_"));
+                            picture::close_up(&base, &fine[i], f).save(o.out.join(name)).expect("a close-up");
+                        }
+                    }
                 }
             }
             for (what, found) in [("the base in every pose, against the base with the eyes open (information only)", &quiet_base), (&*format!("the kit's own head {} (information only)", base.kit.meta.head), &quiet_own)] {
