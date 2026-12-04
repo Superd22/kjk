@@ -176,6 +176,13 @@ fn run(o: &Options) {
 /// How many gentle mixes (`settings::gentle`) the proof reads as fine heads.
 const GENTLE_MIXES: usize = 20;
 
+/// Faults on the gentle mixes that David has seen and read as real: the kit's own head, which names the base, the gentle mix's number
+/// from 1, and the detection. They are finds, not a failed proof, and the proof lists them.
+const CONFIRMED: [(&str, usize, &str); 1] = [
+    // 2026-12-04: a thin flap of skin cutting through the neck under the jaw in the force expression
+    ("pmhc04", 10, "skin crossings"),
+];
+
 fn prove(o: &Options) {
     std::fs::create_dir_all(&o.out).expect("the report's folder");
     let all = detections();
@@ -190,6 +197,11 @@ fn prove(o: &Options) {
             let quiet_base = d.find(&base, &base.neutral, &base.rest);
             let quiet_own = d.find(&base, &own, &base.neutral);
             let loud: Vec<(usize, Vec<Fault>)> = par_map(fine.len(), |i| (i, d.find(&base, &fine[i], &base.neutral))).into_iter().filter(|(_, f)| !f.is_empty()).collect();
+            let confirmed = |i: usize| CONFIRMED.iter().any(|&(h, m, n)| h == base.kit.meta.head && m == i + 1 && n == d.name());
+            for (i, _) in loud.iter().filter(|(i, _)| confirmed(*i)) {
+                println!("    gentle mix {}: a fault David confirmed", i + 1);
+            }
+            let loud: Vec<(usize, Vec<Fault>)> = loud.into_iter().filter(|(i, _)| !confirmed(*i)).collect();
             let ok = !flagged.is_empty() && loud.is_empty();
             passed &= ok;
             println!("  {} {}", if ok { "PASS" } else { "FAIL" }, d.name());
@@ -197,7 +209,7 @@ fn prove(o: &Options) {
             match loud.first() {
                 None => println!("    {GENTLE_MIXES} gentle mixes: quiet"),
                 Some((i, f)) => {
-                    println!("    {GENTLE_MIXES} gentle mixes: {} flagged, the first in pose \"{}\": {}", loud.len(), base.poses[f[0].pose].name, f[0].what);
+                    println!("    {GENTLE_MIXES} gentle mixes: {} flagged, the first gentle mix {} in pose \"{}\": {}", loud.len(), i + 1, base.poses[f[0].pose].name, f[0].what);
                     let _ = (i, f);
                     // the first fault at each place on the head
                     let mut drawn = std::collections::BTreeSet::new();
