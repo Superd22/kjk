@@ -12,13 +12,16 @@ const FOLD_WAS: f64 = 60.0;
 /// A crease: neighbours more than `CREASE` degrees apart, at least `CREASE_MORE` degrees sharper than on the base.
 const CREASE: f64 = 60.0;
 const CREASE_MORE: f64 = 40.0;
-/// A spike: a vertex that stands at least `SPIKE` mm further out of the mean of its neighbours than on the base, and at least
-/// `SPIKE_TIMES` as far. A part that only grows, such as an ear, stands its curls out further in mm, but not twice as far. On
-/// 2026-12-04 David read a point 1.4 mm high on the ear's rim as too small to be a fault.
+/// A spike: a vertex that moves at least `SPIKE` mm further out of the skin, along its normal, than the mean of its neighbours does
+/// (`bumps`). A smooth change of shape, however large, moves a vertex with its neighbours. On 2026-12-04 David read a point 1.4 mm high
+/// on the ear's rim as too small to be a fault, and one large triangle of the skull, a cheek or the neck standing 2 mm out of the mean
+/// of its neighbours, as a whole slid along the skin, as no fault at all.
 const SPIKE: f64 = 2.0;
-const SPIKE_TIMES: f64 = 2.0;
-/// An edge torn or stretched: longer than `STRETCH` times its length on the base. Skin squeezed together is a fold or a crease.
+/// An edge torn or stretched: longer than `STRETCH` times its length on the base, where its two triangles also bend `STRETCH_BEND`
+/// degrees more than on the base. Skin squeezed together is a fold or a crease. On 2026-12-04 David read edges stretched 3 to 5 times
+/// on the nose, the upper lip, the chin and the ears as no fault while the skin stayed smooth, bending at most 21 degrees more there.
 const STRETCH: f64 = 3.0;
+const STRETCH_BEND: f64 = 30.0;
 /// Skin through skin: at least this many pairs of triangles that cut through each other, neither within `KEPT` triangles of a pair
 /// that does on the base. A shape change moves the base's own crossings by a triangle or two, and they are the base's.
 const CROSSINGS: usize = 1;
@@ -43,7 +46,7 @@ const SHOWN_PX: f64 = 0.1;
 const VIEWS: [f64; 5] = [0.0, 45.0, -45.0, 90.0, -90.0];
 
 pub fn detections() -> Vec<Box<dyn Detection>> {
-    vec![Box::new(Folds), Box::new(SkinCrossings), Box::new(Stretch), Box::new(Spikes), Box::new(Crumples)]
+    vec![Box::new(Folds), Box::new(SkinCrossings), Box::new(Stretch), Box::new(Spikes), Box::new(Crumples), Box::new(Lumps)]
 }
 
 fn normals(base: &Base, pts: &[V3]) -> Vec<V3> {
@@ -535,7 +538,7 @@ impl Detection for Stretch {
         &[Kind::Tearing]
     }
     fn rule(&self) -> &'static str {
-        "An edge of the skin, not on the mesh's open edge, more than 3 times as long as on the base in the same pose. The base itself is not read against its pose with the eyes open, since a pose stretches the skin as the rig means it to. Edges within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 20 mm2 of it shows from the front, a three quarter view or a side."
+        "An edge of the skin, not on the mesh's open edge, more than 3 times as long as on the base in the same pose, where its two triangles bend at least 30 degrees more than on the base. The base itself is not read against its pose with the eyes open, since a pose stretches the skin as the rig means it to. Edges within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 20 mm2 of it shows from the front, a three quarter view or a side."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let mut out = Vec::new();
@@ -573,7 +576,13 @@ impl Detection for Stretch {
                     }
                 }
             }
-            let spots = tris_of.into_iter().map(|(key, tris)| Spot { tris, value: stretched[&key].0, mm: stretched[&key].1 }).collect();
+            let (n, m) = (normals(base, &now.skin), normals(base, &was.skin));
+            let bend = |tris: &[u32], nn: &[V3]| if tris.len() == 2 { angle(nn[tris[0] as usize], nn[tris[1] as usize]) } else { 0.0 };
+            let spots = tris_of
+                .into_iter()
+                .filter(|(_, tris)| bend(tris, &n) - bend(tris, &m) > STRETCH_BEND)
+                .map(|(key, tris)| Spot { tris, value: stretched[&key].0, mm: stretched[&key].1 })
+                .collect();
             out.extend(faults_of(
                 self,
                 (base, head, p),
@@ -608,7 +617,7 @@ impl Detection for Spikes {
         &[Kind::SpikeOrCrease]
     }
     fn rule(&self) -> &'static str {
-        "A vertex that stands at least 2 mm further out of the mean of its neighbours than on the base in the same pose, and at least twice as far (a spike), or two neighbouring triangles more than 60 degrees apart and at least 40 degrees sharper than on the base (a crease). Spikes, and creases, within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 20 mm2 of it shows from the front, a three quarter view or a side."
+        "A vertex that moves at least 2 mm further out of the skin than the mean of its neighbours does, from the base in the same pose (a spike), or two neighbouring triangles more than 60 degrees apart and at least 40 degrees sharper than on the base (a crease). Spikes, and creases, within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 20 mm2 of it shows from the front, a three quarter view or a side."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let mut out = Vec::new();
@@ -630,14 +639,10 @@ impl Detection for Spikes {
                     creases.push(Spot { tris: vec![s, t], value: a, mm });
                 }
             }
-            let mut spiked: std::collections::BTreeMap<u32, f64> = std::collections::BTreeMap::new();
-            for g in 0..base.skin.first.len() {
-                if base.skin.first[g] == u32::MAX || base.skin.around[g].len() < 3 {
-                    continue;
-                }
-                let (now_off, was_off) = (off(&now.skin, g), off(&was.skin, g));
-                if now_off - was_off > SPIKE && now_off > SPIKE_TIMES * was_off {
-                    spiked.insert(g as u32, now_off - was_off);
+            let mut spiked: std::collections::BTreeMap<u32, (f64, f64)> = std::collections::BTreeMap::new();
+            for (g, (mm, edge)) in bumps(base, &now.skin, &was.skin).into_iter().enumerate() {
+                if mm.abs() > SPIKE {
+                    spiked.insert(g as u32, (mm.abs(), mm.abs() / edge));
                 }
             }
             let mut round: std::collections::BTreeMap<u32, Vec<u32>> = std::collections::BTreeMap::new();
@@ -651,13 +656,13 @@ impl Detection for Spikes {
                     }
                 }
             }
-            let spikes = round.into_iter().map(|(g, tris)| Spot { tris, value: spiked[&g], mm: spiked[&g] }).collect();
+            let spikes = round.into_iter().map(|(g, tris)| Spot { tris, value: spiked[&g].1, mm: spiked[&g].0 }).collect();
             out.extend(faults_of(
                 self,
                 (base, head, p),
                 spikes,
-                (Kind::SpikeOrCrease, "mm out of its neighbours"),
-                |n, worst| format!("{n} vertices stand out of their neighbours as spikes, the worst {worst:.2} mm more than on the base"),
+                (Kind::SpikeOrCrease, "times its edges' length out of its neighbours"),
+                |n, worst| format!("{n} vertices stand out of their neighbours as spikes, the sharpest by {worst:.2} times its edges' length more than on the base"),
                 |s| s.mm,
             ));
             out.extend(faults_of(
@@ -693,26 +698,32 @@ pub const CRUMPLE_RINGS: usize = 3;
 /// centimetres as broken, though no single fold or crease in them reached the other detections' floors.
 const CRUMPLE_SHOWN: f64 = 100.0;
 
+/// Each place's bump on `now` against `was`: how far it moved out of the skin, along its normal, more than the mean of its neighbours
+/// did, in mm, and the mean length of its edges on the base. A smooth change of shape, however large, leaves it near 0. Places on the
+/// mesh's open edge, such as the neck's cut, have neighbours on one side only and read 0.
+fn bumps(base: &Base, now: &[V3], was: &[V3]) -> Vec<(f64, f64)> {
+    let normals = vertex_normals(base, now);
+    (0..base.skin.first.len())
+        .map(|g| {
+            if base.skin.first[g] == u32::MAX || base.skin.around[g].is_empty() || base.skin.open[g] {
+                return (0.0, 1.0);
+            }
+            let v = base.skin.first[g] as usize;
+            let around = &base.skin.around[g];
+            let mean = scale(around.iter().fold([0.0; 3], |s, &w| add(s, sub(now[w as usize], was[w as usize]))), 1.0 / around.len() as f64);
+            let edge = around.iter().map(|&w| norm(sub(was[w as usize], was[v]))).sum::<f64>() / around.len() as f64;
+            (dot(sub(sub(now[v], was[v]), mean), normals[v]), edge.max(0.1))
+        })
+        .collect()
+}
+
 struct Crumples;
 
 impl Crumples {
     /// Each place's crumple on `now` against `was`, in mm.
     fn crumple(base: &Base, now: &[V3], was: &[V3]) -> Vec<f64> {
         let groups = base.skin.first.len();
-        let normals = vertex_normals(base, now);
-        let change = |g: usize| sub(now[base.skin.first[g] as usize], was[base.skin.first[g] as usize]);
-        let own: Vec<f64> = (0..groups)
-            .map(|g| {
-                if base.skin.first[g] == u32::MAX || base.skin.around[g].is_empty() || base.skin.open[g] {
-                    return 0.0;
-                }
-                let around = &base.skin.around[g];
-                let mean = scale(around.iter().fold([0.0; 3], |s, &w| add(s, sub(now[w as usize], was[w as usize]))), 1.0 / around.len() as f64);
-                let at = was[base.skin.first[g] as usize];
-                let edge = around.iter().map(|&w| norm(sub(was[w as usize], at))).sum::<f64>() / around.len() as f64;
-                dot(sub(change(g), mean), normals[base.skin.first[g] as usize]) / edge.max(0.1)
-            })
-            .collect();
+        let own: Vec<f64> = bumps(base, now, was).into_iter().map(|(mm, edge)| mm / edge).collect();
         // a ring's root mean square is never above its largest member, so a pose with no vertex over the floor has nothing crumpled
         if own.iter().all(|o| o.abs() <= CRUMPLE) {
             return vec![0.0; groups];
@@ -789,4 +800,87 @@ impl Head {
 #[derive(Default)]
 pub struct Memo {
     skin: std::sync::OnceLock<Vec<HashSet<(u32, u32)>>>,
+}
+
+/// Lumpy skin: the skin's change from the base with the eyes open, less its mean over the skin within `LUMP_RADIUS` mm, along its
+/// normal, so that lumps about a centimetre across read and a smooth change of shape does not. Crumpled skin reads one vertex against its
+/// neighbours and misses them. A vertex is lumpy over `LUMP` mm, and a head is broken by how much of it is lumpy, not by any one lump: a pointed ear or an
+/// ear flap reaches lumps as high as a mixed-up face does, on far less skin. On 2026-12-04 David read heads with every slider moved at once as
+/// "a swollen rotten mess" over the whole face, though no fault the other detections found showed it.
+pub const LUMP_RADIUS: f64 = 8.0;
+/// How many rings of neighbours `Base::lump_near` looks through for the skin within `LUMP_RADIUS`.
+pub const LUMP_REACH: usize = 12;
+const LUMP: f64 = 1.0;
+/// How much of the head must be lumpy for the head to be broken, in mm² with the eyes open. On the bases, the 20 gentle mixes reached
+/// 3 cm², one slider at an end at most 53 cm² (the chin's height, which David passed), and every random mix of every slider at least
+/// 78 cm².
+const LUMPY_AREA: f64 = 6500.0;
+
+struct Lumps;
+
+impl Lumps {
+    /// Each place's lump on `now` against `was`, in mm.
+    fn lumps(base: &Base, now: &[V3], was: &[V3]) -> Vec<f64> {
+        let normals = vertex_normals(base, now);
+        let change: Vec<V3> = (0..base.skin.first.len())
+            .map(|g| {
+                let v = base.skin.first[g];
+                if v == u32::MAX { [0.0; 3] } else { sub(now[v as usize], was[v as usize]) }
+            })
+            .collect();
+        (0..change.len())
+            .map(|g| {
+                let near = &base.lump_near[g];
+                if near.is_empty() || base.skin.open[g] {
+                    return 0.0;
+                }
+                let mean = scale(near.iter().fold([0.0; 3], |s, &h| add(s, change[h as usize])), 1.0 / near.len() as f64);
+                dot(sub(change[g], mean), normals[base.skin.first[g] as usize])
+            })
+            .collect()
+    }
+}
+
+impl Detection for Lumps {
+    fn name(&self) -> &'static str {
+        "lumpy skin"
+    }
+    fn feature(&self) -> Option<&'static str> {
+        None
+    }
+    fn kinds(&self) -> &'static [Kind] {
+        &[Kind::SpikeOrCrease]
+    }
+    fn rule(&self) -> &'static str {
+        "Skin covered in lumps about a centimetre across, with the eyes open: the skin's change from the base, less its mean over the skin within 8 mm, along its normal, beyond 1 mm. The mesh's open edge is not read. The head is broken when its lumpy skin covers at least 65 cm2."
+    }
+    fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
+        let (now, was) = (&head.poses[0], &against.poses[0]);
+        let lump = Self::lumps(base, &now.skin, &was.skin);
+        let lumpy: Vec<u32> = (0..lump.len() as u32).filter(|&g| lump[g as usize].abs() > LUMP).collect();
+        let mut tris: Vec<u32> = lumpy.iter().flat_map(|&g| base.skin.tris_of[g as usize].iter().copied()).collect();
+        tris.sort_unstable();
+        tris.dedup();
+        let area: f64 = tris.iter().map(|&t| norm(area_normal(&base.skin.tri(t, &now.skin))) / 2.0).sum();
+        if area < LUMPY_AREA {
+            return Vec::new();
+        }
+        let worst = lumpy.iter().map(|&g| lump[g as usize].abs()).fold(0.0, f64::max);
+        vec![Fault {
+            detection: self.name(),
+            kind: Kind::SpikeOrCrease,
+            pose: 0,
+            size: area,
+            unit: "mm2",
+            at: centre(base, &now.skin, &tris),
+            what: format!("lumpy skin over {:.0} cm2 of the head, lumps up to {worst:.2} mm", area / 100.0),
+            place: "",
+            marks: vec![(Part::Skin, tris)],
+        }]
+    }
+    fn broken(&self, base: &Base) -> (Head, &'static str) {
+        let plan = crate::settings::Plan { features: Vec::new(), ends: false, pairs: false, mixes: 20 };
+        let mix = crate::settings::settings(&base.kit, &plan).into_iter().find(|s| s.label == "random mix 16 of every slider").expect("the random mix");
+        (base.head(&mix.values), "random mix 16 of every slider, which David read as a swollen rotten mess")
+    }
 }

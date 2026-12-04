@@ -1,6 +1,9 @@
 //! The pictures of one fault, for David to say whether he reads it as broken too. The first shows the whole face from the front at a
 //! normal distance, with a red ring round the fault. The next three show the fault close up from the front, from three quarters and
 //! from the side, with its triangles in red and a red ring round its place. The skin is smoothly shaded, as the game shades it.
+//!
+//! A whole head's picture (`whole_head`) shows a broken head from the front, from three quarters and from the side with the eyes open,
+//! plainly on the top row and with the skin of every fault, in any pose, tinted red on the bottom row.
 
 use crate::geometry::{Tri, V3, add, area_normal, dot, norm, scale, sub, unit};
 use crate::{Base, Fault, Head, Part};
@@ -159,6 +162,51 @@ pub fn close_up(base: &Base, head: &Head, fault: &Fault) -> RgbImage {
         let mm = if whole { 8.0 } else { 2.5 };
         ring(&mut img, [p[0], p[1]], mm * f64::from(SIZE) / (2.0 * v.half));
         image::imageops::overlay(&mut out, &img, i64::from(k as u32 * SIZE), 0);
+    }
+    out
+}
+
+/// The skin, the eyeballs and the lash bands of `posed` drawn in `v`, the skin triangles in `tinted` in red.
+fn render(base: &Base, head: &Head, posed: &crate::pose::Posed, v: &View, tinted: &std::collections::HashSet<u32>) -> RgbImage {
+    let normals = skin_normals(base, &posed.skin);
+    let mut img = RgbImage::from_pixel(SIZE, SIZE, BACKGROUND);
+    let mut depth = vec![f64::NEG_INFINITY; (SIZE * SIZE) as usize];
+    for (t, tri) in base.skin.triangles.iter().enumerate() {
+        let pts = base.skin.tri(t as u32, &posed.skin);
+        let colour = if tinted.contains(&(t as u32)) { [0.55 * SKIN[0] + 0.45 * MARK[0], 0.55 * SKIN[1] + 0.45 * MARK[1], 0.55 * SKIN[2] + 0.45 * MARK[2]] } else { SKIN };
+        draw(&mut img, &mut depth, v, &pts, tri.map(|i| normals[i as usize]), colour);
+    }
+    for t in 0..base.eyes.triangles.len() as u32 {
+        let pts = base.eyes.tri(t, &posed.eyes);
+        let n = unit(area_normal(&pts));
+        draw(&mut img, &mut depth, v, &pts, [n; 3], EYE);
+    }
+    if let Some((band, _, _)) = &head.built.lash
+        && band.positions.len() == posed.lash.len()
+    {
+        for t in band.triangles.as_chunks::<3>().0 {
+            let pts = t.map(|i| posed.lash[i as usize]);
+            let n = unit(area_normal(&pts));
+            draw(&mut img, &mut depth, v, &pts, [n; 3], LASH);
+        }
+    }
+    img
+}
+
+/// A broken head whole, with the eyes open: from the front, from three quarters and from the side, plainly on the top row and with
+/// the skin of every one of `faults` tinted red on the bottom row.
+pub fn whole_head(base: &Base, head: &Head, faults: &[Fault]) -> RgbImage {
+    let posed = &head.poses[0];
+    let tinted: std::collections::HashSet<u32> = faults.iter().flat_map(|f| f.marks.iter().filter(|m| m.0 == Part::Skin).flat_map(|m| m.1.iter().copied())).collect();
+    let (lo, hi) = posed.skin.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p[2]), hi.max(p[2])));
+    let centre = [0.0, 0.0, (lo + hi) / 2.0];
+    let half = (hi - lo) / 2.0 + 10.0;
+    let none = std::collections::HashSet::new();
+    let mut out = RgbImage::from_pixel(SIZE * 3, SIZE * 2, BACKGROUND);
+    for (k, yaw) in [0.0, 35.0, 90.0].into_iter().enumerate() {
+        let v = View::new(yaw, centre, half, f64::INFINITY);
+        image::imageops::overlay(&mut out, &render(base, head, posed, &v, &none), i64::from(k as u32 * SIZE), 0);
+        image::imageops::overlay(&mut out, &render(base, head, posed, &v, &tinted), i64::from(k as u32 * SIZE), i64::from(SIZE));
     }
     out
 }

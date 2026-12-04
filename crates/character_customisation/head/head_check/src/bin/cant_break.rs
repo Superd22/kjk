@@ -13,7 +13,7 @@
 //!   KOTOR head) and draws the worst of what it finds (`own_<base>_<detection>.png`), for information: those fits were never passed
 //!   as fine, and pmhc04's has a crumpled outer eye corner.
 //! - `cant_break try <base number> "<tab>: <slider>=<value>" ... [options]`: every fault of one setting, with a close-up of each
-//!   (`try_<n>.png`).
+//!   (`try_<n>.png`), and the whole head with every fault tinted (`try_whole.png`).
 //!
 //! Options:
 //! - `--kits <dir>,<dir>`: the bases' kits, written by `kjk_head` from a female and a male head, by default
@@ -27,7 +27,7 @@
 //! - `--out <dir>`: where the report goes, by default `kjk-artifacts/cant-break`.
 
 use head_check::settings::{Plan, Setting, settings};
-use head_check::{Base, Fault, Head, Kind, detections, faults, par_map, picture};
+use head_check::{Base, Fault, Head, Kind, Part, detections, faults, par_map, picture};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -126,6 +126,14 @@ fn run(o: &Options) {
         });
         let broken: Vec<usize> = (0..list.len()).filter(|&i| !found[i].is_empty()).collect();
         let _ = writeln!(summary, "{} settings tried in {:.0} s: {} broken", list.len(), started.elapsed().as_secs_f64(), broken.len());
+        let mut by_area: Vec<(usize, f64)> = par_map(broken.len(), |k| (broken[k], broken_area(&base, &list[broken[k]].values, &found[broken[k]])));
+        by_area.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let _ = writeln!(summary, "  The worst heads, by how much of their skin is broken (whole_{}_<n>.png):", base.name);
+        for (n, &(i, area)) in by_area.iter().take(WORST_HEADS).enumerate() {
+            let _ = writeln!(summary, "    {}. {}: {:.0} cm2 of skin broken, in {} faults", n + 1, list[i].label, area / 100.0, found[i].len());
+            let head = base.head(&list[i].values);
+            picture::whole_head(&base, &head, &found[i]).save(o.out.join(format!("whole_{}_{}.png", base.name, n + 1))).expect("a whole head");
+        }
         for d in &all {
             let hits: Vec<usize> = broken.iter().copied().filter(|&i| found[i].iter().any(|f| f.detection == d.name())).collect();
             let _ = writeln!(summary, "  - {}: {} settings", d.name(), hits.len());
@@ -171,6 +179,16 @@ fn run(o: &Options) {
     std::fs::write(o.out.join("report.json"), serde_json::to_string_pretty(&report).expect("the report")).expect("report.json");
     std::fs::write(o.out.join("summary.txt"), &summary).expect("summary.txt");
     print!("{summary}");
+}
+
+/// How many of the worst heads the run draws whole.
+const WORST_HEADS: usize = 10;
+
+/// How much of a head's skin its faults cover, in mm², with the eyes open: each skin triangle any fault marks, in any pose, once.
+fn broken_area(base: &Base, values: &[f32], found: &[Fault]) -> f64 {
+    let head = base.head(values);
+    let tris: std::collections::BTreeSet<u32> = found.iter().flat_map(|f| f.marks.iter().filter(|m| m.0 == Part::Skin).flat_map(|m| m.1.iter().copied())).collect();
+    tris.iter().map(|&t| head_check::geometry::norm(head_check::geometry::area_normal(&base.skin.tri(t, &head.poses[0].skin))) / 2.0).sum()
 }
 
 /// How many gentle mixes (`settings::gentle`) the proof reads as fine heads.
@@ -270,6 +288,7 @@ fn try_one(o: &Options, words: &[String]) {
     if found.is_empty() {
         println!("no faults");
     }
+    picture::whole_head(&base, &head, &found).save(o.out.join("try_whole.png")).expect("a whole head");
 }
 
 /// `time`: on one core, how long each step takes per head on the first base, over every 8th setting of the ends and 4 random mixes

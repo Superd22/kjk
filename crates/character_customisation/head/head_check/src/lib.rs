@@ -100,6 +100,8 @@ pub struct Base {
     pub eye_near: [Vec<u32>; 2],
     /// Per skin group, the groups within `general::CRUMPLE_RINGS` edges of it.
     pub crumple_rings: Vec<Vec<u32>>,
+    /// Per skin group, the groups within `general::LUMP_RADIUS` mm of it on the base with the eyes open, itself included.
+    pub lump_near: Vec<Vec<u32>>,
     /// Each eye detection's faults on an eye, by the eye's state (`eyes::each_eye`).
     pub eye_cache: std::sync::Mutex<EyeCache>,
     /// The base at its neutral values, and the base with every pose at rest with the eyes open, which the base is read against.
@@ -138,8 +140,12 @@ impl Base {
         let rest = Head { values: values.clone(), built: kit.build_rigged(&values, &rig), poses: vec![posed[0].clone(); posed.len()], memo: Default::default(), eye_memo: Default::default(), eye_plant: None };
         let eye_near = eyes::near(&kit, &built.world);
         let crumple_rings = skin.rings(general::CRUMPLE_RINGS);
+        let at = |g: u32| posed[0].skin[skin.first[g as usize] as usize];
+        let lump_near = (skin.rings(general::LUMP_REACH).into_iter().enumerate())
+            .map(|(g, near)| near.into_iter().filter(|&h| geometry::norm(geometry::sub(at(h), at(g as u32))) <= general::LUMP_RADIUS).collect())
+            .collect();
         let neutral = Head { values, built, poses: posed, memo: Default::default(), eye_memo: Default::default(), eye_plant: None };
-        Ok(Base { name, kit, rig, poses, skin, eyes, eye_near, crumple_rings, eye_cache: Default::default(), neutral, rest })
+        Ok(Base { name, kit, rig, poses, skin, eyes, eye_near, crumple_rings, lump_near, eye_cache: Default::default(), neutral, rest })
     }
 
     /// The head at `values`, built and posed.
