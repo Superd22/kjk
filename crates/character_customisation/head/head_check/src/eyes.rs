@@ -110,6 +110,44 @@ pub(crate) fn near(kit: &head_live::Kit, world: &[V3]) -> [Vec<u32>; 2] {
     })
 }
 
+/// The faults `find` gives on each eye of `head` that must be read (`changed`). An eye read before in the same state, with the same
+/// skin near it and the same lash sliders, takes the faults found then, which the base keeps: a pair of one slider of each eye leaves
+/// each eye as the slider of its side alone left it.
+fn each_eye(name: &'static str, base: &Base, head: &Head, against: &Head, find: impl Fn(usize) -> Vec<Fault>) -> Vec<Fault> {
+    let mut out = Vec::new();
+    for e in 0..2 {
+        if !changed(base, head, against, e) {
+            continue;
+        }
+        if head.eye_plant.is_some() || head.values == against.values {
+            out.extend(find(e));
+            continue;
+        }
+        let key = (name, e, state(base, head, e));
+        let cached = base.eye_cache.lock().expect("the eye cache").get(&key).cloned();
+        out.extend(cached.unwrap_or_else(|| {
+            let found = find(e);
+            base.eye_cache.lock().expect("the eye cache").insert(key, found.clone());
+            found
+        }));
+    }
+    out
+}
+
+/// Eye `e`'s state on `head`: the skin near it and the lash sliders, as one number.
+fn state(base: &Base, head: &Head, e: usize) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for &i in &base.eye_near[e] {
+        head.built.world[i as usize].map(f64::to_bits).hash(&mut h);
+    }
+    let lash = base.kit.meta.lash.map_or(0..0, |first| first..first + head_eyes::lash::COUNT);
+    for v in &head.values[lash] {
+        v.to_bits().hash(&mut h);
+    }
+    h.finish()
+}
+
 /// Whether eye `e` must be read on `head`. An eye whose nearby skin and lash sliders are the base's has the base's eye, whose faults
 /// are the base's own. The base itself, read against itself at rest, and a head with a planted fault are always read.
 fn changed(base: &Base, head: &Head, against: &Head, e: usize) -> bool {
@@ -258,12 +296,9 @@ impl Detection for Tooth {
         "Reading 151's sliver: a tooth or a notch deeper than 0.3 mm in the line a closed eye shows between its upper and lower lid, seen from the front, more than 0.6 mm from the corners. There the closed upper lid passes through the lower lid's skin."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
-        let mut out = Vec::new();
-        for e in 0..2 {
-            if !changed(base, head, against, e) {
-                continue;
-            }
-            let Some(eye) = eye_built(base, head, e) else { continue };
+        each_eye(self.name(), base, head, against, |e| {
+            let mut out = Vec::new();
+            let Some(eye) = eye_built(base, head, e) else { return out };
             let line = closed_line(eye);
             let (depth, i) = teeth(&line, eye.rig.span);
             // a tooth the base already has is the base's
@@ -288,8 +323,8 @@ impl Detection for Tooth {
                     marks: Vec::new(),
                 });
             }
-        }
-        out
+            out
+        })
     }
     fn broken(&self, base: &Base) -> (Head, &'static str) {
         let mut head = base.head(&base.neutral.values);
@@ -498,13 +533,10 @@ impl Detection for LashBand {
         "Reading 152's check of each lash band: any pair of its triangles cutting through each other, open or at a third, two thirds or all of the closing turn; any section running back behind the one before it; any point inside the eyeball between the eye's corners at 13 steps of the closing turn; or any point more than 0.2 mm behind a second layer of skin, open or closed."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
-        let mut out = Vec::new();
-        for e in 0..2 {
-            if !changed(base, head, against, e) {
-                continue;
-            }
-            let Some(eye) = eye_built(base, head, e) else { continue };
-            let Some(l) = &eye.lash else { continue };
+        each_eye(self.name(), base, head, against, |e| {
+            let mut out = Vec::new();
+            let Some(eye) = eye_built(base, head, e) else { return out };
+            let Some(l) = &eye.lash else { return out };
             for f in check(eye, l) {
                 out.push(Fault {
                     detection: self.name(),
@@ -518,8 +550,8 @@ impl Detection for LashBand {
                     marks: Vec::new(),
                 });
             }
-        }
-        out
+            out
+        })
     }
     fn broken(&self, base: &Base) -> (Head, &'static str) {
         let mut head = base.head(&base.neutral.values);
@@ -584,12 +616,9 @@ impl Detection for EyeballThrough {
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let open = base.poses.iter().position(|p| !p.closed && p.keys.is_none()).unwrap_or(0);
-        let mut out = Vec::new();
-        for e in 0..2 {
-            if !changed(base, head, against, e) {
-                continue;
-            }
-            let Some(eye) = eye_built(base, head, e) else { continue };
+        each_eye(self.name(), base, head, against, |e| {
+            let mut out = Vec::new();
+            let Some(eye) = eye_built(base, head, e) else { return out };
             let had = if head.values == against.values {
                 [(0, 0.0, [0.0; 3]); 2]
             } else {
@@ -615,8 +644,8 @@ impl Detection for EyeballThrough {
                     });
                 }
             }
-        }
-        out
+            out
+        })
     }
     fn broken(&self, base: &Base) -> (Head, &'static str) {
         let mut head = base.head(&base.neutral.values);

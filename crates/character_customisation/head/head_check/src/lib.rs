@@ -95,6 +95,8 @@ pub struct Base {
     pub eyes: Topology,
     /// The head's vertices near each eye on the base (`eyes::near`).
     pub eye_near: [Vec<u32>; 2],
+    /// Each eye detection's faults on an eye, by the eye's state (`eyes::each_eye`).
+    pub eye_cache: std::sync::Mutex<std::collections::HashMap<(&'static str, usize, u64), Vec<Fault>>>,
     /// The base at its neutral values, and the base with every pose at rest with the eyes open, which the base is read against.
     pub neutral: Head,
     pub rest: Head,
@@ -131,7 +133,7 @@ impl Base {
         let rest = Head { values: values.clone(), built: kit.build_rigged(&values, &rig), poses: vec![posed[0].clone(); posed.len()], memo: Default::default(), eye_memo: Default::default(), eye_plant: None };
         let eye_near = eyes::near(&kit, &built.world);
         let neutral = Head { values, built, poses: posed, memo: Default::default(), eye_memo: Default::default(), eye_plant: None };
-        Ok(Base { name, kit, rig, poses, skin, eyes, eye_near, neutral, rest })
+        Ok(Base { name, kit, rig, poses, skin, eyes, eye_near, eye_cache: Default::default(), neutral, rest })
     }
 
     /// The head at `values`, built and posed.

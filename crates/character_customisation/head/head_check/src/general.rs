@@ -179,7 +179,8 @@ impl Detection for SkinCrossings {
             }
             let c = crossings_of_moved(&base.skin, now, &moved);
             let kept = grown(base, d.iter().flat_map(|&(s, t)| [s, t]).collect(), KEPT);
-            let new: Vec<(u32, u32)> = c.iter().copied().filter(|(s, t)| !kept.contains(s) && !kept.contains(t)).collect();
+            let mut new: Vec<(u32, u32)> = c.iter().copied().filter(|(s, t)| !kept.contains(s) && !kept.contains(t)).collect();
+            new.sort_unstable();
             if new.len() >= CROSSINGS {
                 let marks: Vec<u32> = new.iter().flat_map(|&(s, t)| [s, t]).collect();
                 out.push(Fault {

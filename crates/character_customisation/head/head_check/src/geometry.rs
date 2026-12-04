@@ -89,7 +89,14 @@ impl Topology {
                 neighbours.push((s, t));
             }
         }
-        let around = around.into_iter().map(|s| s.into_iter().collect()).collect();
+        let around = around
+            .into_iter()
+            .map(|s| {
+                let mut v: Vec<u32> = s.into_iter().collect();
+                v.sort_unstable();
+                v
+            })
+            .collect();
         Topology { triangles, group, neighbours, edges, first, around }
     }
 
