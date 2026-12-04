@@ -56,6 +56,8 @@ pub struct Topology {
     /// Per group, one of its vertices and the groups it shares an edge with, by one vertex each.
     pub first: Vec<u32>,
     pub around: Vec<Vec<u32>>,
+    /// Per group, the triangles with a corner there.
+    pub tris_of: Vec<Vec<u32>>,
 }
 
 impl Topology {
@@ -97,7 +99,16 @@ impl Topology {
                 v
             })
             .collect();
-        Topology { triangles, group, neighbours, edges, first, around }
+        let mut tris_of = vec![Vec::new(); groups];
+        for (t, tri) in triangles.iter().enumerate() {
+            for v in tri {
+                let g = group[*v as usize] as usize;
+                if tris_of[g].last() != Some(&(t as u32)) {
+                    tris_of[g].push(t as u32);
+                }
+            }
+        }
+        Topology { triangles, group, neighbours, edges, first, around, tris_of }
     }
 
     /// A mesh whose vertices are each their own place.

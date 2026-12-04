@@ -113,7 +113,8 @@ fn grown(base: &Base, from: HashSet<u32>, rings: usize) -> HashSet<u32> {
 }
 
 /// One spot a detection found: its triangles, how bad it is in the detection's own measure, and how far the skin goes wrong there in
-/// mm: how far it turns back over itself, goes through other skin, stretches or stands out.
+/// mm (how far it turns back over itself, goes through other skin, stretches or stands out) when that is cheap to know at once. A
+/// detection whose spots leave `mm` at NaN measures it in `faults_of`, only as far as needed.
 struct Spot {
     tris: Vec<u32>,
     value: f64,
@@ -157,7 +158,14 @@ const THROUGH_NEAR: f64 = 3.0;
 fn through_mm(base: &Base, (pts, was): (&[V3], &[V3]), s: u32, t: u32) -> f64 {
     let (gs, gt) = (ring_groups(base, s, THROUGH_RINGS), ring_groups(base, t, THROUGH_RINGS));
     let sheet = |groups: &HashSet<u32>| -> Vec<u32> {
-        (0..base.skin.triangles.len() as u32).filter(|&x| base.skin.triangles[x as usize].iter().all(|v| groups.contains(&base.skin.group[*v as usize]))).collect()
+        let mut tris: Vec<u32> = groups
+            .iter()
+            .flat_map(|&g| base.skin.tris_of[g as usize].iter().copied())
+            .filter(|&x| base.skin.triangles[x as usize].iter().all(|v| groups.contains(&base.skin.group[*v as usize])))
+            .collect();
+        tris.sort_unstable();
+        tris.dedup();
+        tris
     };
     let side = |p: V3, tri: &[V3; 3]| -> Option<f64> {
         let n = unit(area_normal(tri));
@@ -327,20 +335,22 @@ fn faults_of(
     spots: Vec<Spot>,
     (kind, unit): (Kind, &'static str),
     what: impl Fn(usize, f64) -> String,
+    measure: impl Fn(&Spot) -> f64,
 ) -> Vec<Fault> {
+    let mm = |s: &Spot| if s.mm.is_nan() { measure(s) } else { s.mm };
     let mut out = Vec::new();
     for g in group(base, &head.poses[pose].skin, spots) {
+        if !g.iter().any(|s| mm(s) >= DEEP) {
+            continue;
+        }
         let mut tris: Vec<u32> = g.iter().flat_map(|s| s.tris.iter().copied()).collect();
         tris.sort_unstable();
         tris.dedup();
-        let deepest = g.iter().map(|s| s.mm).fold(0.0, f64::max);
-        if deepest < DEEP {
-            continue;
-        }
         let area = shown(base, head, pose, &tris);
         if area < SHOWN {
             continue;
         }
+        let deepest = g.iter().map(mm).fold(0.0, f64::max);
         let worst = g.iter().map(|s| s.value).fold(f64::MIN, f64::max);
         out.push(Fault {
             detection: d.name(),
@@ -380,12 +390,17 @@ impl Detection for Folds {
             for &(s, t) in &base.skin.neighbours {
                 let a = angle(n[s as usize], n[t as usize]);
                 if a > FOLD && angle(m[s as usize], m[t as usize]) < FOLD_WAS {
-                    spots.push(Spot { tris: vec![s, t], value: a, mm: fold_mm(base, (&now.skin, &was.skin), s, t) });
+                    spots.push(Spot { tris: vec![s, t], value: a, mm: f64::NAN });
                 }
             }
-            out.extend(faults_of(self, (base, head, p), spots, (Kind::Folding, "degrees"), |n, worst| {
-                format!("{n} pairs of neighbouring triangles folded, the worst {worst:.0} degrees apart")
-            }));
+            out.extend(faults_of(
+                self,
+                (base, head, p),
+                spots,
+                (Kind::Folding, "degrees"),
+                |n, worst| format!("{n} pairs of neighbouring triangles folded, the worst {worst:.0} degrees apart"),
+                |s| fold_mm(base, (&now.skin, &was.skin), s.tris[0], s.tris[1]),
+            ));
         }
         out
     }
@@ -428,8 +443,15 @@ impl Detection for SkinCrossings {
             let kept = grown(base, d.iter().flat_map(|&(s, t)| [s, t]).collect(), KEPT);
             let mut new: Vec<(u32, u32)> = c.iter().copied().filter(|(s, t)| !kept.contains(s) && !kept.contains(t)).collect();
             new.sort_unstable();
-            let spots = new.iter().map(|&(s, t)| Spot { tris: vec![s, t], value: 1.0, mm: through_mm(base, (now, then), s, t) }).collect();
-            let found = faults_of(self, (base, head, p), spots, (Kind::SkinThroughSkin, "pairs"), |n, _| format!("{n} pairs of skin triangles cut through each other"));
+            let spots = new.iter().map(|&(s, t)| Spot { tris: vec![s, t], value: 1.0, mm: f64::NAN }).collect();
+            let found = faults_of(
+                self,
+                (base, head, p),
+                spots,
+                (Kind::SkinThroughSkin, "pairs"),
+                |n, _| format!("{n} pairs of skin triangles cut through each other"),
+                |s| through_mm(base, (now, then), s.tris[0], s.tris[1]),
+            );
             out.extend(found.into_iter().filter(|f| f.marks[0].1.len() >= 2 * CROSSINGS).map(|mut f| {
                 f.size = f.marks[0].1.len() as f64 / 2.0;
                 f
@@ -500,9 +522,14 @@ impl Detection for Stretch {
                 }
             }
             let spots = tris_of.into_iter().map(|(key, tris)| Spot { tris, value: stretched[&key].0, mm: stretched[&key].1 }).collect();
-            out.extend(faults_of(self, (base, head, p), spots, (Kind::Tearing, "times the base's length"), |n, worst| {
-                format!("{n} edges stretched, the worst to {worst:.2} times its length on the base")
-            }));
+            out.extend(faults_of(
+                self,
+                (base, head, p),
+                spots,
+                (Kind::Tearing, "times the base's length"),
+                |n, worst| format!("{n} edges stretched, the worst to {worst:.2} times its length on the base"),
+                |s| s.mm,
+            ));
         }
         out
     }
@@ -573,12 +600,22 @@ impl Detection for Spikes {
                 }
             }
             let spikes = round.into_iter().map(|(g, tris)| Spot { tris, value: spiked[&g], mm: spiked[&g] }).collect();
-            out.extend(faults_of(self, (base, head, p), spikes, (Kind::SpikeOrCrease, "mm out of its neighbours"), |n, worst| {
-                format!("{n} vertices stand out of their neighbours as spikes, the worst {worst:.2} mm more than on the base")
-            }));
-            out.extend(faults_of(self, (base, head, p), creases, (Kind::SpikeOrCrease, "degrees"), |n, worst| {
-                format!("{n} pairs of neighbouring triangles creased, the sharpest {worst:.0} degrees apart")
-            }));
+            out.extend(faults_of(
+                self,
+                (base, head, p),
+                spikes,
+                (Kind::SpikeOrCrease, "mm out of its neighbours"),
+                |n, worst| format!("{n} vertices stand out of their neighbours as spikes, the worst {worst:.2} mm more than on the base"),
+                |s| s.mm,
+            ));
+            out.extend(faults_of(
+                self,
+                (base, head, p),
+                creases,
+                (Kind::SpikeOrCrease, "degrees"),
+                |n, worst| format!("{n} pairs of neighbouring triangles creased, the sharpest {worst:.0} degrees apart"),
+                |s| s.mm,
+            ));
         }
         out
     }
