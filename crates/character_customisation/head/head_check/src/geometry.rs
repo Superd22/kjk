@@ -123,6 +123,25 @@ impl Topology {
         Topology::new(triangles, (0..vertices as u32).collect())
     }
 
+    /// Per group, the groups within `rings` edges of it, itself included.
+    pub fn rings(&self, rings: usize) -> Vec<Vec<u32>> {
+        (0..self.first.len())
+            .map(|g| {
+                if self.first[g] == u32::MAX {
+                    return Vec::new();
+                }
+                let mut seen: std::collections::HashSet<u32> = std::collections::HashSet::from([g as u32]);
+                let mut edge = vec![g as u32];
+                for _ in 0..rings {
+                    edge = edge.iter().flat_map(|&h| self.around[h as usize].iter().map(|&v| self.group[v as usize])).filter(|h| seen.insert(*h)).collect();
+                }
+                let mut out: Vec<u32> = seen.into_iter().collect();
+                out.sort_unstable();
+                out
+            })
+            .collect()
+    }
+
     pub fn tri(&self, t: u32, pts: &[V3]) -> Tri {
         self.triangles[t as usize].map(|v| pts[v as usize])
     }
@@ -152,13 +171,20 @@ pub fn pierces(a: V3, b: V3, t: &Tri) -> bool {
 }
 
 fn cut(a: &Tri, b: &Tri) -> bool {
-    let apart = (0..3).any(|k| {
-        let (lo_a, hi_a) = (a[0][k].min(a[1][k]).min(a[2][k]), a[0][k].max(a[1][k]).max(a[2][k]));
-        let (lo_b, hi_b) = (b[0][k].min(b[1][k]).min(b[2][k]), b[0][k].max(b[1][k]).max(b[2][k]));
-        hi_a < lo_b || hi_b < lo_a
-    });
-    !apart
-        && (0..3).any(|e| pierces(a[e], a[(e + 1) % 3], b) || pierces(b[e], b[(e + 1) % 3], a))
+    !apart(&bounds(a), &bounds(b)) && pierce_either(a, b)
+}
+
+fn pierce_either(a: &Tri, b: &Tri) -> bool {
+    (0..3).any(|e| pierces(a[e], a[(e + 1) % 3], b) || pierces(b[e], b[(e + 1) % 3], a))
+}
+
+/// A triangle's box, its lowest and highest corner.
+fn bounds(t: &Tri) -> [V3; 2] {
+    [[0, 1, 2].map(|k| t[0][k].min(t[1][k]).min(t[2][k])), [0, 1, 2].map(|k| t[0][k].max(t[1][k]).max(t[2][k]))]
+}
+
+fn apart(a: &[V3; 2], b: &[V3; 2]) -> bool {
+    (0..3).any(|k| a[1][k] < b[0][k] || b[1][k] < a[0][k])
 }
 
 /// The grid cell, in mm, that sorts triangles before they are tested against each other.
@@ -228,12 +254,17 @@ impl Grid {
         }
     }
 
-    /// The triangles in the cells `t` overlaps, each once, in order.
-    fn near(&self, t: &Tri, out: &mut Vec<u32>) {
+    /// The triangles in the cells `t` overlaps, each once. `seen` holds, per triangle, the last `stamp` it was listed under.
+    fn near(&self, t: &Tri, stamp: u32, seen: &mut [u32], out: &mut Vec<u32>) {
         out.clear();
-        self.each(t, |c| out.extend_from_slice(&self.items[self.start[c] as usize..self.start[c + 1] as usize]));
-        out.sort_unstable();
-        out.dedup();
+        self.each(t, |c| {
+            for &j in &self.items[self.start[c] as usize..self.start[c + 1] as usize] {
+                if seen[j as usize] != stamp {
+                    seen[j as usize] = stamp;
+                    out.push(j);
+                }
+            }
+        });
     }
 }
 
@@ -264,18 +295,20 @@ pub fn crossings_of_moved(mesh: &Topology, pts: &[V3], moved: &[bool]) -> HashSe
         return found;
     }
     let grid = Grid::new(&tris, |i| finite(&tris[i]), lo, hi);
+    let boxes: Vec<[V3; 2]> = tris.iter().map(bounds).collect();
     let mut near: Vec<u32> = Vec::new();
+    let mut seen = vec![u32::MAX; tris.len()];
     for (i, t) in tris.iter().enumerate() {
         if !moved[i] || !finite(t) {
             continue;
         }
         let i = i as u32;
-        grid.near(t, &mut near);
+        grid.near(t, i, &mut seen, &mut near);
         for &j in &near {
             if j == i || (moved[j as usize] && j < i) {
                 continue;
             }
-            if cut(t, &tris[j as usize]) && !mesh.touch(i, j) {
+            if !apart(&boxes[i as usize], &boxes[j as usize]) && !mesh.touch(i, j) && pierce_either(t, &tris[j as usize]) {
                 found.insert((i.min(j), i.max(j)));
             }
         }

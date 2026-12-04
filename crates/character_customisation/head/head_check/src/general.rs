@@ -243,23 +243,42 @@ fn group(base: &Base, pts: &[V3], spots: Vec<Spot>) -> Vec<Vec<Spot>> {
     groups.into_values().collect()
 }
 
-/// How much of the skin triangles `tris` shows from the direction where most of it shows (`VIEWS`), in mm².
-fn shown(base: &Base, head: &Head, pose: usize, tris: &[u32]) -> f64 {
-    VIEWS.iter().map(|&yaw| shown_from(base, head, pose, tris, yaw)).fold(0.0, f64::max)
+/// How much of the skin triangles `tris` shows from one of the directions `VIEWS`, in mm², when it is at least `floor` from one of
+/// them. The views are drawn from the one where the triangles' own area seen from it, grown by a pixel all round, is the largest, and
+/// the first that reaches the floor gives the area. A view whose own area cannot reach the floor is not drawn, so that most small
+/// faults are turned away without drawing anything.
+fn shown(base: &Base, head: &Head, pose: usize, tris: &[u32], floor: f64) -> Option<f64> {
+    let skin = &head.poses[pose].skin;
+    let most = |yaw: f64| {
+        let (sin, cos) = f64::to_radians(yaw).sin_cos();
+        let flat = |p: V3| [cos * p[0] - sin * p[1], p[2]];
+        tris.iter()
+            .map(|&t| {
+                let [a, b, c] = base.skin.tri(t, skin).map(flat);
+                let area = ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.0;
+                let rim = [(a, b), (b, c), (c, a)].iter().map(|(p, q)| (q[0] - p[0]).hypot(q[1] - p[1])).sum::<f64>();
+                area + rim * SHOWN_PX + std::f64::consts::PI * SHOWN_PX * SHOWN_PX
+            })
+            .sum::<f64>()
+    };
+    let mut views: Vec<(f64, f64)> = VIEWS.iter().map(|&yaw| (most(yaw), yaw)).collect();
+    views.sort_by(|a, b| b.0.total_cmp(&a.0));
+    views.into_iter().take_while(|v| v.0 >= floor).map(|(_, yaw)| shown_from(base, head, pose, tris, yaw)).find(|&a| a >= floor)
 }
 
 /// How much of the skin triangles `tris` shows from `yaw` degrees round the head from the front, in mm²: the pixels of `SHOWN_PX` mm
-/// where one of them is the front-most of the skin, the eyeballs and the lash.
+/// where one of them is the front-most of the skin, the eyeballs and the lash. Only the tiles of `TILE` pixels that one of `tris`
+/// reaches into are drawn, since no other pixel can count.
 fn shown_from(base: &Base, head: &Head, pose: usize, tris: &[u32], yaw: f64) -> f64 {
+    const TILE: usize = 8;
     let (sin, cos) = yaw.to_radians().sin_cos();
     // across, up, and toward the camera
-    let turn = |p: &V3| [cos * p[0] - sin * p[1], p[2], sin * p[0] + cos * p[1]];
-    let turned = |pts: &[V3]| pts.iter().map(turn).collect::<Vec<V3>>();
-    let posed = crate::pose::Posed { skin: turned(&head.poses[pose].skin), eyes: turned(&head.poses[pose].eyes), lash: turned(&head.poses[pose].lash) };
+    let turn = |p: V3| [cos * p[0] - sin * p[1], p[2], sin * p[0] + cos * p[1]];
+    let posed = &head.poses[pose];
     let ours: HashSet<u32> = tris.iter().copied().collect();
     let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
     for &t in tris {
-        for p in base.skin.tri(t, &posed.skin) {
+        for p in base.skin.tri(t, &posed.skin).map(turn) {
             for (k, x) in [p[0], p[1]].into_iter().enumerate() {
                 lo[k] = lo[k].min(x - 1.0);
                 hi[k] = hi[k].max(x + 1.0);
@@ -267,60 +286,81 @@ fn shown_from(base: &Base, head: &Head, pose: usize, tris: &[u32], yaw: f64) -> 
         }
     }
     let size = [0, 1].map(|k| (((hi[k] - lo[k]) / SHOWN_PX).ceil() as usize).min(2000));
+    let tiles = [0, 1].map(|k| size[k].div_ceil(TILE));
+    let pixels = |t: &[V3; 3]| -> Option<([V3; 3], [usize; 4])> {
+        let q = t.map(|p| [(p[0] - lo[0]) / SHOWN_PX, (p[1] - lo[1]) / SHOWN_PX, p[2]]);
+        let x0 = q.iter().map(|p| p[0]).fold(f64::MAX, f64::min).ceil().max(0.0);
+        let x1 = q.iter().map(|p| p[0]).fold(f64::MIN, f64::max).floor().min(size[0] as f64 - 1.0);
+        let y0 = q.iter().map(|p| p[1]).fold(f64::MAX, f64::min).ceil().max(0.0);
+        let y1 = q.iter().map(|p| p[1]).fold(f64::MIN, f64::max).floor().min(size[1] as f64 - 1.0);
+        (x0 <= x1 && y0 <= y1).then_some((q, [x0 as usize, x1 as usize, y0 as usize, y1 as usize]))
+    };
+    let mut open = vec![false; tiles[0] * tiles[1]];
+    for &t in tris {
+        if let Some((_, [x0, x1, y0, y1])) = pixels(&base.skin.tri(t, &posed.skin).map(turn)) {
+            for ty in y0 / TILE..=y1 / TILE {
+                for tx in x0 / TILE..=x1 / TILE {
+                    open[ty * tiles[0] + tx] = true;
+                }
+            }
+        }
+    }
     let mut depth = vec![f64::NEG_INFINITY; size[0] * size[1]];
     let mut mine = vec![false; size[0] * size[1]];
-    let mut draw = |t: &[V3; 3], is_ours: bool| {
-        let q = t.map(|p| [(p[0] - lo[0]) / SHOWN_PX, (p[1] - lo[1]) / SHOWN_PX, p[2]]);
+    let mut draw = |t: [V3; 3], is_ours: bool| {
+        let Some((q, [x0, x1, y0, y1])) = pixels(&t) else {
+            return;
+        };
         let [a, b, c] = q;
         let den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
         if den.abs() < 1e-12 {
             return;
         }
-        let x0 = q.iter().map(|p| p[0]).fold(f64::MAX, f64::min).ceil().max(0.0) as usize;
-        let x1 = q.iter().map(|p| p[0]).fold(f64::MIN, f64::max).floor().min(size[0] as f64 - 1.0);
-        let y0 = q.iter().map(|p| p[1]).fold(f64::MAX, f64::min).ceil().max(0.0) as usize;
-        let y1 = q.iter().map(|p| p[1]).fold(f64::MIN, f64::max).floor().min(size[1] as f64 - 1.0);
-        if x1 < 0.0 || y1 < 0.0 {
-            return;
-        }
-        for j in y0..=y1 as usize {
-            for i in x0..=x1 as usize {
-                let (x, y) = (i as f64, j as f64);
-                let w0 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / den;
-                let w1 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / den;
-                let w2 = 1.0 - w0 - w1;
-                if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+        for ty in y0 / TILE..=y1 / TILE {
+            for tx in x0 / TILE..=x1 / TILE {
+                if !open[ty * tiles[0] + tx] {
                     continue;
                 }
-                let z = w0 * a[2] + w1 * b[2] + w2 * c[2];
-                let k = j * size[0] + i;
-                if z > depth[k] {
-                    depth[k] = z;
-                    mine[k] = is_ours;
+                for j in (ty * TILE).max(y0)..=((ty + 1) * TILE - 1).min(y1) {
+                    for i in (tx * TILE).max(x0)..=((tx + 1) * TILE - 1).min(x1) {
+                        let (x, y) = (i as f64, j as f64);
+                        let w0 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / den;
+                        let w1 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / den;
+                        let w2 = 1.0 - w0 - w1;
+                        if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                            continue;
+                        }
+                        let z = w0 * a[2] + w1 * b[2] + w2 * c[2];
+                        let k = j * size[0] + i;
+                        if z > depth[k] {
+                            depth[k] = z;
+                            mine[k] = is_ours;
+                        }
+                    }
                 }
             }
         }
     };
     let inside = |t: &[V3; 3]| t.iter().any(|p| p[0] >= lo[0] && p[0] <= hi[0]) && t.iter().any(|p| p[1] >= lo[1] && p[1] <= hi[1]);
     for t in 0..base.skin.triangles.len() as u32 {
-        let tri = base.skin.tri(t, &posed.skin);
+        let tri = base.skin.tri(t, &posed.skin).map(turn);
         if inside(&tri) {
-            draw(&tri, ours.contains(&t));
+            draw(tri, ours.contains(&t));
         }
     }
     for t in 0..base.eyes.triangles.len() as u32 {
-        let tri = base.eyes.tri(t, &posed.eyes);
+        let tri = base.eyes.tri(t, &posed.eyes).map(turn);
         if inside(&tri) {
-            draw(&tri, false);
+            draw(tri, false);
         }
     }
     if let Some((band, _, _)) = &head.built.lash
         && band.positions.len() == posed.lash.len()
     {
         for t in band.triangles.as_chunks::<3>().0 {
-            let tri = t.map(|i| posed.lash[i as usize]);
+            let tri = t.map(|i| turn(posed.lash[i as usize]));
             if inside(&tri) {
-                draw(&tri, false);
+                draw(tri, false);
             }
         }
     }
@@ -347,10 +387,9 @@ fn faults_of(
         let mut tris: Vec<u32> = g.iter().flat_map(|s| s.tris.iter().copied()).collect();
         tris.sort_unstable();
         tris.dedup();
-        let area = shown(base, head, pose, &tris);
-        if area < SHOWN {
+        let Some(area) = shown(base, head, pose, &tris, SHOWN) else {
             continue;
-        }
+        };
         let deepest = g.iter().map(mm).fold(0.0, f64::max);
         let worst = g.iter().map(|s| s.value).fold(f64::MIN, f64::max);
         out.push(Fault {
@@ -649,7 +688,7 @@ impl Detection for Spikes {
 /// 0.29 to 0.46 mm and smooth ones at 0.04 to 0.15 mm, on edges of about 1.5 mm: 0.25 mm there is 0.17. Vertices on the mesh's open
 /// edge, such as the neck's cut, have neighbours on one side only and are not read.
 const CRUMPLE: f64 = 0.17;
-const CRUMPLE_RINGS: usize = 3;
+pub const CRUMPLE_RINGS: usize = 3;
 /// How much crumpled skin must show to be a fault, in mm². On 2026-12-04 David read a neck and a face crumpled over several
 /// centimetres as broken, though no single fold or crease in them reached the other detections' floors.
 const CRUMPLE_SHOWN: f64 = 100.0;
@@ -674,18 +713,13 @@ impl Crumples {
                 dot(sub(change(g), mean), normals[base.skin.first[g] as usize]) / edge.max(0.1)
             })
             .collect();
-        (0..groups)
-            .map(|g| {
-                if base.skin.first[g] == u32::MAX {
-                    return 0.0;
-                }
-                let mut seen: HashSet<u32> = HashSet::from([g as u32]);
-                let mut edge = vec![g as u32];
-                for _ in 0..CRUMPLE_RINGS {
-                    edge = edge.iter().flat_map(|&h| base.skin.around[h as usize].iter().map(|&v| base.skin.group[v as usize])).filter(|h| seen.insert(*h)).collect();
-                }
-                (seen.iter().map(|&h| own[h as usize].powi(2)).sum::<f64>() / seen.len() as f64).sqrt()
-            })
+        // a ring's root mean square is never above its largest member, so a pose with no vertex over the floor has nothing crumpled
+        if own.iter().all(|o| o.abs() <= CRUMPLE) {
+            return vec![0.0; groups];
+        }
+        base.crumple_rings
+            .iter()
+            .map(|ring| if ring.is_empty() { 0.0 } else { (ring.iter().map(|&h| own[h as usize].powi(2)).sum::<f64>() / ring.len() as f64).sqrt() })
             .collect()
     }
 }
@@ -716,10 +750,9 @@ impl Detection for Crumples {
                 let mut tris: Vec<u32> = g.iter().flat_map(|s| s.tris.iter().copied()).collect();
                 tris.sort_unstable();
                 tris.dedup();
-                let area = shown(base, head, p, &tris);
-                if area < CRUMPLE_SHOWN {
+                let Some(area) = shown(base, head, p, &tris, CRUMPLE_SHOWN) else {
                     continue;
-                }
+                };
                 let worst = g.iter().map(|s| s.value).fold(0.0, f64::max);
                 out.push(Fault {
                     detection: self.name(),

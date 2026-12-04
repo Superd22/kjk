@@ -277,8 +277,9 @@ fn try_one(o: &Options, words: &[String]) {
 fn time(o: &Options) {
     let all = detections();
     let base = bases(o).swap_remove(0);
-    let list = settings(&base.kit, &Plan { features: Vec::new(), ends: true, pairs: false, mixes: 4 });
-    let list: Vec<&Setting> = list.iter().step_by(8).collect();
+    // every 40th setting of the run, so that the time is spread over the settings as the run spreads it
+    let list = settings(&base.kit, &o.plan);
+    let list: Vec<&Setting> = list.iter().step_by(40).collect();
     let mut spent: BTreeMap<String, f64> = BTreeMap::new();
     let mut add = |what: &str, t: std::time::Instant| *spent.entry(what.to_string()).or_default() += t.elapsed().as_secs_f64() / list.len() as f64;
     for s in &list {

@@ -98,6 +98,8 @@ pub struct Base {
     pub eyes: Topology,
     /// The head's vertices near each eye on the base (`eyes::near`).
     pub eye_near: [Vec<u32>; 2],
+    /// Per skin group, the groups within `general::CRUMPLE_RINGS` edges of it.
+    pub crumple_rings: Vec<Vec<u32>>,
     /// Each eye detection's faults on an eye, by the eye's state (`eyes::each_eye`).
     pub eye_cache: std::sync::Mutex<EyeCache>,
     /// The base at its neutral values, and the base with every pose at rest with the eyes open, which the base is read against.
@@ -135,8 +137,9 @@ impl Base {
         let posed: Vec<Posed> = poses.iter().map(|p| poser.pose(&built, p)).collect();
         let rest = Head { values: values.clone(), built: kit.build_rigged(&values, &rig), poses: vec![posed[0].clone(); posed.len()], memo: Default::default(), eye_memo: Default::default(), eye_plant: None };
         let eye_near = eyes::near(&kit, &built.world);
+        let crumple_rings = skin.rings(general::CRUMPLE_RINGS);
         let neutral = Head { values, built, poses: posed, memo: Default::default(), eye_memo: Default::default(), eye_plant: None };
-        Ok(Base { name, kit, rig, poses, skin, eyes, eye_near, eye_cache: Default::default(), neutral, rest })
+        Ok(Base { name, kit, rig, poses, skin, eyes, eye_near, crumple_rings, eye_cache: Default::default(), neutral, rest })
     }
 
     /// The head at `values`, built and posed.
