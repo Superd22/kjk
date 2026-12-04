@@ -138,9 +138,10 @@ fn fold_mm(base: &Base, (pts, was): (&[V3], &[V3]), s: u32, t: u32) -> f64 {
     norm(crate::geometry::cross(sub(q, p), sub(r, p))) / norm(sub(r, q)).max(1e-9)
 }
 
-/// How many rings of vertices round a crossing are read for its depth.
-/// It is `CRUMPLE_RINGS`, so that `Base::crumple_rings` gives each ring at once.
-const THROUGH_RINGS: usize = CRUMPLE_RINGS;
+/// How many rings of vertices round a crossing are read for its depth. `ring_groups` takes them from `Base::crumple_rings`, so it
+/// must be `CRUMPLE_RINGS`.
+const THROUGH_RINGS: usize = 3;
+const _: () = assert!(THROUGH_RINGS == CRUMPLE_RINGS);
 
 /// The groups within `THROUGH_RINGS` rings of the vertices of triangle `t`, sorted.
 fn ring_groups(base: &Base, t: u32) -> Vec<u32> {
