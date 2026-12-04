@@ -43,7 +43,7 @@ const SHOWN_PX: f64 = 0.1;
 const VIEWS: [f64; 5] = [0.0, 45.0, -45.0, 90.0, -90.0];
 
 pub fn detections() -> Vec<Box<dyn Detection>> {
-    vec![Box::new(Folds), Box::new(SkinCrossings), Box::new(Stretch), Box::new(Spikes)]
+    vec![Box::new(Folds), Box::new(SkinCrossings), Box::new(Stretch), Box::new(Spikes), Box::new(Crumples)]
 }
 
 fn normals(base: &Base, pts: &[V3]) -> Vec<V3> {
@@ -496,7 +496,7 @@ impl Detection for Stretch {
         &[Kind::Tearing]
     }
     fn rule(&self) -> &'static str {
-        "An edge of the skin more than 3 times as long as on the base in the same pose. The base itself is not read against its pose with the eyes open, since a pose stretches the skin as the rig means it to. Edges within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 20 mm2 of it shows from the front, a three quarter view or a side."
+        "An edge of the skin, not on the mesh's open edge, more than 3 times as long as on the base in the same pose. The base itself is not read against its pose with the eyes open, since a pose stretches the skin as the rig means it to. Edges within 4 mm of each other are one fault, which counts when one of them goes at least 2 mm wrong and at least 20 mm2 of it shows from the front, a three quarter view or a side."
     }
     fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
         let mut out = Vec::new();
@@ -507,6 +507,10 @@ impl Detection for Stretch {
         for (p, (now, was)) in head.poses.iter().zip(&against.poses).enumerate() {
             let mut stretched: std::collections::HashMap<(u32, u32), (f64, f64)> = std::collections::HashMap::new();
             for &[a, b] in &base.skin.edges {
+                // the mesh's open edge, such as the neck's cut, is not skin anyone sees stretch
+                if base.skin.open[base.skin.group[a as usize] as usize] || base.skin.open[base.skin.group[b as usize] as usize] {
+                    continue;
+                }
                 let rest = norm(sub(was.skin[a as usize], was.skin[b as usize]));
                 if rest < 0.05 {
                     continue;
@@ -635,6 +639,108 @@ impl Detection for Spikes {
         let n = normals[v];
         plant(base, &mut head, v, |_, _| scale(n, 2.5));
         (head, "one cheek vertex pulled 2.5 mm out of the face")
+    }
+}
+
+/// Crumpled skin (readings 133 and 137): the part of the skin's change from the base in the same pose that varies from one vertex to
+/// the next, along the skin's normal, over the mean length of the vertex's edges on the base, so that large triangles, such as the
+/// skull's, read the same bend as small ones. A smooth change, however large, leaves it near 0. Each vertex reads the root mean square
+/// of it over the vertices within `CRUMPLE_RINGS` rings, and is crumpled over `CRUMPLE`. Reading 133 found crumpled-looking mouths at
+/// 0.29 to 0.46 mm and smooth ones at 0.04 to 0.15 mm, on edges of about 1.5 mm: 0.25 mm there is 0.17. Vertices on the mesh's open
+/// edge, such as the neck's cut, have neighbours on one side only and are not read.
+const CRUMPLE: f64 = 0.17;
+const CRUMPLE_RINGS: usize = 3;
+/// How much crumpled skin must show to be a fault, in mm². On 2026-12-04 David read a neck and a face crumpled over several
+/// centimetres as broken, though no single fold or crease in them reached the other detections' floors.
+const CRUMPLE_SHOWN: f64 = 100.0;
+
+struct Crumples;
+
+impl Crumples {
+    /// Each place's crumple on `now` against `was`, in mm.
+    fn crumple(base: &Base, now: &[V3], was: &[V3]) -> Vec<f64> {
+        let groups = base.skin.first.len();
+        let normals = vertex_normals(base, now);
+        let change = |g: usize| sub(now[base.skin.first[g] as usize], was[base.skin.first[g] as usize]);
+        let own: Vec<f64> = (0..groups)
+            .map(|g| {
+                if base.skin.first[g] == u32::MAX || base.skin.around[g].is_empty() || base.skin.open[g] {
+                    return 0.0;
+                }
+                let around = &base.skin.around[g];
+                let mean = scale(around.iter().fold([0.0; 3], |s, &w| add(s, sub(now[w as usize], was[w as usize]))), 1.0 / around.len() as f64);
+                let at = was[base.skin.first[g] as usize];
+                let edge = around.iter().map(|&w| norm(sub(was[w as usize], at))).sum::<f64>() / around.len() as f64;
+                dot(sub(change(g), mean), normals[base.skin.first[g] as usize]) / edge.max(0.1)
+            })
+            .collect();
+        (0..groups)
+            .map(|g| {
+                if base.skin.first[g] == u32::MAX {
+                    return 0.0;
+                }
+                let mut seen: HashSet<u32> = HashSet::from([g as u32]);
+                let mut edge = vec![g as u32];
+                for _ in 0..CRUMPLE_RINGS {
+                    edge = edge.iter().flat_map(|&h| base.skin.around[h as usize].iter().map(|&v| base.skin.group[v as usize])).filter(|h| seen.insert(*h)).collect();
+                }
+                (seen.iter().map(|&h| own[h as usize].powi(2)).sum::<f64>() / seen.len() as f64).sqrt()
+            })
+            .collect()
+    }
+}
+
+impl Detection for Crumples {
+    fn name(&self) -> &'static str {
+        "crumpled skin"
+    }
+    fn feature(&self) -> Option<&'static str> {
+        None
+    }
+    fn kinds(&self) -> &'static [Kind] {
+        &[Kind::SpikeOrCrease]
+    }
+    fn rule(&self) -> &'static str {
+        "Skin covered in small dents, creases and lumps (readings 133 and 137): the part of the skin's change from the base in the same pose that varies from one vertex to the next, along its normal, over the vertex's edges' length, as a root mean square over three rings round each vertex, over 0.17 (0.25 mm on edges of 1.5 mm). The mesh's open edge is not read. Crumpled skin within 4 mm of other crumpled skin is one fault, which counts when at least 100 mm2 of it shows from the front, a three quarter view or a side."
+    }
+    fn find(&self, base: &Base, head: &Head, against: &Head) -> Vec<Fault> {
+        let mut out = Vec::new();
+        for (p, (now, was)) in head.poses.iter().zip(&against.poses).enumerate() {
+            let crumple = Self::crumple(base, &now.skin, &was.skin);
+            let crumpled: Vec<u32> = (0..crumple.len() as u32).filter(|&g| crumple[g as usize] > CRUMPLE).collect();
+            if crumpled.is_empty() {
+                continue;
+            }
+            let spots: Vec<Spot> = crumpled.iter().map(|&g| Spot { tris: base.skin.tris_of[g as usize].clone(), value: crumple[g as usize], mm: f64::NAN }).collect();
+            for g in group(base, &now.skin, spots) {
+                let mut tris: Vec<u32> = g.iter().flat_map(|s| s.tris.iter().copied()).collect();
+                tris.sort_unstable();
+                tris.dedup();
+                let area = shown(base, head, p, &tris);
+                if area < CRUMPLE_SHOWN {
+                    continue;
+                }
+                let worst = g.iter().map(|s| s.value).fold(0.0, f64::max);
+                out.push(Fault {
+                    detection: self.name(),
+                    kind: Kind::SpikeOrCrease,
+                    pose: p,
+                    size: area,
+                    unit: "mm2",
+                    at: centre(base, &now.skin, &tris),
+                    what: format!("crumpled skin, {area:.0} mm2 of it showing, crumpled up to {worst:.2} of its edges' length"),
+                    place: "",
+                    marks: vec![(Part::Skin, tris)],
+                });
+            }
+        }
+        out
+    }
+    fn broken(&self, base: &Base) -> (Head, &'static str) {
+        // a head David read as completely crumpled on 2026-12-04, on the female base, and crumpled the same way on the male one
+        let plan = crate::settings::Plan { features: Vec::new(), ends: false, pairs: false, mixes: 20 };
+        let mix = crate::settings::settings(&base.kit, &plan).into_iter().find(|s| s.label == "random mix 12 of every slider").expect("the random mix");
+        (base.head(&mix.values), "random mix 12 of every slider, which David read as completely crumpled")
     }
 }
 

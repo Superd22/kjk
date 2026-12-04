@@ -58,6 +58,8 @@ pub struct Topology {
     pub around: Vec<Vec<u32>>,
     /// Per group, the triangles with a corner there.
     pub tris_of: Vec<Vec<u32>>,
+    /// Per group, whether it lies on the mesh's open edge, an edge with one triangle only.
+    pub open: Vec<bool>,
 }
 
 impl Topology {
@@ -80,6 +82,7 @@ impl Topology {
         }
         let mut neighbours = Vec::new();
         let mut edges = Vec::new();
+        let mut open = vec![false; groups];
         let mut around: Vec<HashSet<u32>> = vec![HashSet::new(); groups];
         let mut keys: Vec<_> = by_edge.into_iter().collect();
         keys.sort_unstable_by_key(|(k, _)| *k);
@@ -89,6 +92,10 @@ impl Topology {
             around[b as usize].insert(first[a as usize]);
             if let [s, t] = ts[..] {
                 neighbours.push((s, t));
+            }
+            if ts.len() == 1 {
+                open[a as usize] = true;
+                open[b as usize] = true;
             }
         }
         let around = around
@@ -108,7 +115,7 @@ impl Topology {
                 }
             }
         }
-        Topology { triangles, group, neighbours, edges, first, around, tris_of }
+        Topology { triangles, group, neighbours, edges, first, around, tris_of, open }
     }
 
     /// A mesh whose vertices are each their own place.
