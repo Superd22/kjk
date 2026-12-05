@@ -19,7 +19,9 @@
 //! it deletes the cached heads that no save on this machine uses. A head
 //! deleted by mistake is built again from its record.
 //!
-//! Showing the head on the character in play is Superd22/kjk issue 49.
+//! A seat whose head is cached wears it in play: its body is dressed with
+//! the cached head in place of its KOTOR head (`play::Wear::our_head`,
+//! `our_head::put_on_baked`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -68,6 +70,16 @@ pub fn cache_folder() -> Option<PathBuf> {
 /// Where the head built from `record` is cached.
 pub fn cached_at(cache: &Path, record: &Record) -> PathBuf {
     cache.join(record.key())
+}
+
+/// The folder of seat `seat`'s cached head, when `sections` hold a record
+/// for the seat and the cache holds its head. A head not cached yet is
+/// built by `Heads`, and the wardrobe dresses the seat in it once it is
+/// (`Heads::baked`).
+pub fn baked(sections: &sim::sections::Sections, seat: Seat) -> Option<PathBuf> {
+    let (_, record) = of(sections.get(SECTION, Some(seat))?)?;
+    let folder = cached_at(&cache_folder()?, &record);
+    Bake::record_in(&folder).is_ok().then_some(folder)
 }
 
 /// What the cache did for a seat's record.
@@ -199,6 +211,29 @@ impl Heads {
         let _ = self.asks.send((seat, record));
     }
 
+    /// The folder of seat `seat`'s head in the cache, once the cache found
+    /// it or built it.
+    pub fn baked(&self, seat: Seat) -> Option<PathBuf> {
+        match self.outcomes.get(&seat)? {
+            Outcome::Found | Outcome::Built(_) => {
+                Some(cached_at(&cache_folder()?, self.records.get(&seat)?))
+            }
+            Outcome::Failed(_) => None,
+        }
+    }
+
+    /// The folder of the cached head seat `seat` wears, when it wears
+    /// `now`: the cache's head once the cache has answered for the seat's
+    /// record, and `now` until it has, so a seat dressed at the load with
+    /// the head it found is not undressed while the cache looks.
+    pub fn worn(&self, seat: Seat, now: Option<&Path>) -> Option<PathBuf> {
+        if self.outcomes.contains_key(&seat) {
+            self.baked(seat)
+        } else {
+            now.map(Path::to_path_buf)
+        }
+    }
+
     /// Takes the cache's answers. A head built with newer head data than its
     /// record named gives the record to keep in its place: the seat and the
     /// new record.
@@ -319,6 +354,16 @@ mod tests {
         assert_eq!(gone, ["fresh", "old"]);
         assert!(cache.join("kept").exists());
         let _ = std::fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn a_seat_keeps_its_head_while_the_cache_looks() {
+        let mut heads = Heads::default();
+        let worn = PathBuf::from("heads/worn");
+        assert_eq!(heads.worn(Seat(0), Some(&worn)), Some(worn.clone()));
+        heads.records.insert(Seat(0), record(0.5));
+        heads.outcomes.insert(Seat(0), Outcome::Failed("no painter".into()));
+        assert_eq!(heads.worn(Seat(0), Some(&worn)), None);
     }
 
     #[test]

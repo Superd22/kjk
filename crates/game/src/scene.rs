@@ -2004,6 +2004,9 @@ impl<'t> Spawner<'t> {
                     .shore_water(water_opt.is_none() && material::is_shore_water(texture, diffuse))
                     .lamp_texels(switched > 0.0)
                     .our_skin(texture.is_some_and(crate::our_head::is_skin))
+                    .our_maps(texture.and_then(crate::our_head::maps_of).and_then(
+                        |(zones, thin)| Some((handle(Some(&zones))?, handle(Some(&thin))?)),
+                    ))
                     .our_lash(texture.is_some_and(crate::our_head::is_lash))
                     .vertex_light(light.is_some())
                     .culled(culled)
@@ -2199,7 +2202,7 @@ impl<'t> Spawner<'t> {
                     Transform::IDENTITY,
                 ))
                 .id();
-            if let Some(ours) = crate::our_head::part_of(part) {
+            if let Some(ours) = crate::our_head::part_of(part, nodes.first().copied()) {
                 commands.entity(child).insert(ours);
             }
             if is_split_head {

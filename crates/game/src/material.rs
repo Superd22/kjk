@@ -1914,6 +1914,17 @@ impl OdysseyMaterial {
         self
     }
 
+    /// The zone map and the thin skin's map of a cached head's skin
+    /// (`our_head::maps_of`), in place of the stand-ins `our_skin` binds,
+    /// when there are any.
+    pub fn our_maps(mut self, maps: Option<(Handle<Image>, Handle<Image>)>) -> OdysseyMaterial {
+        if let Some((zones, thin)) = maps {
+            self.lightmap = Some(zones);
+            self.sphere_envmap = Some(thin);
+        }
+        self
+    }
+
     /// The lash bands of our own head when `lash` (`our_lash`).
     pub fn our_lash(mut self, lash: bool) -> OdysseyMaterial {
         if lash {
