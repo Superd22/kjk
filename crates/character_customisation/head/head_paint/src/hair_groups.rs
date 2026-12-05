@@ -30,7 +30,8 @@ use crate::face_grid::FaceGrid;
 use crate::facial_hair::FacialHair;
 use crate::hair_grid::HairField;
 use crate::layout_points::dot;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 /// A grid step is about this many millimetres on the mean of the 57 test heads.
 pub const MM_PER_STEP: f64 = 2.0;
@@ -205,14 +206,63 @@ pub fn default_values() -> Vec<f64> {
     GROUP_SLIDERS.iter().map(|s| s.default).collect()
 }
 
-fn values_with_defaults<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<f64>, D::Error> {
-    let mut v = Vec::<f64>::deserialize(d)?;
-    let all = default_values();
-    if v.len() < all.len() {
-        v.extend_from_slice(&all[v.len()..]);
+/// A group's slider values as a file holds them: by slider id, or, in a file written before 2026-12-05, as a list in the order of
+/// `GROUP_SLIDERS`.
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum StoredValues {
+    ById(BTreeMap<String, f64>),
+    List(Vec<f64>),
+}
+
+/// A group as a file holds it (`HairGroup`'s serde form).
+#[derive(Serialize, Deserialize)]
+struct StoredGroup {
+    name: String,
+    #[serde(default)]
+    kind: GroupKind,
+    #[serde(default)]
+    points: Vec<ControlPoint>,
+    #[serde(default)]
+    mirror: bool,
+    values: StoredValues,
+    #[serde(default, skip_serializing_if = "is_false")]
+    hidden: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pull: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    flow: Vec<FlowLine>,
+}
+
+impl From<StoredGroup> for HairGroup {
+    /// A slider the file has no value for takes its default. A list shorter than `GROUP_SLIDERS` was written before the later
+    /// sliders. A value by an id this build does not know is kept in `unknown`.
+    fn from(g: StoredGroup) -> HairGroup {
+        let mut values = default_values();
+        let mut unknown = BTreeMap::new();
+        match g.values {
+            StoredValues::List(list) => values.iter_mut().zip(list).for_each(|(v, stored)| *v = stored),
+            StoredValues::ById(by_id) => {
+                for (id, value) in by_id {
+                    match GROUP_SLIDERS.iter().position(|s| s.id == id) {
+                        Some(k) => values[k] = value,
+                        None => {
+                            unknown.insert(id, value);
+                        }
+                    }
+                }
+            }
+        }
+        HairGroup { name: g.name, kind: g.kind, points: g.points, mirror: g.mirror, values, unknown, hidden: g.hidden, pull: g.pull, flow: g.flow }
     }
-    v.truncate(all.len());
-    Ok(v)
+}
+
+impl From<HairGroup> for StoredGroup {
+    fn from(g: HairGroup) -> StoredGroup {
+        let mut by_id: BTreeMap<String, f64> = GROUP_SLIDERS.iter().zip(&g.values).map(|(s, v)| (s.id.to_string(), *v)).collect();
+        by_id.extend(g.unknown);
+        StoredGroup { name: g.name, kind: g.kind, points: g.points, mirror: g.mirror, values: StoredValues::ById(by_id), hidden: g.hidden, pull: g.pull, flow: g.flow }
+    }
 }
 
 /// Whether a group is a stroke along its curve, the filled inside of its closed outline, or a stubble over the beard's regions.
@@ -265,27 +315,25 @@ pub struct FlowLine {
 /// from it, so a line 3 mm away weighs about 4 times less than one on the spot, and one 10 mm away about 100 times less.
 const FLOW_NEAR_MM: f64 = 3.0;
 
+/// A hair group. A file holds its slider values by slider id (`StoredGroup`), so that adding, removing or reordering sliders cannot move
+/// a value onto the wrong slider.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(from = "StoredGroup", into = "StoredGroup")]
 pub struct HairGroup {
     pub name: String,
-    #[serde(default)]
     pub kind: GroupKind,
-    #[serde(default)]
     pub points: Vec<ControlPoint>,
-    #[serde(default)]
     pub mirror: bool,
     /// The values of `GROUP_SLIDERS`, in their order.
-    #[serde(deserialize_with = "values_with_defaults")]
     pub values: Vec<f64>,
+    /// The values a file holds by ids that no slider of this build has, kept so that a later file keeps them.
+    pub unknown: BTreeMap<String, f64>,
     /// A hidden group paints nothing.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
     /// A pull is a stroke that grows no hair. It turns the hairs of every group under its width toward its own direction.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub pull: bool,
     /// The group's flow lines. With at least one, every hair of the group takes its direction from them instead of from its curve or
     /// the zones. They are mirrored with the group.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flow: Vec<FlowLine>,
 }
 
@@ -326,7 +374,7 @@ impl HairGroup {
     /// Flow line `n` as a stroke of its own, mirrored with the group, so that it is drawn and edited as a stroke is.
     pub fn flow_stroke(&self, n: usize) -> Option<HairGroup> {
         let line = self.flow.get(n)?;
-        Some(HairGroup { name: format!("{} flow {}", self.name, n + 1), kind: GroupKind::Stroke, points: line.points.clone(), mirror: self.mirror, values: default_values(), hidden: false, pull: false, flow: Vec::new() })
+        Some(HairGroup { name: format!("{} flow {}", self.name, n + 1), kind: GroupKind::Stroke, points: line.points.clone(), mirror: self.mirror, values: default_values(), unknown: Default::default(), hidden: false, pull: false, flow: Vec::new() })
     }
 
     /// Edits flow line `n` as a stroke (`flow_stroke`) and keeps its new points. `None` when there is no such line.
@@ -494,7 +542,7 @@ impl HairGroup {
         v[NECK_LINE] = fh.neck_line_mm;
         v[SIDEBURN_TOP] = fh.sideburn_top_mm;
         v[EDGE] = fh.edge_mm;
-        HairGroup { name: name.to_string(), kind: GroupKind::Stubble, points: Vec::new(), mirror: false, values: v, hidden: false, pull: false, flow: Vec::new() }
+        HairGroup { name: name.to_string(), kind: GroupKind::Stubble, points: Vec::new(), mirror: false, values: v, unknown: Default::default(), hidden: false, pull: false, flow: Vec::new() }
     }
 
     /// A stubble from the facial hair's old global sliders, given by their control ids ("beard_amount", "beard_cheeks" and so on) as a
@@ -1282,7 +1330,7 @@ impl HairGroups {
         let kind = if area { GroupKind::Area } else { GroupKind::Stroke };
         let n = self.groups.iter().filter(|g| g.kind == kind).count() + 1;
         let name = if area { format!("Area {n}") } else { format!("Stroke {n}") };
-        self.add(HairGroup { name, kind, points: Vec::new(), mirror: true, values: default_values(), hidden: false, pull: false, flow: Vec::new() })
+        self.add(HairGroup { name, kind, points: Vec::new(), mirror: true, values: default_values(), unknown: Default::default(), hidden: false, pull: false, flow: Vec::new() })
     }
 
     /// Adds an empty pull at the top of the list. Its points are added by clicking on the head. Returns its number.
@@ -1290,7 +1338,7 @@ impl HairGroups {
         let n = self.groups.iter().filter(|g| g.pull).count() + 1;
         let mut values = default_values();
         values[DROOP] = 0.0;
-        self.add(HairGroup { name: format!("Pull {n}"), kind: GroupKind::Stroke, points: Vec::new(), mirror: true, values, hidden: false, pull: true, flow: Vec::new() })
+        self.add(HairGroup { name: format!("Pull {n}"), kind: GroupKind::Stroke, points: Vec::new(), mirror: true, values, unknown: Default::default(), hidden: false, pull: true, flow: Vec::new() })
     }
 
     /// Copies group `n` just above itself. Returns the copy's number.
@@ -1414,7 +1462,7 @@ mod tests {
     }
 
     fn square(kind: GroupKind) -> HairGroup {
-        HairGroup { name: "Patch".into(), kind, points: [(10.0, 10.0), (30.0, 10.0), (30.0, 30.0), (10.0, 30.0)].map(|(i, j)| ControlPoint::new(i, j, 4.0)).to_vec(), mirror: true, values: default_values(), hidden: false, pull: false, flow: Vec::new() }
+        HairGroup { name: "Patch".into(), kind, points: [(10.0, 10.0), (30.0, 10.0), (30.0, 30.0), (10.0, 30.0)].map(|(i, j)| ControlPoint::new(i, j, 4.0)).to_vec(), mirror: true, values: default_values(), unknown: Default::default(), hidden: false, pull: false, flow: Vec::new() }
     }
 
     /// The Catmull-Rom spline the curve was before bends and corners, written out as it was.
@@ -1749,7 +1797,7 @@ mod tests {
     #[test]
     fn the_width_edges_lie_half_the_width_from_the_curve() {
         let cols = grid().0;
-        let mut g = HairGroup { name: "Line".into(), kind: GroupKind::Stroke, points: vec![ControlPoint::new(50.0, 40.0, 8.0), ControlPoint::new(70.0, 40.0, 8.0)], mirror: true, values: default_values(), hidden: false, pull: false, flow: Vec::new() };
+        let mut g = HairGroup { name: "Line".into(), kind: GroupKind::Stroke, points: vec![ControlPoint::new(50.0, 40.0, 8.0), ControlPoint::new(70.0, 40.0, 8.0)], mirror: true, values: default_values(), unknown: Default::default(), hidden: false, pull: false, flow: Vec::new() };
         let edges = g.width_edges(cols);
         assert_eq!(edges.len(), 4);
         for q in edges[0].iter().chain(&edges[1]) {
@@ -1814,11 +1862,29 @@ mod tests {
     }
 
     #[test]
+    fn values_are_written_by_id_and_read_by_id() {
+        let mut g = square(GroupKind::Area);
+        g.values[LENGTH] = 7.5;
+        let json = HairGroups { groups: vec![g.clone()] }.to_json();
+        assert!(json.contains("\"length_mm\":7.5"), "{json}");
+        let back = HairGroups::from_json(&json).expect("json");
+        assert_eq!(back.groups[0], g);
+        // A file whose values come in another order, lack a slider, and hold an id no slider has: each value goes to its own slider,
+        // the missing one takes its default, and the unknown one is kept and written back.
+        let file = r#"{"groups":[{"name":"Patch","kind":"area","values":{"later_slider":0.4,"density":0.2,"length_mm":9.0}}]}"#;
+        let read = HairGroups::from_json(file).expect("values by id");
+        let v = &read.groups[0].values;
+        assert_eq!((v[LENGTH], v[DENSITY], v[CURL]), (9.0, 0.2, GROUP_SLIDERS[CURL].default));
+        assert_eq!(read.groups[0].unknown.get("later_slider"), Some(&0.4));
+        assert!(read.to_json().contains("\"later_slider\":0.4"));
+    }
+
+    #[test]
     fn a_group_without_flow_lines_reads_and_saves_as_before() {
         let old = r#"{"groups":[{"name":"Moustache","points":[{"i":1.0,"j":2.0,"width_mm":3.0}],"mirror":true,"values":[3.0,0.9,0.12,0.15,20.0,55.0,14.0,0.0,0.5]}]}"#;
         let gs = HairGroups::from_json(old).expect("an old file");
         assert!(gs.groups[0].flow.is_empty());
-        assert!(!gs.to_json().contains("flow\""));
+        assert!(!gs.to_json().contains("\"flow\":["), "a group without flow lines writes none");
         let mut g = square(GroupKind::Area);
         g.add_flow();
         g.edit_flow(0, |s| s.extend(12.0, 12.0, false, 200));

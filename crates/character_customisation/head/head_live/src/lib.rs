@@ -19,8 +19,11 @@
 //! `rig`, `rig::FaceRig` places the face bones on each new shape and gives its face weights, and `Kit::build_rigged` builds the head
 //! with them.
 
+#[cfg(feature = "paint")]
+pub mod bake;
 pub mod lash;
 pub mod lids;
+pub mod record;
 pub mod skin_lids;
 #[cfg(feature = "paint")]
 pub mod paint;
@@ -61,6 +64,11 @@ pub struct Tab {
 /// A slider of the panel, in the order of the kit's movements.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Slider {
+    /// The slider's id, such as `chin.width`, which a head record stores its value by (`record`). The player never sees it. It stays
+    /// the same when the slider's name changes, and a slider whose meaning changes, for example whose range doubles, takes a new id.
+    /// A kit written before ids takes the id `id_of` makes from the tab and the name.
+    #[serde(default)]
+    pub id: String,
     /// The tab it is shown under (`Tab::key`).
     pub tab: String,
     pub name: String,
@@ -100,6 +108,25 @@ pub struct Meta {
     /// lash. The lash sliders move no vertex: they shape the lash bands (`lash`).
     #[serde(default)]
     pub lash: Option<usize>,
+    /// The version of the head data: the kit's movements, base, paint inputs and hair. A head record stores the version its head was
+    /// built with (`record::Record::data`). 0 in a kit written before it.
+    #[serde(default)]
+    pub version: u32,
+}
+
+/// The id of a slider with no id of its own, from its tab and its name: the tab's key without `mh_`, a dot, and the name in lower
+/// case with each run of other characters than letters and digits made one `_`. "Neck: neck circ" under `mh_chin` is
+/// `chin.neck_neck_circ`.
+pub fn id_of(tab: &str, name: &str) -> String {
+    let mut words = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            words.push(c);
+        } else if !words.ends_with('_') {
+            words.push('_');
+        }
+    }
+    format!("{}.{}", tab.strip_prefix("mh_").unwrap_or(tab), words.trim_matches('_'))
 }
 
 impl Meta {
@@ -107,7 +134,11 @@ impl Meta {
     pub fn read(folder: &Path) -> Result<Meta, String> {
         let file = folder.join("kit.json");
         let text = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", file.display()))
+        let mut meta: Meta = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+        for slider in meta.sliders.iter_mut().filter(|s| s.id.is_empty()) {
+            slider.id = id_of(&slider.tab, &slider.name);
+        }
+        Ok(meta)
     }
 
     /// The head's own values, one per slider.
@@ -135,6 +166,19 @@ impl Arrays {
 
     pub fn put_u32(&mut self, name: &str, values: &[u32]) {
         self.0.insert(name.into(), values.iter().flat_map(|v| v.to_le_bytes()).collect());
+    }
+
+    pub fn put_u8(&mut self, name: &str, values: &[u8]) {
+        self.0.insert(name.into(), values.to_vec());
+    }
+
+    pub fn u8s(&self, name: &str) -> Result<Vec<u8>, String> {
+        self.bytes(name).map(<[u8]>::to_vec)
+    }
+
+    /// Whether there is an array called `name`.
+    pub fn has(&self, name: &str) -> bool {
+        self.0.contains_key(name)
     }
 
     fn bytes(&self, name: &str) -> Result<&[u8], String> {

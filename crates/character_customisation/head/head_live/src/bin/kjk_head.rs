@@ -211,6 +211,7 @@ fn live_kit(
     let words = head_readings::viewer2::slider_words(root, &js, &kit.bases).expect("the sliders' words");
     let sliders: Vec<head_live::Slider> = (words.iter().zip(&solved))
         .map(|(w, v)| head_live::Slider {
+            id: String::new(),
             tab: tab_of(&w.feature),
             // A slider of a feature shown under another's tab is named with its feature, as "Cheeks: volume".
             name: match features.iter().find(|f| f.key == w.feature && f.tab.is_some()).and_then(|f| f.title.as_deref()) {
@@ -230,6 +231,7 @@ fn live_kit(
     let fitted = json_at(&root.join(LASH_FIT));
     for (k, (slider, hint, low, high, new)) in head_eyes::lash::SLIDERS.iter().enumerate() {
         sliders.push(head_live::Slider {
+            id: String::new(),
             tab: LASH_TAB.to_string(),
             name: format!("Lash: {}{}", slider[..1].to_lowercase(), &slider[1..]),
             hint: hint.to_string(),
@@ -238,6 +240,12 @@ fn live_kit(
             high: *high as f32,
             value: fitted[name][k].as_f64().unwrap_or(*new) as f32,
         });
+    }
+    // Each slider's id, which head records store its value by. Two sliders with one id would share a saved value.
+    let mut ids = std::collections::BTreeSet::new();
+    for slider in &mut sliders {
+        slider.id = head_live::id_of(&slider.tab, &slider.name);
+        assert!(ids.insert(slider.id.clone()), "two sliders have the id {}", slider.id);
     }
     let sparse = |m: &[(usize, f64)]| m.iter().map(|&(i, d)| (i as u32, d as f32)).collect::<Vec<_>>();
     let movements: Vec<head_live::Movement> = kit.sliders.iter().map(|s| head_live::Movement { up: sparse(&s.up), down: s.dn.as_deref().map(sparse) }).collect();
@@ -266,6 +274,7 @@ fn live_kit(
             bone_parents: common["bones"].as_array().expect("common.json's bones").iter().map(|b| b["parent"].as_i64().unwrap_or(-1)).collect(),
             lids: None,
             lash: Some(lash),
+            version: 0,
         },
         start: kit.starts[usize::from(female)].clone(),
         movements,

@@ -296,6 +296,11 @@ impl Painter {
         true
     }
 
+    /// The head's hair groups are `groups` from the next paint on, in place of the kit's.
+    pub fn set_hair_groups(&mut self, groups: head_paint::hair_groups::HairGroups) {
+        *self.painter.hair_groups_mut() = groups;
+    }
+
     /// The skin and the eyeballs of the head whose vertices, in viewer 2's frame, are `world` (`Kit::world`).
     pub fn paint(&mut self, kit: &Kit, world: Vec<[f64; 3]>) -> Painted {
         let recipe = fresh(&recipe_from(&self.values));

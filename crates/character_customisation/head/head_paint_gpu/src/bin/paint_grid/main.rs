@@ -535,6 +535,7 @@ fn main() {
     let mid = mid_col as f64;
     let mrow = mouth_row as f64;
     let moustache = HairGroup {
+        unknown: Default::default(),
         name: "Moustache".into(),
         kind: GroupKind::Stroke,
         points: [(0.0, 6.2, 11.0), (-2.95, 5.1, 10.0), (-6.95, 2.45, 8.0), (-9.25, 1.1, 5.0)].map(|(di, dj, w)| ControlPoint::new(mid + di, mrow + dj, w)).to_vec(),
@@ -545,6 +546,7 @@ fn main() {
         values: first_values([3.0, 0.9, 0.12, 0.15, 20.0, 55.0, 14.0, 0.0, 0.5]),
     };
     let sideburn = HairGroup {
+        unknown: Default::default(),
         name: "Sideburn".into(),
         kind: GroupKind::Stroke,
         points: [0.0, 0.35, 0.7, 1.0]
@@ -588,7 +590,7 @@ fn main() {
         outline.push(ControlPoint::new(c[0], c[1], 4.0));
     }
     println!("seam pieces in the grid: {:?}", pieces.iter().map(|p| [to_grid(p.ends[0]), to_grid(p.ends[1])]).collect::<Vec<_>>());
-    let buzz = HairGroup { name: "Buzz cut".into(), kind: GroupKind::Area, points: outline, mirror: true, hidden: false, pull: false, flow: Vec::new(), values: first_values([3.0, 0.95, 0.07, 0.1, 15.0, 50.0, 10.0, 0.0, 0.0]) };
+    let buzz = HairGroup { name: "Buzz cut".into(), kind: GroupKind::Area, points: outline, mirror: true, unknown: Default::default(), hidden: false, pull: false, flow: Vec::new(), values: first_values([3.0, 0.95, 0.07, 0.1, 15.0, 50.0, 10.0, 0.0, 0.0]) };
     std::fs::write(presets_out, HairGroups { groups: vec![moustache, sideburn, buzz] }.to_json()).expect("presets");
 
     if let Some(csv) = args.get(2) {

@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
+blake3.workspace = true
 head_paint = { path = "../head_paint", optional = true }
 head_paint_gpu = { path = "../head_paint_gpu", optional = true }
 pollster = { version = "0.4", optional = true }
