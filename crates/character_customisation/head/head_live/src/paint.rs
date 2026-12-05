@@ -222,11 +222,11 @@ const NOSE_SATURATION: f64 = 0.1;
 const JUNCTION_SATURATION: f64 = 0.1;
 
 /// The pore pits' settings while `KJK_HEAD_PITS` is set, as a test: empty for their start values, or "radius_mm,spacing_mm,dark,
-/// saturation", where an empty field keeps its start value.
+/// saturation,shade", where an empty field keeps its start value.
 fn pit_settings() -> Option<Pits> {
     let text = std::env::var("KJK_HEAD_PITS").ok()?;
     let mut s = Pits::START;
-    let fields = [&mut s.radius_mm, &mut s.spacing_mm, &mut s.dark, &mut s.saturation];
+    let fields = [&mut s.radius_mm, &mut s.spacing_mm, &mut s.dark, &mut s.saturation, &mut s.shade];
     for (field, value) in fields.into_iter().zip(text.split(',')) {
         if let Ok(v) = value.trim().parse() {
             *field = v;
@@ -251,10 +251,13 @@ struct Pits {
     /// a dark head's nose and cheekbones as light as a light head's shade.
     dark: f64,
     saturation: f64,
+    /// How much the pits fade in the painted shade, from 0 for not at all to 1 for gone where the skin is half as light as the median of
+    /// the skin where the pores show. KOTOR's pores show most where its painted light falls on the cheek and fade in its deep shade.
+    shade: f64,
 }
 
 impl Pits {
-    const START: Pits = Pits { radius_mm: 0.25, spacing_mm: 1.0, dark: 0.1, saturation: 0.6 };
+    const START: Pits = Pits { radius_mm: 0.25, spacing_mm: 1.0, dark: 0.1, saturation: 0.6, shade: 0.0 };
 }
 
 /// How much the point `p`, in millimetres, lies in a pit of a grid `spacing` wide, from 0 to 1, with an edge of about one texel.
@@ -311,16 +314,18 @@ fn paint_pits(skin: &mut [u8], kit: &Kit, world: &[[f64; 3]], points: &[[f64; 3]
         })
         .collect();
     values.sort_by(f64::total_cmp);
-    let saturation = pits.saturation * smooth_step(0.45, 0.65, values.get(values.len() / 2).copied().unwrap_or(0.0));
+    let median = values.get(values.len() / 2).copied().unwrap_or(0.0);
+    let saturation = pits.saturation * smooth_step(0.45, 0.65, median);
     for (x, y, p, coarse, strength) in texels {
         let fine = pit_at(p, pits.spacing_mm, pits.radius_mm);
         let wide = pit_at(p, 1.2 * pits.spacing_mm, 1.2 * pits.radius_mm);
-        let pit = strength * (fine + coarse * (wide - fine));
+        let i = 4 * (y * n + x);
+        let [h, sat, v] = head_paint::grain::rgb_to_hsv([0, 1, 2].map(|c| skin[i + c] as f64 / 255.0));
+        let lit = smooth_step(0.5, 0.95, v / median.max(1e-6));
+        let pit = strength * (fine + coarse * (wide - fine)) * (1.0 - pits.shade * (1.0 - lit));
         if pit <= 0.0 {
             continue;
         }
-        let i = 4 * (y * n + x);
-        let [h, sat, v] = head_paint::grain::rgb_to_hsv([0, 1, 2].map(|c| skin[i + c] as f64 / 255.0));
         let rgb = head_paint::grain::hsv_to_rgb([h, (sat * (1.0 + saturation * pit)).min(1.0), v * (1.0 - pits.dark * pit)]);
         for c in 0..3 {
             skin[i + c] = (rgb[c].clamp(0.0, 1.0) * 255.0).round() as u8;

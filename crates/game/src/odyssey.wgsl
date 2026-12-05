@@ -374,10 +374,11 @@ const SKIN_JAW_SHIFT: f32 = 0.1;
 // The colour each zone of the face moves the skin's shadow toward, as a
 // factor on the light that reaches the shadow (`skin_shadow_colour`): a
 // warm brown on all the skin, rose on the cheeks, the nose and the ears,
-// mauve round the eyes, deep red on the lips and olive on the jaw.
+// mauve round the eyes, deep red on the lips and olive on the jaw. The
+// mauve sits halfway to the warm brown: at full it read as pink makeup.
 const SKIN_SHADE: vec3<f32> = vec3<f32>(1.06, 0.97, 0.92);
 const SKIN_SHADE_RED: vec3<f32> = vec3<f32>(1.14, 0.9, 0.9);
-const SKIN_SHADE_SOCKETS: vec3<f32> = vec3<f32>(1.02, 0.9, 1.06);
+const SKIN_SHADE_SOCKETS: vec3<f32> = vec3<f32>(1.04, 0.935, 0.99);
 const SKIN_SHADE_LIPS: vec3<f32> = vec3<f32>(1.22, 0.8, 0.84);
 const SKIN_SHADE_JAW: vec3<f32> = vec3<f32>(0.97, 1.01, 0.9);
 // How much darker the skin turns at the face's outline, by colour, as a

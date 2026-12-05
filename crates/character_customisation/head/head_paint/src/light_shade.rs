@@ -328,10 +328,61 @@ pub fn patterns(positions: &[[f64; 3]], triangles: &[[u32; 3]], maps: &ShapeMaps
         .collect();
     // The face where the pattern was measured, as `light_fit` and `shade_measure` take it.
     let measured: Vec<bool> = places.iter().map(|&[x, y, z]| y < 40.0 && y > -100.0 && z > -45.0 && x.abs() < 68.0).collect();
+    let cheeks = cheek_modelling_gain().map(|gain| cheek_modelling(positions, &normals, lm).into_iter().map(|v| gain * v).collect::<Vec<f64>>());
     [GAINS_LIGHT_SKIN, GAINS_DARK_SKIN].map(|gains| {
-        let raw = raw(&gains);
+        let mut raw = raw(&gains);
+        if let Some(c) = &cheeks {
+            for (r, c) in raw.iter_mut().zip(c) {
+                *r += c;
+            }
+        }
         let on_face: Vec<f64> = raw.iter().zip(&measured).filter(|(_, m)| **m).map(|(v, _)| *v).collect();
         let zero = on_face.iter().sum::<f64>() / on_face.len().max(1) as f64;
         raw.iter().zip(&face).map(|(v, w)| w * (v - zero)).collect()
     })
+}
+
+/// The cheek modelling's gain in L* while `KJK_HEAD_CHEEK` is set, as a test of issue 66 ("Skin style").
+fn cheek_modelling_gain() -> Option<f64> {
+    std::env::var("KJK_HEAD_CHEEK").ok()?.trim().parse().ok()
+}
+
+/// The light a painter puts on each cheek's planes, before its gain: how far the cheek's normal, averaged over a Gaussian of 10 mm, faces
+/// a key light 30 degrees above the front, less its mean over the cheek. The cheek above the cheekbone faces up into the light and comes
+/// out lighter. The cheek below it turns down and away and comes out darker. KOTOR's heads each paint this, each in a slightly different
+/// place, so the pooled gains of `GAINS_LIGHT_SKIN` and `GAINS_DARK_SKIN` average it away (`light_fit`, 2026-12-05). It fades out over a
+/// Gaussian of 16 mm round the cheekbone, 20 mm below the lower lid and 12 mm out from it. Placed 4 mm out, it lit the skin under the
+/// lower lid as a pale band.
+pub fn cheek_modelling(positions: &[[f64; 3]], normals: &[[f64; 3]], lm: &ShadeLandmarks) -> Vec<f64> {
+    let f = lm.frame;
+    let mm: Vec<[f64; 3]> = positions.iter().map(|p| p.map(|x| 1000.0 * x)).collect();
+    let centres = [0, 1].map(|s| add(add(lm.lower_lid[s], f.up, -20.0), f.out(s), 12.0));
+    let u = 30f64.to_radians();
+    let key = add(f.forward.map(|x| x * u.cos()), f.up, u.sin());
+    let side_of = |p: [f64; 3]| if length(sub(p, centres[0])) < length(sub(p, centres[1])) { 0 } else { 1 };
+    let near: Vec<usize> = (0..mm.len()).filter(|&i| centres.iter().any(|c| length(sub(mm[i], *c)) < 60.0) && normals[i][0].is_finite()).collect();
+    let mut facing = vec![0.0; mm.len()];
+    let mut weight = vec![0.0; mm.len()];
+    for &i in &near {
+        let side = side_of(mm[i]);
+        let w = (-0.5 * (length(sub(mm[i], centres[side])) / 16.0).powi(2)).exp();
+        if w < 1e-3 {
+            continue;
+        }
+        let mut n = [0.0; 3];
+        for &j in &near {
+            let d = sub(mm[j], mm[i]);
+            let d2 = dot(d, d);
+            if d2 < 900.0 && side_of(mm[j]) == side {
+                n = add(n, normals[j], (-0.5 * d2 / 100.0).exp());
+            }
+        }
+        facing[i] = dot(n, key) / length(n).max(1e-12);
+        weight[i] = w;
+    }
+    let mean = [0, 1].map(|side| {
+        let (s, w) = near.iter().filter(|&&i| side_of(mm[i]) == side).fold((0.0, 0.0), |(s, w), &i| (s + weight[i] * facing[i], w + weight[i]));
+        s / w.max(1e-12)
+    });
+    (0..mm.len()).map(|i| if weight[i] > 0.0 { weight[i] * (facing[i] - mean[side_of(mm[i])]) } else { 0.0 }).collect()
 }

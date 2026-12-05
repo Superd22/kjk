@@ -69,6 +69,10 @@ struct Head {
     target: Vec<Option<f64>>,
     old: Vec<[f64; TERMS]>,
     light: Vec<Vec<f64>>,
+    /// With `PLANES`, the planes light at every vertex (`planes_terms`).
+    planes: Vec<Vec<f64>>,
+    /// Whether a vertex lies within 25 mm of either cheek's middle.
+    cheek: Vec<bool>,
     uv: Vec<[f64; 2]>,
     layout_triangles: Vec<[u32; 3]>,
     layout_to_mesh: Vec<usize>,
@@ -130,7 +134,105 @@ fn load(folder: &Path, bake: &image::RgbImage, name: &str) -> Head {
         mean[0], mean[1], mean[2], slope(1, &|d| d > 0.0), slope(2, &|d| d > 0.0), -slope(1, &|d| d < 0.0), -slope(2, &|d| d < 0.0)
     );
     let light = light_terms(&normals, &maps, &f).iter().map(|t| t.to_vec()).collect();
-    Head { name: name.into(), target, old, light, uv, layout_triangles, layout_to_mesh }
+    let planes = if std::env::var("PLANES").is_ok() { planes_terms(&positions, &normals, &skin, &f) } else { vec![Vec::new(); positions.len()] };
+    let cheek: Vec<bool> = positions.iter().map(|p| cheeks.iter().any(|c| length(sub(p.map(|x| 1000.0 * x), *c)) < 25.0)).collect();
+    if std::env::var("BANDS").is_ok() {
+        // The texture's L* less its Gaussian mean over 4 mm and over 10 mm, as a root mean square on the cheeks and over the face.
+        let mm: Vec<[f64; 3]> = positions.iter().map(|p| p.map(|x| 1000.0 * x)).collect();
+        let lit: Vec<usize> = (0..mm.len()).filter(|&i| target_of(&lab, &skin, i).is_some()).collect();
+        let blur = |r: f64, i: usize| {
+            let (mut sum, mut w) = (0.0, 0.0);
+            for &j in &lit {
+                let d2 = dot(sub(mm[j], mm[i]), sub(mm[j], mm[i]));
+                if d2 < 9.0 * r * r {
+                    let k = (-0.5 * d2 / (r * r)).exp();
+                    sum += k * lab[j].map_or(0.0, |c| c[0]);
+                    w += k;
+                }
+            }
+            sum / w
+        };
+        let mut line = format!("{name} bands:");
+        for (lo, hi) in [(0.0, 4.0), (4.0, 10.0), (10.0, 25.0)] {
+            let (mut c, mut cn, mut f, mut fnn) = (0.0, 0, 0.0, 0);
+            for &i in &lit {
+                let l = lab[i].map_or(0.0, |c| c[0]);
+                let a = if lo == 0.0 { l } else { blur(lo, i) };
+                let v = (a - blur(hi, i)).powi(2);
+                f += v;
+                fnn += 1;
+                if cheek[i] {
+                    c += v;
+                    cn += 1;
+                }
+            }
+            line += &format!("  {lo}-{hi} mm cheeks {:.2} face {:.2}", (c / f64::from(cn)).sqrt(), (f / f64::from(fnn)).sqrt());
+        }
+        println!("{line}");
+        // How the fine detail's strength follows the painted light: the fine detail is L* less its 4 mm mean, its strength the root of
+        // its square's 4 mm mean, and the light the 10 mm mean less the face's. Strength is grouped by the light in steps of 5 L*.
+        let fine: Vec<f64> = (0..mm.len()).map(|i| if lit.contains(&i) { lab[i].map_or(0.0, |c| c[0]) - blur(4.0, i) } else { 0.0 }).collect();
+        let face_mean = lit.iter().map(|&i| lab[i].map_or(0.0, |c| c[0])).sum::<f64>() / lit.len() as f64;
+        let mut groups: std::collections::BTreeMap<i64, (f64, usize)> = Default::default();
+        for &i in &lit {
+            let (mut sum, mut w) = (0.0, 0.0);
+            for &j in &lit {
+                let d2 = dot(sub(mm[j], mm[i]), sub(mm[j], mm[i]));
+                if d2 < 144.0 {
+                    let k = (-0.5 * d2 / 16.0).exp();
+                    sum += k * fine[j] * fine[j];
+                    w += k;
+                }
+            }
+            let light = blur(10.0, i) - face_mean;
+            let g = groups.entry((light / 5.0).round() as i64).or_default();
+            g.0 += (sum / w).sqrt();
+            g.1 += 1;
+        }
+        let row: Vec<String> = groups.iter().filter(|(_, g)| g.1 >= 30).map(|(k, g)| format!("{:+}:{:.1}", 5 * k, g.0 / g.1 as f64)).collect();
+        println!("{name} fine detail by light: {}", row.join("  "));
+    }
+    Head { name: name.into(), target, old, light, planes, cheek, uv, layout_triangles, layout_to_mesh }
+}
+
+/// A painter's light on the large planes of the face: the normals averaged over a Gaussian of 6 mm and of 12 mm, lit by a key light 30
+/// degrees above the front through three narrow ramps of the light's cosine, and how far each plane faces up. A ramp gives a plane that
+/// faces the light a flat light and turns dark over a short span where the plane turns away, as a painter's terminator does.
+fn planes_terms(positions: &[[f64; 3]], normals: &[[f64; 3]], skin: &[bool], f: &head_paint::folds::FaceFrame) -> Vec<Vec<f64>> {
+    let mm: Vec<[f64; 3]> = positions.iter().map(|p| p.map(|x| 1000.0 * x)).collect();
+    let near: Vec<usize> = (0..mm.len()).filter(|&i| skin[i] && normals[i][0].is_finite()).collect();
+    let up = 30f64.to_radians();
+    let key = add(f.forward.map(|x| x * up.cos()), f.up, up.sin());
+    let ramp = |a: f64, b: f64, x: f64| {
+        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    (0..mm.len())
+        .map(|i| {
+            if !skin[i] {
+                return vec![0.0; 8];
+            }
+            [6.0, 12.0]
+                .iter()
+                .flat_map(|&r: &f64| {
+                    let mut n = [0.0; 3];
+                    for &j in &near {
+                        let d2 = dot(sub(mm[j], mm[i]), sub(mm[j], mm[i]));
+                        if d2 < 9.0 * r * r {
+                            n = add(n, normals[j], (-0.5 * d2 / (r * r)).exp());
+                        }
+                    }
+                    let n = n.map(|x| x / length(n));
+                    let c = dot(n, key);
+                    [ramp(0.55, 0.75, c), ramp(0.75, 0.9, c), ramp(0.9, 0.98, c), dot(n, f.up)]
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn target_of(lab: &[Option<[f64; 3]>], skin: &[bool], i: usize) -> Option<f64> {
+    lab[i].filter(|_| skin[i]).map(|c| c[0])
 }
 
 /// Fits `rows` (terms, target) with an intercept by least squares, and gives the gains and the share of the target's spread explained.
@@ -258,10 +360,19 @@ fn pool(bakes: &Path, out: &Path, pairs: &[String]) {
             load(Path::new(folder), &bake, name)
         })
         .collect();
+    if let Ok(name) = std::env::var("MEDIAN") {
+        let median_of: Vec<Option<f64>> = (0..heads[0].target.len())
+            .map(|i| {
+                let mut v: Vec<f64> = heads.iter().filter_map(|h| h.target[i]).collect();
+                (v.len() * 2 > heads.len()).then(|| median(&mut v))
+            })
+            .collect();
+        picture(&heads[0], &median_of, &out.join(format!("median_{name}.png")));
+    }
     // Terms left out of the fit, by number in the order of `light_shade::all_terms`, such as the sheen's three.
     let dropped: Vec<usize> = std::env::var("DROP").ok().iter().flat_map(|d| d.split(',')).filter_map(|k| k.parse().ok()).collect();
     let terms_of = |h: &Head, i: usize| {
-        [h.old[i].to_vec(), h.light[i].clone()].concat().into_iter().enumerate().map(|(k, v)| if dropped.contains(&k) { 0.0 } else { v }).collect::<Vec<_>>()
+        [h.old[i].to_vec(), h.light[i].clone(), h.planes[i].clone()].concat().into_iter().enumerate().map(|(k, v)| if dropped.contains(&k) { 0.0 } else { v }).collect::<Vec<_>>()
     };
     let mut rows = Vec::new();
     let largest = heads.iter().map(|h| h.target.iter().flatten().count()).max().unwrap_or(1);
@@ -286,7 +397,22 @@ fn pool(bakes: &Path, out: &Path, pairs: &[String]) {
         let left: f64 = pairs.iter().map(|p| (p.1 - mean - (p.0 - fmean)).powi(2)).sum();
         let fspread = (pairs.iter().map(|p| (p.0 - fmean).powi(2)).sum::<f64>() / pairs.len() as f64).sqrt();
         let spread = (total / pairs.len() as f64).sqrt();
-        println!("  {:<8} explains {:5.1}%  spread KOTOR {spread:.1} fit {fspread:.1} L*", h.name, 100.0 * (1.0 - left / total));
+        let on_cheek: Vec<(f64, f64)> = (0..h.target.len())
+            .filter(|&i| h.cheek[i])
+            .filter_map(|i| h.target[i].map(|t| (intercept + terms_of(h, i).iter().zip(&g).map(|(x, y)| x * y).sum::<f64>(), t)))
+            .collect();
+        let cm = on_cheek.iter().map(|p| p.1).sum::<f64>() / on_cheek.len() as f64;
+        let cf = on_cheek.iter().map(|p| p.0).sum::<f64>() / on_cheek.len() as f64;
+        let ctotal: f64 = on_cheek.iter().map(|p| (p.1 - cm).powi(2)).sum();
+        let cleft: f64 = on_cheek.iter().map(|p| (p.1 - cm - (p.0 - cf)).powi(2)).sum();
+        let cspread = (ctotal / on_cheek.len() as f64).sqrt();
+        let cfspread = (on_cheek.iter().map(|p| (p.0 - cf).powi(2)).sum::<f64>() / on_cheek.len() as f64).sqrt();
+        println!(
+            "  {:<8} explains {:5.1}%  spread KOTOR {spread:.1} fit {fspread:.1} L*; on the cheeks explains {:5.1}%  spread KOTOR {cspread:.1} fit {cfspread:.1} L*",
+            h.name,
+            100.0 * (1.0 - left / total),
+            100.0 * (1.0 - cleft / ctotal)
+        );
         ratios.push(spread / fspread);
         if std::env::var("POOL_PICTURES").is_ok() {
             let fitted: Vec<Option<f64>> = (0..h.target.len())
