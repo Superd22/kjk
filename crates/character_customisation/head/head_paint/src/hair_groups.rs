@@ -2012,7 +2012,7 @@ mod tests {
 
     #[test]
     fn brow_controls_come_back_from_their_brow() {
-        let panel = Panel { thickness: 30.0, arch: 70.0, arch_shape: 40.0, arch_at: 55.0, gap: 80.0, tail: 75.0, grooming: 85.0, fullness: 35.0, upright: 50.0, stray: 50.0, messy: 50.0, ..HairGroup::brow("Brows", &Brows::DEFAULT, [0.0; 3], 30.0).brow_panel() };
+        let panel = Panel { thickness: 30.0, arch: 70.0, arch_shape: 40.0, arch_at: 55.0, gap: 80.0, tail: 75.0, grooming: 85.0, fullness: 35.0, upright: 50.0, stray: 50.0, messy: 50.0, packing: 50.0, ..HairGroup::brow("Brows", &Brows::DEFAULT, [0.0; 3], 30.0).brow_panel() };
         let mut g = HairGroup::brow("Brows", &Brows::DEFAULT, [0.0; 3], 30.0);
         g.set_brow_panel(&panel);
         let back = HairGroup::brow("Brows", &g.brows(), g.brow_look(), 42.0 - 0.46 * panel.gap);
