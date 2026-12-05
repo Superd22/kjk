@@ -32,13 +32,13 @@ pub struct Card {
 
 pub const WOMAN: Card = Card {
     upper: Row { count: 0, length: 8.5, lift: 25.0, curl: 45.0, splay: 35.0, start: 0.04 },
-    lower: Row { count: 0, length: 3.5, lift: 35.0, curl: 15.0, splay: 30.0, start: 0.1 },
+    lower: Row { count: 0, length: 3.5, lift: 35.0, curl: 15.0, splay: 30.0, start: 0.03 },
     tile: 6.0,
 };
 
 pub const MAN: Card = Card {
     upper: Row { count: 0, length: 6.5, lift: 30.0, curl: 30.0, splay: 30.0, start: 0.06 },
-    lower: Row { count: 0, length: 2.5, lift: 35.0, curl: 10.0, splay: 25.0, start: 0.14 },
+    lower: Row { count: 0, length: 2.5, lift: 35.0, curl: 10.0, splay: 25.0, start: 0.03 },
     tile: 7.5,
 };
 
