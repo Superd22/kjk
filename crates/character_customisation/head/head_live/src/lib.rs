@@ -111,6 +111,11 @@ pub struct Meta {
     /// lash. The lash sliders move no vertex: they shape the lash bands (`lash`).
     #[serde(default)]
     pub lash: Option<usize>,
+    /// The place of the first lash card slider among `sliders` (`head_eyes::lash::cards::SLIDERS`, which follow it in order), when the
+    /// kit has them. They move no vertex: when the kit has them, the lash is drawn as strips of wisps they shape (`lash::Kit::band`)
+    /// in place of the band.
+    #[serde(default)]
+    pub cards: Option<usize>,
 }
 
 /// The list of retired slider ids in the head data's folder, one per line: the ids of sliders that were removed, or whose meaning

@@ -388,7 +388,7 @@ impl Edge {
 
     /// The front-most skin's depth at (x, y) with the lid closed by `share` of its turn, for the shares `with_blink` was given and the
     /// fully closed lid.
-    pub fn blink_fronts(&self) -> impl Iterator<Item = (f64, &Fine)> {
+    pub(crate) fn blink_fronts(&self) -> impl Iterator<Item = (f64, &Fine)> {
         self.blink.iter().map(|(share, fine)| (*share, fine)).chain(std::iter::once((1.0, &self.shut_fine)))
     }
 

@@ -120,6 +120,7 @@ mod tests {
             bone_parents: Vec::new(),
             lids: None,
             lash: None,
+            cards: None,
             version: 7,
         }
     }

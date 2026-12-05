@@ -1951,6 +1951,7 @@ fn design_views(
         repaint,
     );
     crate::our_head::repainted(repaint, &parts, &mut materials, &mut images);
+    crate::our_head::relashed(design, &parts, &materials, &mut images);
 }
 
 /// Our head's lash bands shortened as far as its lids are closed, after

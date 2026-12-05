@@ -79,11 +79,33 @@ fn picture(path: &Path) -> Result<TextureIr, String> {
     Ok(texture(rgba.width(), rgba.height(), rgba.into_raw()))
 }
 
-/// The single hairs' picture (`head_live::lash::hair_picture`), in the
-/// colours of the band's strands' picture `band`: its opaque texels' mean in
-/// the bottom quarter (the root), and a third of the way from there to their
-/// mean in the top quarter (the free edge).
-fn hair_picture(band: &TextureIr) -> TextureIr {
+/// Whether our head's lash is drawn as strands with soft cut edges (single
+/// hairs or strips of wisps) in place of the band: `KJK_LASH` asks for one,
+/// or the kit has the card sliders.
+pub fn strands() -> bool {
+    head_live::lash::hair_look().is_some() || kit().is_some_and(|kit| kit.meta.cards.is_some())
+}
+
+/// The colours of the lash's root and tip, and the facts of the band's
+/// picture, kept by `hair_picture` so that `relashed` paints the wisps again
+/// in them, and the mascara the wisps shown were painted with.
+static LASH_PAINT: Mutex<Option<([u8; 3], [u8; 3], TextureFacts, f64)>> = Mutex::new(None);
+
+/// The strips' picture of wisps (`head_live::lash::wisp_picture`) with the
+/// mascara `mascara`, with its smaller pictures.
+fn wisps(root: [u8; 3], tip: [u8; 3], mascara: f64, facts: &TextureFacts) -> TextureIr {
+    let mut out = texture(512, 128, head_live::lash::wisp_picture([512, 128], root, tip, mascara));
+    out.mips = mips(512, 128, std::mem::take(&mut out.mips[0]));
+    out.facts = facts.clone();
+    out
+}
+
+/// The picture of the lash `style` (`head_live::Kit::lash_style`): the
+/// strips' wisps or the single hairs (`head_live::lash::hair_picture`), in
+/// the colours of the band's strands' picture `band`: its opaque texels'
+/// mean in the bottom quarter (the root), and a third of the way from there
+/// to their mean in the top quarter (the free edge).
+fn hair_picture(band: &TextureIr, style: Option<head_live::lash::Style>) -> TextureIr {
     let (w, h) = (band.width as usize, band.height as usize);
     let mean = |rows: std::ops::Range<usize>| {
         let mut sum = [0.0f64; 3];
@@ -102,16 +124,46 @@ fn hair_picture(band: &TextureIr) -> TextureIr {
     let (root, tip) = (mean(3 * h / 4..h), mean(0..h / 4));
     // the band's free edge is pale: the hairs keep most of the root's colour
     let tip = [0, 1, 2].map(|k| ((f64::from(root[k]) * 2.0 + f64::from(tip[k])) / 3.0).round() as u8);
-    let mut out = match head_live::lash::hair_look() {
-        Some(head_live::lash::Style::Cards(card)) => {
-            let mut out = texture(512, 128, head_live::lash::wisp_picture([512, 128], root, tip, card.mascara));
-            out.mips = mips(512, 128, std::mem::take(&mut out.mips[0]));
-            out
+    if let Some(head_live::lash::Style::Cards(card)) = style {
+        if let Ok(mut paint) = LASH_PAINT.lock() {
+            *paint = Some((root, tip, band.facts.clone(), card.mascara));
         }
-        _ => texture(16, 64, head_live::lash::hair_picture([16, 64], root, tip)),
-    };
+        return wisps(root, tip, card.mascara, &band.facts);
+    }
+    let mut out = texture(16, 64, head_live::lash::hair_picture([16, 64], root, tip));
     out.facts = band.facts.clone();
     out
+}
+
+/// The lash's picture of wisps painted again when the designer's values
+/// `wanted` give the lash another mascara.
+pub fn relashed(
+    wanted: &[f32],
+    parts: &Query<Parts>,
+    materials: &Assets<crate::material::OdysseyMaterial>,
+    images: &mut Assets<Image>,
+) {
+    let Some(head_live::lash::Style::Cards(card)) = kit().and_then(|kit| kit.lash_style(wanted)) else {
+        return;
+    };
+    let Ok(mut paint) = LASH_PAINT.lock() else {
+        return;
+    };
+    let Some((root, tip, facts, shown)) = paint.as_mut() else {
+        return;
+    };
+    if (card.mascara - *shown).abs() < 1e-3 {
+        return;
+    }
+    *shown = card.mascara;
+    let picture = crate::scene::upload(&wisps(*root, *tip, card.mascara, facts));
+    for (_, material, part, _) in parts.iter() {
+        if part.kind == Kind::Lash
+            && let Some(base) = materials.get(&material.0).and_then(|m| m.base.clone())
+        {
+            let _ = images.insert(&base, picture.clone());
+        }
+    }
 }
 
 /// The RGBA picture `rgba`, `width` by `height`, and each half-size picture
@@ -168,6 +220,7 @@ pub fn put_on(
         return Ok(());
     }
     let kit = kit().ok_or("our head's kit is not read")?;
+    let style = kit.lash_style(&kit.meta.values());
     let worn = (models.iter_mut())
         .find(|model| model.hook.is_some())
         .ok_or("the body wears no head")?;
@@ -188,8 +241,8 @@ pub fn put_on(
         let texture = format!("{PREFIX}{}", name.trim_end_matches(".png"));
         if !textures.contains_key(&texture) {
             let mut picture = picture(&folder.join(name))?;
-            if texture.strip_prefix(PREFIX) == Some(LASH) && head_live::lash::hair_look().is_some() {
-                picture = hair_picture(&picture);
+            if texture.strip_prefix(PREFIX) == Some(LASH) && style.is_some() {
+                picture = hair_picture(&picture, style);
             }
             // the lash's strands are cut out where their alpha is low, as
             // KOTOR's hair is, and drawn from both sides; the skirt blends
@@ -223,7 +276,7 @@ pub fn put_on(
             // softly instead of being cut
             alpha: if name == head_live::SKIRT_PICTURE
                 || (name == head_live::LASH_PICTURE
-                    && matches!(head_live::lash::hair_look(), Some(head_live::lash::Style::Cards(_))))
+                    && matches!(style, Some(head_live::lash::Style::Cards(_))))
             {
                 SKIRT_ALPHA
             } else {
@@ -626,6 +679,11 @@ pub fn follow(
             mesh.insert_attribute(
                 Mesh::ATTRIBUTE_NORMAL,
                 VertexAttributeValues::Float32x3(band.normals.clone()),
+            );
+            // the strips' density spreads their wisps along the lid
+            mesh.insert_attribute(
+                Mesh::ATTRIBUTE_UV_0,
+                VertexAttributeValues::Float32x2(band.uv.iter().map(|c| [c[0], 1.0 - c[1]]).collect()),
             );
             mesh.insert_attribute(
                 Mesh::ATTRIBUTE_JOINT_INDEX,

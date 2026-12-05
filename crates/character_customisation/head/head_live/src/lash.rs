@@ -35,9 +35,9 @@ pub enum Style {
 /// single hairs.
 pub fn hair_look() -> Option<Style> {
     match std::env::var("KJK_LASH").ok()?.as_str() {
-        "woman" => Some(Style::Cards(cards::WOMAN)),
-        "man" => Some(Style::Cards(cards::MAN)),
-        "bastila" => Some(Style::Cards(cards::BASTILA)),
+        "woman" => Some(Style::Cards(Card::from_values(&cards::WOMAN))),
+        "man" => Some(Style::Cards(Card::from_values(&cards::MAN))),
+        "bastila" => Some(Style::Cards(Card::from_values(&cards::BASTILA))),
         "woman-hairs" => Some(Style::Hairs(hairs::WOMAN)),
         "man-hairs" => Some(Style::Hairs(hairs::MAN)),
         _ => None,
@@ -166,6 +166,16 @@ impl Kit {
         Some(Sliders::from_values(&v))
     }
 
+    /// The lash the head draws at `values`: the one `KJK_LASH` asks for, or else the strips of wisps shaped by the card sliders among
+    /// `values` when the kit has them, or else None for the band.
+    pub fn lash_style(&self, values: &[f32]) -> Option<Style> {
+        hair_look().or_else(|| {
+            let first = self.meta.cards?;
+            let v: Vec<f64> = (0..cards::COUNT).map(|k| values.get(first + k).map_or(f64::NAN, |x| f64::from(*x))).collect();
+            Some(Style::Cards(Card::from_values(&v)))
+        })
+    }
+
     /// Both eyes' bands on the head whose vertices are `world` (viewer 2's frame), shaped by the lash sliders among `values`, and their
     /// skirts: the strips on the lid's skin above the bands' roots, which blend the band into the skin and do not shorten as the lid
     /// closes. None when the kit has no lash or no eyeballs, or when the lash is too thin to build.
@@ -199,7 +209,7 @@ impl Kit {
                 })
                 .collect();
             let edge = Edge::read(r, &|i| pts[i], &lid, &open_skin, &shut_skin, eye.radii).with_blink(&partway);
-            let band = match hair_look() {
+            let band = match self.lash_style(values) {
                 Some(Style::Hairs(look)) => build_hairs(&edge, &look),
                 Some(Style::Cards(card)) => build_cards(&edge, &card),
                 None => build(&edge, &sliders),

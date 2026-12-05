@@ -86,30 +86,41 @@ pub struct Card {
     pub flick: f64,
 }
 
-pub const WOMAN: Card = Card {
-    upper: Row { count: 0, length: 8.5, lift: 25.0, curl: 45.0, splay: 35.0, start: 0.04 },
-    lower: Row { count: 0, length: 3.5, lift: 35.0, curl: 15.0, splay: 30.0, start: 0.03 },
-    tile: 6.0,
-    mascara: 0.0,
-    flick: 0.0,
-};
+pub const COUNT: usize = 8;
 
-pub const MAN: Card = Card {
-    upper: Row { count: 0, length: 6.5, lift: 30.0, curl: 30.0, splay: 30.0, start: 0.06 },
-    lower: Row { count: 0, length: 2.5, lift: 35.0, curl: 10.0, splay: 25.0, start: 0.03 },
-    tile: 7.5,
-    mascara: 0.0,
-    flick: 0.0,
-};
+/// Each slider's name, its plain description, its range and its value on a new head. The lower row takes its curl and spread from
+/// the upper row's.
+pub const SLIDERS: [(&str, &str, f64, f64, f64); COUNT] = [
+    ("Length", "How long the longest upper lashes are, in mm. The lashes are shortest at the inner corner and longest two thirds of the way out.", 3.0, 14.0, 8.5),
+    ("Lower length", "How long the lower lashes are, as a share of the upper ones.", 0.0, 1.0, 0.41),
+    ("Lift", "How far the lashes turn away from the eye as they leave the lid, in degrees: at 0 they point straight out of the face.", -10.0, 60.0, 25.0),
+    ("Curl", "How far the upper lashes bend away from the eye between root and tip, in degrees. The lower lashes bend a third as far.", 0.0, 90.0, 45.0),
+    ("Spread", "How far the lashes at the two ends fan out toward the nose and the temple, in degrees.", 0.0, 60.0, 35.0),
+    ("Mascara", "How thick and dense the lashes are, and how heavy the dark line at their roots is. At 1 the lashes are 2.5 times as thick and twice as many.", 0.0, 1.0, 0.0),
+    ("Flick", "How much the outer third of the upper lashes grows and fans out toward the temple, so that the lash ends in a wing. At 1 the outer lashes are half as long again and fan 30 degrees further.", 0.0, 1.0, 0.0),
+    ("Density", "How close together the lashes are, from sparse (0) to dense (1).", 0.0, 1.0, 0.6),
+];
 
-/// Bastila's look: a heavy lash that stands off the eye like a shelf and ends in a wing, with a short lower lash.
-pub const BASTILA: Card = Card {
-    upper: Row { count: 0, length: 9.5, lift: 15.0, curl: 35.0, splay: 40.0, start: 0.04 },
-    lower: Row { count: 0, length: 6.3, lift: 35.0, curl: 10.0, splay: 25.0, start: 0.08 },
-    tile: 5.0,
-    mascara: 1.0,
-    flick: 0.8,
-};
+impl Card {
+    /// The lash from its sliders' values, each held in its range. A missing or broken value takes the slider's value on a new head.
+    pub fn from_values(v: &[f64]) -> Card {
+        let at = |k: usize| v.get(k).copied().filter(|x| x.is_finite()).unwrap_or(SLIDERS[k].4).clamp(SLIDERS[k].2, SLIDERS[k].3);
+        let (length, lower, lift, curl, spread) = (at(0), at(1), at(2), at(3), at(4));
+        Card {
+            upper: Row { count: 0, length, lift, curl, splay: spread, start: 0.04 },
+            lower: Row { count: 0, length: length * lower, lift: 35.0, curl: curl / 3.0, splay: 0.85 * spread, start: 0.03 },
+            tile: 9.0 - 5.0 * at(7),
+            mascara: at(5),
+            flick: at(6),
+        }
+    }
+}
+
+/// The sliders' values of a natural woman's lash, a man's, and Bastila's heavy lash that stands off the eye like a shelf and ends in a
+/// wing.
+pub const WOMAN: [f64; COUNT] = [8.5, 0.41, 25.0, 45.0, 35.0, 0.0, 0.0, 0.6];
+pub const MAN: [f64; COUNT] = [6.5, 0.38, 30.0, 30.0, 30.0, 0.0, 0.0, 0.3];
+pub const BASTILA: [f64; COUNT] = [9.5, 0.66, 15.0, 35.0, 40.0, 1.0, 0.8, 0.8];
 
 /// The spacing of the strip's lines along the rim, in mm.
 const STEP: f64 = 0.25;

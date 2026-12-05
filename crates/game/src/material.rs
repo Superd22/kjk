@@ -3277,7 +3277,7 @@ impl Material for OdysseyMaterial {
                 if key.cut {
                     fragment.shader_defs.push("CUT_ZERO_ALPHA".into());
                 }
-                if key.our_lash && head_live::lash::hair_look().is_some() {
+                if key.our_lash && crate::our_head::strands() {
                     fragment.shader_defs.push("OUR_LASH_DITHER".into());
                 }
                 if key.motion_only {
@@ -3413,7 +3413,7 @@ impl Material for OdysseyMaterial {
             }
             if key.our_lash {
                 fragment.shader_defs.push("OUR_LASH".into());
-                if head_live::lash::hair_look().is_some() {
+                if crate::our_head::strands() {
                     fragment.shader_defs.push("OUR_LASH_DITHER".into());
                 }
             }

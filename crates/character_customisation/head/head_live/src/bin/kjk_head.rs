@@ -241,6 +241,21 @@ fn live_kit(
             value: fitted[name][k].as_f64().unwrap_or(*new) as f32,
         });
     }
+    // the lash card sliders follow them, at the woman's or the man's lash
+    let cards = sliders.len();
+    let look = if kit.values["sex"][name].as_str() == Some("f") { head_eyes::lash::cards::WOMAN } else { head_eyes::lash::cards::MAN };
+    for (k, (slider, hint, low, high, _)) in head_eyes::lash::cards::SLIDERS.iter().enumerate() {
+        sliders.push(head_live::Slider {
+            id: String::new(),
+            tab: LASH_TAB.to_string(),
+            name: format!("Lashes: {}{}", slider[..1].to_lowercase(), &slider[1..]),
+            hint: hint.to_string(),
+            unit: String::new(),
+            low: *low as f32,
+            high: *high as f32,
+            value: look[k] as f32,
+        });
+    }
     // Each slider's id, which head records store its value by. Two sliders with one id would share a saved value.
     let mut ids = std::collections::BTreeSet::new();
     for slider in sliders.iter_mut().filter(|s| s.id.is_empty()) {
@@ -276,6 +291,7 @@ fn live_kit(
             bone_parents: common["bones"].as_array().expect("common.json's bones").iter().map(|b| b["parent"].as_i64().unwrap_or(-1)).collect(),
             lids: None,
             lash: Some(lash),
+            cards: Some(cards),
         },
         start: kit.starts[usize::from(female)].clone(),
         movements,
