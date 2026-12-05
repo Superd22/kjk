@@ -11,6 +11,7 @@
 
 use crate::Kit;
 use head_paint::controls::{Control, controls, recipe_from};
+pub use head_paint::settings;
 use head_paint::live::Layout;
 use head_paint::paint::{Layers, Recipe};
 use head_paint::skin::SkinColour;
@@ -54,7 +55,7 @@ const ZONE_GROWTH: usize = 4;
 /// The skin picture `KJK_HEAD_SKIN` names, worn in place of the paint, so that a test can show a target such as a KOTOR head's texture
 /// carried into our layout (`kotor_bake`). It is scaled to `SIZE` texels square.
 fn skin_override() -> Option<Vec<u8>> {
-    let path = std::env::var_os("KJK_HEAD_SKIN")?;
+    let path = settings::var("KJK_HEAD_SKIN")?;
     let picture = image::open(&path).ok()?.to_rgba8();
     let picture = image::imageops::resize(&picture, SIZE, SIZE, image::imageops::FilterType::CatmullRom);
     Some(picture.into_raw())
@@ -63,7 +64,7 @@ fn skin_override() -> Option<Vec<u8>> {
 /// The definition layer's settings while `KJK_HEAD_DEFINITION` is set, as a test: empty for its start values, or
 /// "dark,light,depth_min_mm,core_mm,band_mm,band_offset_mm,blur_mm", where an empty field keeps its start value.
 fn definition_settings() -> Option<head_paint::definition::Definition> {
-    let text = std::env::var("KJK_HEAD_DEFINITION").ok()?;
+    let text = settings::var("KJK_HEAD_DEFINITION")?;
     let mut d = head_paint::definition::Definition::START;
     let fields = [&mut d.dark, &mut d.light, &mut d.depth_min_mm, &mut d.core_mm, &mut d.band_mm, &mut d.band_offset_mm, &mut d.blur_mm];
     for (field, value) in fields.into_iter().zip(text.split(',')) {
@@ -77,7 +78,7 @@ fn definition_settings() -> Option<head_paint::definition::Definition> {
 /// The grain layer's settings while `KJK_HEAD_GRAIN` is set, as a test: empty for its start values, or "speckle_mm,speckle_mix,speck_mm,
 /// speck_size,smoothness,speck_mix,saturation,value", where an empty field keeps its start value.
 fn grain_settings() -> Option<head_paint::grain::Grain> {
-    let text = std::env::var("KJK_HEAD_GRAIN").ok()?;
+    let text = settings::var("KJK_HEAD_GRAIN")?;
     let mut g = head_paint::grain::Grain::START;
     let fields = [&mut g.speckle_mm, &mut g.speckle_mix, &mut g.speck_mm, &mut g.speck_size, &mut g.smoothness, &mut g.speck_mix, &mut g.saturation, &mut g.value];
     for (field, value) in fields.into_iter().zip(text.split(',')) {
@@ -91,7 +92,7 @@ fn grain_settings() -> Option<head_paint::grain::Grain> {
 /// The gloss layer's settings while `KJK_HEAD_GLOSS` is set, as a test: empty for its start values, or "grain_mm,height_mm,strength,
 /// rough_low,rough_high,lip_rough,gain,light_up_deg,light_radius_deg,floor", where an empty field keeps its start value.
 fn gloss_settings() -> Option<head_paint::gloss::Gloss> {
-    let text = std::env::var("KJK_HEAD_GLOSS").ok()?;
+    let text = settings::var("KJK_HEAD_GLOSS")?;
     let mut g = head_paint::gloss::Gloss::START;
     let fields = [&mut g.grain_mm, &mut g.height_mm, &mut g.strength, &mut g.rough_low, &mut g.rough_high, &mut g.lip_rough, &mut g.gain, &mut g.light_up_deg, &mut g.light_radius_deg, &mut g.floor];
     for (field, value) in fields.into_iter().zip(text.split(',')) {
@@ -102,9 +103,9 @@ fn gloss_settings() -> Option<head_paint::gloss::Gloss> {
     Some(g)
 }
 
-/// The paint controls that `KJK_HEAD_PAINT` sets over the kit's own values, as a test: "id=value" pairs separated by commas.
-fn paint_overrides() -> Vec<(String, f64)> {
-    let text = std::env::var("KJK_HEAD_PAINT").unwrap_or_default();
+/// The paint controls that `text`, the setting `KJK_HEAD_PAINT`, sets over the kit's own values, as a test: "id=value" pairs separated
+/// by commas.
+fn paint_overrides(text: &str) -> Vec<(String, f64)> {
     text.split(',').filter_map(|pair| pair.split_once('=')).filter_map(|(id, v)| Some((id.trim().to_string(), v.trim().parse().ok()?))).collect()
 }
 
@@ -215,7 +216,7 @@ fn pore_map(kit: &Kit, head: &head_paint_gpu::head::PreparedHead, points: Option
 /// How strongly `KJK_HEAD_NOSE_SHADE` paints the band along the nose (`paint_nose_band`), as a test: 0 when it is not set, 1 for the
 /// amounts below.
 fn nose_shade() -> f64 {
-    std::env::var("KJK_HEAD_NOSE_SHADE").ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0.0)
+    settings::var("KJK_HEAD_NOSE_SHADE").and_then(|t| t.trim().parse().ok()).unwrap_or(0.0)
 }
 
 /// How much the nose's saturation grows at full, and the junction's on top, as shares of the skin's own. KOTOR's light and dark heads
@@ -226,19 +227,19 @@ const JUNCTION_SATURATION: f64 = 0.1;
 /// The Classic bake's settings while `KJK_HEAD_CLASSIC` is set, as a test: empty for its start values, or the light all round as a share
 /// of the key light. The grain follows `KJK_HEAD_BUMP`, as the shader's does, and is left out without it.
 fn classic_bake() -> Option<head_paint::classic::Bake> {
-    let text = std::env::var("KJK_HEAD_CLASSIC").ok()?;
+    let text = settings::var("KJK_HEAD_CLASSIC")?;
     let mut bake = head_paint::classic::Bake::START;
     if let Ok(ambient) = text.trim().parse() {
         bake.ambient = ambient;
     }
-    bake.grain = std::env::var("KJK_HEAD_BUMP").ok().map(|t| head_paint::classic::Grain::from_fields(&t));
+    bake.grain = settings::var("KJK_HEAD_BUMP").map(|t| head_paint::classic::Grain::from_fields(&t));
     Some(bake)
 }
 
 /// The pore pits' settings while `KJK_HEAD_PITS` is set, as a test: empty for their start values, or "radius_mm,spacing_mm,dark,
 /// saturation,shade,classic_dark", where an empty field keeps its start value.
 fn pit_settings() -> Option<Pits> {
-    let text = std::env::var("KJK_HEAD_PITS").ok()?;
+    let text = settings::var("KJK_HEAD_PITS")?;
     let mut s = Pits::START;
     let fields = [&mut s.radius_mm, &mut s.spacing_mm, &mut s.dark, &mut s.saturation, &mut s.shade, &mut s.classic_dark];
     for (field, value) in fields.into_iter().zip(text.split(',')) {
@@ -507,7 +508,7 @@ pub const LAYERS: Layers =
 /// that a test can see them in kjk.
 fn layers() -> Layers {
     let mut layers = LAYERS;
-    let names = std::env::var("KJK_HEAD_LAYERS").unwrap_or_default();
+    let names = settings::var("KJK_HEAD_LAYERS").unwrap_or_else(String::new);
     for name in names.split(',') {
         match name.trim() {
             "shading" => layers.shading = true,
@@ -547,12 +548,18 @@ pub struct Painter {
     balls: EyeballPainter,
     /// One value per paint control, in `controls`' order.
     values: Vec<f64>,
+    /// The kit's own values, which a control takes back when `KJK_HEAD_PAINT` stops setting it.
+    own: Vec<f64>,
+    /// The setting `KJK_HEAD_PAINT` as the values last took it.
+    overrides: String,
     prepared: bool,
-    /// The zone map (`zone_map`), made at the first paint.
+    /// The shape the zone map and the pores' map were made for.
+    mapped: Vec<[f64; 3]>,
+    /// The zone map (`zone_map`), made at the first paint of a shape.
     zones: Option<Vec<u8>>,
     /// The thin skin's map (`thin_map`), made at the first paint.
     thin: Option<Vec<u8>>,
-    /// The pores' map (`pore_map`), made at the first paint.
+    /// The pores' map (`pore_map`), made at the first paint of a shape.
     pores: Option<Vec<u8>>,
 }
 
@@ -587,13 +594,41 @@ impl Painter {
         let (lips, n) = rgba(&folder.join(SKIN_LIPS))?;
         painter.set_lips_texture(&lips, n);
         let own = |id: &str| kit.meta.paint.iter().find(|(k, _)| k == id).map(|(_, v)| *v);
-        let values = controls().iter().map(|c| own(&c.id).unwrap_or_else(|| start(c))).collect();
+        let values: Vec<f64> = controls().iter().map(|c| own(&c.id).unwrap_or_else(|| start(c))).collect();
         let balls = EyeballPainter::new(&gpu);
-        let mut painter = Painter { gpu, painter, balls, values, prepared: false, zones: None, thin: None, pores: None };
-        for (id, value) in paint_overrides() {
-            painter.set_control(&id, value);
-        }
+        let mut painter = Painter {
+            gpu,
+            painter,
+            balls,
+            own: values.clone(),
+            values,
+            overrides: String::new(),
+            prepared: false,
+            mapped: Vec::new(),
+            zones: None,
+            thin: None,
+            pores: None,
+        };
+        painter.follow_overrides();
         Ok(painter)
+    }
+
+    /// The controls `KJK_HEAD_PAINT` sets, set again when the setting has changed since the last time, and the controls it no longer
+    /// sets back at the kit's values. A control set by `set_control` keeps its value until the setting changes.
+    fn follow_overrides(&mut self) {
+        let text = settings::var("KJK_HEAD_PAINT").unwrap_or_else(String::new);
+        if text == self.overrides {
+            return;
+        }
+        for (id, _) in paint_overrides(&self.overrides) {
+            if let Some(k) = controls().iter().position(|c| c.id == id) {
+                self.values[k] = self.own[k];
+            }
+        }
+        for (id, value) in paint_overrides(&text) {
+            self.set_control(&id, value);
+        }
+        self.overrides = text;
     }
 
     /// Sets the paint control `id` to `value` for the next paint. It returns false when no control has that id.
@@ -610,6 +645,12 @@ impl Painter {
 
     /// The skin and the eyeballs of the head whose vertices, in viewer 2's frame, are `world` (`Kit::world`).
     pub fn paint(&mut self, kit: &Kit, world: Vec<[f64; 3]>) -> Painted {
+        self.follow_overrides();
+        if self.mapped != world {
+            self.mapped = world.clone();
+            self.zones = None;
+            self.pores = None;
+        }
         let recipe = fresh(&recipe_from(&self.values));
         self.painter.set_head(world.clone());
         if !self.prepared {
@@ -678,7 +719,7 @@ impl Painter {
                 }
             }
         }
-        if let Some(path) = std::env::var_os("KJK_HEAD_SKIN_DUMP") {
+        if let Some(path) = settings::var("KJK_HEAD_SKIN_DUMP") {
             let _ = image::save_buffer(path, &skin, SIZE, SIZE, image::ExtendedColorType::Rgba8);
         }
         let centres = head_paint::eyeball::iris_centres_on(&world, &recipe.eyes.ball, self.painter.eye_edge());
@@ -711,7 +752,7 @@ impl Painter {
                     paint_pits(&mut baked, kit, &world, &points, &Pits { dark: pits.classic_dark, saturation: 0.0, ..pits }, true);
                 }
             }
-            if let Some(path) = std::env::var_os("KJK_HEAD_SKIN_DUMP") {
+            if let Some(path) = settings::var("KJK_HEAD_SKIN_DUMP") {
                 let mut path = std::path::PathBuf::from(path);
                 path.set_extension("classic.png");
                 let _ = image::save_buffer(path, &baked, SIZE, SIZE, image::ExtendedColorType::Rgba8);

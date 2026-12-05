@@ -1909,6 +1909,17 @@ fn pose_views(
 /// Our head's meshes moved to the slider values the designer asks for
 /// (`our_head::follow`), and painted again for them (`our_head::repainted`).
 /// The paint's thread starts with the first view of our head.
+///
+/// The head's test settings file (`head_live::paint::settings`) is read
+/// again each frame. When it changes, the head is painted again, and the
+/// skin's material is prepared again, so that its shader takes the new
+/// settings. Its `KJK_HEAD_SHAPE` ("id=value" pairs separated by commas)
+/// sets sliders by their ids over the designer's values, and its
+/// `KJK_HEAD_LIGHTING` (`classic` or `enhanced`) sets the Lighting option,
+/// which goes back to the settings' own when the file no longer sets it.
+/// `wait head` waits until the last paint asked for has been drawn
+/// (`our_head::Repaint::drawn`).
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn design_views(
     scenes: Res<GuiScenes>,
     mut parts: Query<crate::our_head::Parts>,
@@ -1921,19 +1932,77 @@ fn design_views(
     mut binds: ResMut<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>,
     mut materials: ResMut<Assets<crate::material::OdysseyMaterial>>,
     mut images: ResMut<Assets<Image>>,
-    mut repaint: Local<Option<crate::our_head::Repaint>>,
+    (mut repaint, mut version, mut home_lighting): (
+        Local<Option<crate::our_head::Repaint>>,
+        Local<u64>,
+        Local<Option<crate::rolloff::LightingMode>>,
+    ),
+    (compiled, states, lighting): (
+        Option<Res<Compiled>>,
+        Option<ResMut<console::States>>,
+        Option<ResMut<crate::rolloff::LightingMode>>,
+    ),
 ) {
     let Some(design) = scenes.design.as_deref() else {
         return;
     };
+    let settings = head_live::paint::settings::in_use();
+    if settings {
+        head_live::paint::settings::reload();
+    }
+    let changed = head_live::paint::settings::version() != *version;
+    *version = head_live::paint::settings::version();
+    if settings && let Some(mut lighting) = lighting {
+        let home = *home_lighting.get_or_insert(*lighting);
+        let named = head_live::paint::settings::var("KJK_HEAD_LIGHTING");
+        lighting.set_if_neq(named.map_or(home, |named| {
+            crate::rolloff::LightingMode::named(named.trim())
+        }));
+    }
+    let wanted = shaped(design);
     let repaint = repaint.get_or_insert_with(crate::our_head::Repaint::default);
+    if changed {
+        repaint.again();
+        for (_, material, _, _) in parts.iter() {
+            let _ = materials.get_mut(&material.0);
+        }
+    }
     crate::our_head::follow(
-        Some(design),
+        Some(&wanted),
         (&mut parts, &mut models, &mut transforms),
         (&mut meshes, &mut binds),
         repaint,
     );
-    crate::our_head::repainted(repaint, &parts, &mut materials, &mut images);
+    let frames = compiled.as_deref().map_or(0, Compiled::frames);
+    crate::our_head::repainted(repaint, &parts, &mut materials, &mut images, frames);
+    if let Some(mut states) = states {
+        let drawn = compiled
+            .as_deref()
+            .is_none_or(|compiled| repaint.drawn(compiled));
+        states.0.insert("head".into(), drawn);
+    }
+}
+
+/// The designer's slider values `design`, with the sliders that the head's
+/// test setting `KJK_HEAD_SHAPE` names set to its values.
+fn shaped(design: &[f32]) -> Vec<f32> {
+    let mut values = design.to_vec();
+    let (Some(text), Some(kit)) = (
+        head_live::paint::settings::var("KJK_HEAD_SHAPE"),
+        crate::our_head::kit(),
+    ) else {
+        return values;
+    };
+    for (id, value) in text.split(',').filter_map(|pair| pair.split_once('=')) {
+        let at = kit.meta.sliders.iter().position(|s| s.id == id.trim());
+        match (at, value.trim().parse()) {
+            (Some(at), Ok(value)) if at < values.len() => values[at] = value,
+            _ => {
+                warn_once!(target: "ui", id, value, "KJK_HEAD_SHAPE: no slider with that id, or not a number")
+            }
+        }
+    }
+    values
 }
 
 /// Our head's lash bands shortened as far as its lids are closed, after

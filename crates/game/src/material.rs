@@ -3031,6 +3031,17 @@ pub struct OdysseyKey {
     /// `our_lash`).
     our_skin: bool,
     our_lash: bool,
+    /// The head's test settings the skin's shader is compiled with
+    /// (`skin_settings`), as a hash, so that a change of them compiles it
+    /// again.
+    skin_settings: u64,
+}
+
+/// The head's test settings that `OUR_SKIN`'s shader is compiled with:
+/// `KJK_HEAD_FACING` and `KJK_HEAD_BUMP` (`head_live::paint::settings`).
+fn skin_settings() -> (Option<String>, Option<String>) {
+    let var = head_live::paint::settings::var;
+    (var("KJK_HEAD_FACING"), var("KJK_HEAD_BUMP"))
 }
 
 impl OdysseyKey {
@@ -3081,6 +3092,12 @@ impl From<&OdysseyMaterial> for OdysseyKey {
             has_fog: material.params.flags & FOG != 0,
             our_skin: material.our_skin,
             our_lash: material.our_lash,
+            skin_settings: if material.our_skin {
+                use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+                BuildHasherDefault::<DefaultHasher>::default().hash_one(skin_settings())
+            } else {
+                0
+            },
         }
     }
 }
@@ -3387,10 +3404,11 @@ impl Material for OdysseyMaterial {
             if key.our_skin {
                 fragment.shader_defs.push("OUR_SKIN".into());
                 // a test of the facing tint (issue 66)
-                if std::env::var_os("KJK_HEAD_FACING").is_some() {
+                let (facing, bump) = skin_settings();
+                if facing.is_some() {
                     fragment.shader_defs.push("OUR_SKIN_FACING".into());
                 }
-                if let Ok(text) = std::env::var("KJK_HEAD_BUMP") {
+                if let Some(text) = bump {
                     fragment.shader_defs.push("OUR_SKIN_BUMP".into());
                     // "fine grain mm,strength,relief gain,glint gain,bump height
                     // mm,speckle,lip roughness,coarse grain mm,sheen spread,roughness low,roughness
