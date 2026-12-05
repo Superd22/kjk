@@ -20,8 +20,9 @@
 //!    skin above the rim makes the whole turn, so without the fold it comes down over lashes that still point up, and they show through
 //!    it. Where a point, at a quarter, half, three quarters of the blink or fully closed, would lie less than `CLEAR` in front of the
 //!    skin, its closed move is brought forward until it does not, so that the closed lashes lie on the closed lids instead of going into them. A lower strip does not move.
-//!    Fully closed, an upper line reaches no further down than `OVERLAP` of the lower row's length below the lower lid's edge: where
-//!    it would, the closed line is shortened toward its closed root, so that the closed upper lashes lie over the lower ones and never
+//!    Fully closed, an upper line reaches no further down than `OVERLAP` of the lower row's length below the lower lid's edge, or below
+//!    its own closed root where the closed lid comes down past the lower lid's edge: where it would, the closed line is shortened
+//!    toward its closed root, so that the closed upper lashes lie over the lower ones and never
 //!    run on into the lower lid.
 //! 7. The upper row stops `CORNER_GAP` of the rim short of the outer corner, where the rim turns down into the corner, and each line
 //!    takes its way across the face from the rim no further out than `TANGENT_UNTIL`, so that the last lashes point out along the lid
@@ -124,7 +125,7 @@ const CLEAR: f64 = 0.15;
 const SHUT_SHORTEN: f64 = 0.2;
 const FOLD: f64 = 15.0;
 /// How far below the lower lid's edge a closed upper line may reach, as a share of the lower row's longest line.
-const OVERLAP: f64 = 0.5;
+const OVERLAP: f64 = 0.8;
 /// The share of the upper rim left bare at the outer corner, and the furthest share out that a line's way across the face is read at.
 const CORNER_GAP: f64 = 0.05;
 const TANGENT_UNTIL: f64 = 0.85;
@@ -188,9 +189,9 @@ fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: 
         }
         if !lower {
             let c_root = line[0].1;
-            let floor = height_at(&edge.lower, root[0]) - reach;
+            let floor = (height_at(&edge.lower, root[0]) - reach).min(c_root[1] - reach);
             let lowest = line.iter().map(|(_, c)| c[1]).fold(f64::MAX, f64::min);
-            if lowest < floor && c_root[1] > floor {
+            if lowest < floor {
                 let k = (c_root[1] - floor) / (c_root[1] - lowest);
                 for (_, c) in line.iter_mut() {
                     *c = add(c_root, scale(sub(*c, c_root), k));
