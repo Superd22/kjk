@@ -53,6 +53,7 @@ pub(super) fn write(
     let items = |template: &str| search.facts(template);
     let (mut world, lost) = story.restore(&level, 1, &items)?;
     let save = Save {
+        sections: Default::default(),
         hz: sim::TICK_HZ,
         level: level.id(),
         snapshot: world.snapshot(),

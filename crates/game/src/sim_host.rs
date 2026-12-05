@@ -2221,6 +2221,7 @@ pub(crate) fn current_save(world: &mut World) -> Option<Vec<u8>> {
     authority.settle();
     let snapshot = authority.world.snapshot();
     let save = sim::Save {
+        sections: Default::default(),
         hz: authority.setup.rate.hz(),
         level: authority.world.level().id(),
         script: authority.world.script_state().clone(),
@@ -2289,6 +2290,7 @@ fn store(
     };
     let tick = snapshot.tick;
     let save = sim::Save {
+        sections: Default::default(),
         hz: authority.setup.rate.hz(),
         level: authority.world.level().id(),
         script: authority.world.script_state().clone(),
@@ -4052,6 +4054,7 @@ fn write_session(
     };
     let recording = (*recorder).finish_encoded(&authority.last);
     let save = Save {
+        sections: Default::default(),
         hz: authority.setup.rate.hz(),
         level: authority.world.level().id(),
         snapshot: (*authority.last).clone(),

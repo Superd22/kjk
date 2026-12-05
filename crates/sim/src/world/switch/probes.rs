@@ -1205,6 +1205,7 @@ fn saved(ran: &Ran) -> Result<String, String> {
         run(&mut world, 1, 0);
     }
     let save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: ran.level.id(),
         snapshot: world.snapshot(),

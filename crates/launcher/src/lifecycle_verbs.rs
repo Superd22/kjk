@@ -521,6 +521,7 @@ pub fn cycle_verb(
     // A save at the end, loaded into a level planned from the save.
     let end = world.snapshot();
     let save = sim::Save {
+        sections: Default::default(),
         hz: sim::TICK_HZ,
         level: world.level().id(),
         snapshot: end.clone(),

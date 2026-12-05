@@ -91,6 +91,7 @@ fn run(root: &Path) -> Result<Checks, String> {
         ..Meta::default()
     };
     let save = sim::Save {
+        sections: Default::default(),
         hz: sim::TICK_HZ,
         level: world.level().id(),
         script: world.script_state().clone(),

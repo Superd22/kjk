@@ -390,6 +390,7 @@ pub fn routines(discovery: &Discovery, game: &str, module: &str) -> ExitCode {
 
         let state = probe.world.script_state().clone();
         let save = sim::Save {
+            sections: Default::default(),
             hz: sim::TICK_HZ,
             level: probe.world.level().id(),
             snapshot: probe.world.snapshot(),

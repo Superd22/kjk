@@ -6100,6 +6100,7 @@ fn save(root: &std::path::Path, world: &mut sim::SimWorld, slot: Option<&str>) -
         ..saves::Meta::default()
     };
     let save = sim::Save {
+        sections: Default::default(),
         hz: sim::TICK_HZ,
         level: world.level().id(),
         script: world.script_state().clone(),

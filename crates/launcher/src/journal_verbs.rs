@@ -126,6 +126,7 @@ pub fn journal(discovery: &Discovery, game: &str, module: &str) -> ExitCode {
             format!("{other} set and removed: the journal {:?}", state.journal),
         );
         let save = sim::Save {
+            sections: Default::default(),
             hz: sim::TICK_HZ,
             level: probe.world.level().id(),
             snapshot: probe.world.snapshot(),

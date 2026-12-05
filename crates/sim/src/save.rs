@@ -291,6 +291,10 @@ pub struct Save {
     /// rules. A load fits the snapshot's set numbers to the sets its level
     /// has (`fit`).
     pub stances: Vec<(String, [u8; 32])>,
+    /// The sections a feature or a mod keeps in the save (`sections`), such
+    /// as each seat's head record. The world made from the save holds them
+    /// (`SimWorld::sections`).
+    pub sections: crate::sections::Sections,
 }
 
 /// Fits `snapshot`, made with the sets `was`, to `level`'s sets
@@ -353,6 +357,7 @@ fn fitted_world(
     level: Level,
     script: ScriptVmState,
     gone: Vec<String>,
+    sections: &crate::sections::Sections,
 ) -> Result<SimWorld, InstallError> {
     let mut script = script;
     if let Some(module) = level.module() {
@@ -364,6 +369,7 @@ fn fitted_world(
     }
     world.set_script_state(script);
     world.stances_gone_with(gone);
+    world.set_sections(sections.clone().all_changed());
     Ok(world)
 }
 
@@ -529,7 +535,7 @@ impl Save {
                 }
             }
         }
-        let mut world = fitted_world(&snapshot, level, script, stances_gone)
+        let mut world = fitted_world(&snapshot, level, script, stances_gone, &self.sections)
             .map_err(|error| error.to_string())?;
         if let Some(report) = reconciled {
             world.reconciled_with(report);
@@ -601,7 +607,7 @@ impl Save {
     pub fn world_as_saved(&self, level: Level) -> Result<SimWorld, InstallError> {
         let mut snapshot = self.snapshot.clone();
         let (_, gone) = fit_snapshot(&mut snapshot, &self.stances, &level);
-        fitted_world(&snapshot, level, self.script.clone(), gone)
+        fitted_world(&snapshot, level, self.script.clone(), gone, &self.sections)
     }
 
     /// The seats a session asking for `seats` holds going on from this
@@ -641,7 +647,31 @@ impl Save {
         let mut script = Writer::default();
         self.script.encode(&mut script);
         out.section(&script.0);
+        self.sections.write(&mut out);
         out.0
+    }
+
+    /// The sections of the save in `bytes`, read without the world: the
+    /// snapshot and the scripts' state are skipped. Empty for a save from
+    /// before sections.
+    pub fn sections_of(bytes: &[u8]) -> Result<crate::sections::Sections, DecodeError> {
+        let mut input = Reader::new("save", bytes);
+        input.header_since(MAGIC, Stored::Save, OLDEST, VERSION)?;
+        input.u32()?;
+        if input.since(crate::since::save::SAVE_MIGRATIONS) {
+            input.u32()?;
+        }
+        LevelId::read(&mut input)?;
+        if input.since(crate::since::save::SIM_STANCE_SETS) {
+            crate::world::stances::read_ids(&mut input)?;
+        }
+        input.section()?;
+        input.section()?;
+        if input.since(crate::since::save::HEAD_RECORD) {
+            crate::sections::Sections::read(&mut input)
+        } else {
+            Ok(crate::sections::Sections::default())
+        }
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
@@ -698,6 +728,11 @@ impl Save {
             script.finish()?;
             state
         };
+        let sections = if input.since(crate::since::save::HEAD_RECORD) {
+            crate::sections::Sections::read(&mut input)?
+        } else {
+            crate::sections::Sections::default()
+        };
         input.finish()?;
         let mut save = Save {
             hz,
@@ -705,6 +740,7 @@ impl Save {
             snapshot,
             script,
             stances,
+            sections,
         };
         crate::migrate::save(&mut save, versions)?;
         let found = StoredVersions {

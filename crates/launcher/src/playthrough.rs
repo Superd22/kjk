@@ -1417,6 +1417,7 @@ pub fn run(discovery: &Discovery, options: &Options) -> ExitCode {
                         |folder| folder.join(format!("{name}.kjkv")),
                     );
                     let save = sim::Save {
+                        sections: Default::default(),
                         hz: rate.hz(),
                         level: world.level().id(),
                         snapshot: last.clone(),
