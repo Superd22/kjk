@@ -236,11 +236,11 @@ fn classic_bake() -> Option<head_paint::classic::Bake> {
 }
 
 /// The pore pits' settings while `KJK_HEAD_PITS` is set, as a test: empty for their start values, or "radius_mm,spacing_mm,dark,
-/// saturation,shade", where an empty field keeps its start value.
+/// saturation,shade,classic_dark", where an empty field keeps its start value.
 fn pit_settings() -> Option<Pits> {
     let text = std::env::var("KJK_HEAD_PITS").ok()?;
     let mut s = Pits::START;
-    let fields = [&mut s.radius_mm, &mut s.spacing_mm, &mut s.dark, &mut s.saturation, &mut s.shade];
+    let fields = [&mut s.radius_mm, &mut s.spacing_mm, &mut s.dark, &mut s.saturation, &mut s.shade, &mut s.classic_dark];
     for (field, value) in fields.into_iter().zip(text.split(',')) {
         if let Ok(v) = value.trim().parse() {
             *field = v;
@@ -265,13 +265,16 @@ struct Pits {
     /// a dark head's nose and cheekbones as light as a light head's shade.
     dark: f64,
     saturation: f64,
+    /// How much darker the pits are again in the Classic lighting skin (`head_paint::classic`), on dark skin only. KOTOR's pmba01 in
+    /// Classic lighting has twice the fine detail on the cheek that our baked skin had without it.
+    classic_dark: f64,
     /// How much the pits fade in the painted shade, from 0 for not at all to 1 for gone where the skin is half as light as the median of
     /// the skin where the pores show. KOTOR's pores show most where its painted light falls on the cheek and fade in its deep shade.
     shade: f64,
 }
 
 impl Pits {
-    const START: Pits = Pits { radius_mm: 0.25, spacing_mm: 1.0, dark: 0.1, saturation: 0.6, shade: 0.0 };
+    const START: Pits = Pits { radius_mm: 0.25, spacing_mm: 1.0, dark: 0.1, saturation: 0.6, shade: 0.0, classic_dark: 0.0 };
 }
 
 /// How much the point `p`, in millimetres, lies in a pit of a grid `spacing` wide, from 0 to 1, with an edge of about one texel.
@@ -302,7 +305,7 @@ fn pit_at(p: [f64; 3], spacing: f64, radius: f64) -> f64 {
 /// map (`pores_at`) sets where they show, so they fade out on the lips, round the eyes and along the nose as the shader's grain does.
 /// KOTOR's pores show mostly on the cheeks and the nose, so they are half as strong on the forehead and a fifth as strong on the jaw,
 /// where they read as stubble.
-fn paint_pits(skin: &mut [u8], kit: &Kit, world: &[[f64; 3]], points: &[[f64; 3]], pits: &Pits) {
+fn paint_pits(skin: &mut [u8], kit: &Kit, world: &[[f64; 3]], points: &[[f64; 3]], pits: &Pits, dark_skin_only: bool) {
     let uv = kit.paint_uv.as_chunks::<2>().0;
     let triangles = kit.paint_triangles.as_chunks::<3>().0;
     let n = SIZE as usize;
@@ -329,7 +332,12 @@ fn paint_pits(skin: &mut [u8], kit: &Kit, world: &[[f64; 3]], points: &[[f64; 3]
         .collect();
     values.sort_by(f64::total_cmp);
     let median = values.get(values.len() / 2).copied().unwrap_or(0.0);
-    let saturation = pits.saturation * smooth_step(0.45, 0.65, median);
+    let light_skin = smooth_step(0.45, 0.65, median);
+    let saturation = pits.saturation * light_skin;
+    let dark = if dark_skin_only { pits.dark * (1.0 - light_skin) } else { pits.dark };
+    if dark <= 0.0 && saturation <= 0.0 {
+        return;
+    }
     for (x, y, p, coarse, strength) in texels {
         let fine = pit_at(p, pits.spacing_mm, pits.radius_mm);
         let wide = pit_at(p, 1.2 * pits.spacing_mm, 1.2 * pits.radius_mm);
@@ -340,7 +348,7 @@ fn paint_pits(skin: &mut [u8], kit: &Kit, world: &[[f64; 3]], points: &[[f64; 3]
         if pit <= 0.0 {
             continue;
         }
-        let rgb = head_paint::grain::hsv_to_rgb([h, (sat * (1.0 + saturation * pit)).min(1.0), v * (1.0 - pits.dark * pit)]);
+        let rgb = head_paint::grain::hsv_to_rgb([h, (sat * (1.0 + saturation * pit)).min(1.0), v * (1.0 - dark * pit)]);
         for c in 0..3 {
             skin[i + c] = (rgb[c].clamp(0.0, 1.0) * 255.0).round() as u8;
         }
@@ -661,7 +669,7 @@ impl Painter {
                     paint_nose_band(&mut skin, kit, &world, &points, shade);
                 }
                 if let Some(pits) = &pits {
-                    paint_pits(&mut skin, kit, &world, &points, pits);
+                    paint_pits(&mut skin, kit, &world, &points, pits, false);
                 }
             }
         }
@@ -689,7 +697,15 @@ impl Painter {
                 layout_to_mesh: kit.paint_to_head.iter().map(|&v| v as usize).collect(),
                 mesh_triangles: kit.head_triangles.as_chunks::<3>().0.to_vec(),
             };
-            let baked = head_paint::classic::bake(&skin, &layout, &world, &zones, &thin, ZONE_SIZE as usize, &settings);
+            let mut baked = head_paint::classic::bake(&skin, &layout, &world, &zones, &thin, ZONE_SIZE as usize, &settings);
+            if let Some(pits) = pits.filter(|p| p.classic_dark > 0.0) {
+                let painter = &self.painter;
+                let head = painter.head().expect("the head was set");
+                let input = LayerInput { recipe: &recipe, layers: &layers, head, new_head: true, hair_edit: None, hair_groups: &Default::default() };
+                if let Some(points) = zone_points(&input) {
+                    paint_pits(&mut baked, kit, &world, &points, &Pits { dark: pits.classic_dark, saturation: 0.0, ..pits }, true);
+                }
+            }
             if let Some(path) = std::env::var_os("KJK_HEAD_SKIN_DUMP") {
                 let mut path = std::path::PathBuf::from(path);
                 path.set_extension("classic.png");

@@ -9,6 +9,7 @@
 //! lamps, which multiply the texture by their plain light, bring the skin back to the Enhanced look where they light it as the bake's light
 //! does. Every constant below is the shader's and must change with it.
 
+use crate::colour::{lab_to_srgb, srgb_to_lab};
 use crate::live::{Layout, rasterise};
 
 /// The settings of the bake.
@@ -21,10 +22,19 @@ pub struct Bake {
     pub light_radius_deg: f64,
     /// The grain, as `KJK_HEAD_BUMP` sets it in the shader, or `None` when the shader has none.
     pub grain: Option<Grain>,
+    /// What the baked skin is multiplied by. KOTOR's A4 and pmba01 in the character designer are 0.84 and 0.87 times as bright in Classic
+    /// lighting as in Enhanced lighting. Without it, ours were 0.91 and 0.94 times, and A4's light skin looked overexposed.
+    pub exposure: f64,
+    /// How lit skin keeps the face's typical colour (the median of its lightness, a* and b*). On A4 the paint's light turned the cheek and
+    /// the nose too light, pale and a little green, and Classic lighting showed it more than Enhanced. Over the 10 L* above the face's
+    /// typical lightness, lit skin takes `keep_hue` of the way to the typical hue, at least the typical chroma, and only `highlight` of
+    /// its lightness above the typical.
+    pub keep_hue: f64,
+    pub highlight: f64,
 }
 
 impl Bake {
-    pub const START: Bake = Bake { ambient: 0.3, light_up_deg: 30.0, light_radius_deg: 35.0, grain: None };
+    pub const START: Bake = Bake { ambient: 0.3, light_up_deg: 30.0, light_radius_deg: 35.0, grain: None, exposure: 0.93, keep_hue: 0.7, highlight: 0.6 };
 }
 
 /// The shader's grain (`OUR_SKIN_BUMP`), with the meanings of `KJK_HEAD_BUMP`'s fields.
@@ -280,6 +290,25 @@ pub fn bake(rgba: &[u8], layout: &Layout, positions: &[[f64; 3]], zones: &[u8], 
     let res = n as f64;
     let mut pixels = Vec::new();
     rasterise(&layout.uv, &layout.triangles, n, |p| pixels.push(p));
+    // The face's typical colour: the median lightness and the median a* and b* of the painted skin, leaving out the lips.
+    let (mut ls, mut a_s, mut b_s) = (Vec::new(), Vec::new(), Vec::new());
+    for p in pixels.iter().step_by(7) {
+        let (x, y) = (p.x as f64 + 0.5, p.y as f64 + 0.5);
+        if sample(zones, side, n, x, y)[2] > 0.3 {
+            continue;
+        }
+        let i = 4 * (p.y as usize * n + p.x as usize);
+        let lab = srgb_to_lab([0, 1, 2].map(|k| f64::from(rgba[i + k]) / 255.0));
+        ls.push(lab[0]);
+        a_s.push(lab[1]);
+        b_s.push(lab[2]);
+    }
+    let median = |v: &mut Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(0.0)
+    };
+    let typical = [median(&mut ls), median(&mut a_s), median(&mut b_s)];
+    let typical_chroma = typical[1].hypot(typical[2]);
     let baked_at = |p: &crate::pixel_map::Pixel| -> Option<[f64; 3]> {
         let t = layout.triangles[p.triangle as usize];
         let mesh = t.map(|i| layout.layout_to_mesh[i as usize]);
@@ -353,7 +382,26 @@ pub fn bake(rgba: &[u8], layout: &Layout, positions: &[[f64; 3]], zones: &[u8], 
             let speckled = mix3(lit, speckle_colour(lit), speckle);
             colour = [0, 1, 2].map(|k| speckled[k].powf(1.0 / 2.2) + g.relief_gain * relief / samples * base[k] + g.spec_gain * spec / samples);
         }
-        Some(colour.map(|c| (c / classic).clamp(0.0, 1.0)))
+        // A colour past full is scaled down whole. Cutting each channel at full turned A4's lit skin pale and green, as its red stopped
+        // while its green and blue still rose.
+        let c = colour.map(|c| (c / classic * settings.exposure).max(0.0));
+        let top = c[0].max(c[1]).max(c[2]);
+        let c = if top > 1.0 { c.map(|v| v / top) } else { c };
+        if z[2] > 0.3 {
+            return Some(c);
+        }
+        let lab = srgb_to_lab(c);
+        let lit = smooth_step(typical[0], typical[0] + 10.0, lab[0]);
+        if lit <= 0.0 {
+            return Some(c);
+        }
+        let chroma = lab[1].hypot(lab[2]);
+        let chroma = chroma + (chroma.max(typical_chroma) - chroma) * lit;
+        let (hue, want) = (lab[2].atan2(lab[1]), typical[2].atan2(typical[1]));
+        let turn = (want - hue + std::f64::consts::PI).rem_euclid(2.0 * std::f64::consts::PI) - std::f64::consts::PI;
+        let hue = hue + turn * settings.keep_hue * lit;
+        let l = if lab[0] > typical[0] { typical[0] + (lab[0] - typical[0]) * (1.0 + (settings.highlight - 1.0) * lit) } else { lab[0] };
+        Some(lab_to_srgb([l, chroma * hue.cos(), chroma * hue.sin()]).map(|v| v.clamp(0.0, 1.0)))
     };
     let threads = std::thread::available_parallelism().map_or(4, |c| c.get());
     let baked: Vec<Option<[f64; 3]>> = std::thread::scope(|scope| {
