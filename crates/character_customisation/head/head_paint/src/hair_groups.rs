@@ -85,13 +85,17 @@ const fn area_slider(id: &'static str, label: &'static str, range: [f64; 4], uni
     GroupSlider { id, label, part: "Edges", min: range[0], max: range[1], default: range[2], step: range[3], unit, help, stubble_only: false, pull_only: false, area_only: true, brow_only: false, words: ["", ""] }
 }
 
+const fn brow_choice(id: &'static str, label: &'static str, count: usize, default: f64, help: &'static str) -> GroupSlider {
+    GroupSlider { id, label, part: "Colour", min: 0.0, max: (count - 1) as f64, default, step: 1.0, unit: "", help, stubble_only: false, pull_only: false, area_only: false, brow_only: true, words: ["", ""] }
+}
+
 const fn brow_slider(id: &'static str, label: &'static str, part: &'static str, default: f64, words: [&'static str; 2], help: &'static str) -> GroupSlider {
     GroupSlider { id, label, part, min: 0.0, max: 100.0, default, step: 1.0, unit: "", help, stubble_only: false, pull_only: false, area_only: false, brow_only: true, words }
 }
 
 /// The sliders of a hair group, in the order of `HairGroup::values`. The first nine were the only ones before 2026-11-21, and a group
 /// saved then reads the rest at their defaults.
-pub const GROUP_SLIDERS: [GroupSlider; 78] = [
+pub const GROUP_SLIDERS: [GroupSlider; 79] = [
     slider("length_mm", "Length", "Hair", [0.2, 20.0, 3.0, 0.05], "mm", "The typical length of the group's hairs, in millimetres along the skin. Each hair is between 60% and 140% of it. A day's stubble is about 0.5 mm, and a week's about 3 mm.", false),
     slider("density", "Density", "Hair", [0.0, 1.0, 0.9, 0.01], "", "How dense the group's hair is. At 1 there are two hairs per square millimetre, a full beard's density. On a stubble it multiplies the density of every region, and at 0 the stubble is gone. On a brow, at 1 there are about 5 hairs per square millimetre in the middle of the brow.", false),
     slider("thickness_mm", "Thickness", "Hair", [0.04, 0.25, 0.12, 0.005], "mm", "How thick each hair is at its root, in millimetres. Real beard hairs are about 0.1 mm thick. Each hair thins toward its tip.", false),
@@ -170,6 +174,7 @@ pub const GROUP_SLIDERS: [GroupSlider; 78] = [
     brow_slider("brow_lit", "Lit hairs", "Advanced", 10.0, ["None", "Many"], "How many hairs catch the light and show lighter than the others."),
     brow_slider("brow_tone", "Tone variation", "Advanced", 90.0, ["Even", "Varied"], "How much the hairs differ in lightness from each other. At 0 every hair has the same colour."),
     brow_slider("brow_strand", "Strand width", "Advanced", 0.0, ["Fine", "Broad"], "How broad the painted strands under the hairs are, from none to 0.25 mm. Broad strands give a softer, painted brow, as KOTOR's dark brows on dark skin have."),
+    brow_choice("brow_colour", "Colour", 9, 1.0, "Where the brow's colour comes from. At 0 the brow keeps its own colour, from Lightness, Hue and Colour strength, as KOTOR's heads have. At 1 it matches the hair a shade darker, and has at least the hair's share of grey hairs. From 2 to 8 it takes one of the designer's 7 hair colours as a swatch, as a brow that matches that hair would."),
 ];
 
 /// The place of a slider in `GROUP_SLIDERS` by its id. It panics on an unknown id, which is a mistake in this file.
@@ -240,6 +245,7 @@ const COMB: usize = at("comb");
 const STREAK: usize = at("streak_mm");
 const STREAK_SHARP: usize = at("streak_sharp");
 const BROW: usize = at("brow_thickness");
+const BROW_COLOUR: usize = at("brow_colour");
 
 /// Every slider at its default.
 pub fn default_values() -> Vec<f64> {
@@ -629,19 +635,47 @@ impl HairGroup {
     }
 
     /// A brow whose controls give about the painted brow `b`, with the look `look` of its hairs (strands' width, packing and sheen), and
-    /// its inner ends `gap` millimetres apart (`Panel::from_brows`). It keeps the painted brow's colour.
+    /// its inner ends `gap` millimetres apart (`Panel::from_brows`). It keeps the painted brow's colour as its own.
     pub fn brow(name: &str, b: &Brows, look: [f64; 3], gap: f64) -> Self {
         let mut v = default_values();
         v[BROW..BROW + PANEL_CONTROLS].copy_from_slice(&Panel::from_brows(b, look, gap).values());
         v[LIGHTNESS] = b.lightness;
         v[HUE] = b.hue;
         v[CHROMA] = b.chroma;
+        v[BROW_COLOUR] = 0.0;
         HairGroup { name: name.to_string(), kind: GroupKind::Brow, points: Vec::new(), mirror: true, values: v, unknown: Default::default(), hidden: b.is_none(), pull: false, flow: Vec::new(), brow_offsets: Vec::new() }
     }
 
     /// A brow's controls.
     pub fn brow_panel(&self) -> Panel {
         Panel::from_values(&self.values[BROW..BROW + PANEL_CONTROLS])
+    }
+
+    /// Where a brow's colour comes from, as the slider `brow_colour` says: 0 for its own colour, 1 to match the hair, and 2 or more for
+    /// a swatch.
+    pub fn brow_colour_choice(&self) -> usize {
+        self.values[BROW_COLOUR].round().max(0.0) as usize
+    }
+
+    /// Gives a brow the colour `lch` (L*, hue in degrees and chroma) for its hairs that are not grey, and at least the share `grey` of
+    /// grey hairs, from a hair colour it matches or a swatch.
+    pub fn set_brow_colour(&mut self, lch: [f64; 3], grey: f64) {
+        [self.values[LIGHTNESS], self.values[HUE], self.values[CHROMA]] = lch;
+        let mut panel = self.brow_panel();
+        panel.grey = panel.grey.max(100.0 * grey);
+        self.set_brow_panel(&panel);
+    }
+
+    /// Gives a brow the style `style` of `brows::STYLES`, which hides it for no brow.
+    pub fn set_brow_style(&mut self, style: &crate::brows::Style) {
+        match &style.panel {
+            Some(panel) => {
+                let own = self.brow_panel();
+                self.set_brow_panel(&own.styled(panel));
+                self.hidden = false;
+            }
+            None => self.hidden = true,
+        }
     }
 
     pub fn set_brow_panel(&mut self, panel: &Panel) {
@@ -879,9 +913,10 @@ impl HairGroup {
 }
 
 impl HairGroups {
-    /// The first brow that paints.
+    /// The first brow that paints, or else the first hidden brow, whose `brows` paint nothing.
     pub fn brow(&self) -> Option<&HairGroup> {
-        self.groups.iter().find(|g| g.kind == GroupKind::Brow && !g.hidden)
+        let mut brows = self.groups.iter().filter(|g| g.kind == GroupKind::Brow);
+        brows.clone().find(|g| !g.hidden).or_else(|| brows.next())
     }
 
     /// Groups from JSON. A group saved before 2026-11-21 has fewer slider values, and reads the missing ones at their defaults.

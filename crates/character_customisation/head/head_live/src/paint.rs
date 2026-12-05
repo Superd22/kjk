@@ -577,12 +577,36 @@ fn brow_group(groups: &mut HairGroups, brows: &head_paint::brows::Brows) {
 }
 
 /// Changes the brow by the group sliders that `text` names, as "id=value" pairs separated by commas, as `KJK_HEAD_BROW` sets them for
-/// a test.
+/// a test. The pair "style=<name>" gives the brow one of `head_paint::brows::STYLES` first, and the other pairs change it after. A name
+/// may have "_" for its spaces.
 fn brow_overrides(groups: &mut HairGroups, text: &str) {
     let Some(g) = groups.groups.iter_mut().find(|g| g.kind == GroupKind::Brow) else { return };
-    for (id, value) in text.split(',').filter_map(|pair| pair.split_once('=')) {
-        let (Some(k), Ok(v)) = (GROUP_SLIDERS.iter().position(|s| s.id == id.trim()), value.trim().parse()) else { continue };
+    let pairs: Vec<(&str, &str)> = text.split(',').filter_map(|pair| pair.split_once('=')).map(|(id, value)| (id.trim(), value.trim())).collect();
+    for (_, name) in pairs.iter().filter(|(id, _)| *id == "style") {
+        if let Some(style) = head_paint::brows::STYLES.iter().find(|s| s.name.eq_ignore_ascii_case(&name.replace('_', " "))) {
+            g.set_brow_style(style);
+        }
+    }
+    for (id, value) in pairs {
+        let (Some(k), Ok(v)) = (GROUP_SLIDERS.iter().position(|s| s.id == id), value.parse()) else { continue };
         g.values[k] = v;
+    }
+}
+
+/// Gives each brow the colour its colour choice asks for (`HairGroup::brow_colour_choice`): the hair colour `hair` of
+/// `crate::hair_colour::HAIR_COLOURS` when it matches the hair, or a swatch. A brow that matches the hair keeps its own colour while
+/// no hair colour is known.
+fn brow_colours(groups: &mut HairGroups, hair: Option<usize>) {
+    use crate::hair_colour::HAIR_COLOURS;
+    for g in groups.groups.iter_mut().filter(|g| g.kind == GroupKind::Brow) {
+        let colour = match g.brow_colour_choice() {
+            0 => None,
+            1 => hair.and_then(|k| HAIR_COLOURS.get(k)),
+            k => HAIR_COLOURS.get(k - 2),
+        };
+        if let Some(c) = colour {
+            g.set_brow_colour(c.brow, c.grey);
+        }
     }
 }
 
@@ -615,9 +639,12 @@ pub struct Painter {
     own: Vec<f64>,
     /// The setting `KJK_HEAD_PAINT` as the values last took it.
     overrides: String,
-    /// The hair groups without `KJK_HEAD_BROW`'s changes, and that setting as the groups last took it.
+    /// The hair groups without `KJK_HEAD_BROW`'s changes or the brow's colour, and that setting and the hair colour as the groups last
+    /// took them.
     own_groups: HairGroups,
-    brow_overrides: String,
+    brow_overrides: (String, Option<usize>),
+    /// The designer's hair colour, a place in `crate::hair_colour::HAIR_COLOURS`, which `KJK_HEAD_HAIR_COLOUR` replaces for a test.
+    hair_colour: Option<usize>,
     prepared: bool,
     /// The shape the zone map and the pores' map were made for.
     mapped: Vec<[f64; 3]>,
@@ -670,7 +697,8 @@ impl Painter {
             values,
             overrides: String::new(),
             own_groups: HairGroups::default(),
-            brow_overrides: String::new(),
+            brow_overrides: (String::new(), None),
+            hair_colour: None,
             prepared: false,
             mapped: Vec::new(),
             zones: None,
@@ -705,17 +733,25 @@ impl Painter {
         self.overrides = text;
     }
 
-    /// The brow changes `KJK_HEAD_BROW` sets, made again on the head's own groups when the setting has changed since the last time, or
-    /// when `always`.
+    /// The brow changes `KJK_HEAD_BROW` sets and the brow's colour, made again on the head's own groups when the setting or the hair
+    /// colour has changed since the last time, or when `always`.
     fn follow_brow_overrides(&mut self, always: bool) {
         let text = settings::var("KJK_HEAD_BROW").unwrap_or_else(String::new);
-        if text == self.brow_overrides && !always {
+        let hair = settings::var("KJK_HEAD_HAIR_COLOUR").and_then(|name| crate::hair_colour::named(&name)).or(self.hair_colour);
+        let now = (text, hair);
+        if now == self.brow_overrides && !always {
             return;
         }
         let mut groups = self.own_groups.clone();
-        brow_overrides(&mut groups, &text);
+        brow_overrides(&mut groups, &now.0);
+        brow_colours(&mut groups, hair);
         *self.painter.hair_groups_mut() = groups;
-        self.brow_overrides = text;
+        self.brow_overrides = now;
+    }
+
+    /// The designer's hair colour, a place in `crate::hair_colour::HAIR_COLOURS`, from the next paint on.
+    pub fn set_hair_colour(&mut self, hair: Option<usize>) {
+        self.hair_colour = hair;
     }
 
     /// Sets the paint control `id` to `value` for the next paint. It returns false when no control has that id.

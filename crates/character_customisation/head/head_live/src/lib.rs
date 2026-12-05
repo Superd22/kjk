@@ -21,6 +21,7 @@
 
 #[cfg(all(feature = "paint", feature = "rig"))]
 pub mod bake;
+pub mod hair_colour;
 pub mod lash;
 pub mod lids;
 pub mod record;
@@ -45,6 +46,14 @@ pub const SKIRT_PICTURE: &str = "lashskirt.png";
 
 /// The head's hair groups in the kit's folder (`head_paint::hair_groups::HairGroups`).
 pub const HAIR_GROUPS: &str = "paint_hair_groups.json";
+
+/// What the character designer asks our head to be: one value per slider of the kit, and the hair colour, a place in
+/// `hair_colour::HAIR_COLOURS`, which a brow that matches the hair follows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Design {
+    pub sliders: Vec<f32>,
+    pub hair_colour: usize,
+}
 
 /// How many rounds of averaging fill an ear flap's move (`sliders.js`'s `earFill`).
 const EAR_ROUNDS: usize = 400;

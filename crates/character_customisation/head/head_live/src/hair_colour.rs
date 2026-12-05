@@ -1,0 +1,66 @@
+//! The hair colours a player picks in the character designer, and the brows that go with each.
+//!
+//! The designer's hair colour choice is one of `HAIR_COLOURS`. A brow that matches the hair takes that colour's `brow`, a shade darker
+//! than the hair, and at least its share of grey hairs. A brow that does not match the hair can take any of the same colours as a
+//! swatch.
+
+/// The id of the designer's hair colour among a head record's settings (`crate::record::Record`).
+pub const LOOK_ID: &str = "look.hair_colour";
+
+/// One hair colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HairColour {
+    pub name: &'static str,
+    /// The colour the designer's swatch shows, in sRGB from 0 to 1.
+    pub swatch: [f32; 3],
+    /// The colour of the brow's hairs that are not grey, as L*, hue in degrees and chroma.
+    pub brow: [f64; 3],
+    /// The share of the brow's hairs that are grey or white.
+    pub grey: f64,
+}
+
+pub const HAIR_COLOURS: [HairColour; 7] = [
+    HairColour { name: "Black", swatch: [0.08, 0.07, 0.07], brow: [5.0, 20.0, 1.0], grey: 0.0 },
+    HairColour { name: "Dark brown", swatch: [0.23, 0.15, 0.10], brow: [14.0, 58.0, 12.0], grey: 0.0 },
+    HairColour { name: "Brown", swatch: [0.40, 0.27, 0.16], brow: [25.0, 64.0, 20.0], grey: 0.0 },
+    HairColour { name: "Auburn", swatch: [0.52, 0.24, 0.13], brow: [22.0, 45.0, 22.0], grey: 0.0 },
+    HairColour { name: "Blond", swatch: [0.85, 0.72, 0.45], brow: [48.0, 70.0, 18.0], grey: 0.0 },
+    HairColour { name: "Grey", swatch: [0.62, 0.62, 0.62], brow: [22.0, 60.0, 8.0], grey: 0.6 },
+    HairColour { name: "White", swatch: [0.92, 0.92, 0.90], brow: [55.0, 80.0, 4.0], grey: 0.95 },
+];
+
+/// The names of `HAIR_COLOURS`, in their order.
+pub const HAIR_COLOUR_NAMES: [&str; 7] = {
+    let mut names = [""; 7];
+    let mut k = 0;
+    while k < 7 {
+        names[k] = HAIR_COLOURS[k].name;
+        k += 1;
+    }
+    names
+};
+
+/// The hair colour a name gives, ignoring case, or the one at a number in `HAIR_COLOURS`.
+pub fn named(text: &str) -> Option<usize> {
+    let text = text.trim();
+    text.parse().ok().filter(|&k: &usize| k < HAIR_COLOURS.len()).or_else(|| HAIR_COLOURS.iter().position(|c| c.name.eq_ignore_ascii_case(text)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A brow is never lighter than the hair it matches, so that "a shade darker" holds.
+    #[test]
+    fn brows_are_darker_than_their_hair() {
+        for c in HAIR_COLOURS {
+            let lin = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+            let y = 0.2126 * lin(c.swatch[0]) + 0.7152 * lin(c.swatch[1]) + 0.0722 * lin(c.swatch[2]);
+            let l = if y > 0.008856 { 116.0 * y.cbrt() - 16.0 } else { 903.3 * y };
+            assert!(c.brow[0] <= f64::from(l), "{}: brow {} against hair {l}", c.name, c.brow[0]);
+        }
+        assert_eq!(named("blond"), Some(4));
+        assert_eq!(named("6"), Some(6));
+        assert_eq!(named("green"), None);
+    }
+}

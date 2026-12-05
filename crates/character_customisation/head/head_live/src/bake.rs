@@ -58,6 +58,7 @@ impl Bake {
         if let Some(groups) = head_paint::hair_groups::HairGroups::from_json(&record.hair.to_string()) {
             painter.set_hair_groups(groups);
         }
+        painter.set_hair_colour(record.hair_colour());
         let painted = painter.paint(kit, built.world.clone());
         let mut record = record.clone();
         record.data = kit.meta.version;

@@ -531,9 +531,10 @@ struct Painted {
 /// the next number.
 #[derive(Resource)]
 pub struct Repaint {
-    ask: Sender<(u64, Vec<f32>)>,
+    ask: Sender<(u64, Vec<f32>, usize)>,
     answers: Mutex<Receiver<Painted>>,
-    asked: Option<Vec<f32>>,
+    /// The slider values and the hair colour last asked for.
+    asked: Option<(Vec<f32>, usize)>,
     asks: u64,
     shown: Mutex<Option<ShownSkin>>,
     /// The number of the ask whose paint is on our head, and how many
@@ -552,7 +553,7 @@ struct ShownSkin {
 
 impl Default for Repaint {
     fn default() -> Repaint {
-        let (ask, asks) = channel::<(u64, Vec<f32>)>();
+        let (ask, asks) = channel::<(u64, Vec<f32>, usize)>();
         let (answer, answers) = channel();
         std::thread::Builder::new()
             .name("our head's paint".into())
@@ -570,19 +571,27 @@ impl Default for Repaint {
 }
 
 impl Repaint {
-    /// Asks the paint's thread to paint the head at `values`.
-    fn send(&mut self, values: &[f32]) {
+    /// Asks the paint's thread to paint the head at `values`, with the hair colour `hair`
+    /// (`head_live::hair_colour::HAIR_COLOURS`).
+    fn send(&mut self, values: &[f32], hair: usize) {
         self.asks += 1;
-        self.asked = Some(values.to_vec());
-        let _ = self.ask.send((self.asks, values.to_vec()));
+        self.asked = Some((values.to_vec(), hair));
+        let _ = self.ask.send((self.asks, values.to_vec(), hair));
+    }
+
+    /// Asks for a paint when `values` or `hair` differ from the last ask.
+    fn follow(&mut self, values: &[f32], hair: usize) {
+        if self.asked.as_ref().is_none_or(|(v, h)| v.as_slice() != values || *h != hair) {
+            self.send(values, hair);
+        }
     }
 
     /// Asks for the head at the values last asked for to be painted again,
     /// as the head's test settings have changed
     /// (`head_live::paint::settings`).
     pub fn again(&mut self) {
-        if let Some(values) = self.asked.clone() {
-            self.send(&values);
+        if let Some((values, hair)) = self.asked.clone() {
+            self.send(&values, hair);
         }
     }
 
@@ -600,11 +609,11 @@ impl Repaint {
 
 /// Paints each shape asked for, the last of those waiting, until kjk ends.
 /// The painter is made at the first ask.
-fn paint_thread(asks: &Receiver<(u64, Vec<f32>)>, answer: &Sender<Painted>) {
+fn paint_thread(asks: &Receiver<(u64, Vec<f32>, usize)>, answer: &Sender<Painted>) {
     let mut painter = None;
-    while let Ok((mut ask, mut values)) = asks.recv() {
+    while let Ok((mut ask, mut values, mut hair)) = asks.recv() {
         while let Ok(newer) = asks.try_recv() {
-            (ask, values) = newer;
+            (ask, values, hair) = newer;
         }
         let Some(kit) = kit() else {
             continue;
@@ -618,6 +627,7 @@ fn paint_thread(asks: &Receiver<(u64, Vec<f32>)>, answer: &Sender<Painted>) {
             continue;
         };
         let started = Instant::now();
+        painter.set_hair_colour(Some(hair));
         let pictures = painter.paint(kit, kit.world(&values));
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         if answer.send(Painted { pictures, ms, ask }).is_err() {
@@ -635,6 +645,7 @@ fn paint_thread(asks: &Receiver<(u64, Vec<f32>)>, answer: &Sender<Painted>) {
 /// new shape.
 pub fn follow(
     wanted: Option<&[f32]>,
+    hair: usize,
     (parts, models, transforms): (
         &mut Query<Parts>,
         &mut Query<(&OurHeadModel, Option<&mut Animator>)>,
@@ -650,6 +661,7 @@ pub fn follow(
         .iter()
         .all(|(_, _, part, _)| part.baked || part.shown.as_deref() == Some(wanted))
     {
+        repaint.follow(wanted, hair);
         return;
     }
     let started = Instant::now();
@@ -784,9 +796,7 @@ pub fn follow(
         let _ = mesh.generate_skinned_mesh_bounds();
         part.shown = Some(wanted.to_vec());
     }
-    if repaint.asked.as_deref() != Some(wanted) {
-        repaint.send(wanted);
-    }
+    repaint.follow(wanted, hair);
 }
 
 /// How far each eye's lid bone has turned toward closing, as a share of

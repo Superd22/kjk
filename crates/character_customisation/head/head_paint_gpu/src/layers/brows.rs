@@ -1,6 +1,7 @@
 //! The eyebrows (`head_paint::brows`). The processor lays each brow's middle line on the skin from the shape sliders, and the shader
 //! draws the shadow, the fill and the hairs per pixel (`shaders/brows.wgsl`). A brow hair group (`head_paint::hair_groups`, kind
-//! `Brow`) gives the sliders when the hair groups have one that paints. Otherwise the recipe's painted brow sliders give them.
+//! `Brow`) gives the sliders when the hair groups have one, and a hidden one paints no brow. Otherwise the recipe's painted brow sliders
+//! give them.
 //!
 //! Uniform buffer, in `vec4<f32>` rows: nine rows of settings, colours and the face's middle (see `BrowParams` in the shader), then for
 //! each brow 33 points with their distance along the brow, 33 directions up the skin with the half thickness, and one row with the
@@ -26,7 +27,7 @@ fn f(v: f64) -> u32 {
 }
 
 fn shape_key(b: &Brows) -> [u64; 15] {
-    let gap = b.gap_mm.map_or(f64::NAN, |g| g);
+    let gap = b.gap_mm.unwrap_or(f64::NAN);
     let straight = if b.straight_base { 1.0 } else { 0.0 };
     [b.height_mm, b.tilt_mm, b.arch_mm, b.peak_mm, b.corner_mm, b.corner_at, b.thick_mm, b.taper_mm, b.belly_mm, b.inner_mm, b.outer_mm, b.tail, b.thickest_at, gap, straight].map(f64::to_bits)
 }

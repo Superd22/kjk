@@ -105,16 +105,22 @@ const SWATCHES: [&[[f32; 3]]; 4] = [
         [0.78, 0.55, 0.18],
     ],
     &[],
-    &[
-        [0.08, 0.07, 0.07],
-        [0.23, 0.15, 0.10],
-        [0.40, 0.27, 0.16],
-        [0.52, 0.24, 0.13],
-        [0.85, 0.72, 0.45],
-        [0.62, 0.62, 0.62],
-        [0.92, 0.92, 0.90],
-    ],
+    &HAIR_SWATCHES,
 ];
+
+/// The swatches of the hair colours (`head_live::hair_colour`).
+const HAIR_SWATCHES: [[f32; 3]; 7] = {
+    let mut swatches = [[0.0; 3]; 7];
+    let mut k = 0;
+    while k < 7 {
+        swatches[k] = head_live::hair_colour::HAIR_COLOURS[k].swatch;
+        k += 1;
+    }
+    swatches
+};
+
+/// The place of the hair colour among the colouring group's choices.
+const HAIR_COLOUR: usize = 3;
 
 /// The longest search.
 const SEARCH_LONGEST: usize = 24;
@@ -687,7 +693,10 @@ impl DesignerModern {
         ControlState {
             scene: self.view(vm),
             pose: Some(self.pose()),
-            design: (self.kit.as_ref()).map(|kit| self.values.kit(&self.tabs, kit.sliders.len())),
+            design: (self.kit.as_ref()).map(|kit| head_live::Design {
+                sliders: self.values.kit(&self.tabs, kit.sliders.len()),
+                hair_colour: self.values.choices[HAIR_COLOUR],
+            }),
             ..ControlState::default()
         }
     }

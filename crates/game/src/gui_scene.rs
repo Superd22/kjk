@@ -293,9 +293,9 @@ pub struct GuiScenes {
     menu: MenuHold,
     /// The poses the screens ask of their views this frame, by texture id.
     poses: BTreeMap<u32, ui::vm::Pose>,
-    /// The slider values of our head a screen asks its view to show this
-    /// frame (`ui::paint::ControlState::design`).
-    design: Option<Vec<f32>>,
+    /// Our head as a screen asks its view to show it this frame
+    /// (`ui::paint::ControlState::design`).
+    design: Option<head_live::Design>,
 }
 
 /// The main menu's first showing (`hold_menu`): since its view was first
@@ -1943,7 +1943,7 @@ fn design_views(
         Option<ResMut<crate::rolloff::LightingMode>>,
     ),
 ) {
-    let Some(design) = scenes.design.as_deref() else {
+    let Some(design) = scenes.design.as_ref() else {
         return;
     };
     let settings = head_live::paint::settings::in_use();
@@ -1959,7 +1959,7 @@ fn design_views(
             crate::rolloff::LightingMode::named(named.trim())
         }));
     }
-    let wanted = shaped(design);
+    let wanted = shaped(&design.sliders);
     let repaint = repaint.get_or_insert_with(crate::our_head::Repaint::default);
     if changed {
         repaint.again();
@@ -1969,6 +1969,7 @@ fn design_views(
     }
     crate::our_head::follow(
         Some(&wanted),
+        design.hair_colour,
         (&mut parts, &mut models, &mut transforms),
         (&mut meshes, &mut binds),
         repaint,

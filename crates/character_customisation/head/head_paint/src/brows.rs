@@ -321,7 +321,8 @@ impl Panel {
     /// - Height is from -6 mm to 8 mm, and Slant from -8 mm to 6 mm.
     /// - Length puts the outer end at `LENGTH_MM`.
     /// - Gap between the brows is the distance between their inner ends, from 42 mm down to -4 mm, where the brows overlap and join.
-    /// - Fullness sets the packing from 0 to 1 and the hair density from 0.45 to 1. Grooming takes the stray hairs from 0.6 to 0, the
+    /// - Fullness sets the packing from 0 to 1 and the hair density from 0.45 to 1. Near-black hair keeps a packing of at least 0.7 and
+    ///   strands at least 0.1 mm wide. Grooming takes the stray hairs from 0.6 to 0, the
     ///   messiness from 0.6 to 0.05, the lower edge trim from 0 to 1 and the upright inner hairs from 0.25 to 0.05.
     pub fn brows(&self, lightness: f64, hue: f64, chroma: f64) -> (Brows, [f64; 3]) {
         let thick = lerp(1.0, 12.0, self.thickness);
@@ -347,7 +348,11 @@ impl Panel {
 
         let fullness = self.fullness / 100.0;
         let groom = (self.grooming / 100.0).clamp(0.0, 1.0);
-        let packing = adjusted(fullness.clamp(0.0, 1.0), self.packing, 0.0, 1.0);
+        // Near-black hair is painted as KOTOR paints it on dark skin, where single dark hairs hardly show: a packed core under broader
+        // strands. Hair of lightness 4 or less gets all of that, hair of lightness 14 or more none, and the hair between gets a share.
+        let t = ((14.0 - lightness) / 10.0).clamp(0.0, 1.0);
+        let dark = t * t * (3.0 - 2.0 * t);
+        let packing = adjusted(fullness.clamp(0.0, 1.0), self.packing, 0.0, 1.0).max(0.7 * dark);
         let feather = adjusted(0.6 * (1.0 - groom), self.stray, 0.0, 1.0);
         let b = Brows {
             amount: 1.0,
@@ -383,7 +388,7 @@ impl Panel {
             gap_mm: Some(lerp(42.0, -4.0, self.gap)),
             straight_base: true,
         };
-        (b, [lerp(0.0, 0.25, self.strand), packing, lerp(0.0, 1.0, self.lit)])
+        (b, [lerp(0.0, 0.25, self.strand).max(0.1 * dark), packing, lerp(0.0, 1.0, self.lit)])
     }
 
     /// Controls that give about the painted brow `b` with the look `look` (strands' width, packing and sheen), for a head that has only
@@ -425,6 +430,68 @@ impl Panel {
             tone: unlerp(0.0, 1.0, b.tone_var),
             strand: unlerp(0.0, 0.25, look[0]),
         }
+    }
+}
+
+/// A style of the designer's brow section: a name and the controls it sets, or `None` for no brow. A style sets the brow's shape and
+/// its hair. It keeps the head's own Height, Slant and Length, so that the brow stays where it was. It also keeps Grey hairs, Shadow,
+/// Lit hairs, Tone variation and Strand width, which set how the brow's colour sits on the head's skin.
+pub struct Style {
+    pub name: &'static str,
+    pub panel: Option<Panel>,
+}
+
+/// The controls in `Panel`'s order, as numbers from 0 to 100, with the placeholder 0 for each control a style keeps.
+const fn style(v: [f64; PANEL_CONTROLS]) -> Option<Panel> {
+    Some(Panel {
+        thickness: v[0],
+        height: v[1],
+        arch: v[2],
+        arch_shape: v[3],
+        arch_at: v[4],
+        slant: v[5],
+        length: v[6],
+        gap: v[7],
+        tail: v[8],
+        fullness: v[9],
+        grooming: v[10],
+        grey: v[11],
+        thickest_at: v[12],
+        inner_full: v[13],
+        hair_length: v[14],
+        hair_thickness: v[15],
+        hair_angle: v[16],
+        upright: v[17],
+        trim: v[18],
+        stray: v[19],
+        messy: v[20],
+        packing: v[21],
+        shadow: v[22],
+        lit: v[23],
+        tone: v[24],
+        strand: v[25],
+    })
+}
+
+/// The designer's brow styles. The columns are thickness, height, arch, arch shape, arch position, slant, length, gap, tail, fullness,
+/// grooming, grey hairs, thickest point, inner end fullness, hair length, hair thickness, hair angle, upright inner hairs, lower edge
+/// trim, stray hairs, messiness, packing, shadow, lit hairs, tone variation and strand width.
+#[rustfmt::skip]
+pub const STYLES: [Style; 8] = [
+    Style { name: "None", panel: None },
+    Style { name: "Thin groomed", panel: style([15.0, 0.0, 45.0, 30.0, 65.0, 0.0, 0.0, 30.0, 75.0, 85.0, 95.0, 0.0, 25.0, 80.0, 40.0, 30.0, 25.0, 50.0, 50.0, 50.0, 50.0, 50.0, 0.0, 0.0, 0.0, 0.0]) },
+    Style { name: "Natural", panel: style([42.0, 0.0, 40.0, 15.0, 62.0, 0.0, 0.0, 30.0, 55.0, 55.0, 45.0, 0.0, 45.0, 60.0, 50.0, 38.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 0.0, 0.0, 0.0, 0.0]) },
+    Style { name: "Full", panel: style([62.0, 0.0, 40.0, 20.0, 62.0, 0.0, 0.0, 26.0, 40.0, 80.0, 50.0, 0.0, 55.0, 75.0, 55.0, 45.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 0.0, 0.0, 0.0, 0.0]) },
+    Style { name: "Bushy", panel: style([75.0, 0.0, 35.0, 10.0, 55.0, 0.0, 0.0, 22.0, 15.0, 90.0, 0.0, 0.0, 60.0, 90.0, 85.0, 65.0, 65.0, 70.0, 50.0, 80.0, 75.0, 60.0, 0.0, 0.0, 0.0, 0.0]) },
+    Style { name: "Straight", panel: style([42.0, 0.0, 17.0, 0.0, 62.0, 0.0, 0.0, 30.0, 55.0, 55.0, 45.0, 0.0, 45.0, 60.0, 50.0, 38.0, 50.0, 50.0, 50.0, 50.0, 50.0, 50.0, 0.0, 0.0, 0.0, 0.0]) },
+    Style { name: "High arch", panel: style([32.0, 0.0, 70.0, 45.0, 65.0, 0.0, 0.0, 32.0, 75.0, 75.0, 85.0, 0.0, 35.0, 70.0, 45.0, 35.0, 30.0, 50.0, 50.0, 50.0, 50.0, 50.0, 0.0, 0.0, 0.0, 0.0]) },
+    Style { name: "Unibrow", panel: style([58.0, 0.0, 35.0, 10.0, 55.0, 0.0, 0.0, 100.0, 35.0, 70.0, 15.0, 0.0, 50.0, 100.0, 60.0, 50.0, 55.0, 60.0, 50.0, 60.0, 60.0, 50.0, 0.0, 0.0, 0.0, 0.0]) },
+];
+
+impl Panel {
+    /// These controls with style `style`'s, keeping the controls a style keeps (`Style`).
+    pub fn styled(&self, style: &Panel) -> Panel {
+        Panel { height: self.height, slant: self.slant, length: self.length, grey: self.grey, shadow: self.shadow, lit: self.lit, tone: self.tone, strand: self.strand, ..*style }
     }
 }
 

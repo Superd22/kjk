@@ -167,15 +167,7 @@ pub const CHOICES: [Choice; 4] = [
     Choice {
         label: "Hair colour",
         about: "The colour of the hair, the eyebrows and the beard.",
-        options: &[
-            "Black",
-            "Dark brown",
-            "Brown",
-            "Auburn",
-            "Blond",
-            "Grey",
-            "White",
-        ],
+        options: &head_live::hair_colour::HAIR_COLOUR_NAMES,
     },
 ];
 /// The colouring group's sliders, after its choices.
@@ -202,7 +194,7 @@ pub const CHOICE_IDS: [&str; 4] = [
     "look.skin_tone",
     "look.eye_colour",
     "look.hair",
-    "look.hair_colour",
+    head_live::hair_colour::LOOK_ID,
 ];
 pub const SKIN_IDS: [&str; 3] = ["look.skin_smoothness", "look.skin_detail", "look.wrinkles"];
 pub const SKIN_ABOUT: [&str; 3] = [

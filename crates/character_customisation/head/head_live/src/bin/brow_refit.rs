@@ -105,7 +105,7 @@ fn main() {
         }
         let after = cost(&v);
         let mut fit = serde_json::Map::new();
-        for (k, s) in head_paint::hair_groups::GROUP_SLIDERS.iter().filter(|s| s.brow_only).enumerate() {
+        for (k, s) in head_paint::hair_groups::GROUP_SLIDERS.iter().filter(|s| s.brow_only).take(v.len()).enumerate() {
             fit.insert(s.id.to_string(), json!((v[k] * 10.0).round() / 10.0));
         }
         fit.insert("lightness".into(), json!(b.lightness));
