@@ -20,6 +20,9 @@
 //!    skin above the rim makes the whole turn, so without the fold it comes down over lashes that still point up, and they show through
 //!    it. Where a point, at a quarter, half, three quarters of the blink or fully closed, would lie less than `CLEAR` in front of the
 //!    skin, its closed move is brought forward until it does not, so that the closed lashes lie on the closed lids instead of going into them. A lower strip does not move.
+//!    Fully closed, an upper line reaches no further down than `OVERLAP` of the lower row's length below the lower lid's edge: where
+//!    it would, the closed line is shortened toward its closed root, so that the closed upper lashes lie over the lower ones and never
+//!    run on into the lower lid.
 //! 7. The upper row stops `CORNER_GAP` of the rim short of the outer corner, where the rim turns down into the corner, and each line
 //!    takes its way across the face from the rim no further out than `TANGENT_UNTIL`, so that the last lashes point out along the lid
 //!    instead of turning down round the corner. The skirt has no wing.
@@ -27,6 +30,22 @@
 use super::hairs::Row;
 use super::{Edge, Lash, Sliders, add, build, dot, scale, sub, unit};
 use crate::lid::{CLIP_TURN_DEG, V3, turn};
+use crate::lid_close::height_at;
+
+/// Where the point `p`, hanging from the lid bone with weight `w`, lies with the lid fully closed: skinning moves it by (1 - w) + w turn.
+fn closed(edge: &Edge, p: V3, w: f64) -> V3 {
+    add(p, scale(sub(turn(p, edge.pivot(), CLIP_TURN_DEG), p), w))
+}
+
+/// The open point whose closed place (`closed`) is `c`.
+fn opened(edge: &Edge, c: V3, w: f64) -> V3 {
+    let pivot = edge.pivot();
+    let (sin, cos) = CLIP_TURN_DEG.to_radians().sin_cos();
+    let (a, b) = (1.0 - w + w * cos, w * sin);
+    let (y, z) = (c[1] - pivot[1], c[2] - pivot[2]);
+    let k = a * a + b * b;
+    [c[0], pivot[1] + (a * y + b * z) / k, pivot[2] + (a * z - b * y) / k]
+}
 
 /// `shut` brought forward where the point `p`, which hangs from the lid bone with weight `w`, would lie less than `CLEAR` in front of the
 /// skin at any of the shares of the blink the edge holds (`Edge::blink_fronts`). Partway through, the point is `p` moved by that share
@@ -85,7 +104,7 @@ pub const MAN: Card = Card {
 /// Bastila's look: a heavy lash that stands off the eye like a shelf and ends in a wing, with a short lower lash.
 pub const BASTILA: Card = Card {
     upper: Row { count: 0, length: 9.5, lift: 15.0, curl: 35.0, splay: 40.0, start: 0.04 },
-    lower: Row { count: 0, length: 4.0, lift: 35.0, curl: 10.0, splay: 25.0, start: 0.08 },
+    lower: Row { count: 0, length: 6.3, lift: 35.0, curl: 10.0, splay: 25.0, start: 0.08 },
     tile: 5.0,
     mascara: 1.0,
     flick: 0.8,
@@ -104,6 +123,8 @@ const CLEAR: f64 = 0.15;
 /// skin it folds down.
 const SHUT_SHORTEN: f64 = 0.2;
 const FOLD: f64 = 15.0;
+/// How far below the lower lid's edge a closed upper line may reach, as a share of the lower row's longest line.
+const OVERLAP: f64 = 0.5;
 /// The share of the upper rim left bare at the outer corner, and the furthest share out that a line's way across the face is read at.
 const CORNER_GAP: f64 = 0.05;
 const TANGENT_UNTIL: f64 = 0.85;
@@ -124,7 +145,7 @@ fn length_at(t: f64, flick: f64) -> f64 {
 }
 
 /// One strip along the upper rim, or the lower one when `lower`; `layer` is how far this strip is down the row's stack.
-fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: usize, flick: f64) {
+fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: usize, flick: f64, reach: f64) {
     let end = if lower { 1.0 } else { 1.0 - CORNER_GAP };
     let stations = ((edge.rim_length(lower) * (end - row.start)) / STEP).ceil().max(2.0) as usize;
     let away = if lower { -1.0 } else { 1.0 };
@@ -153,6 +174,7 @@ fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: 
         let step = length / (POINTS - 1) as f64;
         let normal = unit(add([0.0, 0.0, 1.0], scale(out_dir, 0.5))).unwrap_or([0.0, 0.0, 1.0]);
         let mut p = root;
+        let mut line = Vec::with_capacity(POINTS);
         for j in 0..POINTS {
             if j > 0 {
                 let s = (j as f64 - 0.5) / (POINTS - 1) as f64;
@@ -161,14 +183,28 @@ fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: 
                     p[2] = p[2].max(z + CLEAR);
                 }
             }
+            let folded = turn(p, root, (1.0 - w) * CLIP_TURN_DEG + FOLD);
+            line.push((p, closed(edge, add(root, scale(sub(folded, root), 1.0 - SHUT_SHORTEN)), w)));
+        }
+        if !lower {
+            let c_root = line[0].1;
+            let floor = height_at(&edge.lower, root[0]) - reach;
+            let lowest = line.iter().map(|(_, c)| c[1]).fold(f64::MAX, f64::min);
+            if lowest < floor && c_root[1] > floor {
+                let k = (c_root[1] - floor) / (c_root[1] - lowest);
+                for (_, c) in line.iter_mut() {
+                    *c = add(c_root, scale(sub(*c, c_root), k));
+                }
+            }
+        }
+        for (j, &(p, c)) in line.iter().enumerate() {
             out.positions.push(p);
             out.glue.push(glue);
             out.weights.push(w);
             out.shut.push(if lower {
                 [0.0; 3]
             } else {
-                let folded = turn(p, root, (1.0 - w) * CLIP_TURN_DEG + FOLD);
-                let shut = sub(add(root, scale(sub(folded, root), 1.0 - SHUT_SHORTEN)), p);
+                let shut = sub(opened(edge, c, w), p);
                 if j == 0 { shut } else { shut_clear(edge, p, w, shut) }
             });
             out.strands.push([along_mm / tile + 0.37 * l, TIP_V * j as f64 / (POINTS - 1) as f64]);
@@ -189,8 +225,8 @@ pub fn build_cards(edge: &Edge, card: &Card) -> Lash {
     let skirt = build(edge, &Sliders { wing: 0.0, ..Sliders::default() }).skirt;
     let mut out = Lash { hairs: true, skirt, ..Lash::default() };
     for layer in 0..LAYERS {
-        strip(&mut out, edge, &card.upper, false, card.tile, layer, card.flick);
+        strip(&mut out, edge, &card.upper, false, card.tile, layer, card.flick, OVERLAP * card.lower.length);
     }
-    strip(&mut out, edge, &card.lower, true, card.tile * 0.8, 0, 0.0);
+    strip(&mut out, edge, &card.lower, true, card.tile * 0.8, 0, 0.0, 0.0);
     out
 }

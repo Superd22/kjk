@@ -172,7 +172,7 @@ pub const LEAST: f64 = 0.05;
 /// The skin round the eye is read every `GRID` mm, from `GRID_FROM` mm past the edge's lowest and leftmost point to `GRID_TO` mm past
 /// its highest and rightmost one, across and up.
 const GRID: f64 = 0.5;
-const GRID_FROM: [f64; 2] = [-4.0, -8.0];
+const GRID_FROM: [f64; 2] = [-4.0, -14.0];
 const GRID_TO: [f64; 2] = [14.0, 14.0];
 
 fn add(a: V3, b: V3) -> V3 {
