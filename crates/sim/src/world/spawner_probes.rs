@@ -1013,6 +1013,7 @@ fn save_drops_links() -> Result<String, String> {
         .map(|spawn| (spawn.list.len(), spawn.number_spawned));
     let level = run.world.level().clone();
     let save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: run.world.snapshot(),

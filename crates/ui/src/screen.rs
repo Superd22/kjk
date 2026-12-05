@@ -139,6 +139,12 @@ pub trait Screen: Send + Sync {
     fn tabs(&self) -> Vec<&'static str> {
         Vec::new()
     }
+    /// The pad's hints for what the screen does with buttons of its own,
+    /// after the stack's hints: the buttons by their names and the words
+    /// (the character designer's triggers turn the head).
+    fn more_hints(&self) -> Vec<(&'static [&'static str], &'static str)> {
+        Vec::new()
+    }
     /// Whether it is under the menu bar, whose tabs the bumpers step.
     fn tab_bar(&self, _vm: &ViewModel) -> bool {
         false
@@ -287,6 +293,8 @@ pub struct Pointer<'a> {
     pub press: bool,
     /// The main button is held down.
     pub held: bool,
+    /// The wheel's notches this frame, up positive.
+    pub wheel: f32,
 }
 
 /// How far a control has grown beyond its extent in the layout
@@ -379,6 +387,8 @@ struct Entry {
     /// The list whose scrollbar's thumb the pointer drags, and where on
     /// the thumb it took hold (layout pixels from its top).
     dragged: Option<(String, f32)>,
+    /// The slider a press took, which follows the pointer while held.
+    sliding: Option<String>,
     clock: f32,
 }
 
@@ -1102,6 +1112,7 @@ impl Stack {
             lists: BTreeMap::new(),
             clicked: None,
             dragged: None,
+            sliding: None,
             clock: 0.0,
         });
     }
@@ -1975,6 +1986,7 @@ impl Entry {
             moved: input.moved,
             press: input.click,
             held: input.held,
+            wheel: notches,
         };
         self.screen.pointer(pointer, vm, out);
         // A left click on a control is the control's, not a press to bind.
@@ -2137,6 +2149,13 @@ impl Entry {
         // else by its middle), which follows the pointer while held.
         if !input.held {
             self.dragged = None;
+            self.sliding = None;
+        }
+        if let (Some(tag), Some(at), true) = (self.sliding.clone(), pointed, input.moved && !input.click)
+            && let Some(e) = gui.find(&tag).map(|control| control.extent)
+        {
+            let value = (at[0] - e.left as f32) / e.width.max(1) as f32;
+            self.screen.slide(&tag, value.clamp(0.0, 1.0), out);
         }
         if input.click
             && let Some(at) = pointed
@@ -2168,6 +2187,7 @@ impl Entry {
                     let e = control.expect("slider").extent;
                     let value = (at[0] - e.left as f32) / e.width.max(1) as f32;
                     self.screen.slide(&tag, value.clamp(0.0, 1.0), out);
+                    self.sliding = Some(tag.clone());
                 }
                 Some(Kind::ListBox) => {
                     if let Some((row, cell)) = self.row_at(gui, textures, vm, &tag, at) {
@@ -2906,6 +2926,9 @@ impl Entry {
                 &["LeftTrigger", "RightTrigger"]
             };
             hints.push(hint(pair, strings::bytes(strings::TABS)));
+        }
+        for (buttons, words) in self.screen.more_hints() {
+            hints.push(hint(buttons, strings::bytes(words)));
         }
         hints
     }

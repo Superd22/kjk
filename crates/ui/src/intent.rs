@@ -15,7 +15,7 @@ pub const fn new_game_module(game: vfs::Game) -> &'static str {
 
 /// The character made in character creation (`classes.2da` row, sex,
 /// portrait texture, scores, skill ranks, name, feats picked: `feat.2da`
-/// rows, none for the game's picks).
+/// rows, none for the game's picks, and the head made in the designer).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CharacterDesc {
     pub class: u8,
@@ -27,6 +27,11 @@ pub struct CharacterDesc {
     /// A save from before feats were picked has none: the game's.
     #[serde(default)]
     pub feats: Vec<u16>,
+    /// The head made in the character designer, when one was
+    /// (`head_live::record`). A save keeps it in its world file's head
+    /// section (`sim::sections`), not in its meta.
+    #[serde(skip)]
+    pub head: Option<head_live::record::Record>,
 }
 
 /// Start a game, join one, or leave one.

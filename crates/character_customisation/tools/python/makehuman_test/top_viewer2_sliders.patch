@@ -1,0 +1,41 @@
+--- /Users/david/.claude/tools/likeness-fit/hq/viewer2/sliders.js	2026-11-26 00:07:21
++++ /Users/david/.claude/tools/likeness-fit/hq/toptest-src/viewer2/sliders.js	2026-11-26 01:34:27
+@@ -43,7 +43,20 @@
+   const TOP_SET = new URLSearchParams(location.search).get("top") || "top23h";
+   Object.assign(FEATURES.find((f) => f.key === "brow"), { sliders: `brow/sliders_${TOP_SET}.json`, page: `brow/page_${TOP_SET}.json` });
+   Object.assign(FEATURES.find((f) => f.key === "eyes"), { sliders: `eyes/sliders_${TOP_SET}.json`, page: `eyes/page_${TOP_SET}.json` });
+-  const SPLITS = [["jaw", JAW_SET], ["brow", TOP_SET]];
++  // the top of the face's port to the MakeHuman method (head-notes/kjk-makehuman-slider-test-2026-11-25.md, "The top of the face"):
++  // ?topset=<name> loads the brow's sliders, page and split from toptest/ (sliders_, page_, split_<name>.json), ?mh=forehead,eyes shows those
++  // MakeHuman tabs, ?values=<file under toptest/> replaces each head's preset values of the sliders it names (the other sliders of those
++  // features rest), and ?tab=<feature key> opens that tab
++  const Q = new URLSearchParams(location.search);
++  const BROW_DIR = Q.get("topset") ? "toptest" : "brow", BROW_SET = Q.get("topset") || TOP_SET;
++  Object.assign(FEATURES.find((f) => f.key === "brow"), { sliders: `${BROW_DIR}/sliders_${BROW_SET}.json`, page: `${BROW_DIR}/page_${BROW_SET}.json` });
++  const MH_TABS = { forehead: ["mh_brow", "MakeHuman forehead and brows"], eyes: ["mh_eyes", "MakeHuman eyes"] };
++  for (const k of (Q.get("mh") || "").split(",").filter(Boolean)) {
++    if (!MH_TABS[k]) throw new Error(`?mh=${k} is not a MakeHuman tab of this test`);
++    FEATURES.push({ key: MH_TABS[k][0], title: MH_TABS[k][1], sliders: `toptest/sliders_${MH_TABS[k][0]}.json`, page: `toptest/page_${MH_TABS[k][0]}.json` });
++  }
++  if (Q.get("values")) FEATURES.find((f) => f.key === "brow").values = "toptest/" + Q.get("values");
++  const SPLITS = [["jaw", JAW_SET], ["brow", BROW_SET]];
+   // ?ears=<name>, temporary until David judges it: a step after the build replaces the crumpled ears with a simple ear, an oval plate
+   // attached at its front edge with a rim, a bowl and a lobe, raised from the skull under the old ear (ears/ears_<name>.json, written
+   // by the ear session's package.py). Its four sliders (ears/sliders_<name>.json) have no moves of their own: the step reads them.
+@@ -288,7 +301,7 @@
+       // The brow's split of ?top= joins the same way, after the jaw's. A head triangle that an earlier split already replaced is not split again.
+       const featureSplits = [];
+       for (const [fkey, fset] of refine ? SPLITS : []) {
+-        const r = await fetch(D + `${fkey}/split_${fset}.json` + VER, { cache: "no-cache" });
++        const r = await fetch(D + `${fkey === "brow" ? BROW_DIR : fkey}/split_${fset}.json` + VER, { cache: "no-cache" });
+         if (r.ok) {
+           const sp = await r.json(), E = refine.parents.length / 3, done = new Set(refine.split);
+           let clash = 0;
+@@ -1297,6 +1310,7 @@
+     for (const b of o.tabs.querySelectorAll("[data-panel-tab]")) b.addEventListener("click", () => show(b.dataset.panelTab));
+     let start = "look";
+     try { start = localStorage.getItem("viewer2.panelTab") || "look"; } catch (e) { /* storage may be blocked */ }
++    if (new URLSearchParams(location.search).get("tab")) start = new URLSearchParams(location.search).get("tab");
+     show(start);
+     relabel();
+     return {

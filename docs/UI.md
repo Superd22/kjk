@@ -248,6 +248,99 @@ and the log says why. KOTOR 2 is read as installed, `override/` included
   creation's choices from its tables), takes the steps and draws its
   layers to one PNG (the 3D views stay blank): `kjk gui screen tsl
   chargen:solo --step "press BTN_SEL3" --step "press QUICK_CHAR_BTN"`.
+- The modern character designer (`ui::screens::designer_modern`) is the
+  screen that would replace the portrait picker, laid out as a character
+  creator of 2026 would be. It keeps KOTOR 2's frame, parts, colours,
+  fonts and sounds, and it is drawn from
+  `data/ui/layouts/designer_modern.toml`. The setting
+  `ui.character_designer` set to `modern` puts it in the portrait step of
+  character creation, and it is off by default. Its sliders are
+  MakeHuman's face sliders, in ten groups (head, forehead, eyebrows, eyes,
+  nose, mouth, cheeks, ears, chin and neck, 149 sliders in all), and a
+  last group holds the skin, eye and hair colours
+  (`designer_modern::sliders`). Accept keeps the KOTOR head the design
+  started from as the character's portrait.
+  - The view of the design shows our own head in place of the KOTOR
+    head, as the head viewer builds it (roadmap item A3 of
+    docs/research/2026-11-19-head-roadmap.md). The tool `kjk_head` of the
+    crate `head_live` builds viewer 2's head, Bastila by default,
+    paints its skin and its eyeballs on the GPU, and writes them to the
+    head data the game ships, `data/head` in the checkout. Run it as
+    `cargo run --release -p head_live --features export --bin kjk_head`.
+    The game builds the head's meshes from that kit
+    (`head_live::Kit::meshes`), so it needs neither viewer 2's folder nor
+    Python. The kit's `kit.json` holds the head data's version. Each
+    export that changes a file of the folder raises it by one, and an
+    export that changes nothing keeps it.
+    `kjk_game::our_head` puts the meshes on the head the body wears, so
+    the head hangs on the body's head hook. Its vertices follow the
+    body's neck and head bones by the head viewer's weights. The face
+    bones do not move it, because they stay where KOTOR's head has them.
+    Without that folder, the view shows the KOTOR head.
+  - With our head's kit in the same folder (`head_live`), the panel lists
+    the head viewer's sliders, in its tabs, from the head's own values. A
+    slider of the left side and its slider of the right side share a row,
+    and the side buttons choose which one moves. The tool writes the kit:
+    the sex's base, each slider's movement, the ears' fill and the drawn
+    mesh. Each change of a value builds the head again from the kit
+    (`kjk_game::our_head::follow`), about 3 ms a change, and moves the
+    vertices of our meshes in place. The values reach the view as
+    `ControlState::design`, as the pose does. Without a kit, the panel
+    lists MakeHuman's sliders, which move nothing.
+  - Each new shape is painted again as viewer 2's live paint paints it
+    (`head_live::paint`), from the paint's inputs the kit holds: the
+    layout, the head's recipe, the skin and lips pictures and the hair
+    groups. The painter runs on a thread of its own, with a GPU device of
+    its own, so the screen never waits for it. While a slider moves, it
+    paints only the last shape asked for. One paint takes about 0.3 to
+    0.5 s. `kjk_game::our_head::repainted` puts the new skin and
+    eyeballs on our meshes. `paint_check` in `head_live` paints the head
+    at a slider's two ends and writes where the skin changed.
+  - Each new shape also gets its face rig, as viewer 2's live rig
+    computes it (`head_live::rig`, from `head_rig`). The regressor places
+    the face bones on our face, the weights rule gives the face's skin
+    weights, and the lip line is opened. `our_head::follow` moves the
+    KOTOR head's face bones to those places, in the model and in its
+    clip, scales the clip's offsets by the rig's key scale, rewrites the
+    skin's weights and the meshes' binds. The eyes' bones sit at our
+    eyeballs' centres, and the eyeballs hang from them. One build with
+    its rig takes about 6 ms.
+  - The face button under the head plays one of KOTOR's clips on the
+    head: still (the body's idle), talking (`talk`), laughing
+    (`tlklaugh`) or sad (`tlksad`). The view loads again for each.
+  - The tool
+    that writes the kit is now `cargo run --release -p head_live
+    --features export --bin kjk_head`.
+  - The head takes most of the left side. The player turns it by dragging
+    it with the mouse, with the arrows under it, or with the triggers. The
+    zoom button, the pad's X and the wheel over the head show the face, the
+    head and shoulders, or the whole body. The turn and the zoom are a
+    pose of the 3D view (`ui::vm::Pose`, `ControlState::pose`). A change of
+    pose turns the figure and zooms the camera without reading the model
+    again (`game::gui_scene::pose_views`).
+  - Under the head, the sex's KOTOR heads are presets, six portraits at a
+    time, with arrows to page through them. Choosing one starts the design
+    again from that head.
+  - On the right, a row of icons names the groups. The icons are drawn by
+    kjk, because KOTOR has no pictures of the parts of a face
+    (`icons::face`, the textures `kjkface_<part>_<look>`). They are drawn in
+    KOTOR 2's colours, and in KOTOR 1's when the interface is recoloured.
+    The bumpers step through the groups.
+  - Typing anywhere on the screen searches the sliders of every group by
+    name. The rows then show what was found, each named with its group.
+    Back empties the search before it leaves the screen.
+  - Three buttons choose whether a slider of the eyes, the cheeks or the
+    ears moves both sides, the left side only or the right side only. They
+    are disabled in the other groups.
+  - Each row has the slider's name, a short slider and its value. The
+    focused row's name and value are drawn in the highlight colour. The
+    rows scroll past the first and the last row, with the wheel and the
+    right stick, and a thin bar at their right shows where they are. The
+    colour choices show a swatch of the colour chosen, which is kjk's
+    swatch component (docs/UI-COMPONENTS.md).
+  - Undo (the pad's Y), Redo, Reset and Random change the values. Reset
+    puts back the group's sliders, or the sliders a search found. The pad's
+    hint bar names the triggers' turn and X's zoom (`Screen::more_hints`).
 - TSL's character creation (the same screen, its own layouts and tables):
   Jedi Consular, Sentinel and Guardian (`classes.2da` rows 4, 5, 3), the
   men's then the women's mirrored, taglines 48031 to 48033. A portrait's

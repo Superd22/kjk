@@ -1,0 +1,254 @@
+--- viewer2/viewer2.js
++++ freefit-src/viewer2/viewer2.js
+@@ -614,6 +614,30 @@
+   }
+ 
+   let loadToken = 0;
++  // a failure that leaves the page showing the wrong head covers the whole page, so nobody judges a head that is not the one asked for
++  function fatal(title, text) {
++    let el = document.getElementById("fatal");
++    if (!el) {
++      el = document.createElement("div");
++      el.id = "fatal";
++      el.style.cssText = "position:fixed;inset:0;z-index:99999;background:#7a0d0d;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px;text-align:center;font:600 20px/1.4 system-ui,sans-serif";
++      document.body.appendChild(el);
++    }
++    el.innerHTML = "";
++    const h = document.createElement("div"); h.style.cssText = "font-size:34px;margin-bottom:16px"; h.textContent = title;
++    const p = document.createElement("div"); p.style.cssText = "max-width:720px;font-weight:400"; p.textContent = text;
++    el.append(h, p);
++  }
++  // free-fit-v2 test: the ears are hidden on both heads unless ?showears=1 (they are masked out of the fit and rebuilt later). Ours are
++  // filled in by the kit's build (sliders.js); KOTOR's ear triangles are listed per head and per material (freefit/ears/<head>.json)
++  // and drawn as nothing. A mask that does not load stops the page.
++  const SHOW_EARS = params.get("showears") === "1";
++  async function earMasks(name) {
++    if (SHOW_EARS) return null;
++    const r = await fetch(`/freefit/ears/${name}.json`, { cache: "no-cache" });
++    if (!r.ok) throw new Error(`KOTOR's ear mask did not load: /freefit/ears/${name}.json`);
++    return (await r.json()).kotor;
++  }
+   async function loadHead(name) {
+     const token = ++loadToken;
+     document.body.classList.add("loading");
+@@ -627,9 +651,14 @@
+     // KOTOR's head, with its own skin weights when kskin/<name>.json has them
+     const kg = new THREE.Group();
+     const ktex = [];
+-    for (const m of d.kotor.materials) {
++    let kears = null;
++    try { kears = await earMasks(name); } catch (e) { fatal("The ear masks could not load", e.message); throw e; }
++    if (token !== loadToken) return;
++    for (const [mi, m] of d.kotor.materials.entries()) {
+       const g = new THREE.BufferGeometry();
+-      g.setAttribute("position", new THREE.BufferAttribute(f32(m.pos), 3));
++      const kp = f32(m.pos).slice();
++      for (const tr of (kears && kears[mi]) || []) for (let c = 3; c < 9; c++) kp[9 * tr + c] = kp[9 * tr + (c % 3)];
++      g.setAttribute("position", new THREE.BufferAttribute(kp, 3));
+       g.setAttribute("uv", new THREE.BufferAttribute(f32(m.uv), 2));
+       g.setAttribute("normal", new THREE.BufferAttribute(smoothNormals(g.attributes.position.array), 3));
+       const mat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: THREE.DoubleSide });
+@@ -912,7 +941,7 @@
+         .catch((e) => { console.error("the eye pieces", e); toast("The eyeballs and lid pieces of the sliders could not load: " + e.message); });
+       if (!THUMBS) buildSliderPanel();
+       return kit;
+-    }).catch((e) => { console.error(e); toast("The sliders could not load, so the smoothed head is shown: " + e.message); return null; }));
++    }).catch((e) => { console.error(e); fatal("The sliders could not load", "The page has no slider heads to show. Reload the page. If this comes back, the test server is down or its disk is full. " + e.message); return null; }));
+   }
+   // the values belong to one head; a new head starts from its preset, the values solved for it
+   function sliderEnsure(name) {
+@@ -1565,6 +1594,7 @@
+     for (const b of document.querySelectorAll("[data-cam]")) b.addEventListener("click", () => setPreset(b.dataset.cam));
+     for (const b of document.querySelectorAll("[data-body]")) b.addEventListener("click", () => setBody(!bodyOn));
+     for (const b of document.querySelectorAll("[data-compare]")) b.addEventListener("click", () => setCompare(b.dataset.compare));
++    if (["ours", "wipe", "side", "original"].includes(params.get("compare"))) setCompare(params.get("compare"));
+     for (const b of document.querySelectorAll("[data-light]")) b.addEventListener("click", () => {
+       lighting = b.dataset.light;
+       for (const x of document.querySelectorAll("[data-light]")) x.setAttribute("aria-pressed", x === b ? "true" : "false");
+@@ -1670,7 +1700,7 @@
+     const sel = document.querySelector(`.portrait[data-head="${current}"]`);
+     if (sel) { sel.setAttribute("aria-pressed", "true"); reveal(sel, true); }
+     updatePerfUI();
+-  }).catch((e) => toast("The viewer could not load its data: " + e.message));
++  }).catch((e) => fatal("The viewer could not load its data", e.message));
+ 
+   // hold(value, t) stops playback and shows the pose of an animation choice ("shape:4", "clip:tlklaugh", "line") at t seconds, so that
+   // pictures can be taken at the same moment on every head.
+@@ -1720,6 +1750,17 @@
+     controls.update();
+     requestRender();
+   }
++  // free-fit-v2 test: setFit(set) shows our head as a free fit set ("old" is the old smoothed fit, null today's sliders) without a reload,
++  // keeping the head, the camera and the pose
++  async function setFit(set) {
++    if (!slider.kit || !slider.kit.setFit) return false;
++    try { await slider.kit.setFit(set); } catch (e) { fatal("The fit could not load", e.message); throw e; }
++    const u = new URL(location.href);
++    if (set) u.searchParams.set("fit", set); else u.searchParams.delete("fit");
++    history.replaceState(null, "", u);
++    sliderRebuild();
++    return true;
++  }
+   // setSlider(name, value) moves one slider by its name, as a person would, for tests and pictures.
+   function setSlider(name, value) {
+     const k = slider.kit ? slider.kit.meta.findIndex((s) => s.name === name) : -1;
+@@ -1729,5 +1770,5 @@
+     sliderChanged(true);
+     return true;
+   }
+-  window.headViewer2 = { get camera() { return camera; }, get scene() { return sceneO; }, get sceneK() { return sceneK; }, get kotorGroup() { return kotorGroup; }, get slider() { return slider; }, setSlider, setShape, get ours() { return ours; }, get kotor() { return kotor; }, setPreset, setCompare, setBody, bodyMeshes: () => (bodyGroups[0] ? bodyGroups[0].children.map((m) => m.geometry.attributes.position.array) : []), selectHead, hold, closeUp, eyeCloseUp, noseCloseUp, offsetCloseUp, get state() { return { current, skin, withHair, hairChoice, hairPaint, compare, anim, playing, lighting, shape, rig, preset }; } };
++  window.headViewer2 = { get camera() { return camera; }, get scene() { return sceneO; }, get sceneK() { return sceneK; }, get kotorGroup() { return kotorGroup; }, get slider() { return slider; }, setSlider, setFit, setShape, get ours() { return ours; }, get kotor() { return kotor; }, setPreset, setCompare, setBody, bodyMeshes: () => (bodyGroups[0] ? bodyGroups[0].children.map((m) => m.geometry.attributes.position.array) : []), selectHead, hold, closeUp, eyeCloseUp, noseCloseUp, offsetCloseUp, get state() { return { current, skin, withHair, hairChoice, hairPaint, compare, anim, playing, lighting, shape, rig, preset }; } };
+ })();
+--- viewer2/sliders.js
++++ freefit-src/viewer2/sliders.js
+@@ -535,7 +535,83 @@
+         for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < n; j++) s += fair.K[i * n + j] * y[j]; dy[i] = s; }
+         for (const [v, js] of fair.neighbours) { let s = 0; for (const j of js) s += dy[j]; out[3 * v + 1] += 0.5 * s / js.length; }
+         vs.forEach((v, i) => { out[3 * v + 1] += dy[i]; });
++      };
++      // free-fit-v2 test: ?fit=<set> shows each head's free fit (freefit/<set>/<head>.bin) in place of its slider build, and ?fit=old the
++      // 2026-11-19 smoothed fit (oldfit/<head>/fit_smooth.bin), both through the kit, so the readings read them as they read a slider head.
++      // The finer triangles' new vertices follow their parents. A fit that does not load stops the page: no other head stands in for it.
++      // the shape can be switched on the page (setFit) without a reload: each set's fits are loaded once and kept
++      let FIT = new URLSearchParams(location.search).get("fit");
++      const fitSets = {};
++      let fits = {};
++      const loadFits = async (set) => {
++        if (fitSets[set]) return fitSets[set];
++        // a test set may hold only some heads (its report.json lists them); a head outside it stops the page when it is shown
++        const names = set === "old" ? heads.map((h) => h.name) : await fetch(`/freefit/${set}/report.json` + VER, { cache: "no-cache" }).then((r) => {
++          if (!r.ok) throw new Error(`the fit set ${set} has no report.json (${r.status})`);
++          return r.json();
++        }).then((j) => j.heads.map((h) => h.head));
++        const out = {};
++        await Promise.all(names.filter((n) => n in index).map(async (n) => {
++          const url = set === "old" ? `/oldfit/${n}/fit_smooth.bin` : `/freefit/${set}/${n}.bin`;
++          const r = await fetch(url + VER, { cache: "no-cache" });
++          if (!r.ok) throw new Error(`the fit ${url} did not load (${r.status})`);
++          const f = new Float32Array(await r.arrayBuffer());
++          if (f.length !== VC * 3) throw new Error(`the fit ${url} holds ${f.length / 3} vertices, not ${VC}`);
++          out[n] = f;
++        }));
++        fitSets[set] = out;
++        return out;
++      };
++      if (FIT) fits = await loadFits(FIT);
++      const setFit = async (set) => {
++        const f = set ? await loadFits(set) : {};
++        FIT = set || null;
++        fits = f;
++      };
++      const fitStep = (name, out) => {
++        const f = fits[name];
++        if (!f) { const msg = `the fit set ${FIT} has no fit of ${name}`; const el = document.getElementById("fatal"); if (!el) setTimeout(() => { throw new Error(msg); }); document.body.insertAdjacentHTML("beforeend", `<div id="fatal" style="position:fixed;inset:0;z-index:99999;background:#7a0d0d;color:#fff;display:flex;align-items:center;justify-content:center;font:600 24px system-ui">${msg}</div>`); throw new Error(msg); }
++        const delta = new Float64Array(f.length);
++        for (let i = 0; i < f.length; i++) delta[i] = f[i] - out[i];
++        out.set(f);
++        if (!refine || !lastExtra) return;
++        const m = refine.parents.length / 3, E = lastExtra.length / 3;
++        for (let j = 0; j < E; j++) {
++          if (j >= m && !(refine.ear && refine.ear.parents[j - m])) continue;
++          const ps = j < m ? [0, 1, 2].map((k) => refine.parents[3 * j + k]) : refine.ear.parents[j - m].ps;
++          const ws = j < m ? [0, 1, 2].map((k) => refine.weights[3 * j + k]) : refine.ear.parents[j - m].ws;
++          ps.forEach((p, k) => { if (ws[k]) for (let c = 0; c < 3; c++) lastExtra[3 * j + c] += ws[k] * delta[3 * p + c]; });
++        }
+       };
++      // free-fit-v2 test: unless ?showears=1, our ears are taken off every build, whichever shape is shown: each ear vertex is filled in from
++      // the skin around it (freefit/ears/kit.json lists them), round after round of averaging, so the head stays closed where the ear was
++      const EARS_OFF = new URLSearchParams(location.search).get("showears") !== "1";
++      let earFill = null;
++      if (EARS_OFF) {
++        const r = await fetch("/freefit/ears/kit.json" + VER, { cache: "no-cache" });
++        if (!r.ok) throw new Error(`the ear list /freefit/ears/kit.json did not load (${r.status})`);
++        const ear = new Set((await r.json()).ears.map((v) => group[v]));
++        const nb = new Map([...ear].map((g) => [g, new Set()]));
++        for (let k = 0; k < tris.length; k += 3) for (let a = 0; a < 3; a++) {
++          const u = group[tris[k + a]], v = group[tris[k + (a + 1) % 3]];
++          if (u === v) continue;
++          if (nb.has(u)) nb.get(u).add(v);
++          if (nb.has(v)) nb.get(v).add(u);
++        }
++        const members = new Map();
++        for (let i = 0; i < group.length; i++) if (ear.has(group[i])) { if (!members.has(group[i])) members.set(group[i], []); members.get(group[i]).push(i); }
++        earFill = { list: [...ear], nb: new Map([...nb].map(([g, s]) => [g, [...s]])), members };
++      }
++      const earStepOff = (out) => {
++        const P = new Map();
++        const at = (g) => { if (!P.has(g)) { const i = 3 * first[g]; P.set(g, [out[i], out[i + 1], out[i + 2]]); } return P.get(g); };
++        for (let r = 0; r < 400; r++) for (const g of earFill.list) {
++          const m = [0, 0, 0], ns = earFill.nb.get(g);
++          for (const n of ns) { const q = at(n); m[0] += q[0]; m[1] += q[1]; m[2] += q[2]; }
++          P.set(g, m.map((x) => x / ns.length));
++        }
++        for (const g of earFill.list) { const q = P.get(g); for (const i of earFill.members.get(g)) out.set(q, 3 * i); }
++      };
+       const build = (name, values) => {
+         if (fixedAt.length || fixedOffAt.length) { values = Float64Array.from(values); for (const k of fixedAt) values[k] = 1; for (const k of fixedOffAt) values[k] = 0; }
+         const i = index[name]; lastValues = values; lastName = name;
+@@ -563,6 +639,8 @@
+           const w = new Float32Array(lastExtra.length + x.length); w.set(lastExtra); w.set(x, lastExtra.length); lastExtra = w;
+         }
+         if (skinOp && values[skinPart.first]) skinStep(out, start, values[skinPart.first] / 100);
++        if (FIT) fitStep(name, out);
++        if (earFill) earStepOff(out);
+         return out;
+       };
+       // the stitched ear's new vertices follow every other new vertex; its triangles replace our ear's in viewer 2's mesh (refinedTopo)
+@@ -616,7 +694,7 @@
+       };
+       // the curve of the last build of each eye (head_sliders Builder.curve_info), read right after it so no other build comes between
+       const curveInfo = (e) => { const t = builder.curve_info(e); return t ? JSON.parse(t) : null; };
+-      return { meta, metaOf: meta, parts, solved, build, curveInfo, foldMarks, foldBlame, names: Object.keys(index), current: () => ({ name: lastName, values: lastValues }), has: (name) => name in index, base, tris, VC, vmap, refine, extra: () => lastExtra, loadMs: performance.now() - t0 };
++      return { meta, metaOf: meta, parts, solved, build, setFit, fit: () => FIT, curveInfo, foldMarks, foldBlame, names: Object.keys(index), current: () => ({ name: lastName, values: lastValues }), has: (name) => name in index, base, tris, VC, vmap, refine, extra: () => lastExtra, loadMs: performance.now() - t0 };
+     })());
+   }
+   // Viewer 2's mesh with the finer triangles below the lower lids, made once from its own mesh (common.json) and the kit's refinement.
+--- viewer2/index.html
++++ freefit-src/viewer2/index.html
+@@ -340,6 +340,46 @@
+         <button type="button" role="tab" data-panel-tab="look" aria-selected="true">Look</button>
+       </div>
+       <div class="panel-page" id="panel-look">
++      <section class="group" id="fit-group">
++        <div class="group-head"><h2 class="section-title">Head shape test</h2><span class="tag ours">Test</span></div>
++        <div class="seg full" id="fit-options" role="group" aria-label="Head shape test">
++          <button type="button" data-fitpick="sliders">Today's sliders</button>
++          <button type="button" data-fitpick="new">New free fit</button>
++          <button type="button" data-fitpick="old">Old smoothed fit</button>
++        </div>
++        <p class="hint" id="fit-note"></p>
++      </section>
++      <script>
++        (function () {
++          // the free-fit-v2 test: the same head as today's slider head, as the new free fit (?fit=<set>), or as the old smoothed fit of
++          // 2026-11-19 (viewer 2's own "Smoothed" shape). The ears are hidden unless ?showears=1.
++          const NEW = "{{fitset}}";
++          const q = new URLSearchParams(location.search), fit = q.get("fit");
++          const now = fit && fit !== "old" ? "new" : fit === "old" ? "old" : "sliders";
++          const notes = {
++            sliders: "Today's viewer 2: the head built from the shared base and its slider values.",
++            new: "The new free fit: every point of our base head moved freely toward the KOTOR head. The ears are left out of the fit and hidden.",
++            old: "The old free fit of 19 November, smoothed (viewer 2's Shape choice Smoothed), built through the same steps as the other two.",
++          };
++          const sets = { sliders: null, new: NEW, old: "old" }, order = ["sliders", "new", "old"];
++          let cur = now;
++          const show = (k) => {
++            cur = k;
++            for (const b of document.querySelectorAll("[data-fitpick]")) b.setAttribute("aria-pressed", b.dataset.fitpick === k ? "true" : "false");
++            document.getElementById("fit-note").textContent = notes[k] + (q.get("showears") === "1" ? "" : " The ears are hidden on both heads.") + " Press F to go to the next shape.";
++          };
++          const pick = async (k) => {
++            if (!window.headViewer2 || !(await window.headViewer2.setFit(sets[k]))) return;
++            show(k);
++          };
++          show(now);
++          for (const b of document.querySelectorAll("[data-fitpick]")) b.addEventListener("click", () => pick(b.dataset.fitpick));
++          window.addEventListener("keydown", (e) => {
++            if (e.key.toLowerCase() !== "f" || e.ctrlKey || e.metaKey || e.altKey || /input|textarea|select/i.test(e.target.tagName)) return;
++            pick(order[(order.indexOf(cur) + 1) % order.length]);
++          });
++        })();
++      </script>
+       <section class="group" id="skin-group">
+         <div class="group-head"><h2 class="section-title">Skin</h2><span class="tag ours" id="skin-tag">Ours</span></div>
+         <div class="seg full" id="skin-options" role="group" aria-label="Skin"></div>

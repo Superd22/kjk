@@ -204,6 +204,7 @@ pub fn equip(discovery: &Discovery, game: &str, module: &str, container: &str) -
         let snapshot = probe.world.snapshot();
         let state = probe.world.script_state().clone();
         let save = sim::Save {
+            sections: Default::default(),
             hz: sim::TICK_HZ,
             level: probe.world.level().id(),
             snapshot: snapshot.clone(),

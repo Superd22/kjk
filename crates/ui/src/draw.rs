@@ -97,6 +97,12 @@ pub struct DrawList {
     /// The 3D views whose image keeps a size other than their quad's
     /// (`ControlState::scene_size`), and that size in layout pixels.
     pub sized: Vec<(TextureId, [f32; 2])>,
+    /// The 3D views turned or zoomed from how they are made
+    /// (`ControlState::pose`), and how.
+    pub poses: Vec<(TextureId, crate::vm::Pose)>,
+    /// The 3D views of our head and the head each shows
+    /// (`ControlState::design`).
+    pub designs: Vec<(TextureId, head_live::Design)>,
     /// Each control painted, in paint order: what a control tree of the
     /// screen is made from (`kjk gui screen`).
     pub marks: Vec<Mark>,

@@ -1,0 +1,201 @@
+{
+  "input": "sliders/input",
+  "free_fits": "mhonly/kfit/mh0",
+  "corner": {
+    "radius_mm": 4.0,
+    "upper_facing": 0.4,
+    "rounds": 600,
+    "step": 0.2,
+    "close": {
+      "reach_mm": [
+        2.5,
+        5.0
+      ],
+      "views": [
+        0.0,
+        35.0,
+        -35.0
+      ],
+      "hole_mm": 0.75,
+      "px_mm": 0.05,
+      "behind_mm": 2.0,
+      "spread": 4,
+      "share": 1.0,
+      "rounds": 10,
+      "pinch": {
+        "share": 0.6,
+        "reach_mm": [
+          2.5,
+          5.0
+        ],
+        "past_mm": 0.5,
+        "facing": 0.5,
+        "match_mm": 0.5,
+        "max_gap_mm": 1.2,
+        "blur_mm": 0.6,
+        "fall_mm": 3.0
+      },
+      "lower_share": 0.5,
+      "side_mm": 0.5
+    }
+  },
+  "average": {
+    "rounds": 40,
+    "near_mm": [
+      15.0,
+      30.0
+    ],
+    "link_slit": true
+  },
+  "eyes": {
+    "openings": "top_face_v4_inputs/link8/targets_c",
+    "balls": "top_face_v4_inputs/link8/kballs_rim",
+    "lids": "lids/lid_edges.json",
+    "reach_mm": 30.0,
+    "bend": 30.0,
+    "fair": 30.0,
+    "fair_mm": [1.5, 10.0],
+    "stand_off": 0.3,
+    "inside": 0.95,
+    "size": {
+      "low": 0.35,
+      "high": 0.7,
+      "fall": [1.2, 4.0],
+      "ridge": 3.0
+    }
+  },
+  "sliders": "sliders/web",
+  "moves": {
+    "link_fall_mm": 4.0,
+    "sigma_mm": 1.0,
+    "reach_mm": [
+      4.0,
+      8.0
+    ],
+    "rounds": 3,
+    "slit_mm": [
+      0.5,
+      2.0
+    ],
+    "files": [
+      "mh/sliders_mh_brow.json",
+      "mh/sliders_mh_cheeks.json",
+      "mh/sliders_mh_chin.json",
+      "mh/sliders_mh_neck.json",
+      "mh/sliders_mh_asym.json",
+      "mh/sliders_mh_head.json",
+      "mouth/sliders_mhnfi.json",
+      "nose/sliders_nb2.json"
+    ]
+  },
+  "nose": {
+    "rounds": 12,
+    "keep": 1.0,
+    "reach_mm": [
+      10.0,
+      15.0
+    ],
+    "roundness": {
+      "name": "Nose tip roundness",
+      "ridge": 0.075,
+      "fine_rounds": 2,
+      "scale": 0.5,
+      "reach_mm": [
+        5.0,
+        9.0
+      ]
+    }
+  },
+  "separate": {
+    "radius_mm": 20.0,
+    "band_mm": 1.5,
+    "step_mm": 0.02,
+    "max_mm": 1.5,
+    "margin_mm": 0.25,
+    "upper_share": 1.0,
+    "lower_share": 0.0,
+    "behind_mm": [
+      0.5,
+      1.5
+    ]
+  },
+  "slit": {
+    "fall_mm": 4.0,
+    "floor_mm": 0.15,
+    "after_corners": false
+  },
+  "gate": {
+    "split_mm": 0.3,
+    "reference": "catalog/_scorecard/viewer2-2026-11-26/builds",
+    "sliders": [
+      "mh/sliders_mh_brow.json",
+      "mh/sliders_mh_cheeks.json",
+      "mh/sliders_mh_chin.json",
+      "mh/sliders_mh_neck.json",
+      "mh/sliders_mh_asym.json",
+      "mh/sliders_mh_eyes.json",
+      "mh/sliders_mh_head.json",
+      "mouth/sliders_mhnfi.json",
+      "nose/sliders_nb2.json"
+    ]
+  },
+  "sex": {
+    "comm_a_f": "f",
+    "comm_a_f2": "f",
+    "comm_a_m": "m",
+    "comm_b_f": "f",
+    "comm_b_m": "m",
+    "comm_w_f": "f",
+    "comm_w_m": "m",
+    "mod_exile_canon": "f",
+    "mod_hp_pfha01": "f",
+    "mod_hp_pfhb02": "f",
+    "mod_improved_bastila": "f",
+    "mod_jaesa": "f",
+    "mod_keanu": "m",
+    "mod_kenobi": "m",
+    "mod_kyle_katarn": "m",
+    "mod_layne": "m",
+    "mod_meetra": "f",
+    "mod_narve_canderous": "m",
+    "mod_tcs_bastila": "f",
+    "n_admoffh": "m",
+    "n_daraalah": "f",
+    "n_dodonnah": "f",
+    "n_dorakh": "m",
+    "n_hussef": "m",
+    "n_jedimalek": "m",
+    "n_mastkavarh": "m",
+    "n_terenaadareh": "f",
+    "n_traskh": "m",
+    "n_zezkaiellh": "m",
+    "n_zherronh": "m",
+    "old_a_f": "f",
+    "old_a_m": "m",
+    "old_b_f": "f",
+    "old_b_m": "m",
+    "old_w_f": "f",
+    "old_w_m": "m",
+    "p_baodurh": "m",
+    "p_bastilah": "f",
+    "p_carthh": "m",
+    "p_handmaidenbb": "f",
+    "p_joleeh": "m",
+    "p_kreiah": "f",
+    "pfha02": "f",
+    "pfha05": "f",
+    "pfha06": "f",
+    "pfhb04": "f",
+    "pfhc02": "f",
+    "pmba01": "m",
+    "pmha01": "m",
+    "pmha02": "m",
+    "pmha04": "m",
+    "pmha05": "m",
+    "pmha06": "m",
+    "pmhc01": "m",
+    "pmhc03": "m",
+    "pmhc04": "m",
+    "sith_app": "m"
+  }
+}

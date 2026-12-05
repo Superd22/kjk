@@ -1,0 +1,66 @@
+//! The head data the game ships (`head_live::FOLDER`) builds the head's meshes with no other file: a fresh checkout shows the custom
+//! head without viewer 2's folder.
+
+use std::path::{Path, PathBuf};
+
+fn shipped() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(4).expect("the checkout").join(head_live::FOLDER)
+}
+
+#[test]
+fn shipped_head_data_builds_the_head() {
+    let folder = shipped();
+    let kit = head_live::Kit::read(&folder).unwrap_or_else(|e| panic!("{e}"));
+    assert!(kit.meta.version >= 1, "the shipped head data has no version");
+    let meshes = kit.meshes().unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(meshes.iter().map(|m| m.name).collect::<Vec<_>>(), ["skin", "eyeballs", "lash", "lash_skirt"]);
+    for mesh in &meshes {
+        let n = mesh.positions.len();
+        assert!(n > 0, "{} has no vertices", mesh.name);
+        assert_eq!((mesh.normals.len(), mesh.uv.len(), mesh.joints.len(), mesh.weights.len()), (n, n, n, n), "{}", mesh.name);
+        assert!(mesh.triangles.len() % 3 == 0 && mesh.triangles.iter().all(|&i| (i as usize) < n), "{} has a triangle off its vertices", mesh.name);
+        assert!(mesh.positions.iter().flatten().chain(mesh.uv.iter().flatten()).all(|x| x.is_finite()), "{} has a place that is not a number", mesh.name);
+        assert!(mesh.joints.iter().flatten().all(|&b| usize::from(b) < kit.meta.bones.len()), "{} hangs from a bone the kit lacks", mesh.name);
+        assert!(mesh.weights.iter().all(|w| (w.iter().sum::<f32>() - 1.0).abs() < 1e-3), "{} has weights that do not sum to 1", mesh.name);
+        assert!(folder.join(mesh.picture).exists(), "{} has no picture {}", mesh.name, mesh.picture);
+    }
+}
+
+#[test]
+fn shipped_head_data_holds_the_paint_and_rig_inputs() {
+    let folder = shipped();
+    for file in ["paint_skin_lips.png", "rig_weights_model.json", "rig_regressor.json", "rig_lips.json"] {
+        assert!(folder.join(file).exists(), "the shipped head data has no {file}");
+    }
+}
+
+/// Every shipped slider has an id written in the kit, no two share one, and none takes a retired id (`SLIDERS.md` in
+/// `crates/character_customisation`).
+#[test]
+fn shipped_sliders_have_one_id_each() {
+    let folder = shipped();
+    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("kit.json")).expect("kit.json")).expect("kit.json reads");
+    let retired = head_live::retired_ids(&folder);
+    let mut ids = std::collections::BTreeSet::new();
+    for slider in raw["sliders"].as_array().expect("the kit's sliders") {
+        let (name, id) = (slider["name"].as_str().unwrap_or(""), slider["id"].as_str().unwrap_or(""));
+        assert!(!id.is_empty(), "the slider {name:?} has no id in kit.json");
+        assert!(ids.insert(id), "two sliders have the id {id}");
+        assert!(!retired.contains(id), "the slider {name:?} takes the retired id {id}");
+    }
+    #[cfg(feature = "paint")]
+    for id in head_live::paint_ids() {
+        assert!(!ids.contains(id.as_str()), "a paint control and a slider share the id {id}");
+    }
+}
+
+#[test]
+fn a_record_of_the_shipped_head_gives_back_its_values() {
+    let meta = head_live::Meta::read(&shipped()).unwrap_or_else(|e| panic!("{e}"));
+    let mut values = meta.values();
+    values[0] += 0.25;
+    let record = head_live::record::Record::of_kit(&meta, &values, &[], false, "po_pmhc04", serde_json::Value::Null);
+    assert_eq!(record.data, meta.version);
+    let read = head_live::record::Record::decode(&record.encode()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(read.values(&meta), values);
+}

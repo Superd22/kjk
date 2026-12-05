@@ -228,6 +228,9 @@ pub struct Wear {
     pub head_arc_v: Option<f32>,
     /// The env map its body and head are drawn with.
     pub envmap: asset_odyssey::creature::EnvMap,
+    /// The folder of the seat's head in the cache of built heads, worn in
+    /// place of the KOTOR head (`head_record`, `our_head::put_on_baked`).
+    pub our_head: Option<std::path::PathBuf>,
 }
 
 /// The strides of a body `appearance.2da` does not give: a man's.
@@ -258,6 +261,7 @@ fn wears(
                 strides: STRIDES,
                 head_arc_v: None,
                 envmap: Default::default(),
+                our_head: None,
             })
             .collect());
     }
@@ -286,6 +290,7 @@ fn wears(
                     strides: STRIDES,
                     head_arc_v: None,
                     envmap: Default::default(),
+                    our_head: None,
                 }
             }))
         })
@@ -919,12 +924,17 @@ pub fn load_for(
     }
     let bodies_started = std::time::Instant::now();
     let tsl = world.level().game() == sim::combat::passive::Game::Tsl;
-    let wears = wears(
+    let mut wears = wears(
         &options.bodies,
         (&world.snapshot(), tsl),
         seats,
         resolver.as_deref().ok(),
     )?;
+    if options.bodies.is_empty() {
+        for (seat, wear) in wears.iter_mut().enumerate() {
+            wear.our_head = crate::head_record::baked(world.sections(), sim::Seat(seat as u8));
+        }
+    }
     let (mut textures, mut missing) = (BTreeMap::new(), Vec::new());
     let (mut seat_models, mut body_rigs) = (Vec::new(), Vec::new());
     let weapon_sabers = crate::weapons::sheet_lightsabers(&options.sheet);
@@ -1127,6 +1137,7 @@ pub(crate) fn from_save(
         bevy::log::warn!(target: "save-migrate", "{line}");
     }
     let again = sim::Save {
+        sections: world.sections().clone(),
         hz: save.hz,
         level: level.id(),
         snapshot: world.snapshot(),
@@ -1376,8 +1387,18 @@ pub(crate) fn dress(
         },
     ];
     let absent = viewer::hang_headgear(cache, resolver, &mut models, 1, wear.headgear.as_deref())?;
-    let (textures, mut missing) = viewer::textures(resolver, models.iter());
+    let (mut textures, mut missing) = viewer::textures(resolver, models.iter());
     missing.extend(absent.map(|name| format!("{name}.mdl")));
+    // The seat's own head in place of the KOTOR head, once it is cached.
+    // A head that does not read leaves the KOTOR head on.
+    if let Some(folder) = &wear.our_head {
+        match crate::our_head::put_on_baked(folder, &mut models, &mut textures) {
+            Ok(()) => missing.retain(|name| !textures.contains_key(name)),
+            Err(why) => {
+                bevy::log::warn!(target: "heads", folder = %folder.display(), %why, "the cached head is not worn: the character keeps its KOTOR head")
+            }
+        }
+    }
     Ok(Dressed {
         models,
         textures,

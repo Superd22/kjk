@@ -142,6 +142,8 @@ pub mod net_feel;
 mod net_graph;
 pub mod net_join;
 mod net_thread;
+pub mod head_record;
+mod our_head;
 pub mod own_fx;
 pub mod pad;
 mod party_calls;

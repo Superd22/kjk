@@ -316,6 +316,7 @@ pub(super) fn remade_on_load() -> Result<String, String> {
         .ok_or("the host holds no weapon")?;
     body.attack_bonus = 3;
     let save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: world.level().id(),
         snapshot: old,

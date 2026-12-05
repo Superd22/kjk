@@ -676,7 +676,7 @@ pub(crate) fn advance(
         Option<Res<crate::bar_view::BarUse>>,
         Option<Res<crate::lifecycle_view::Picture>>,
     ),
-    (mut outgoing, mut told, mut shown, (mut heard, mut exploded), mut copies): (
+    (mut outgoing, mut told, mut shown, (mut heard, mut exploded), (mut copies, mut heads)): (
         Option<ResMut<crate::loot::Outgoing>>,
         Option<ResMut<crate::loot::Told>>,
         Option<ResMut<crate::script_screens::Shown>>,
@@ -684,7 +684,10 @@ pub(crate) fn advance(
             Option<ResMut<crate::ambience::Heard>>,
             Option<ResMut<crate::made::Exploded>>,
         ),
-        Option<ResMut<crate::save_view::Received>>,
+        (
+            Option<ResMut<crate::save_view::Received>>,
+            Option<ResMut<crate::head_record::Heads>>,
+        ),
     ),
     (time, waited, frozen, mut talk_again): (
         Res<Time<Real>>,
@@ -781,6 +784,15 @@ pub(crate) fn advance(
                 }
                 if let Some(copies) = copies.as_deref_mut() {
                     copies.0.push(kept);
+                }
+            }
+            // A section the host shares: a seat's head record, whose head
+            // this machine finds in its own cache or builds.
+            ClientEvent::Section(section) => {
+                if let (Some((seat, record)), Some(heads)) =
+                    (crate::head_record::of(&section), heads.as_deref_mut())
+                {
+                    heads.set(seat, record);
                 }
             }
             ClientEvent::Installed { epoch, agreed } => {

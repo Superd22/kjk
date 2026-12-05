@@ -974,6 +974,7 @@ mod probes {
             skills: [0; 8],
             name: "Dax Tyrell".into(),
             feats: Vec::new(),
+            head: None,
         }
     }
 

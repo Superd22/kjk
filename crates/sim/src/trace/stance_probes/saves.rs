@@ -34,6 +34,7 @@ fn save_of(snapshot: &Snapshot, level: &Level) -> Result<Save, String> {
     let world =
         SimWorld::from_snapshot(snapshot, level.clone()).map_err(|error| error.to_string())?;
     Ok(Save {
+        sections: Default::default(),
         hz: TICK_HZ,
         level: level.id(),
         snapshot: snapshot.clone(),

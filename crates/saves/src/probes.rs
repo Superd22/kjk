@@ -611,6 +611,7 @@ fn round_trip(
 ) -> Result<String, String> {
     let (mut world, said) = story.restore(level, 1, &|_| None)?;
     let again = sim::Save {
+        sections: Default::default(),
         hz: sim::TICK_HZ,
         level: level.id(),
         snapshot: world.snapshot(),
@@ -884,6 +885,7 @@ fn restores_item_fields(level: &sim::Level, save: &sim::Save) -> Result<String, 
         detail.clone(),
     )?;
     let again = sim::Save {
+        sections: Default::default(),
         hz: sim::TICK_HZ,
         level: level.id(),
         snapshot: world.snapshot(),

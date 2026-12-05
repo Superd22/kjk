@@ -759,6 +759,14 @@ impl Plugin for OdysseyMaterialPlugin {
             .insert(&AREA_LIGHTS, ShaderBuffer::from(LightList::default()));
         let _ = app
             .world_mut()
+            .resource_mut::<Assets<Image>>()
+            .insert(&crate::our_head::ZONES, crate::our_head::no_zones());
+        let _ = app
+            .world_mut()
+            .resource_mut::<Assets<Image>>()
+            .insert(&crate::our_head::THIN, crate::our_head::no_zones());
+        let _ = app
+            .world_mut()
             .resource_mut::<Assets<ShaderBuffer>>()
             .insert(
                 &crate::fitted_lights::NO_GRID,
@@ -1303,6 +1311,17 @@ pub struct OdysseyMaterial {
     /// world (the HUD, the loading screen, a movie, the fade) are, so that
     /// those cameras can keep the world's depth for ReShade (`reshade`).
     pub on_top: bool,
+    /// The skin of our own head (`our_head`). Under Enhanced lighting it is
+    /// lit in a painted way (`odyssey.wgsl`, `skin_facing`): a soft, warm
+    /// edge between each lamp's light and its shadow, a shadow colour for
+    /// each zone of the face, and a darker rim. Under Classic it is lit as
+    /// KOTOR's heads are. Its shader is compiled with `OUR_SKIN`, so no
+    /// other surface carries this shading.
+    pub our_skin: bool,
+    /// The lash bands of our own head (`our_head`). Under Enhanced lighting
+    /// a thin sheen runs along their strands (`odyssey.wgsl`, `lash_sheen`).
+    /// Its shader is compiled with `OUR_LASH`.
+    pub our_lash: bool,
 }
 
 /// What a surface changes in a material: the surface, the shader flags and
@@ -1821,6 +1840,8 @@ impl OdysseyMaterial {
             listed_quads: false,
             looks: None,
             on_top: false,
+            our_skin: false,
+            our_lash: false,
         }
     }
 
@@ -1879,6 +1900,37 @@ impl OdysseyMaterial {
         self.params.flags = flags;
         self.params.fog_color = fog_color;
         self.params.fog_range = fog_range;
+    }
+
+    /// The skin of our own head when `skin` (`our_skin`). It binds the
+    /// skin's shading zones in place of a lightmap, and its thin skin's map
+    /// in place of a flat env map, neither of which our head has.
+    pub fn our_skin(mut self, skin: bool) -> OdysseyMaterial {
+        if skin {
+            self.our_skin = true;
+            self.lightmap = Some(crate::our_head::ZONES);
+            self.sphere_envmap = Some(crate::our_head::THIN);
+        }
+        self
+    }
+
+    /// The zone map and the thin skin's map of a cached head's skin
+    /// (`our_head::maps_of`), in place of the stand-ins `our_skin` binds,
+    /// when there are any.
+    pub fn our_maps(mut self, maps: Option<(Handle<Image>, Handle<Image>)>) -> OdysseyMaterial {
+        if let Some((zones, thin)) = maps {
+            self.lightmap = Some(zones);
+            self.sphere_envmap = Some(thin);
+        }
+        self
+    }
+
+    /// The lash bands of our own head when `lash` (`our_lash`).
+    pub fn our_lash(mut self, lash: bool) -> OdysseyMaterial {
+        if lash {
+            self.our_lash = true;
+        }
+        self
     }
 
     /// Env-mapped by a flat texture rather than a cube map: KOTOR's
@@ -2950,7 +3002,12 @@ pub struct OdysseyKey {
     fitted: bool,
     /// Enhanced lighting is active (`rolloff::enhanced_in_shaders`), gating
     /// the ray-query shader variant so Classic + TAA stays on the main shader.
+    /// A screen's view follows the Lighting option too
+    /// (`gui_scene::lighting_views`), so its own lights do not turn it off.
     enhanced: bool,
+    /// It is lit by the area's lights (`AREA_LIGHTS`). Only those surfaces
+    /// trace rays.
+    area_lights: bool,
     /// Ray-traced acceleration structures are actively traced (`ray_structures::traced_in_shaders`).
     traced: bool,
     /// Unlit static room surface (`ROOM | UNLIT`), compiling out dynamic character lighting.
@@ -2970,6 +3027,21 @@ pub struct OdysseyKey {
     /// Material uses distance fog (`FOG`), compiling out fog math and world_position
     /// interpolation on fog-free surfaces (e.g. menu/UI particles).
     has_fog: bool,
+    /// Our own head's skin or lash bands (`OdysseyMaterial::our_skin`,
+    /// `our_lash`).
+    our_skin: bool,
+    our_lash: bool,
+    /// The head's test settings the skin's shader is compiled with
+    /// (`skin_settings`), as a hash, so that a change of them compiles it
+    /// again.
+    skin_settings: u64,
+}
+
+/// The head's test settings that `OUR_SKIN`'s shader is compiled with:
+/// `KJK_HEAD_FACING` and `KJK_HEAD_BUMP` (`head_live::paint::settings`).
+fn skin_settings() -> (Option<String>, Option<String>) {
+    let var = head_live::paint::settings::var;
+    (var("KJK_HEAD_FACING"), var("KJK_HEAD_BUMP"))
 }
 
 impl OdysseyKey {
@@ -3002,8 +3074,8 @@ impl From<&OdysseyMaterial> for OdysseyKey {
             water: material.params.flags & WATER != 0,
             ocean_shore: material.params.flags & (OPAQUE_WATER | SHORE_WATER) != 0,
             fitted: crate::fitted_lights::in_shaders(),
-            enhanced: crate::rolloff::enhanced_in_shaders()
-                && material.lights.id() == AREA_LIGHTS.id(),
+            enhanced: crate::rolloff::enhanced_in_shaders(),
+            area_lights: material.lights.id() == AREA_LIGHTS.id(),
             traced: crate::ray_structures::traced_in_shaders(),
             room_unlit: material.params.flags & (ROOM | UNLIT) == (ROOM | UNLIT),
             has_bump: material.params.flags & (HAS_BUMPMAP | HAS_NORMAL_MAP) != 0,
@@ -3018,6 +3090,14 @@ impl From<&OdysseyMaterial> for OdysseyKey {
             ),
             alpha_test: material.params.flags & (DISCARD_ZERO_ALPHA | PUNCH_THROUGH) != 0,
             has_fog: material.params.flags & FOG != 0,
+            our_skin: material.our_skin,
+            our_lash: material.our_lash,
+            skin_settings: if material.our_skin {
+                use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+                BuildHasherDefault::<DefaultHasher>::default().hash_one(skin_settings())
+            } else {
+                0
+            },
         }
     }
 }
@@ -3263,7 +3343,8 @@ impl Material for OdysseyMaterial {
             // Ultra. A view under MSAA never does, and keeps the shader
             // without ray queries, as on a card that has none.
             let jittered = mesh_key.contains(bevy::pbr::MeshPipelineKey::TEMPORAL_JITTER);
-            let use_rays = key.traced && jittered && key.enhanced && !key.particles;
+            let use_rays =
+                key.traced && jittered && key.enhanced && key.area_lights && !key.particles;
             if use_rays {
                 fragment.shader = RAYS_SHADER;
                 fragment.shader_defs.push("RAY_QUERIES".into());
@@ -3319,6 +3400,45 @@ impl Material for OdysseyMaterial {
             }
             if key.particles {
                 fragment.shader_defs.push("PARTICLE_SURFACE".into());
+            }
+            if key.our_skin {
+                fragment.shader_defs.push("OUR_SKIN".into());
+                // a test of the facing tint (issue 66)
+                let (facing, bump) = skin_settings();
+                if facing.is_some() {
+                    fragment.shader_defs.push("OUR_SKIN_FACING".into());
+                }
+                if let Some(text) = bump {
+                    fragment.shader_defs.push("OUR_SKIN_BUMP".into());
+                    // "fine grain mm,strength,relief gain,glint gain,bump height
+                    // mm,speckle,lip roughness,coarse grain mm,sheen spread,roughness low,roughness
+                    // high", each in thousandths in the shader; an empty field keeps the start value
+                    let start = [800u32, 228, 1000, 4000, 1000, 500, 300, 1150, 0, 0, 1000];
+                    let names = [
+                        "SKIN_GRAIN_UM",
+                        "SKIN_BUMP_STRENGTH_K",
+                        "SKIN_RELIEF_GAIN_K",
+                        "SKIN_SPEC_GAIN_K",
+                        "SKIN_BUMP_HEIGHT_UM",
+                        "SKIN_SPECKLE_K",
+                        "SKIN_LIP_ROUGH_K",
+                        "SKIN_GRAIN_COARSE_UM",
+                        "SKIN_SHEEN_SPREAD_K",
+                        "SKIN_ROUGH_LOW_K",
+                        "SKIN_ROUGH_HIGH_K",
+                    ];
+                    let fields: Vec<&str> = text.split(',').collect();
+                    for (k, name) in names.iter().enumerate() {
+                        let value = fields
+                            .get(k)
+                            .and_then(|f| f.trim().parse::<f64>().ok())
+                            .map_or(start[k], |v| (v * 1000.0).round() as u32);
+                        fragment.shader_defs.push(ShaderDefVal::UInt((*name).into(), value));
+                    }
+                }
+            }
+            if key.our_lash {
+                fragment.shader_defs.push("OUR_LASH".into());
             }
             // A surface of the opaque pass is in the prepass the occlusion
             // is worked out from, so it takes the occlusion. What is truly

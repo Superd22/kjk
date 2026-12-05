@@ -641,6 +641,7 @@ pub fn run(setup: &Setup, ticks: u64) -> Report {
         }
         if tick == middle {
             save = Save {
+                sections: Default::default(),
                 hz,
                 level: levels.of(snapshot).id(),
                 snapshot: snapshot.clone(),

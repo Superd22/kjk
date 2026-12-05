@@ -1,0 +1,73 @@
+--- a/viewer2/index.html
++++ b/viewer2/index.html
+@@ -348,6 +348,9 @@
+           <button type="button" data-fitpick="mhs">MakeHuman on MakeHuman's sex base</button>
+           <button type="button" data-fitpick="mhc">MakeHuman on today's shared base</button>
+           <button type="button" data-fitpick="v5">Free fit</button>
++          <button type="button" data-fitpick="zk">From scratch on a KOTOR-average base</button>
++          <button type="button" data-fitpick="zs">From scratch on MakeHuman's sex base</button>
++          <button type="button" data-fitpick="zc">From scratch on today's shared base</button>
+         </div>
+         <p class="hint" id="fit-note"></p>
+       </section>
+@@ -357,8 +360,12 @@
+           // sliders only on each of three bases (?fit=mhk, mhs or mhc), or free-fit-v2's free fit (?fit=v5). The ears are hidden unless
+           // ?showears=1.
+           const q = new URLSearchParams(location.search), fit = q.get("fit");
+-          const order = ["sliders", "mhk", "mhs", "mhc", "v5"];
++          // ?fit=zk, zs or zc: the heads made from scratch, a base for each sex plus MakeHuman's own sliders and nothing else, eyes
++          // included (mhonly/scratch.py). They show with the lid pieces, the lash strips, the caruncles and the eye paint hidden (?eyes=shape),
++          // so the bare opening and skin are compared; picking one of them, or leaving them, reloads the page with that switch.
++          const order = ["sliders", "mhk", "mhs", "mhc", "v5", "zk", "zs", "zc"];
+           const now = order.includes(fit) ? fit : "sliders";
++          const zs = " The head is the base plus MakeHuman's own sliders and nothing else, the eyes included. None of today's slider values, eye curve, constructions or smoothing steps are used. The eyeballs are placed on KOTOR's, and the lids are solved toward the outline of KOTOR's painted opening. The lid pieces, the lash strips, the caruncles and the eye paint are hidden, so the bare opening and the skin round it are compared.";
+           const mh = " The head is a base plus MakeHuman's own sliders only, solved to come as close to the KOTOR head as it can. It has no local sliders and no fixed bases. The eyes and their eye curve are today's.";
+           const notes = {
+             sliders: "Today's viewer 2: the head built from the shared base and its slider values.",
+@@ -366,8 +373,11 @@
+             mhs: "The male and female bases are MakeHuman's own male and female heads, with their overall size taken out." + mh,
+             mhc: "Every head starts from today's shared base. This is the control." + mh,
+             v5: "The free fit of free-fit-v2 (version 5): every point of our base head moved freely toward the KOTOR head.",
++            zk: "The male base is the average of the 32 male heads' free fits, and the female base the average of the 25 female heads' free fits. These free fits start from MakeHuman's own sex base, not from today's heads." + zs,
++            zs: "The male and female bases are MakeHuman's own male and female heads, with their overall size taken out." + zs,
++            zc: "Every head starts from today's shared base. This is the control." + zs,
+           };
+-          const sets = { sliders: null, mhk: "mhk", mhs: "mhs", mhc: "mhc", v5: "v5" };
++          const sets = { sliders: null, mhk: "mhk", mhs: "mhs", mhc: "mhc", v5: "v5", zk: "zk", zs: "zs", zc: "zc" };
+           let cur = now;
+           const show = (k) => {
+             cur = k;
+@@ -375,6 +385,14 @@
+             document.getElementById("fit-note").textContent = notes[k] + (q.get("showears") === "1" ? "" : " The ears are hidden on both heads.") + " Press F to go to the next shape.";
+           };
+           const pick = async (k) => {
++            if (k.startsWith("z") !== (q.get("eyes") === "shape")) {
++              const u = new URL(location.href);
++              if (k === "sliders") u.searchParams.delete("fit"); else u.searchParams.set("fit", k);
++              if (k.startsWith("z")) u.searchParams.set("eyes", "shape"); else u.searchParams.delete("eyes");
++              if (window.headViewer2 && window.headViewer2.state.current) u.searchParams.set("head", window.headViewer2.state.current);
++              location.href = u.href;
++              return;
++            }
+             if (!window.headViewer2 || !(await window.headViewer2.setFit(sets[k]))) return;
+             show(k);
+           };
+--- a/viewer2/sliders.js
++++ b/viewer2/sliders.js
+@@ -598,6 +598,16 @@
+         out.set(f);
+         if (!refine || !lastExtra) return;
+         const m = refine.parents.length / 3, E = lastExtra.length / 3;
++        // a head made from scratch (?fit=zk, zs or zc) keeps nothing of today's build: each new vertex of the finer triangles lies
++        // exactly where its parents' weights put it on the fit
++        if (/^z/.test(FIT)) {
++          for (let j = 0; j < Math.min(m, E); j++) for (let c = 0; c < 3; c++) {
++            let v = 0;
++            for (let k = 0; k < 3; k++) { const w = refine.weights[3 * j + k]; if (w) v += w * f[3 * refine.parents[3 * j + k] + c]; }
++            lastExtra[3 * j + c] = v;
++          }
++          return;
++        }
+         for (let j = 0; j < E; j++) {
+           if (j >= m && !(refine.ear && refine.ear.parents[j - m])) continue;
+           const ps = j < m ? [0, 1, 2].map((k) => refine.parents[3 * j + k]) : refine.ear.parents[j - m].ps;

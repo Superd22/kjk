@@ -291,6 +291,10 @@ pub struct Save {
     /// rules. A load fits the snapshot's set numbers to the sets its level
     /// has (`fit`).
     pub stances: Vec<(String, [u8; 32])>,
+    /// The sections a feature or a mod keeps in the save (`sections`), such
+    /// as each seat's head record. The world made from the save holds them
+    /// (`SimWorld::sections`).
+    pub sections: crate::sections::Sections,
 }
 
 /// Fits `snapshot`, made with the sets `was`, to `level`'s sets
@@ -353,6 +357,7 @@ fn fitted_world(
     level: Level,
     script: ScriptVmState,
     gone: Vec<String>,
+    sections: &crate::sections::Sections,
 ) -> Result<SimWorld, InstallError> {
     let mut script = script;
     if let Some(module) = level.module() {
@@ -364,6 +369,7 @@ fn fitted_world(
     }
     world.set_script_state(script);
     world.stances_gone_with(gone);
+    world.set_sections(sections.clone().all_changed());
     Ok(world)
 }
 
@@ -529,7 +535,7 @@ impl Save {
                 }
             }
         }
-        let mut world = fitted_world(&snapshot, level, script, stances_gone)
+        let mut world = fitted_world(&snapshot, level, script, stances_gone, &self.sections)
             .map_err(|error| error.to_string())?;
         if let Some(report) = reconciled {
             world.reconciled_with(report);
@@ -601,7 +607,7 @@ impl Save {
     pub fn world_as_saved(&self, level: Level) -> Result<SimWorld, InstallError> {
         let mut snapshot = self.snapshot.clone();
         let (_, gone) = fit_snapshot(&mut snapshot, &self.stances, &level);
-        fitted_world(&snapshot, level, self.script.clone(), gone)
+        fitted_world(&snapshot, level, self.script.clone(), gone, &self.sections)
     }
 
     /// The seats a session asking for `seats` holds going on from this
@@ -641,7 +647,31 @@ impl Save {
         let mut script = Writer::default();
         self.script.encode(&mut script);
         out.section(&script.0);
+        self.sections.write(&mut out);
         out.0
+    }
+
+    /// The sections of the save in `bytes`, read without the world: the
+    /// snapshot and the scripts' state are skipped. Empty for a save from
+    /// before sections.
+    pub fn sections_of(bytes: &[u8]) -> Result<crate::sections::Sections, DecodeError> {
+        let mut input = Reader::new("save", bytes);
+        input.header_since(MAGIC, Stored::Save, OLDEST, VERSION)?;
+        input.u32()?;
+        if input.since(crate::since::save::SAVE_MIGRATIONS) {
+            input.u32()?;
+        }
+        LevelId::read(&mut input)?;
+        if input.since(crate::since::save::SIM_STANCE_SETS) {
+            crate::world::stances::read_ids(&mut input)?;
+        }
+        input.section()?;
+        input.section()?;
+        if input.since(crate::since::save::HEAD_RECORD) {
+            crate::sections::Sections::read(&mut input)
+        } else {
+            Ok(crate::sections::Sections::default())
+        }
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self, DecodeError> {
@@ -698,6 +728,11 @@ impl Save {
             script.finish()?;
             state
         };
+        let sections = if input.since(crate::since::save::HEAD_RECORD) {
+            crate::sections::Sections::read(&mut input)?
+        } else {
+            crate::sections::Sections::default()
+        };
         input.finish()?;
         let mut save = Save {
             hz,
@@ -705,6 +740,7 @@ impl Save {
             snapshot,
             script,
             stances,
+            sections,
         };
         crate::migrate::save(&mut save, versions)?;
         let found = StoredVersions {
@@ -726,4 +762,81 @@ pub struct StoredVersions {
     /// The pre-release whose layout the snapshot was read by
     /// (`crate::snapshot::PRERELEASES`), if it was one's.
     pub prerelease: Option<&'static str>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::persona::Persona;
+    use crate::sections::{Net, Section};
+    use crate::{Seat, WorldConfig};
+
+    fn section(id: &str, seat: Option<u8>, data: &[u8]) -> Section {
+        Section {
+            id: id.into(),
+            seat: seat.map(Seat),
+            net: Net::AllPeers,
+            data: data.to_vec(),
+        }
+    }
+
+    /// A save of the arena whose first seat has a persona and whose world
+    /// holds `sections`.
+    fn saved(sections: &[Section]) -> Save {
+        let mut world = SimWorld::new(WorldConfig::one_seat(), Level::arena()).expect("the arena");
+        world.set_persona(Persona {
+            seat: Seat(0),
+            appearance: 91,
+            gender: crate::persona::MALE,
+            portrait: 26,
+            name: "Revan".into(),
+        });
+        for one in sections {
+            world.set_section(one.clone());
+        }
+        Save {
+            hz: crate::TICK_HZ,
+            level: world.level().id(),
+            snapshot: world.snapshot(),
+            script: world.script_state().clone(),
+            stances: world.stance_ids(),
+            sections: world.sections().clone(),
+        }
+    }
+
+    #[test]
+    fn a_save_keeps_its_sections_through_a_load_and_a_new_save() {
+        let head = section("kjk:head", Some(0), b"{\"format\":1}");
+        let save = saved(std::slice::from_ref(&head));
+        let bytes = save.encode();
+        let read = Save::decode(&bytes).expect("the save reads");
+        assert_eq!(read.sections.get("kjk:head", Some(Seat(0))), Some(&head));
+        assert_eq!(Save::sections_of(&bytes).expect("the sections alone"), read.sections);
+        // The world made from the save holds the section, and offers it to
+        // the network as changed once, so a player who joins gets it.
+        let mut world = read.world(&Level::arena(), 1, None).expect("the world");
+        assert_eq!(world.sections().get("kjk:head", Some(Seat(0))), Some(&head));
+        assert_eq!(world.take_changed_sections(), vec![head.clone()]);
+        assert!(world.take_changed_sections().is_empty());
+        let again = Save {
+            sections: world.sections().clone(),
+            ..read
+        };
+        assert_eq!(Save::decode(&again.encode()).expect("the save again").sections, again.sections);
+    }
+
+    #[test]
+    fn a_section_no_one_reads_is_kept_and_the_persona_stands() {
+        // A section of a feature this build lacks loads, is kept as it is,
+        // and leaves the character as its persona describes it: the KOTOR
+        // head its appearance names.
+        let unknown = section("mod:later", None, &[9, 8, 7]);
+        let head = section("kjk:head", Some(0), b"not even JSON");
+        let save = saved(&[unknown.clone(), head]);
+        let read = Save::decode(&save.encode()).expect("the save reads");
+        assert_eq!(read.sections.get("mod:later", None), Some(&unknown));
+        let mut world = read.world(&Level::arena(), 1, None).expect("the world");
+        let persona = crate::persona::of(&world.snapshot().personas, Seat(0)).cloned();
+        assert_eq!(persona.map(|p| (p.appearance, p.portrait)), Some((91, 26)));
+    }
 }

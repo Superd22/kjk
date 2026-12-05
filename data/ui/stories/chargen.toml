@@ -16,3 +16,8 @@ name = "Solo, quick character, portrait"
 screen = "chargen:solo"
 steps = ["press BTN_SEL3", "press QUICK_CHAR_BTN"]
 games = ["k1"]
+
+[[story]]
+name = "Solo, custom character, the character designer"
+screen = "chargen:solo"
+steps = ["set ui.character_designer modern", "press BTN_SEL4", "press CUST_CHAR_BTN", "press BTN_STEPNAME1"]

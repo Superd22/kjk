@@ -718,6 +718,7 @@ pub fn security(
         // 7. A save; faults.
         let snapshot = probe.world.snapshot();
         let save = sim::Save {
+            sections: Default::default(),
             hz: sim::TICK_HZ,
             level: probe.world.level().id(),
             snapshot: snapshot.clone(),

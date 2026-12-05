@@ -305,6 +305,14 @@ const HAS_DIR_LIGHTMAP: u32 = 268435456u;
 const OPAQUE_SURFACE: u32 = 536870912u;
 const OPAQUE_WATER: u32 = 1073741824u;
 const SHORE_WATER: u32 = 2147483648u;
+// How bright the sheen of our own head's lash bands (`OUR_LASH`) is
+// against their own colour. `kjk_head` stores the strands 4 times darker
+// than viewer 2's colours, and at 1.7 the sheen's brightest texels on the
+// Handmaiden match viewer 2's (about 120 of 255).
+const LASH_SHEEN: f32 = 1.7;
+// How wide a part of a lash band's outline shows only its strands, as
+// viewer 2's Fringe slider sets it on a new head.
+const LASH_FRINGE: f32 = 0.12;
 // Bits of `LightList::enhanced` (`material.rs`).
 const ENHANCED_BIT: u32 = 1u;
 const LINEAR_MAIN_BIT: u32 = 2u;
@@ -341,6 +349,56 @@ const LIGHT_COMBAT: u32 = 1u;
 // How strong a fight's light is on what it lights. Rooms and characters
 // take the same strength.
 const COMBAT_WRAP: f32 = 0.3;
+// How far a lamp's light reaches past the edge between light and shadow
+// on our head's skin under Enhanced lighting, as a cosine, by colour. Red
+// light scatters farthest under the skin, green and blue less far. With
+// the warm band and the zones' shadow colours, a reach of 0.8 in red
+// turned the side of the head orange in viewer 2.
+const SKIN_WRAP: vec3<f32> = vec3<f32>(0.35, 0.1, 0.05);
+// Our head's skin under Enhanced lighting is lit as a painter shades a
+// face: its lit side rises to whole light by a cosine of `SKIN_LIT_FROM`
+// and keeps `SKIN_FORM` of the plain Lambert change across it, so it reads
+// as a few broad planes and not as a slow grey falloff.
+const SKIN_LIT_FROM: f32 = 0.35;
+const SKIN_FORM: f32 = 0.45;
+// A warm band along the edge between a lamp's light and its shadow, by
+// colour, at its middle, and how wide it is as a cosine.
+const SKIN_BAND: vec3<f32> = vec3<f32>(0.07, 0.025, 0.01);
+const SKIN_BAND_WIDTH: f32 = 0.15;
+// How much of the facing tint's soft light our head's skin takes
+// (`OUR_SKIN_FACING`), as in Kenny Praise's skin shader.
+const SKIN_FACING_MIX: f32 = 0.5;
+// How much sooner the jaw and the skin under it turn into shadow, as a
+// cosine, so the jaw line reads.
+const SKIN_JAW_SHIFT: f32 = 0.1;
+// The colour each zone of the face moves the skin's shadow toward, as a
+// factor on the light that reaches the shadow (`skin_shadow_colour`): a
+// warm brown on all the skin, rose on the cheeks, the nose and the ears,
+// mauve round the eyes, deep red on the lips and olive on the jaw. The
+// mauve sits halfway to the warm brown: at full it read as pink makeup.
+const SKIN_SHADE: vec3<f32> = vec3<f32>(1.06, 0.97, 0.92);
+const SKIN_SHADE_RED: vec3<f32> = vec3<f32>(1.14, 0.9, 0.9);
+const SKIN_SHADE_SOCKETS: vec3<f32> = vec3<f32>(1.04, 0.935, 0.99);
+const SKIN_SHADE_LIPS: vec3<f32> = vec3<f32>(1.22, 0.8, 0.84);
+const SKIN_SHADE_JAW: vec3<f32> = vec3<f32>(0.97, 1.01, 0.9);
+// How much darker the skin turns at the face's outline, by colour, as a
+// painter darkens a face's edge with a deeper skin colour, and how fast
+// the darkening falls off toward the middle of the face.
+const SKIN_RIM: vec3<f32> = vec3<f32>(0.22, 0.3, 0.34);
+const SKIN_RIM_POWER: f32 = 3.0;
+// How much farther a lamp's light reaches past the edge between light and
+// shadow on thin skin (the ears), as a share of `SKIN_WRAP`. MPFB gives
+// its ears a scattering radius 0.8 times the face's and 15% more
+// scattering, so thin skin softens over about twice the face's reach.
+const THIN_WRAP: f32 = 2.0;
+// The light a lamp straight behind thin skin sends through it, by colour,
+// and how far past the skin's edge, as a cosine, it still reaches. Light
+// through about 2 mm of skin comes out red, as Jimenez's transmittance
+// profile has it (Jimenez et al., "Real-Time Realistic Skin Translucency",
+// 2010), and it grows as `0.3 - cosine` does. The skin's own colour then
+// reddens it further, so it is kept faint.
+const THIN_GLOW: vec3<f32> = vec3<f32>(0.14, 0.04, 0.02);
+const THIN_GLOW_REACH: f32 = 0.3;
 const FIGHT_CORE: f32 = 0.45;
 const FIGHT_GAIN: f32 = 1.5;
 // The same under Enhanced lighting. It is lower, because the bolt, the
@@ -668,6 +726,204 @@ fn sanitize_hdr(c: vec3<f32>) -> vec3<f32> {
 
 fn safe_normalize(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
     return select(fallback, normalize(v), dot(v, v) > 1e-8);
+}
+
+#ifdef OUR_SKIN_BUMP
+// A test of Kenny Praise's procedural skin (issue 66, `OUR_SKIN_BUMP`), in
+// Enhanced lighting only. One fine fractal noise, laid in the layout, sets
+// four things, as his Blender shader does: a speckle of darker, more
+// saturated colour, the roughness, a weak bump, and so the lamps' glints.
+// The layout's texture coordinates span about `SKIN_UV_MM` millimetres of
+// the face. The noise's coarsest octave is `SKIN_GRAIN_MM` across on the
+// forehead and the nose and `SKIN_GRAIN_COARSE_MM` on the cheeks and the
+// jaw, as the pores' map (`head_live::paint::pore_map`) blends them, and
+// that map also fades the pores out where KOTOR paints none. The
+// bump's height spans `SKIN_BUMP_MM` over the noise's range, and the bumped
+// normal is mixed in by `SKIN_BUMP_STRENGTH`, as Blender's Bump node does.
+// On the lips (the zones' blue) the roughness is `SKIN_LIP_ROUGH`, and they
+// have no bump and no speckle.
+const SKIN_UV_MM: f32 = 227.6;
+const SKIN_GRAIN_MM: f32 = f32(#{SKIN_GRAIN_UM}u) / 1000.0;
+const SKIN_GRAIN_COARSE_MM: f32 = f32(#{SKIN_GRAIN_COARSE_UM}u) / 1000.0;
+const SKIN_BUMP_MM: f32 = f32(#{SKIN_BUMP_HEIGHT_UM}u) / 1000.0;
+const SKIN_BUMP_STRENGTH: f32 = f32(#{SKIN_BUMP_STRENGTH_K}u) / 1000.0;
+const SKIN_LIP_ROUGH: f32 = f32(#{SKIN_LIP_ROUGH_K}u) / 1000.0;
+// The skin's reflectance at normal incidence, for Blender's index of
+// refraction of 1.5.
+const SKIN_F0: f32 = 0.04;
+// How strongly the bump's change of light and the glints show, and how
+// much of the speckle's colour is mixed in.
+const SKIN_RELIEF_GAIN: f32 = f32(#{SKIN_RELIEF_GAIN_K}u) / 1000.0;
+const SKIN_SPEC_GAIN: f32 = f32(#{SKIN_SPEC_GAIN_K}u) / 1000.0;
+const SKIN_SPECKLE: f32 = f32(#{SKIN_SPECKLE_K}u) / 1000.0;
+// How much each lamp's glint widens, as a roughness added in quadrature,
+// as if the lamp were a large soft light (Karis 2013). KOTOR's painted
+// sheen spreads over the cheekbones, the forehead and the whole bridge of
+// the nose, as a broad light gives it.
+const SKIN_SHEEN_SPREAD: f32 = f32(#{SKIN_SHEEN_SPREAD_K}u) / 1000.0;
+// The video's speckle: where the noise passes from 0.528 to 0.544, the skin
+// turns to its own colour with 1.09 times the saturation and 0.81 times
+// the value.
+const SKIN_SPECKLE_CUT: vec2<f32> = vec2<f32>(0.528, 0.544);
+// The roughness where the noise is 0 and where it is 1. The video's ramp
+// runs from 0 to 1; a narrower range keeps the skin from mirror-like
+// patches that read as wet.
+const SKIN_ROUGH_LOW: f32 = f32(#{SKIN_ROUGH_LOW_K}u) / 1000.0;
+const SKIN_ROUGH_HIGH: f32 = f32(#{SKIN_ROUGH_HIGH_K}u) / 1000.0;
+const SKIN_SPECKLE_HSV: vec2<f32> = vec2<f32>(1.09, 0.81);
+
+fn skin_hash(p: vec2<i32>) -> vec2<f32> {
+    var h = vec2<u32>(bitcast<u32>(p.x), bitcast<u32>(p.y)) * vec2<u32>(1597334673u, 3812015801u);
+    h = (h.x ^ h.y) * vec2<u32>(1597334673u, 3812015801u);
+    let k = vec2<f32>(h & vec2<u32>(0xFFFFu)) / 65535.0;
+    return normalize(k * 2.0 - 1.0 + vec2<f32>(1e-4, 0.0));
+}
+
+// Perlin's gradient noise in two dimensions, about -0.7 to 0.7.
+fn skin_gradient_noise(p: vec2<f32>) -> f32 {
+    let c = vec2<i32>(floor(p));
+    let f = fract(p);
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let a = dot(skin_hash(c), f);
+    let b = dot(skin_hash(c + vec2<i32>(1, 0)), f - vec2<f32>(1.0, 0.0));
+    let d = dot(skin_hash(c + vec2<i32>(0, 1)), f - vec2<f32>(0.0, 1.0));
+    let e = dot(skin_hash(c + vec2<i32>(1, 1)), f - vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(d, e, u.x), u.y);
+}
+
+// The noise at texture coordinates `uv`, around 0.5 as Blender's
+// normalised noise: three octaves, each half as strong and twice as fine
+// as the one before. An octave finer than two pixels (`footprint`
+// millimetres each) fades to its mean, so it does not flicker.
+fn skin_noise_at(uv: vec2<f32>, footprint: f32, grain: f32) -> f32 {
+    let p = uv * (SKIN_UV_MM / grain);
+    var sum = 0.0;
+    var size = grain;
+    var amplitude = 1.0;
+    var scale = 1.0;
+    for (var k = 0; k < 3; k = k + 1) {
+        let seen = 1.0 - smoothstep(0.5 * size, size, 2.0 * footprint);
+        sum = sum + amplitude * seen * skin_gradient_noise(p * scale + f32(k) * 17.0);
+        size = 0.5 * size;
+        amplitude = 0.5 * amplitude;
+        scale = 2.0 * scale;
+    }
+    return 0.5 + 0.7 * sum / 1.75;
+}
+
+// The noise at `uv` with the grain size the pores' map gives, from 0 for
+// the fine size to 1 for the coarse one.
+fn skin_noise(uv: vec2<f32>, footprint: f32, coarse: f32) -> f32 {
+    return mix(skin_noise_at(uv, footprint, SKIN_GRAIN_MM), skin_noise_at(uv, footprint, SKIN_GRAIN_COARSE_MM), coarse);
+}
+
+// The skin's bumped normal and its noise. The slope is found by
+// differences across the next pixels, as Blender's Bump node finds it,
+// and laid on the surface through the position's screen derivatives
+// (Mikkelsen 2010), so the mesh needs no tangents. `pores` scales the
+// bump, from 0 where KOTOR paints no pores, and `coarse` picks the grain.
+fn skin_bump(n: vec3<f32>, position: vec3<f32>, uv: vec2<f32>, pores: f32, coarse: f32) -> vec4<f32> {
+    // In millimetres: across one pixel the vectors are so short in metres
+    // that their products fall under `safe_normalize`'s floor.
+    let px = dpdx(position) * 1000.0;
+    let py = dpdy(position) * 1000.0;
+    let footprint = max(length(px), length(py));
+    let v = skin_noise(uv, footprint, coarse);
+    let height = SKIN_BUMP_MM * pores;
+    let hx = (skin_noise(uv + dpdx(uv), footprint, coarse) - v) * height;
+    let hy = (skin_noise(uv + dpdy(uv), footprint, coarse) - v) * height;
+    let r1 = cross(py, n);
+    let r2 = cross(n, px);
+    let det = dot(px, r1);
+    let slope = sign(det) * (hx * r1 + hy * r2);
+    // Across a seam of the layout the texture coordinates jump between
+    // neighbouring pixels; there a pixel's step in the layout is far longer
+    // than its step on the skin, and the bump is left out.
+    let step_uv = max(length(dpdx(uv)), length(dpdy(uv))) * SKIN_UV_MM;
+    let seamless = 1.0 - smoothstep(1.3, 2.0, step_uv / max(footprint, 1e-6));
+    var bumped = normalize(mix(n, safe_normalize(abs(det) * n - slope, n), SKIN_BUMP_STRENGTH * seamless));
+    // The bump tilts the normal by at most about 30 degrees, so deep folds
+    // and the edges of the layout do not flash.
+    let tilt = bumped - n * dot(bumped, n);
+    let most = 0.5;
+    if length(tilt) > most {
+        bumped = normalize(n * sqrt(1.0 - most * most) + normalize(tilt) * most);
+    }
+    return vec4<f32>(bumped, v);
+}
+
+// A lamp's glint on the skin: GGX with Schlick's Fresnel and a plain
+// visibility term, for a roughness `rough`, where `smooth_n` is the skin's
+// normal without the bump.
+fn skin_highlight(n: vec3<f32>, smooth_n: vec3<f32>, to_light: vec3<f32>, to_eye: vec3<f32>, rough: f32) -> f32 {
+    let nl = dot(n, to_light);
+    if nl <= 0.0 {
+        return 0.0;
+    }
+    let half_way = normalize(to_light + to_eye);
+    let nh = saturate(dot(n, half_way));
+    let wide = sqrt(rough * rough + SKIN_SHEEN_SPREAD * SKIN_SHEEN_SPREAD);
+    let a2 = wide * wide * wide * wide;
+    let q = nh * nh * (a2 - 1.0) + 1.0;
+    let distribution = a2 / (3.14159265 * q * q);
+    let fresnel = SKIN_F0 + (1.0 - SKIN_F0) * pow(1.0 - saturate(dot(half_way, to_eye)), 5.0);
+    // Where the skin turns away from the eye, the bump's normals face the
+    // eye at random and the glints sparkle; they fade out there.
+    let edge = smoothstep(0.1, 0.4, dot(smooth_n, to_eye));
+    return distribution * fresnel * 0.25 * nl * edge;
+}
+
+// The speckle's colour: `c` with its saturation and value scaled as
+// `SKIN_SPECKLE_HSV` says, keeping its hue.
+fn skin_speckle_colour(c: vec3<f32>) -> vec3<f32> {
+    let top = vec3<f32>(max3(c));
+    let saturated = top - (top - c) * SKIN_SPECKLE_HSV.x;
+    return clamp(saturated, vec3<f32>(0.0), top) * SKIN_SPECKLE_HSV.y;
+}
+
+#endif
+
+// How much of a lamp's light our head's skin takes, by colour, where the
+// cosine between its normal and the lamp's direction is `cosine`, and the
+// skin's zones are `zones` (`skin_shadow_colour`). Near the edge the light
+// falls off along a parabola that reaches zero at `-SKIN_WRAP`, so the
+// edge is soft and red. The lit side rises to a broad plateau, and a warm
+// band runs along the edge. The light that falls off toward the shadow
+// takes the zone's shadow colour, which matters on a stage with no
+// ambient light, such as the character designer's.
+fn skin_facing(cosine: f32, zones: vec4<f32>) -> vec3<f32> {
+    let c = cosine - SKIN_JAW_SHIFT * zones.a;
+    let soft = max(vec3<f32>(c) + SKIN_WRAP, vec3<f32>(0.0));
+    let wrapped = select(soft * soft / (4.0 * SKIN_WRAP), vec3<f32>(c), vec3<f32>(c) >= SKIN_WRAP);
+    let plateau = smoothstep(-0.05, SKIN_LIT_FROM, c) * ((1.0 - SKIN_FORM) + SKIN_FORM * saturate(c));
+    let band = SKIN_BAND * exp(-(c * c) / (2.0 * SKIN_BAND_WIDTH * SKIN_BAND_WIDTH));
+    let shade = mix(skin_shadow_colour(zones), vec3<f32>(1.0), smoothstep(-0.1, SKIN_LIT_FROM - 0.1, c));
+    return (max(wrapped, vec3<f32>(plateau)) + band) * shade;
+}
+
+// The light our head's thin skin takes from a lamp beyond what
+// `skin_facing` gives it, by colour, where the skin is `thin` (0 to 1) and
+// the cosine between its normal and the lamp's direction is `cosine`: the
+// light reaches farther past the edge of its shadow (`THIN_WRAP`), and a
+// lamp behind it shines through it (`THIN_GLOW`).
+fn thin_facing(cosine: f32, thin: f32, facing: vec3<f32>) -> vec3<f32> {
+    let wrap = SKIN_WRAP * THIN_WRAP;
+    let c = vec3<f32>(cosine);
+    let soft = max(c + wrap, vec3<f32>(0.0));
+    let wide = select(soft * soft / (4.0 * wrap), c, c >= wrap);
+    let glow = THIN_GLOW * saturate((THIN_GLOW_REACH - cosine) / (1.0 + THIN_GLOW_REACH));
+    return thin * (max(wide - facing, vec3<f32>(0.0)) + glow);
+}
+
+// The factor on the light that reaches our head's skin's shadow, from its
+// zones (`our_head::ZONES`): red for the cheeks, the nose and the ears,
+// green for the sockets round the eyes, blue for the lips, alpha for the
+// jaw.
+fn skin_shadow_colour(zones: vec4<f32>) -> vec3<f32> {
+    var shade = mix(SKIN_SHADE, SKIN_SHADE_RED, zones.r);
+    shade = mix(shade, SKIN_SHADE_SOCKETS, zones.g);
+    shade = mix(shade, SKIN_SHADE_JAW, zones.a);
+    return mix(shade, SKIN_SHADE_LIPS, zones.b);
 }
 
 fn max3(v: vec3<f32>) -> f32 {
@@ -2834,6 +3090,36 @@ fn water_shine(in: VertexOutput, uv: vec2<f32>) -> vec4<f32> {
     return textureSampleLevel(envmap_texture, envmap_sampler, lookup, 0.0);
 }
 
+// The thin highlight along a lash band's strands, as viewer 2 draws it
+// (`lashMaterial`): strongest where the half-way direction between the
+// eye and a light above it lies square to the strands, which run along the
+// texture's second coordinate, and on a line across the band that moves
+// with that direction. Its slopes are taken where every fragment runs.
+fn lash_sheen(world: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>) -> f32 {
+    let dp1 = dpdx(world);
+    let dp2 = dpdy(world);
+    let du1 = dpdx(uv);
+    let du2 = dpdy(uv);
+    let n = normalize(normal);
+    let along = normalize(cross(dp2, n) * du1.y + cross(n, dp1) * du2.y + vec3<f32>(1e-6));
+    let eye = normalize(view.world_position - world);
+    let h = normalize(normalize(eye + vec3<f32>(0.0, 1.0, 0.0)) + eye);
+    let th = dot(along, h);
+    let sheen = pow(sqrt(max(0.0, 1.0 - th * th)), 80.0);
+    let line = (1.0 - uv.y - 0.55 - 0.35 * dot(n, h)) / 0.07;
+    return sheen * exp(-line * line);
+}
+
+// How solid a lash band is, as viewer 2 draws it (`lashMaterial`): solid
+// where the camera sees its faces, and gone along its outline, where the
+// camera sees them edge-on, so that only the strands of its picture are left
+// there and the outline breaks up. The prepass reads the strands alone, so it
+// covers no more than this pass draws.
+fn lash_body(world: vec3<f32>, normal: vec3<f32>) -> f32 {
+    let rim = 1.0 - abs(dot(normalize(normal), normalize(view.world_position - world)));
+    return 1.0 - smoothstep(1.0 - LASH_FRINGE - 0.04, 1.0 - LASH_FRINGE + 0.02, rim);
+}
+
 // Interleaved gradient noise for temporally jittered screen-space raymarching.
 fn ign_noise(pixel_xy: vec2<f32>, phase: f32) -> f32 {
     let shifted = pixel_xy + vec2<f32>(phase * 5.588238, phase * 5.588238);
@@ -3868,6 +4154,12 @@ fn shade(in: VertexOutput) -> vec4<f32> {
         shade = vec4<f32>(1.0, 1.0, 1.0, tint.a);
     }
     let base = texel * shade;
+#ifdef OUR_LASH
+    let sheen = lash_sheen(in.world_position.xyz, in.world_normal, uv);
+    let seen = max(base.a, lash_body(in.world_position.xyz, in.world_normal));
+#else
+    let seen = base.a;
+#endif
 #ifdef ENHANCED_LIGHTING
     let enhanced = (lights.enhanced & ENHANCED_BIT) != 0u;
 #ifdef LEGACY_BLEND
@@ -3919,6 +4211,13 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     if (params.flags & HAS_LIGHTMAP) != 0u {
         lightmap_texel = textureSample(lightmap_texture, lightmap_sampler, uv2);
     }
+#ifdef OUR_SKIN
+    // Our head's skin binds its zones in place of a lightmap, read on the
+    // first UV set, and where it is thin (the ears) in place of a flat env
+    // map.
+    lightmap_texel = textureSample(lightmap_texture, lightmap_sampler, uv);
+    let thin = textureSample(sphere_texture, sphere_sampler, uv).r;
+#endif
     var dir_lm_texel = vec4<f32>(0.5, 0.5, 1.0, 0.0);
 #ifdef HAS_BUMP_OR_NORMAL
     var bump_texel = vec4<f32>(0.5, 0.5, 1.0, 1.0);
@@ -3964,7 +4263,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
 #ifdef TRANSPARENT_SURFACE
 #ifdef SRC_ALPHA_BLEND
     if (params.flags & (OPAQUE_ALPHA | ENVMAP | WATER | OPAQUE_WATER | SHORE_WATER)) == 0u {
-        var early_a = base.a;
+        var early_a = seen;
 #ifdef VERTEX_COLORS
         if (params.flags & VERTEX_LIGHT) == 0u && (params.flags & VERTEX_ALPHA) != 0u {
             early_a = early_a * in.color.a;
@@ -3980,7 +4279,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     if (params.flags & (DISCARD_ZERO_ALPHA | PUNCH_THROUGH)) != 0u
         && (params.flags & (OPAQUE_ALPHA | ENVMAP | WATER | OPAQUE_WATER | SHORE_WATER)) == 0u
     {
-        var early_a = base.a;
+        var early_a = seen;
 #ifdef VERTEX_COLORS
         if (params.flags & VERTEX_LIGHT) == 0u && (params.flags & VERTEX_ALPHA) != 0u {
             early_a = early_a * in.color.a;
@@ -4002,6 +4301,19 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     let raw_has_normal = dot(in.world_normal, in.world_normal) > 1e-8;
     let geom_normal = select(vec3<f32>(0.0, 1.0, 0.0), normalize(in.world_normal), raw_has_normal);
     var shade_normal = geom_normal;
+    var skin_spec = vec3<f32>(0.0);
+    var skin_relief = vec3<f32>(0.0);
+#ifdef OUR_SKIN_BUMP
+    let skin_lips = lightmap_texel.b;
+    // The pores' map shares the thin skin's picture: green picks the grain
+    // size and blue is how strongly the pores show.
+    let skin_pore_map = textureSample(sphere_texture, sphere_sampler, uv);
+    let skin_pores = skin_pore_map.b;
+    let skin_bumped = skin_bump(geom_normal, in.world_position.xyz, uv, skin_pores, skin_pore_map.g);
+    let skin_grain = skin_bumped.w;
+    // Where the pores fade out, the roughness settles at the noise's mean.
+    let skin_rough = mix(mix(0.5, clamp(mix(SKIN_ROUGH_LOW, SKIN_ROUGH_HIGH, skin_grain), 0.02, 1.0), skin_pores), SKIN_LIP_ROUGH, skin_lips);
+#endif
 #ifdef ENHANCED_LIGHTING
 #ifdef HAS_BUMP_OR_NORMAL
     if pbr_on && raw_has_normal && (params.flags & (HAS_BUMPMAP | HAS_NORMAL_MAP)) != 0u {
@@ -4338,7 +4650,14 @@ fn shade(in: VertexOutput) -> vec4<f32> {
             // The fragment's own distance sets only the falloff and the
             // direction: there is no cut-off but the reach above.
             let direction = to_light / max(1e-4, distance);
-            let facing = select(max(0.0, dot(normal, direction)), 1.0, even);
+            let cosine = dot(normal, direction);
+            var facing = vec3<f32>(select(max(0.0, cosine), 1.0, even));
+#ifdef OUR_SKIN
+            if enhanced {
+                facing = skin_facing(cosine, lightmap_texel);
+                facing = facing + thin_facing(cosine, thin, facing);
+            }
+#endif
             let falloff = (radius * radius) / ((radius + distance) * (radius + distance));
             let strength = ((reach * light.color_multiplier.w) * falloff) * light.color_multiplier.rgb;
             if light.kind.x != 0u {
@@ -4349,11 +4668,19 @@ fn shade(in: VertexOutput) -> vec4<f32> {
                 // that faces it.
                 var kept = 1.0;
 #ifndef TRANSPARENT_SURFACE
-                if facing > 0.0 {
+                if max3(facing) > 0.0 {
                     kept = light_visibility(i, light, position, surface_normal, near);
                 }
 #endif
                 diffuse_sum = diffuse_sum + ((strength * facing) * kept) * params.diffuse.rgb;
+#ifdef OUR_SKIN_BUMP
+                if enhanced && raw_has_normal {
+                    let skin_eye_dir = normalize(view.world_position - position);
+                    skin_spec = skin_spec + skin_highlight(skin_bumped.xyz, geom_normal, direction, skin_eye_dir, skin_rough) * strength * kept;
+                    let skin_change = max(0.0, dot(skin_bumped.xyz, direction)) - max(0.0, dot(geom_normal, direction));
+                    skin_relief = skin_relief + strength * kept * skin_change;
+                }
+#endif
             }
         }
 #ifdef FITTED_LIGHTS
@@ -4436,7 +4763,19 @@ fn shade(in: VertexOutput) -> vec4<f32> {
             }
         } else {
             // The diffuse sum never goes below black; the total stops at full.
+#ifdef OUR_SKIN
+            if enhanced {
+                ambient_sum = ambient_sum * skin_shadow_colour(lightmap_texel);
+            }
+#endif
             lighting = min(vec3<f32>(1.0), ambient_sum + max(vec3<f32>(0.0), diffuse_sum));
+#ifdef OUR_SKIN
+            if enhanced && has_normal {
+                let to_eye = normalize(view.world_position - in.world_position.xyz);
+                let rim = pow(1.0 - saturate(dot(normal, to_eye)), SKIN_RIM_POWER);
+                lighting = lighting * (vec3<f32>(1.0) - rim * SKIN_RIM);
+            }
+#endif
             if trial {
                 // Under the trial a placeable, a door or a creature keeps half of
                 // the light that the area's ambient and lamps give it, as a
@@ -4672,7 +5011,41 @@ fn shade(in: VertexOutput) -> vec4<f32> {
         );
     }
     let diffuse_scale = select(1.0, (1.0 - pbr.metalness * 0.72) * pbr.cavity, pbr_on);
+#ifdef OUR_SKIN_FACING
+    // A test of Kenny Praise's facing tint (issue 66): the skin's colour
+    // takes a soft light of how squarely it faces the eye. Skin that faces
+    // the eye turns lighter, and skin turning away turns darker and more
+    // saturated, which shows the face's shape.
+    let skin_eye = normalize(view.world_position - in.world_position.xyz);
+    let skin_front = smoothstep(0.0, 1.0, abs(dot(geom_normal, skin_eye)));
+    // Blender mixes in linear colour, and the texture is stored encoded.
+    let skin_linear = pow(base.rgb, vec3<f32>(2.2));
+    let skin_screen = vec3<f32>(1.0) - (vec3<f32>(1.0) - skin_front) * (vec3<f32>(1.0) - skin_linear);
+    let skin_soft = (vec3<f32>(1.0) - skin_linear) * skin_front * skin_linear + skin_linear * skin_screen;
+    let skin_tinted = pow(mix(skin_linear, skin_soft, SKIN_FACING_MIX), vec3<f32>(1.0 / 2.2));
+    var colour = lighting * skin_tinted;
+#else
     var colour = lighting * base.rgb;
+#endif
+#ifdef OUR_SKIN_BUMP
+    if enhanced {
+        // The speckle mixes the lit colour toward the speckle's colour. The
+        // bump's change of each lamp's light is added after the light sum
+        // stops at full, so the lit side keeps its grain, and where no lamp
+        // reaches the change is nothing. The glints come last.
+        let speckle = SKIN_SPECKLE * smoothstep(SKIN_SPECKLE_CUT.x, SKIN_SPECKLE_CUT.y, skin_grain) * skin_pores;
+        // Blender mixes in linear colour, and the colour here is encoded.
+        let skin_lit = pow(max(colour, vec3<f32>(0.0)), vec3<f32>(2.2));
+        colour = pow(mix(skin_lit, skin_speckle_colour(skin_lit), speckle), vec3<f32>(1.0 / 2.2));
+        colour = colour + SKIN_RELIEF_GAIN * skin_relief * base.rgb * params.diffuse.rgb + SKIN_SPEC_GAIN * skin_spec;
+    }
+#endif
+#ifdef OUR_LASH
+    // only on the strands themselves, which the picture's alpha marks
+    if enhanced {
+        colour = colour + LASH_SHEEN * base.rgb * base.a * sheen;
+    }
+#endif
     var env_shine = vec3<f32>(0.0);
     var has_env_shine = false;
 #ifdef HAS_ENVMAP
@@ -5117,7 +5490,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     // see-through mesh takes only its own alpha (reone's OIT model does the
     // same), so Dantooine's crystals (alpha 0.9, DXT5 masks) stay solid.
     let coverage = select(
-        select(base.a, tint.a, (params.flags & ENVMAP) != 0u) * water_alpha,
+        select(seen, tint.a, (params.flags & ENVMAP) != 0u) * water_alpha,
         water_alpha,
         modern_water,
     );

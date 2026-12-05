@@ -980,6 +980,36 @@ impl SimWorld {
         self.advance(tick, input, msec, reason);
     }
 
+    /// The save sections the world keeps (`sections`): a save writes them
+    /// and a world made from a save holds the save's.
+    pub fn sections(&self) -> &crate::sections::Sections {
+        static NONE: std::sync::OnceLock<crate::sections::Sections> = std::sync::OnceLock::new();
+        self.world
+            .get_resource::<crate::sections::Sections>()
+            .unwrap_or_else(|| NONE.get_or_init(Default::default))
+    }
+
+    /// Puts `section` among the world's sections, in place of the one of the
+    /// same id and seat.
+    pub fn set_section(&mut self, section: crate::sections::Section) {
+        self.world
+            .get_resource_or_insert_with(crate::sections::Sections::default)
+            .set(section);
+    }
+
+    /// The world's sections are `sections` from now on.
+    pub fn set_sections(&mut self, sections: crate::sections::Sections) {
+        self.world.insert_resource(sections);
+    }
+
+    /// The shared sections set since the last call, for the network to send
+    /// to every player (`Sections::take_changed`).
+    pub fn take_changed_sections(&mut self) -> Vec<crate::sections::Section> {
+        self.world
+            .get_resource_mut::<crate::sections::Sections>()
+            .map_or_else(Vec::new, |mut sections| sections.take_changed())
+    }
+
     /// Seat `persona.seat`'s player is `persona` from now on (character
     /// creation's, or the host's default for a seat without one).
     pub fn set_persona(&mut self, persona: crate::persona::Persona) {

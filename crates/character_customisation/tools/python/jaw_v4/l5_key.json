@@ -1,0 +1,150 @@
+{
+ "pass": [
+  "pmha02",
+  "n_admoffh",
+  "p_baodurh",
+  "pmha06",
+  "pfha05",
+  "comm_w_m",
+  "p_bastilah",
+  "old_b_f",
+  "pfha02",
+  "p_joleeh",
+  "sith_app",
+  "mod_kenobi",
+  "n_dorakh",
+  "old_a_m",
+  "pfhb04",
+  "p_handmaidenbb",
+  "mod_improved_bastila",
+  "mod_kyle_katarn",
+  "old_w_m",
+  "mod_exile_canon",
+  "comm_w_f",
+  "pmhc01",
+  "mod_jaesa",
+  "old_b_m"
+ ],
+ "which": [
+  {
+   "id": "n_hussef",
+   "a": "pmhc01",
+   "b": "n_hussef",
+   "right": "b"
+  },
+  {
+   "id": "n_traskh",
+   "a": "n_traskh",
+   "b": "comm_a_f",
+   "right": "a"
+  },
+  {
+   "id": "n_jedimalek",
+   "a": "n_mastkavarh",
+   "b": "n_jedimalek",
+   "right": "b"
+  },
+  {
+   "id": "comm_a_f",
+   "a": "comm_a_f",
+   "b": "p_kreiah",
+   "right": "a"
+  },
+  {
+   "id": "old_a_f",
+   "a": "old_a_f",
+   "b": "pfhc02",
+   "right": "a"
+  },
+  {
+   "id": "comm_a_m",
+   "a": "p_bastilah",
+   "b": "comm_a_m",
+   "right": "b"
+  },
+  {
+   "id": "pmhc04",
+   "a": "sith_app",
+   "b": "pmhc04",
+   "right": "b"
+  },
+  {
+   "id": "n_zherronh",
+   "a": "mod_improved_bastila",
+   "b": "n_zherronh",
+   "right": "b"
+  },
+  {
+   "id": "mod_layne",
+   "a": "pmhc04",
+   "b": "mod_layne",
+   "right": "b"
+  },
+  {
+   "id": "n_dodonnah",
+   "a": "pfha05",
+   "b": "n_dodonnah",
+   "right": "b"
+  },
+  {
+   "id": "n_terenaadareh",
+   "a": "mod_narve_canderous",
+   "b": "n_terenaadareh",
+   "right": "b"
+  },
+  {
+   "id": "pmba01",
+   "a": "pmba01",
+   "b": "pmha02",
+   "right": "a"
+  },
+  {
+   "id": "p_kreiah",
+   "a": "p_kreiah",
+   "b": "comm_a_f",
+   "right": "a"
+  },
+  {
+   "id": "mod_narve_canderous",
+   "a": "mod_narve_canderous",
+   "b": "pmha05",
+   "right": "a"
+  },
+  {
+   "id": "mod_keanu",
+   "a": "mod_keanu",
+   "b": "n_traskh",
+   "right": "a"
+  },
+  {
+   "id": "n_mastkavarh",
+   "a": "pmhc01",
+   "b": "n_mastkavarh",
+   "right": "b"
+  },
+  {
+   "id": "mod_meetra",
+   "a": "mod_improved_bastila",
+   "b": "mod_meetra",
+   "right": "b"
+  },
+  {
+   "id": "pmha04",
+   "a": "pmha04",
+   "b": "pmha06",
+   "right": "a"
+  },
+  {
+   "id": "comm_a_f2",
+   "a": "comm_a_f2",
+   "b": "pfha05",
+   "right": "a"
+  },
+  {
+   "id": "old_w_f",
+   "a": "pfhc02",
+   "b": "old_w_f",
+   "right": "b"
+  }
+ ]
+}

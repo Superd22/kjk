@@ -6,6 +6,10 @@
 //! shapes, Nintendo's and the Steam Deck's lettered greys, each one's
 //! names for the shoulders, sticks and middle buttons.
 
+pub(crate) mod face;
+
+pub use face::{FACE_PARTS, face_icon, face_texture};
+
 /// The prefix of the textures made here.
 pub const PREFIX: &str = "kjkpad_";
 
@@ -44,6 +48,11 @@ pub const MADE: &[Made] = &[
         prefix: KEY_PREFIX,
         make: |name, _| key_icon(name),
         probe: None,
+    },
+    Made {
+        prefix: face::PREFIX,
+        make: face_icon,
+        probe: Some(("face_icons", face::probe)),
     },
 ];
 
