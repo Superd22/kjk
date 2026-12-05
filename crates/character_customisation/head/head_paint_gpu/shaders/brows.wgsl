@@ -309,12 +309,18 @@ fn brow_layer(col_in: vec3<f32>, k: u32, family: u32, layer: u32, s: f32, d: f32
             let hw_here = brow_half(k, s);
             cover = cover * mix(1.0, smooth_step(-hw_here - 0.7, -hw_here + 0.1, d), pa.c.y);
             var hair = pa.colour.xyz * exp(pa.d.y * 1.6 * (brow_rand(h, 6u) - 0.5));
+            // Each hair's colour also leans to red or to blue, and is stronger or weaker, by up to half of the tone variation.
+            let warm = pa.d.y * (brow_rand(h, 10u) - 0.5);
+            hair = hair * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm);
+            hair = mix(vec3<f32>(luminance(hair)), hair, 1.0 + pa.d.y * (brow_rand(h, 11u) - 0.5));
             if (brow_rand(h, 7u) < pa.d.z) {
                 hair = pa.grey.xyz * exp(0.3 * (brow_rand(h, 6u) - 0.5));
             }
             hair = hair * (1.0 + 0.35 * u / lh);
             let middle = exp(-v * v / max(0.08 * w * w, 1e-6));
-            hair = mix(hair, max(hair, BROW_SHEEN), pa.look.z * middle);
+            // A few hairs catch much of the sheen and most catch little, so that single hairs show on dark skin.
+            let caught = 6.0 * pow(brow_rand(h, 12u), 8.0);
+            hair = mix(hair, max(hair, BROW_SHEEN), clamp(pa.look.z * caught * middle, 0.0, 1.0));
             let strength = mix((0.6 + 0.4 * brow_rand(h, 9u)) * select(1.0, 0.65, family == 0u), 1.0, pa.look.y);
             col = mix(col, clamp(hair, vec3<f32>(0.0), vec3<f32>(1.0)), clamp(cover * pa.a.y, 0.0, 1.0) * strength);
         }

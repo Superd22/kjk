@@ -576,6 +576,8 @@ impl HairGroup {
         v[DENSITY] = b.density;
         v[THICKNESS] = b.hair_mm;
         v[CURL] = b.messy;
+        v[PACKING] = b.fill;
+        v[FEATHER] = ((b.spill_mm - 0.6) / 2.4).clamp(0.0, 1.0);
         v[DROOP] = 0.0;
         v[SHADOW] = b.shadow;
         v[LIGHTNESS] = b.lightness;
@@ -588,8 +590,9 @@ impl HairGroup {
         HairGroup { name: name.to_string(), kind: GroupKind::Brow, points: Vec::new(), mirror: true, values: v, hidden: b.is_none(), pull: false, flow: Vec::new(), brow_offsets: Vec::new() }
     }
 
-    /// A brow's values as the painted brow layer's sliders, which lay its line and draw its hairs. The sliders that a brow group does
-    /// not have keep the painted brow's defaults.
+    /// A brow's values as the painted brow layer's sliders, which lay its line and draw its hairs. Packing sets the fill, and Feathered
+    /// edges lets stray hairs grow from 0.6 mm up to 3 mm past the brow's edge. The other sliders that a brow group does not have keep
+    /// the painted brow's defaults.
     pub fn brows(&self) -> Brows {
         let v = &self.values;
         let mut b = Brows { amount: if self.hidden { 0.0 } else { 1.0 }, ..Brows::DEFAULT };
@@ -600,6 +603,8 @@ impl HairGroup {
         b.density = v[DENSITY];
         b.hair_mm = v[THICKNESS];
         b.messy = v[CURL] * (1.0 - v[STRAIGHT]);
+        b.fill = v[PACKING];
+        b.spill_mm = 0.6 + 2.4 * v[FEATHER];
         b.shadow = v[SHADOW];
         b.lightness = v[LIGHTNESS];
         b.hue = v[HUE];
