@@ -1998,7 +1998,7 @@ fn design_views(
     );
     let frames = compiled.as_deref().map_or(0, Compiled::frames);
     crate::our_head::repainted(repaint, &parts, &mut materials, &mut images, frames);
-    crate::our_head::relashed(&wanted, &parts, &materials, &mut images);
+    crate::our_head::relashed(&wanted, design.hair_colour, &parts, &materials, &mut images);
     if let Some(mut states) = states {
         let drawn = compiled
             .as_deref()

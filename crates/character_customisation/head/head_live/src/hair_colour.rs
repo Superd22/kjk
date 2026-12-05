@@ -55,6 +55,21 @@ pub fn lch_to_srgb(lch: [f64; 3]) -> [f32; 3] {
     })
 }
 
+/// The lash's colours at its root and at its tip, in sRGB from 0 to 255, for the hair colour `colour` (a place in `HAIR_COLOURS`) and the
+/// lash's mascara from 0 to 1. Lashes look darker than the brow, as they are packed closer and seen against the eye's shadow: the root
+/// takes the brow's colour at three quarters of its lightness, and the tip is a little lighter and greyer. Grey and white hair turn the
+/// lash grey by their share of grey hairs. Mascara brings both toward near black.
+pub fn lash_colours(colour: usize, mascara: f64) -> ([u8; 3], [u8; 3]) {
+    let c = HAIR_COLOURS[colour.min(HAIR_COLOURS.len() - 1)];
+    let lerp = |a: [f64; 3], b: [f64; 3], t: f64| [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * t);
+    let root = lerp([c.brow[0] * 0.75, c.brow[1], c.brow[2]], [50.0, c.brow[1], 0.0], 0.7 * c.grey);
+    let tip = [root[0] + 8.0, root[1], root[2] * 0.8];
+    // near black in the lash's own hue, so that the hue never turns on the way
+    let black = |lch: [f64; 3]| [7.0, lch[1], 1.0];
+    let srgb = |lch: [f64; 3]| lch_to_srgb(lch).map(|v| (v * 255.0).round() as u8);
+    (srgb(lerp(root, black(root), mascara)), srgb(lerp(tip, black(tip), 0.8 * mascara)))
+}
+
 /// The hair colour a name gives, ignoring case, or the one at a number in `HAIR_COLOURS`.
 pub fn named(text: &str) -> Option<usize> {
     let text = text.trim();

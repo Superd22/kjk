@@ -86,10 +86,10 @@ pub fn strands() -> bool {
     head_live::lash::hair_look().is_some() || kit().is_some_and(|kit| kit.meta.cards.is_some())
 }
 
-/// The colours of the lash's root and tip, and the facts of the band's
-/// picture, kept by `hair_picture` so that `relashed` paints the wisps again
-/// in them, and the mascara the wisps shown were painted with.
-static LASH_PAINT: Mutex<Option<([u8; 3], [u8; 3], TextureFacts, f64)>> = Mutex::new(None);
+/// The facts of the band's picture, kept by `hair_picture` so that
+/// `relashed` paints the wisps again with them, and the mascara and hair
+/// colour the wisps shown were painted for, when `relashed` painted them.
+static LASH_PAINT: Mutex<Option<(TextureFacts, Option<(f64, usize)>)>> = Mutex::new(None);
 
 /// The strips' picture of wisps (`head_live::lash::wisp_picture`) with the
 /// mascara `mascara`, with its smaller pictures.
@@ -126,7 +126,7 @@ fn hair_picture(band: &TextureIr, style: Option<head_live::lash::Style>) -> Text
     let tip = [0, 1, 2].map(|k| ((f64::from(root[k]) * 2.0 + f64::from(tip[k])) / 3.0).round() as u8);
     if let Some(head_live::lash::Style::Cards(card)) = style {
         if let Ok(mut paint) = LASH_PAINT.lock() {
-            *paint = Some((root, tip, band.facts.clone(), card.mascara));
+            *paint = Some((band.facts.clone(), None));
         }
         return wisps(root, tip, card.mascara, &band.facts);
     }
@@ -135,10 +135,13 @@ fn hair_picture(band: &TextureIr, style: Option<head_live::lash::Style>) -> Text
     out
 }
 
-/// The lash's picture of wisps painted again when the designer's values
-/// `wanted` give the lash another mascara.
+/// The lash's picture of wisps painted again in the colours of the hair
+/// colour `hair` (`head_live::hair_colour::lash_colours`, which
+/// `KJK_HEAD_HAIR_COLOUR` replaces for a test), when it or the mascara of
+/// the designer's values `wanted` changes.
 pub fn relashed(
     wanted: &[f32],
+    hair: usize,
     parts: &Query<Parts>,
     materials: &Assets<crate::material::OdysseyMaterial>,
     images: &mut Assets<Image>,
@@ -149,14 +152,18 @@ pub fn relashed(
     let Ok(mut paint) = LASH_PAINT.lock() else {
         return;
     };
-    let Some((root, tip, facts, shown)) = paint.as_mut() else {
+    let Some((facts, shown)) = paint.as_mut() else {
         return;
     };
-    if (card.mascara - *shown).abs() < 1e-3 {
+    let hair = head_live::paint::settings::var("KJK_HEAD_HAIR_COLOUR")
+        .and_then(|name| head_live::hair_colour::named(&name))
+        .unwrap_or(hair);
+    if shown.is_some_and(|(mascara, colour)| (card.mascara - mascara).abs() < 1e-3 && colour == hair) {
         return;
     }
-    *shown = card.mascara;
-    let picture = crate::scene::upload(&wisps(*root, *tip, card.mascara, facts));
+    *shown = Some((card.mascara, hair));
+    let (root, tip) = head_live::hair_colour::lash_colours(hair, card.mascara);
+    let picture = crate::scene::upload(&wisps(root, tip, card.mascara, facts));
     for (_, material, part, _) in parts.iter() {
         if part.kind == Kind::Lash
             && let Some(base) = materials.get(&material.0).and_then(|m| m.base.clone())
