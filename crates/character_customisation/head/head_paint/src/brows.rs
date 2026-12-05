@@ -311,7 +311,8 @@ impl Panel {
     /// - Thickest point puts that point from the inner end to 95% of the way from the inner end. The inner end is 60% as thick as that point. A
     ///   blunt Tail leaves the outer end 85% as thick, and a pointed one 30% as thick, with the painted brow's pointed tail.
     /// - Arch is the lift of the brow's middle, from -6 mm to 8 mm. Arch shape shares it between the round arch and the peak angle.
-    ///   Arch position puts the peak angle from 20% to 90% of the way along, and moves the round arch's highest point toward it.
+    ///   Arch position puts the peak angle from 20% to 90% of the way along, and moves the round arch's highest point toward it when
+    ///   the round arch lifts the brow.
     /// - Height is from -6 mm to 8 mm, and Slant from -8 mm to 6 mm.
     /// - Length puts the outer end at `LENGTH_MM`.
     /// - Gap between the brows is the distance between their inner ends, from 42 mm down to -4 mm, where the brows overlap and join.
@@ -332,9 +333,9 @@ impl Panel {
         let at = lerp(-0.6, 0.8, self.arch_at);
         let round = (1.0 - shape) * lift;
         // The round arch's highest point is where the slope of arch * (1 - t²) + peak * 1.3 t (1 - t²) is 0, kept within 0.45 of the
-        // middle.
+        // middle. A brow that sags has no highest point to move, and moving its lowest point would bend it into a wave.
         let r = at.clamp(-0.45, 0.45);
-        let peak = round * 2.0 * r / (1.3 * (1.0 - 3.0 * r * r));
+        let peak = round.max(0.0) * 2.0 * r / (1.3 * (1.0 - 3.0 * r * r));
         let length = if self.length < 50.0 { lerp(LENGTH_MM[0], LENGTH_MM[1], 2.0 * self.length) } else { lerp(LENGTH_MM[1], LENGTH_MM[2], 2.0 * (self.length - 50.0)) };
 
         let fullness = self.fullness / 100.0;
@@ -374,7 +375,7 @@ impl Panel {
             thickest_at: c,
             gap_mm: Some(lerp(42.0, -4.0, self.gap)),
         };
-        (b, [lerp(0.0, 0.5, self.strand), packing, lerp(0.0, 1.0, self.lit)])
+        (b, [lerp(0.0, 0.25, self.strand), packing, lerp(0.0, 1.0, self.lit)])
     }
 
     /// Controls that give about the painted brow `b` with the look `look` (strands' width, packing and sheen), for a head that has only
@@ -414,7 +415,7 @@ impl Panel {
             shadow: unlerp(0.0, 20.0, b.shadow),
             lit: unlerp(0.0, 1.0, look[2]),
             tone: unlerp(0.0, 1.0, b.tone_var),
-            strand: unlerp(0.0, 0.5, look[0]),
+            strand: unlerp(0.0, 0.25, look[0]),
         }
     }
 }

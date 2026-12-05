@@ -169,7 +169,7 @@ pub const GROUP_SLIDERS: [GroupSlider; 78] = [
     brow_slider("brow_shadow", "Shadow", "Advanced", 50.0, ["None", "Deep"], "How much darker the skin under and around the brow is, as the hairs cast a soft shadow."),
     brow_slider("brow_lit", "Lit hairs", "Advanced", 10.0, ["None", "Many"], "How many hairs catch the light and show lighter than the others."),
     brow_slider("brow_tone", "Tone variation", "Advanced", 90.0, ["Even", "Varied"], "How much the hairs differ in lightness from each other. At 0 every hair has the same colour."),
-    brow_slider("brow_strand", "Strand width", "Advanced", 0.0, ["Fine", "Broad"], "How broad the painted strands under the hairs are, from none to 0.5 mm. Broad strands give a softer, painted brow, as KOTOR's dark brows on dark skin have."),
+    brow_slider("brow_strand", "Strand width", "Advanced", 0.0, ["Fine", "Broad"], "How broad the painted strands under the hairs are, from none to 0.25 mm. Broad strands give a softer, painted brow, as KOTOR's dark brows on dark skin have."),
 ];
 
 /// The place of a slider in `GROUP_SLIDERS` by its id. It panics on an unknown id, which is a mistake in this file.
