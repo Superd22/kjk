@@ -165,6 +165,8 @@ pub fn build_hairs(edge: &Edge, look: &Look) -> Lash {
                 // two ribbons across each other: one flat along the lid, one square to it
                 for (side, u) in [(*along, 0.0), (*along, 1.0), (across, 0.0), (across, 1.0)] {
                     out.positions.push(add(p, scale(side, if u == 0.0 { -half } else { half })));
+                    out.roots.push(root);
+                    out.on_lower.push(!shuts);
                     out.weights.push(*w);
                     out.shut.push(shut);
                     out.strands.push([u, s]);

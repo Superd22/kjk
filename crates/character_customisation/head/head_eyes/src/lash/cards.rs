@@ -108,6 +108,8 @@ fn strip(
                 p[2] = p[2].max(z + ROOT_LIFT);
             }
             out.positions.push(p);
+            out.roots.push(root);
+            out.on_lower.push(!shuts);
             out.weights.push(w);
             out.shut.push(if shuts { scale(sub(root, p), SHUT_SHORTEN) } else { [0.0; 3] });
             out.strands.push([along_mm / tile + 0.37 * l, j as f64 / (POINTS - 1) as f64]);

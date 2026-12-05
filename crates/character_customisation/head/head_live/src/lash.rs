@@ -203,6 +203,8 @@ impl Kit {
                 [0, 1, 2].map(|k| b[k] - a[k])
             };
             let edge_vertices: Vec<usize> = (0..r.upper.len()).filter(|&s| r.upper[s]).map(|s| r.at[MARGIN][s][0]).collect();
+            let lower_vertices: Vec<usize> = (0..r.upper.len()).filter(|&s| !r.upper[s]).map(|s| r.at[MARGIN][s][0]).collect();
+            let skin_weight: std::collections::HashMap<usize, f64> = lid.weights.iter().copied().collect();
             let base = out.positions.len() as u32;
             let normals = band.normals(&band.positions);
             for (k, q) in band.positions.iter().enumerate() {
@@ -211,10 +213,20 @@ impl Kit {
                 let n = towards(*q, normals[k]);
                 let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
                 out.normals.push(n.map(|x| x / l));
-                out.lid_weights.push(band.weights[k] as f32);
+                if band.hairs {
+                    // hairs and strips hang from the skin at their root, as the lid's edge there does
+                    let list = if band.on_lower[k] { &lower_vertices } else { &edge_vertices };
+                    let (a, b) = nearest_two(&pts, list, band.roots[k]);
+                    let weight = |v: usize| skin_weight.get(&v).copied().unwrap_or(0.0);
+                    let (da, db) = (gap(&pts, a, band.roots[k]), gap(&pts, b, band.roots[k]));
+                    out.lid_weights.push(((weight(a) * db + weight(b) * da) / (da + db).max(1e-9)) as f32);
+                    out.skin_at.push(a);
+                } else {
+                    out.lid_weights.push(band.weights[k] as f32);
+                    out.skin_at.push(nearest(&pts, &edge_vertices, *q));
+                }
                 let u = if band.hairs { band.strands[k][0] } else { band.strands[k][0] * STRAND_DENSITY / PICTURE_STRANDS };
                 out.uv.push([u as f32, band.strands[k][1] as f32]);
-                out.skin_at.push(nearest(&pts, &edge_vertices, *q));
             }
             let skirt_base = skirt.positions.len() as u32;
             for (k, q) in band.skirt.positions.iter().enumerate() {
@@ -237,6 +249,18 @@ impl Kit {
         }
         (!out.positions.is_empty()).then_some((out, skirt))
     }
+}
+
+/// How far vertex `v` is from `q` seen from the front, in mm.
+fn gap(pts: &[V3], v: usize, q: V3) -> f64 {
+    ((pts[v][0] - q[0]).powi(2) + (pts[v][1] - q[1]).powi(2)).sqrt()
+}
+
+/// Of the vertices `of`, the two nearest `q` seen from the front, the nearest first.
+fn nearest_two(pts: &[V3], of: &[usize], q: V3) -> (usize, usize) {
+    let mut by: Vec<usize> = of.to_vec();
+    by.sort_by(|&a, &b| gap(pts, a, q).total_cmp(&gap(pts, b, q)));
+    (by.first().copied().unwrap_or(0), by.get(1).or(by.first()).copied().unwrap_or(0))
 }
 
 /// Of the vertices `of`, the one nearest `q` seen from the front.

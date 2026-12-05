@@ -418,6 +418,10 @@ pub struct Lash {
     /// to 1 at the tip, and `hair_normals` gives each vertex's normal.
     pub hairs: bool,
     pub hair_normals: Vec<V3>,
+    /// For hairs and strips: each vertex's root on the lid's edge, and whether that edge is the lower lid's. The game hangs each vertex
+    /// from the skin at its root, so that it moves with the lid's edge as the skin does.
+    pub roots: Vec<V3>,
+    pub on_lower: Vec<bool>,
 }
 
 /// The strip on the lid's skin above the band's root.

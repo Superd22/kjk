@@ -219,7 +219,12 @@ pub fn put_on(
             skin: Some(skin),
             dangly: None,
             // a mesh alpha under 1 blends the skirt by its picture's alpha
-            alpha: if name == head_live::SKIRT_PICTURE {
+            // and the lash's strips by theirs, so that their wisps fade out
+            // softly instead of being cut
+            alpha: if name == head_live::SKIRT_PICTURE
+                || (name == head_live::LASH_PICTURE
+                    && matches!(head_live::lash::hair_look(), Some(head_live::lash::Style::Cards(_))))
+            {
                 SKIRT_ALPHA
             } else {
                 template.alpha
