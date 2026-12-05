@@ -1,6 +1,6 @@
 # The stories of the screens in crates/ui/src/screens/designer_modern.rs (docs/UI-CATALOGUE.md, "UI catalogue").
 status = "not started"
-notes = "The modern character designer, which takes the place of character creation's portrait picker when the setting ui.character_designer is modern. Its layout is data/ui/layouts/designer_modern.toml. The design is our own head when the tool kjk_head has written one, and its sliders then move that head. Without it the sliders are MakeHuman's face sliders, which move nothing (docs/UI.md)."
+notes = "The modern character designer, which takes the place of character creation's portrait picker when the setting ui.character_designer is modern. Its layout is data/ui/layouts/designer_modern.toml. The design is our own head, built from the head data the game ships in data/head, and its sliders move that head. Without that data the sliders are MakeHuman's face sliders, which move nothing (docs/UI.md)."
 
 [[story]]
 name = "At rest"
