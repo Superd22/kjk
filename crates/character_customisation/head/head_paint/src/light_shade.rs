@@ -344,7 +344,7 @@ pub fn patterns(positions: &[[f64; 3]], triangles: &[[u32; 3]], maps: &ShapeMaps
 
 /// The cheek modelling's gain in L* while `KJK_HEAD_CHEEK` is set, as a test of issue 66 ("Skin style").
 fn cheek_modelling_gain() -> Option<f64> {
-    std::env::var("KJK_HEAD_CHEEK").ok()?.trim().parse().ok()
+    crate::settings::var("KJK_HEAD_CHEEK")?.trim().parse().ok()
 }
 
 /// The light a painter puts on each cheek's planes, before its gain: how far the cheek's normal, averaged over a Gaussian of 10 mm, faces

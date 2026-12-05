@@ -40,3 +40,4 @@ pub mod hair_grid;
 pub mod face_grid;
 pub mod hair_groups;
 pub mod facial_hair;
+pub mod settings;
