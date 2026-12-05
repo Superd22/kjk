@@ -103,8 +103,8 @@ fn hair_picture(band: &TextureIr) -> TextureIr {
     // the band's free edge is pale: the hairs keep most of the root's colour
     let tip = [0, 1, 2].map(|k| ((f64::from(root[k]) * 2.0 + f64::from(tip[k])) / 3.0).round() as u8);
     let mut out = match head_live::lash::hair_look() {
-        Some(head_live::lash::Style::Cards(_)) => {
-            let mut out = texture(512, 128, head_live::lash::wisp_picture([512, 128], root, tip));
+        Some(head_live::lash::Style::Cards(card)) => {
+            let mut out = texture(512, 128, head_live::lash::wisp_picture([512, 128], root, tip, card.mascara));
             out.mips = mips(512, 128, std::mem::take(&mut out.mips[0]));
             out
         }

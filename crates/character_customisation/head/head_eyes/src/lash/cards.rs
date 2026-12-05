@@ -28,18 +28,36 @@ pub struct Card {
     pub lower: Row,
     /// How many mm along the lid one width of the wisps' picture covers: wider spreads the wisps out.
     pub tile: f64,
+    /// Mascara, from 0 to 1: how much thicker and denser the wisps are and how heavy the line at their roots is (`wisp_picture`).
+    pub mascara: f64,
+    /// Flick, from 0 to 1: how much longer the outer third of the upper lashes is, and how much further it fans out toward the temple,
+    /// so that the lash ends in a wing.
+    pub flick: f64,
 }
 
 pub const WOMAN: Card = Card {
     upper: Row { count: 0, length: 8.5, lift: 25.0, curl: 45.0, splay: 35.0, start: 0.04 },
     lower: Row { count: 0, length: 3.5, lift: 35.0, curl: 15.0, splay: 30.0, start: 0.03 },
     tile: 6.0,
+    mascara: 0.0,
+    flick: 0.0,
 };
 
 pub const MAN: Card = Card {
     upper: Row { count: 0, length: 6.5, lift: 30.0, curl: 30.0, splay: 30.0, start: 0.06 },
     lower: Row { count: 0, length: 2.5, lift: 35.0, curl: 10.0, splay: 25.0, start: 0.03 },
     tile: 7.5,
+    mascara: 0.0,
+    flick: 0.0,
+};
+
+/// Bastila's look: a heavy lash that stands off the eye like a shelf and ends in a wing, with almost no lower lash.
+pub const BASTILA: Card = Card {
+    upper: Row { count: 0, length: 9.5, lift: 15.0, curl: 35.0, splay: 40.0, start: 0.04 },
+    lower: Row { count: 0, length: 1.5, lift: 35.0, curl: 10.0, splay: 25.0, start: 0.2 },
+    tile: 5.0,
+    mascara: 1.0,
+    flick: 0.8,
 };
 
 /// The spacing of the strip's lines along the rim, in mm.
@@ -53,19 +71,24 @@ const LAYERS: usize = 2;
 const CLEAR: f64 = 0.15;
 /// The share of its length an upper strip loses toward its root when the lid is fully closed.
 const SHUT_SHORTEN: f64 = 0.35;
+/// At a flick of 1, the outer end's lashes are this much longer than the row's longest, and fan this many more degrees toward the temple.
+const FLICK_LENGTH: f64 = 0.5;
+const FLICK_FAN: f64 = 30.0;
 /// The second texture coordinate at a strip's free edge.
 pub const TIP_V: f64 = 0.94;
 
 /// How long the line at `t` is, its place along the row from the inner corner (0) to the outer one (1), as a share of the longest.
-fn length_at(t: f64) -> f64 {
+/// A flick lengthens the outer third instead of letting it fall, up to 1 + `FLICK_LENGTH` times.
+fn length_at(t: f64, flick: f64) -> f64 {
     let rise = (t / 0.65).clamp(0.0, 1.0);
     let fall = ((t - 0.85) / 0.15).clamp(0.0, 1.0);
     let ends = (t / 0.06).clamp(0.0, 1.0).min(((1.0 - t) / 0.04).clamp(0.0, 1.0));
-    (0.45 + 0.55 * rise * rise * (3.0 - 2.0 * rise)) * (1.0 - 0.25 * fall) * (0.3 + 0.7 * ends)
+    let outer = ((t - 0.65) / 0.35).clamp(0.0, 1.0);
+    (0.45 + 0.55 * rise * rise * (3.0 - 2.0 * rise)) * (1.0 - 0.25 * fall * (1.0 - flick)) * (1.0 + FLICK_LENGTH * flick * outer) * (0.3 + 0.7 * ends.max(flick * outer))
 }
 
 /// One strip along the upper rim, or the lower one when `lower`; `layer` is how far this strip is down the row's stack.
-fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: usize) {
+fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: usize, flick: f64) {
     let stations = ((edge.rim_length(lower) * (1.0 - row.start)) / STEP).ceil().max(2.0) as usize;
     let away = if lower { -1.0 } else { 1.0 };
     let first = out.positions.len() as u32;
@@ -84,10 +107,10 @@ fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: 
         let along = unit([a[0] - b[0], a[1] - b[1], 0.0]).unwrap_or([1.0, 0.0, 0.0]);
         let out_dir = [-along[1] * away, along[0] * away, 0.0];
         let lift = (row.lift + 12.0 * l).to_radians();
-        let fan = (row.splay * (2.0 * t - 1.0)).to_radians();
+        let fan = (row.splay * (2.0 * t - 1.0) + FLICK_FAN * flick * ((t - 0.65) / 0.35).clamp(0.0, 1.0)).to_radians();
         let d = unit(add(add(scale([0.0, 0.0, 1.0], lift.cos()), scale(out_dir, lift.sin())), scale(along, fan.tan()))).unwrap_or([0.0, 0.0, 1.0]);
         let n = unit(sub(out_dir, scale(d, dot(out_dir, d)))).unwrap_or(out_dir);
-        let length = row.length * length_at(t) * (1.0 - 0.18 * l);
+        let length = row.length * length_at(t, flick) * (1.0 - 0.18 * l);
         let curl = row.curl.to_radians();
         let step = length / (POINTS - 1) as f64;
         let normal = unit(add([0.0, 0.0, 1.0], scale(out_dir, 0.5))).unwrap_or([0.0, 0.0, 1.0]);
@@ -121,8 +144,8 @@ fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: 
 pub fn build_cards(edge: &Edge, card: &Card) -> Lash {
     let mut out = Lash { hairs: true, skirt: build(edge, &Sliders::default()).skirt, ..Lash::default() };
     for layer in 0..LAYERS {
-        strip(&mut out, edge, &card.upper, false, card.tile, layer);
+        strip(&mut out, edge, &card.upper, false, card.tile, layer, card.flick);
     }
-    strip(&mut out, edge, &card.lower, true, card.tile * 0.8, 0);
+    strip(&mut out, edge, &card.lower, true, card.tile * 0.8, 0, 0.0);
     out
 }
