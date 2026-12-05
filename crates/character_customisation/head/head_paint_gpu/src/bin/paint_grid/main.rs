@@ -542,6 +542,7 @@ fn main() {
         hidden: false,
         pull: false,
         flow: Vec::new(),
+        brow_offsets: Vec::new(),
         values: first_values([3.0, 0.9, 0.12, 0.15, 20.0, 55.0, 14.0, 0.0, 0.5]),
     };
     let sideburn = HairGroup {
@@ -560,6 +561,7 @@ fn main() {
         hidden: false,
         pull: false,
         flow: Vec::new(),
+        brow_offsets: Vec::new(),
         values: first_values([6.0, 1.0, 0.13, 0.2, 14.0, 45.0, 12.0, 0.0, 1.0]),
     };
     // The buzz cut's outline runs along the hairline from just past the front middle to just past the back middle, then back to the
@@ -588,7 +590,7 @@ fn main() {
         outline.push(ControlPoint::new(c[0], c[1], 4.0));
     }
     println!("seam pieces in the grid: {:?}", pieces.iter().map(|p| [to_grid(p.ends[0]), to_grid(p.ends[1])]).collect::<Vec<_>>());
-    let buzz = HairGroup { name: "Buzz cut".into(), kind: GroupKind::Area, points: outline, mirror: true, hidden: false, pull: false, flow: Vec::new(), values: first_values([3.0, 0.95, 0.07, 0.1, 15.0, 50.0, 10.0, 0.0, 0.0]) };
+    let buzz = HairGroup { name: "Buzz cut".into(), kind: GroupKind::Area, points: outline, mirror: true, hidden: false, pull: false, flow: Vec::new(), brow_offsets: Vec::new(), values: first_values([3.0, 0.95, 0.07, 0.1, 15.0, 50.0, 10.0, 0.0, 0.0]) };
     std::fs::write(presets_out, HairGroups { groups: vec![moustache, sideburn, buzz] }.to_json()).expect("presets");
 
     if let Some(csv) = args.get(2) {

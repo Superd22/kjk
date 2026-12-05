@@ -11,6 +11,7 @@
 
 use crate::Kit;
 use head_paint::controls::{Control, controls, recipe_from};
+use head_paint::hair_groups::{GROUP_SLIDERS, GroupKind, HairGroup, HairGroups};
 use head_paint::live::Layout;
 use head_paint::paint::{Layers, Recipe};
 use head_paint::skin::SkinColour;
@@ -499,9 +500,10 @@ fn layout_map(kit: &Kit, value: impl Fn([u32; 3], [f64; 3]) -> [f64; 4]) -> Vec<
 }
 
 /// The layers of the paint from scratch. The base tone holds the tone, the skin picture's detail and the colours under the skin. The lips
-/// start from the skin picture's own painted lips (`head_paint::lips`, "Texture lips").
+/// start from the skin picture's own painted lips (`head_paint::lips`, "Texture lips"). The brows are the head's brow hair group
+/// (`brow_group`).
 pub const LAYERS: Layers =
-    Layers { base_tone: true, shading: false, sheen: false, wrinkles: false, pores: false, eyes: false, lips: true, brows: false, facial_hair: false, maps: false };
+    Layers { base_tone: true, shading: false, sheen: false, wrinkles: false, pores: false, eyes: false, lips: true, brows: true, facial_hair: false, maps: false };
 
 /// `LAYERS`, with the old layers that `KJK_HEAD_LAYERS` names (ids of `head_paint::controls::GROUPS`, separated by commas) turned on, so
 /// that a test can see them in kjk.
@@ -520,6 +522,40 @@ fn layers() -> Layers {
         }
     }
     layers
+}
+
+/// The brow's look on a head that had only the painted brow layer's sliders. Those sliders were fitted to KOTOR's brows, but the painted
+/// layer drew its brows thinner and sparser than KOTOR's from them: on A4 (pmha04) about half as tall, and on the dark head pmba01
+/// almost gone. The brow keeps their line, and is 1.6 times as thick, with hairs 1.3 times as long, at full density, packed and with
+/// some sheen, so that dark hairs still show on dark skin.
+fn brow_look(g: &mut HairGroup) {
+    let set = |g: &mut HairGroup, id: &str, f: &dyn Fn(f64) -> f64| {
+        let k = GROUP_SLIDERS.iter().position(|s| s.id == id).expect("a group slider");
+        g.values[k] = f(g.values[k]).clamp(GROUP_SLIDERS[k].min, GROUP_SLIDERS[k].max);
+    };
+    set(g, "brow_thick_mm", &|t| 1.6 * t);
+    set(g, "length_mm", &|l| 1.3 * l);
+    set(g, "density", &|_| 1.0);
+    set(g, "tone_var", &|_| 0.7);
+    set(g, "strand_mm", &|_| 0.3);
+    set(g, "packing", &|_| 0.45);
+    set(g, "sheen", &|_| 0.4);
+}
+
+/// Gives the groups a brow when they have none, from the painted brow layer's sliders `brows`, with the brow's look (`brow_look`). The
+/// group sliders that `KJK_HEAD_BROW` names, as "id=value" pairs separated by commas, then change the brow, as a test.
+fn brow_group(groups: &mut HairGroups, brows: &head_paint::brows::Brows) {
+    if !groups.groups.iter().any(|g| g.kind == GroupKind::Brow) {
+        let mut g = HairGroup::brow("Brows", brows);
+        brow_look(&mut g);
+        groups.groups.push(g);
+    }
+    let text = std::env::var("KJK_HEAD_BROW").unwrap_or_default();
+    let Some(g) = groups.groups.iter_mut().find(|g| g.kind == GroupKind::Brow) else { return };
+    for (id, value) in text.split(',').filter_map(|pair| pair.split_once('=')) {
+        let (Some(k), Ok(v)) = (GROUP_SLIDERS.iter().position(|s| s.id == id.trim()), value.trim().parse()) else { continue };
+        g.values[k] = v;
+    }
 }
 
 /// The value a control takes when the kit gives none: the colours under the skin start at `ColourZones::START`, and every other control
@@ -592,6 +628,10 @@ impl Painter {
         let mut painter = Painter { gpu, painter, balls, values, prepared: false, zones: None, thin: None, pores: None };
         for (id, value) in paint_overrides() {
             painter.set_control(&id, value);
+        }
+        if std::env::var("KJK_HEAD_BROWS").as_deref() != Ok("painted") {
+            let brows = recipe_from(&painter.values).brows;
+            brow_group(painter.painter.hair_groups_mut(), &brows);
         }
         Ok(painter)
     }

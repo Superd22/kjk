@@ -175,12 +175,12 @@ impl GpuPainter {
     }
 
     /// The sliders of a hair group and the presets, as JSON: `{"sliders": [{id, label, part, min, max, default, step, unit, help,
-    /// stubble_only, pull_only, area_only}, ...], "presets": [[id, label], ...]}`.
+    /// stubble_only, pull_only, area_only, brow_only}, ...], "presets": [[id, label], ...]}`.
     pub fn hair_group_spec_json(&self) -> String {
         use head_paint::hair_groups::{GROUP_SLIDERS, PRESETS};
         let sliders: Vec<serde_json::Value> = GROUP_SLIDERS
             .iter()
-            .map(|s| serde_json::json!({ "id": s.id, "label": s.label, "part": s.part, "min": s.min, "max": s.max, "default": s.default, "step": s.step, "unit": s.unit, "help": s.help, "stubble_only": s.stubble_only, "pull_only": s.pull_only, "area_only": s.area_only }))
+            .map(|s| serde_json::json!({ "id": s.id, "label": s.label, "part": s.part, "min": s.min, "max": s.max, "default": s.default, "step": s.step, "unit": s.unit, "help": s.help, "stubble_only": s.stubble_only, "pull_only": s.pull_only, "area_only": s.area_only, "brow_only": s.brow_only }))
             .collect();
         serde_json::json!({ "sliders": sliders, "presets": PRESETS }).to_string()
     }
@@ -457,13 +457,14 @@ impl GpuPainter {
         self.inner.borrow_mut().hair_groups_mut().join(a, a_start, b, b_end).map_or(-1, |n| n as i32)
     }
 
-    /// The kind of hair group `group`: "stroke", "area" or "stubble", or nothing.
+    /// The kind of hair group `group`: "stroke", "area", "stubble" or "brow", or nothing.
     pub fn hair_group_kind(&self, group: usize) -> String {
         self.inner.borrow().hair_groups().groups.get(group).map_or(String::new(), |g| {
             match g.kind {
                 GroupKind::Stroke => "stroke",
                 GroupKind::Area => "area",
                 GroupKind::Stubble => "stubble",
+                GroupKind::Brow => "brow",
             }
             .to_string()
         })
