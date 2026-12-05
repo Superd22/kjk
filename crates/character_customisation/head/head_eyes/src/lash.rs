@@ -393,6 +393,16 @@ impl Edge {
     }
 
     /// The front-most depth of the open skin at (x, y) and round it, on the fine grid, when the skin is there.
+    /// The front-most skin's depth at (x, y) with the lid fully closed.
+    pub fn shut_front_skin(&self, x: f64, y: f64) -> Option<f64> {
+        self.shut_fine.front(x, y)
+    }
+
+    /// The point the lid bone turns about.
+    pub fn pivot(&self) -> V3 {
+        [0.0, self.hinge[0], self.hinge[1]]
+    }
+
     fn front_skin(&self, x: f64, y: f64) -> Option<f64> {
         self.open_fine.front(x, y)
     }

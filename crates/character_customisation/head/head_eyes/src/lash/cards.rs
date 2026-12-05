@@ -18,7 +18,8 @@
 //! 6. As the lid closes, each line of an upper strip folds down about its root by the share of the closing turn that its root does not
 //!    make (its root's weight on the lid bone is under 1), and `FOLD` degrees more, and shortens toward its root by `SHUT_SHORTEN`. The
 //!    skin above the rim makes the whole turn, so without the fold it comes down over lashes that still point up, and they show through
-//!    it. A lower strip does not move.
+//!    it. Where a point, fully closed, would lie less than `CLEAR` in front of the closed skin, its closed move is brought forward until
+//!    it does not, so that the closed lashes lie on the closed lids instead of going into them. A lower strip does not move.
 //! 7. The upper row stops `CORNER_GAP` of the rim short of the outer corner, where the rim turns down into the corner, and each line
 //!    takes its way across the face from the rim no further out than `TANGENT_UNTIL`, so that the last lashes point out along the lid
 //!    instead of turning down round the corner. The skirt has no wing.
@@ -26,6 +27,23 @@
 use super::hairs::Row;
 use super::{Edge, Lash, Sliders, add, build, dot, scale, sub, unit};
 use crate::lid::{CLIP_TURN_DEG, V3, turn};
+
+/// `shut` brought forward where the point `p`, which hangs from the lid bone with weight `w`, would lie fully closed less than `CLEAR`
+/// in front of the closed skin. Skinning moves an offset by (1 - w) + w turn, so the move that comes out straight forward once closed
+/// is solved through that.
+fn shut_clear(edge: &Edge, p: V3, w: f64, shut: V3) -> V3 {
+    let pivot = edge.pivot();
+    let q = add(p, shut);
+    let c = add(q, scale(sub(turn(q, pivot, CLIP_TURN_DEG), q), w));
+    let Some(z) = edge.shut_front_skin(c[0], c[1]) else { return shut };
+    let short = z + CLEAR - c[2];
+    if short <= 0.0 {
+        return shut;
+    }
+    let (sin, cos) = CLIP_TURN_DEG.to_radians().sin_cos();
+    let (a, b) = (1.0 - w + w * cos, w * sin);
+    add(shut, scale([0.0, b, a], short / (a * a + b * b)))
+}
 
 /// The lash's strips.
 #[derive(Clone, Copy, Debug)]
@@ -57,10 +75,10 @@ pub const MAN: Card = Card {
     flick: 0.0,
 };
 
-/// Bastila's look: a heavy lash that stands off the eye like a shelf and ends in a wing, with almost no lower lash.
+/// Bastila's look: a heavy lash that stands off the eye like a shelf and ends in a wing, with a short lower lash.
 pub const BASTILA: Card = Card {
     upper: Row { count: 0, length: 9.5, lift: 15.0, curl: 35.0, splay: 40.0, start: 0.04 },
-    lower: Row { count: 0, length: 1.5, lift: 35.0, curl: 10.0, splay: 25.0, start: 0.2 },
+    lower: Row { count: 0, length: 2.5, lift: 35.0, curl: 10.0, splay: 25.0, start: 0.08 },
     tile: 5.0,
     mascara: 1.0,
     flick: 0.8,
@@ -143,7 +161,8 @@ fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: 
                 [0.0; 3]
             } else {
                 let folded = turn(p, root, (1.0 - w) * CLIP_TURN_DEG + FOLD);
-                sub(add(root, scale(sub(folded, root), 1.0 - SHUT_SHORTEN)), p)
+                let shut = sub(add(root, scale(sub(folded, root), 1.0 - SHUT_SHORTEN)), p);
+                if j == 0 { shut } else { shut_clear(edge, p, w, shut) }
             });
             out.strands.push([along_mm / tile + 0.37 * l, TIP_V * j as f64 / (POINTS - 1) as f64]);
             out.hair_normals.push(normal);
