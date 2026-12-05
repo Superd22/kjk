@@ -242,9 +242,9 @@ fn live_kit(
             value: fitted[name][k].as_f64().unwrap_or(*new) as f32,
         });
     }
-    // the lash card sliders follow them, at the woman's or the man's lash
+    // the lash card sliders follow them, at the head's own lash
     let cards = sliders.len();
-    let look = if kit.values["sex"][name].as_str() == Some("f") { head_eyes::lash::cards::WOMAN } else { head_eyes::lash::cards::MAN };
+    let look = head_eyes::lash::cards::for_head(name, kit.values["sex"][name].as_str() == Some("f"));
     for (k, (slider, hint, low, high, _)) in head_eyes::lash::cards::SLIDERS.iter().enumerate() {
         sliders.push(head_live::Slider {
             id: String::new(),

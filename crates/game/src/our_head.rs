@@ -105,7 +105,11 @@ fn wisps(root: [u8; 3], tip: [u8; 3], mascara: f64, facts: &TextureFacts) -> Tex
 /// the colours of the band's strands' picture `band`: its opaque texels'
 /// mean in the bottom quarter (the root), and a third of the way from there
 /// to their mean in the top quarter (the free edge).
-fn hair_picture(band: &TextureIr, style: Option<head_live::lash::Style>) -> TextureIr {
+fn hair_picture(
+    band: &TextureIr,
+    style: Option<head_live::lash::Style>,
+    hair: Option<usize>,
+) -> TextureIr {
     let (w, h) = (band.width as usize, band.height as usize);
     let mean = |rows: std::ops::Range<usize>| {
         let mut sum = [0.0f64; 3];
@@ -128,6 +132,9 @@ fn hair_picture(band: &TextureIr, style: Option<head_live::lash::Style>) -> Text
         if let Ok(mut paint) = LASH_PAINT.lock() {
             *paint = Some((band.facts.clone(), None));
         }
+        let (root, tip) = hair.map_or((root, tip), |hair| {
+            head_live::hair_colour::lash_colours(hair, card.mascara)
+        });
         return wisps(root, tip, card.mascara, &band.facts);
     }
     let mut out = texture(16, 64, head_live::lash::hair_picture([16, 64], root, tip));
@@ -227,7 +234,8 @@ pub fn put_on(
         return Ok(());
     }
     let kit = kit().ok_or("our head's kit is not read")?;
-    dress(models, kit.meshes()?, None, textures, |name| {
+    let values = kit.meta.values();
+    dress(models, kit.meshes()?, (None, &values, None), textures, |name| {
         picture(&folder.join(name))
     })
 }
@@ -283,8 +291,12 @@ pub fn put_on_baked(
         name_of(THIN_NAME, Some(&key)),
         texture(side, side, painted.thin),
     );
+    let values = bake.record.values(&kit.meta);
+    let hair = head_live::paint::settings::var("KJK_HEAD_HAIR_COLOUR")
+        .and_then(|name| head_live::hair_colour::named(&name))
+        .or(bake.record.hair_colour());
     let meshes = kit.meshes_of(bake.built)?;
-    dress(models, meshes, Some(&key), textures, |name| match pictures
+    dress(models, meshes, (Some(&key), &values, hair), textures, |name| match pictures
         .remove(name.trim_end_matches(".png"))
     {
         Some(picture) => Ok(picture),
@@ -318,15 +330,17 @@ fn moved_bones(ir: &mut ModelIr, places: &[(String, Vec3)]) {
 /// `meshes` put on the head the body in `models` wears, in place of its
 /// own meshes, each with its picture named by `key` (`name_of`), read by
 /// `read` from the mesh's picture's file name when `textures` lacks it.
+/// The lash is drawn in the style of the kit's values `values`, and in the
+/// colours of the hair colour `hair` when there is one.
 fn dress(
     models: &mut [Placed],
     meshes: Vec<head_live::HeadMesh>,
-    key: Option<&str>,
+    (key, values, hair): (Option<&str>, &[f32], Option<usize>),
     textures: &mut BTreeMap<String, TextureIr>,
     mut read: impl FnMut(&str) -> Result<TextureIr, String>,
 ) -> Result<(), String> {
     let kit = kit().ok_or("our head's kit is not read")?;
-    let style = kit.lash_style(&kit.meta.values());
+    let style = kit.lash_style(values);
     let worn = (models.iter_mut())
         .find(|model| model.hook.is_some())
         .ok_or("the body wears no head")?;
@@ -349,7 +363,7 @@ fn dress(
         if !textures.contains_key(&texture) {
             let mut picture = read(name)?;
             if kind == LASH && style.is_some() {
-                picture = hair_picture(&picture, style);
+                picture = hair_picture(&picture, style, hair);
             }
             // the lash's strands are cut out where their alpha is low, as
             // KOTOR's hair is, and drawn from both sides; the skirt blends

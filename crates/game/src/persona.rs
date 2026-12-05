@@ -67,8 +67,29 @@ fn quick(
         skills,
         name: name.to_string(),
         feats: Vec::new(),
-        head: None,
+        head: test_head(portrait),
     })
+}
+
+/// For a test, `KJK_PLAY_OUR_HEAD=1` gives the quick character our head at
+/// the head data's own values, in the hair colour `KJK_HEAD_HAIR_COLOUR`
+/// when it is set.
+fn test_head(portrait: &str) -> Option<head_live::record::Record> {
+    std::env::var_os("KJK_PLAY_OUR_HEAD")?;
+    let kit = crate::our_head::kit()?;
+    let hair = head_live::paint::settings::var("KJK_HEAD_HAIR_COLOUR")
+        .and_then(|name| head_live::hair_colour::named(&name));
+    let look: Vec<(&str, f64)> = (hair.into_iter())
+        .map(|k| (head_live::hair_colour::LOOK_ID, k as f64))
+        .collect();
+    Some(head_live::record::Record::of_kit(
+        &kit.meta,
+        &kit.meta.values(),
+        &look,
+        portrait.contains("pf"),
+        portrait,
+        serde_json::Value::Null,
+    ))
 }
 
 /// Every seat of `world` given its persona (the defaults; a seat drawn as a

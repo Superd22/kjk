@@ -122,6 +122,30 @@ pub const WOMAN: [f64; COUNT] = [8.5, 0.41, 25.0, 45.0, 35.0, 0.0, 0.0, 0.6];
 pub const MAN: [f64; COUNT] = [6.5, 0.38, 30.0, 30.0, 30.0, 0.0, 0.0, 0.3];
 pub const BASTILA: [f64; COUNT] = [9.5, 0.66, 15.0, 35.0, 40.0, 1.0, 0.8, 0.8];
 
+/// The sliders' values that match the lash of each of KOTOR's starting heads, read from close-ups of the heads in the original game.
+/// The women with a heavy black lash (pfha02, pfha05, pfhb04) take full mascara and a wing as long as theirs. The men's lash is short
+/// and sparse, a little denser and darker where KOTOR paints a dark line on the lid (pmha01, pmha06).
+pub const STARTING_HEADS: [(&str, [f64; COUNT]); 13] = [
+    ("pfha02", [10.0, 0.3, 15.0, 35.0, 40.0, 1.0, 0.6, 0.9]),
+    ("pfha05", [10.0, 0.3, 15.0, 30.0, 45.0, 1.0, 1.0, 0.9]),
+    ("pfha06", [8.0, 0.4, 25.0, 40.0, 35.0, 0.4, 0.2, 0.6]),
+    ("pfhb04", [10.5, 0.3, 15.0, 35.0, 40.0, 1.0, 0.6, 1.0]),
+    ("pfhc02", [9.0, 0.45, 20.0, 40.0, 38.0, 0.6, 0.5, 0.75]),
+    ("pmha01", [7.0, 0.45, 25.0, 30.0, 30.0, 0.2, 0.0, 0.5]),
+    ("pmha02", [6.0, 0.4, 30.0, 25.0, 28.0, 0.0, 0.0, 0.3]),
+    ("pmha04", [5.5, 0.35, 30.0, 20.0, 25.0, 0.0, 0.0, 0.25]),
+    ("pmha05", [6.0, 0.35, 30.0, 25.0, 28.0, 0.0, 0.0, 0.3]),
+    ("pmha06", [7.0, 0.4, 25.0, 30.0, 30.0, 0.3, 0.1, 0.5]),
+    ("pmhc01", [6.0, 0.38, 30.0, 25.0, 28.0, 0.15, 0.0, 0.4]),
+    ("pmhc03", [5.5, 0.35, 30.0, 20.0, 25.0, 0.0, 0.0, 0.3]),
+    ("pmhc04", [6.5, 0.38, 30.0, 30.0, 30.0, 0.0, 0.0, 0.3]),
+];
+
+/// The sliders' values of a head's lash: its starting head's, else the woman's or the man's.
+pub fn for_head(head: &str, female: bool) -> [f64; COUNT] {
+    STARTING_HEADS.iter().find(|(name, _)| *name == head).map(|(_, v)| *v).unwrap_or(if female { WOMAN } else { MAN })
+}
+
 /// The spacing of the strip's lines along the rim, in mm.
 const STEP: f64 = 0.25;
 /// The points along each line, root and tip included.
