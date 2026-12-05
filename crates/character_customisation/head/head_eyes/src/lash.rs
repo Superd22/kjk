@@ -303,6 +303,8 @@ pub struct Edge {
     /// The front-most skin's depth, open and with the lid fully closed, on finer grids that keep the lid's sharp edge.
     open_fine: Fine,
     shut_fine: Fine,
+    /// The front-most skin's depth partway through a blink, for each share of the closing turn (`Edge::with_blink`).
+    blink: Vec<(f64, Fine)>,
     grid_at: [f64; 2],
     grid_n: [usize; 2],
     /// The lower lid's edge seen from the front (`lid_close::lower_edge`), and the lid bone's hinge.
@@ -374,7 +376,20 @@ impl Edge {
         let rim = |ids: Vec<usize>| ids.into_iter().map(|v| (v, at(v), weight.get(&v).copied().unwrap_or(0.0))).collect::<Vec<_>>();
         let upper_rim = rim(spokes.iter().map(|&s| r.at[MARGIN][s][0]).collect());
         let lower_rim = rim(lower_rim(r, at));
-        Edge { points, weights, skin, open_fine, shut_fine, grid_at, grid_n, lower, hinge: rig.hinge, radii, upper_rim, lower_rim }
+        Edge { points, weights, skin, open_fine, shut_fine, blink: Vec::new(), grid_at, grid_n, lower, hinge: rig.hinge, radii, upper_rim, lower_rim }
+    }
+
+    /// The edge with the skin's triangles partway through a blink, each with its share of the closing turn, so that strips can be kept
+    /// in front of the skin all through the blink and not only at its end.
+    pub fn with_blink(mut self, skins: &[(f64, Vec<[V3; 3]>)]) -> Edge {
+        self.blink = skins.iter().map(|(share, skin)| (*share, Fine::new(skin, self.grid_at, self.grid_n))).collect();
+        self
+    }
+
+    /// The front-most skin's depth at (x, y) with the lid closed by `share` of its turn, for the shares `with_blink` was given and the
+    /// fully closed lid.
+    pub fn blink_fronts(&self) -> impl Iterator<Item = (f64, &Fine)> {
+        self.blink.iter().map(|(share, fine)| (*share, fine)).chain(std::iter::once((1.0, &self.shut_fine)))
     }
 
     /// The front-most skin's depth at (x, y), when the skin is there.

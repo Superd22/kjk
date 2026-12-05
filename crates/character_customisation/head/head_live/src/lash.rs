@@ -191,7 +191,14 @@ impl Kit {
             let open_skin: Vec<[V3; 3]> = tris.iter().map(|t| t.map(|i| pts[i as usize])).filter(|t| t.iter().all(near)).collect();
             let shut_skin: Vec<[V3; 3]> =
                 tris.iter().filter(|t| t.iter().all(|&i| near(&pts[i as usize]))).map(|t| t.map(|i| shut[i as usize])).collect();
-            let edge = Edge::read(r, &|i| pts[i], &lid, &open_skin, &shut_skin, eye.radii);
+            let partway: Vec<(f64, Vec<[V3; 3]>)> = [0.25, 0.5, 0.75]
+                .iter()
+                .map(|&share| {
+                    let at = turned(&pts, &lid, share * CLIP_TURN_DEG);
+                    (share, tris.iter().filter(|t| t.iter().all(|&i| near(&pts[i as usize]))).map(|t| t.map(|i| at[i as usize])).collect())
+                })
+                .collect();
+            let edge = Edge::read(r, &|i| pts[i], &lid, &open_skin, &shut_skin, eye.radii).with_blink(&partway);
             let band = match hair_look() {
                 Some(Style::Hairs(look)) => build_hairs(&edge, &look),
                 Some(Style::Cards(card)) => build_cards(&edge, &card),

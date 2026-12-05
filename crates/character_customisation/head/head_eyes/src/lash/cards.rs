@@ -18,8 +18,8 @@
 //! 6. As the lid closes, each line of an upper strip folds down about its root by the share of the closing turn that its root does not
 //!    make (its root's weight on the lid bone is under 1), and `FOLD` degrees more, and shortens toward its root by `SHUT_SHORTEN`. The
 //!    skin above the rim makes the whole turn, so without the fold it comes down over lashes that still point up, and they show through
-//!    it. Where a point, fully closed, would lie less than `CLEAR` in front of the closed skin, its closed move is brought forward until
-//!    it does not, so that the closed lashes lie on the closed lids instead of going into them. A lower strip does not move.
+//!    it. Where a point, at a quarter, half, three quarters of the blink or fully closed, would lie less than `CLEAR` in front of the
+//!    skin, its closed move is brought forward until it does not, so that the closed lashes lie on the closed lids instead of going into them. A lower strip does not move.
 //! 7. The upper row stops `CORNER_GAP` of the rim short of the outer corner, where the rim turns down into the corner, and each line
 //!    takes its way across the face from the rim no further out than `TANGENT_UNTIL`, so that the last lashes point out along the lid
 //!    instead of turning down round the corner. The skirt has no wing.
@@ -28,21 +28,28 @@ use super::hairs::Row;
 use super::{Edge, Lash, Sliders, add, build, dot, scale, sub, unit};
 use crate::lid::{CLIP_TURN_DEG, V3, turn};
 
-/// `shut` brought forward where the point `p`, which hangs from the lid bone with weight `w`, would lie fully closed less than `CLEAR`
-/// in front of the closed skin. Skinning moves an offset by (1 - w) + w turn, so the move that comes out straight forward once closed
-/// is solved through that.
-fn shut_clear(edge: &Edge, p: V3, w: f64, shut: V3) -> V3 {
+/// `shut` brought forward where the point `p`, which hangs from the lid bone with weight `w`, would lie less than `CLEAR` in front of the
+/// skin at any of the shares of the blink the edge holds (`Edge::blink_fronts`). Partway through, the point is `p` moved by that share
+/// of `shut` and then skinned, and skinning moves an offset by (1 - w) + w turn, so the move that comes out straight forward is solved
+/// through that and divided by the share.
+fn shut_clear(edge: &Edge, p: V3, w: f64, mut shut: V3) -> V3 {
     let pivot = edge.pivot();
-    let q = add(p, shut);
-    let c = add(q, scale(sub(turn(q, pivot, CLIP_TURN_DEG), q), w));
-    let Some(z) = edge.shut_front_skin(c[0], c[1]) else { return shut };
-    let short = z + CLEAR - c[2];
-    if short <= 0.0 {
-        return shut;
+    for _ in 0..2 {
+        for (share, fine) in edge.blink_fronts() {
+            let deg = share * CLIP_TURN_DEG;
+            let q = add(p, scale(shut, share));
+            let c = add(q, scale(sub(turn(q, pivot, deg), q), w));
+            let Some(z) = fine.front(c[0], c[1]) else { continue };
+            let short = z + CLEAR - c[2];
+            if short <= 0.0 {
+                continue;
+            }
+            let (sin, cos) = deg.to_radians().sin_cos();
+            let (a, b) = (1.0 - w + w * cos, w * sin);
+            shut = add(shut, scale([0.0, b, a], short / (a * a + b * b) / share));
+        }
     }
-    let (sin, cos) = CLIP_TURN_DEG.to_radians().sin_cos();
-    let (a, b) = (1.0 - w + w * cos, w * sin);
-    add(shut, scale([0.0, b, a], short / (a * a + b * b)))
+    shut
 }
 
 /// The lash's strips.
@@ -78,7 +85,7 @@ pub const MAN: Card = Card {
 /// Bastila's look: a heavy lash that stands off the eye like a shelf and ends in a wing, with a short lower lash.
 pub const BASTILA: Card = Card {
     upper: Row { count: 0, length: 9.5, lift: 15.0, curl: 35.0, splay: 40.0, start: 0.04 },
-    lower: Row { count: 0, length: 2.5, lift: 35.0, curl: 10.0, splay: 25.0, start: 0.08 },
+    lower: Row { count: 0, length: 4.0, lift: 35.0, curl: 10.0, splay: 25.0, start: 0.08 },
     tile: 5.0,
     mascara: 1.0,
     flick: 0.8,
