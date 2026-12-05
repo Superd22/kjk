@@ -537,7 +537,24 @@ pub fn follow(
                 .as_ref()
                 .map_or(Vec::new(), |(skirt, _, _)| skirt.positions.clone()),
         };
-        if mesh.count_vertices() != positions.len() {
+        let lashed = match part.kind {
+            Kind::Lash => head.lash.as_ref(),
+            Kind::Skirt => head.skirt.as_ref(),
+            _ => None,
+        };
+        // The shape sets how many vertices a lash band has, so the band is
+        // drawn anew when their count changes.
+        if let Some((band, _, _)) = lashed
+            && mesh.count_vertices() != positions.len()
+        {
+            let n = positions.len();
+            let uv: Vec<[f32; 2]> = band.uv.iter().map(|c| [c[0], 1.0 - c[1]]).collect();
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.0f32; 2]; n]);
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; n]);
+            mesh.insert_indices(bevy::mesh::Indices::U32(band.triangles.clone()));
+        }
+        if mesh.count_vertices() != positions.len() && lashed.is_none() {
             continue;
         }
         mesh.insert_attribute(
@@ -550,11 +567,6 @@ pub fn follow(
                 VertexAttributeValues::Float32x3(lids.normals.clone()),
             );
         }
-        let lashed = match part.kind {
-            Kind::Lash => head.lash.as_ref(),
-            Kind::Skirt => head.skirt.as_ref(),
-            _ => None,
-        };
         if let Some((band, joints, weights)) = lashed {
             mesh.insert_attribute(
                 Mesh::ATTRIBUTE_NORMAL,
