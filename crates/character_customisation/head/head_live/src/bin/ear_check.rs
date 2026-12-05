@@ -8,7 +8,7 @@
 //!
 //! `RINGS=1` prints instead, for each slider of the Ears tab, the most it moves a vertex in mm at each ring of vertices out from the flaps.
 //!
-//! `ear_check [<kit folder>] [<how many worst ends to list>]`, by default `kjk-artifacts/designer-head` and 12.
+//! `ear_check [<kit folder>] [<how many worst ends to list>]`, by default the shipped head data, `data/head` and 12.
 
 use std::collections::HashSet;
 use std::path::PathBuf;

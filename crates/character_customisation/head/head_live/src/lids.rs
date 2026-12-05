@@ -25,7 +25,7 @@ pub struct Lids {
 }
 
 /// The head frame: mm, x across toward the head's left eye, y up, z forward.
-pub(crate) struct Frame {
+pub struct Frame {
     origin: V3,
     rows: [V3; 3],
     scale: f64,
@@ -33,18 +33,18 @@ pub(crate) struct Frame {
 
 impl Frame {
     /// The frame from the kit's 13 numbers (`Kit::lid_frame`): the origin, the three axes and the scale.
-    pub(crate) fn of(f: &[f64]) -> Frame {
+    pub fn of(f: &[f64]) -> Frame {
         Frame { origin: [f[0], f[1], f[2]], rows: [[f[3], f[4], f[5]], [f[6], f[7], f[8]], [f[9], f[10], f[11]]], scale: f[12] }
     }
-    pub(crate) fn local(&self, p: V3) -> V3 {
+    pub fn local(&self, p: V3) -> V3 {
         let d = [p[0] - self.origin[0], p[1] - self.origin[1], p[2] - self.origin[2]];
         self.rows.map(|r| (r[0] * d[0] + r[1] * d[1] + r[2] * d[2]) * self.scale)
     }
     /// How many of the frame's mm one of viewer 2's units is.
-    pub(crate) fn scale(&self) -> f64 {
+    pub fn scale(&self) -> f64 {
         self.scale
     }
-    pub(crate) fn world(&self, l: V3) -> V3 {
+    pub fn world(&self, l: V3) -> V3 {
         [0, 1, 2].map(|k| self.origin[k] + (0..3).map(|a| self.rows[a][k] * l[a] / self.scale).sum::<f64>())
     }
 }
@@ -58,7 +58,7 @@ impl Kit {
     }
 
     /// A point of the KOTOR head model's space back in viewer 2's frame.
-    pub(crate) fn from_kotor(&self, p: [f32; 3]) -> V3 {
+    pub fn from_kotor(&self, p: [f32; 3]) -> V3 {
         let m = &self.to_kotor;
         let a = [0, 1, 2].map(|r| [0, 1, 2].map(|c| f64::from(m[4 * r + c])));
         let b = [0, 1, 2].map(|r| f64::from(p[r]) - f64::from(m[4 * r + 3]));
