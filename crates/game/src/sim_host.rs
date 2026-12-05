@@ -1120,6 +1120,32 @@ fn script_music(mut authority: ResMut<Authority>, volumes: Option<ResMut<crate::
     }
 }
 
+/// The world's shared save sections that changed, sent to every player
+/// (`Solo::share`), and its head records given to `Heads`, which finds or
+/// builds each seat's head. A head built with newer head data goes back
+/// into the world as its seat's record, so the next save names that data.
+/// Only while the world is home: its sections change only here and when a
+/// session starts.
+fn share_sections(mut authority: ResMut<Authority>, heads: Option<ResMut<crate::head_record::Heads>>) {
+    let Some(mut heads) = heads else {
+        return;
+    };
+    if !authority.world.home() {
+        return;
+    }
+    for (seat, record) in heads.answers() {
+        authority
+            .world
+            .set_section(crate::head_record::section(seat, &record));
+    }
+    for section in authority.world.take_changed_sections() {
+        if let Some((seat, record)) = crate::head_record::of(&section) {
+            heads.set(seat, record);
+        }
+        authority.solo.share(section);
+    }
+}
+
 impl Plugin for SimHostPlugin {
     fn build(&self, app: &mut App) {
         // The keys and the pads play reads (`pad::Actions`), with or
@@ -1144,7 +1170,7 @@ impl Plugin for SimHostPlugin {
                 (
                     crate::swallow::hold_up.after(bevy::input::InputSystems),
                     (
-                        (duel, advance, save_world, autosave, script_music)
+                        (duel, advance, save_world, autosave, script_music, share_sections)
                             .chain()
                             .run_if(resource_exists::<Authority>),
                         (crate::net_join::advance, crate::net_join::leave_ended)
@@ -2221,7 +2247,7 @@ pub(crate) fn current_save(world: &mut World) -> Option<Vec<u8>> {
     authority.settle();
     let snapshot = authority.world.snapshot();
     let save = sim::Save {
-        sections: Default::default(),
+        sections: authority.world.sections().clone(),
         hz: authority.setup.rate.hz(),
         level: authority.world.level().id(),
         script: authority.world.script_state().clone(),
@@ -2290,7 +2316,7 @@ fn store(
     };
     let tick = snapshot.tick;
     let save = sim::Save {
-        sections: Default::default(),
+        sections: authority.world.sections().clone(),
         hz: authority.setup.rate.hz(),
         level: authority.world.level().id(),
         script: authority.world.script_state().clone(),
@@ -4054,7 +4080,7 @@ fn write_session(
     };
     let recording = (*recorder).finish_encoded(&authority.last);
     let save = Save {
-        sections: Default::default(),
+        sections: authority.world.sections().clone(),
         hz: authority.setup.rate.hz(),
         level: authority.world.level().id(),
         snapshot: (*authority.last).clone(),

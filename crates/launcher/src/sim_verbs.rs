@@ -446,7 +446,7 @@ pub fn save(setup: &Setup, ticks: u64, then: u64, file: &Path) -> ExitCode {
         );
     }
     let save = Save {
-        sections: Default::default(),
+        sections: run.world.sections().clone(),
         hz: setup.rate.hz(),
         level: Level::arena().id(),
         snapshot: run.last.clone(),

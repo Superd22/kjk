@@ -414,7 +414,7 @@ fn caught<T>(what: &str, step: impl FnOnce() -> T) -> Result<T, String> {
 fn as_loaded(save: &Save, level: &Level) -> Save {
     match save.world(level, 1, None) {
         Ok(mut world) => Save {
-            sections: Default::default(),
+            sections: world.sections().clone(),
             hz: save.hz,
             level: level.id(),
             snapshot: world.snapshot(),
@@ -469,7 +469,7 @@ fn story_round_trip(
         .restore(level, 1, items)
         .map_err(|error| ("restore failed".to_string(), format!("story: {error}")))?;
     let again = Save {
-        sections: Default::default(),
+        sections: world.sections().clone(),
         hz: sim::TICK_HZ,
         level: level.id(),
         snapshot: world.snapshot(),

@@ -37,6 +37,9 @@
 //!  19 Start      (host to client: the game is starting; the welcome
 //!                follows once the host's world is loaded)
 //!  20 Closed     reason text       (host to client: the lobby ended)
+//!  21 Section    a save section shared with every player
+//!                (`sim::sections::Section::encode`; host to client, at
+//!                the join and whenever it changes)
 //! request   = game text, module text, arrival text, seats u8, players u8
 //! payload   = since varint, every u8, varint(len) codec frame,
 //!             seats varint, (seat u8, command)*    seats rising
@@ -93,6 +96,7 @@ const CHOOSE: u8 = 17;
 const READY: u8 = 18;
 const START: u8 = 19;
 const CLOSED: u8 = 20;
+const SECTION: u8 = 21;
 
 /// Bytes of a save copy in one `SaveCopy` message. A connection sends a
 /// part only when nothing else of its reliable channel is in flight, so a
@@ -305,6 +309,9 @@ pub enum Message<'a> {
     Start,
     /// The lobby ended, with the reason a player reads.
     Closed(String),
+    /// A save section shared with every player (`sim::sections`), sent
+    /// when the player joins and whenever it changes.
+    Section(sim::sections::Section),
 }
 
 impl Message<'_> {
@@ -413,6 +420,10 @@ impl Message<'_> {
             Message::Closed(reason) => {
                 out.push(CLOSED);
                 put_text(out, reason);
+            }
+            Message::Section(section) => {
+                out.push(SECTION);
+                out.extend_from_slice(&section.encode());
             }
         }
     }
@@ -538,6 +549,10 @@ impl Message<'_> {
             READY => Message::Ready(input.u8("ready")? != 0),
             START => Message::Start,
             CLOSED => Message::Closed(input.text("reason")?),
+            SECTION => Message::Section(
+                sim::sections::Section::decode(input.rest())
+                    .map_err(|_| WireError::Invalid { what: "save section" })?,
+            ),
             got => {
                 return Err(WireError::Kind {
                     what: "message",

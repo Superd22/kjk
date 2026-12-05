@@ -277,7 +277,7 @@ pub fn part_of(part: &MeshIr) -> Option<OurHeadPart> {
 }
 
 /// The kit in `folder()`, read once.
-fn kit() -> Option<&'static head_live::Kit> {
+pub(crate) fn kit() -> Option<&'static head_live::Kit> {
     static KIT: OnceLock<Option<head_live::Kit>> = OnceLock::new();
     KIT.get_or_init(|| {
         head_live::Kit::read(&folder())
@@ -288,7 +288,7 @@ fn kit() -> Option<&'static head_live::Kit> {
 }
 
 /// The kit's face rig, read once.
-fn face_rig() -> Option<&'static head_live::rig::FaceRig> {
+pub(crate) fn face_rig() -> Option<&'static head_live::rig::FaceRig> {
     static RIG: OnceLock<Option<head_live::rig::FaceRig>> = OnceLock::new();
     RIG.get_or_init(|| {
         head_live::rig::FaceRig::read(&folder(), kit()?)

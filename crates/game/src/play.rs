@@ -1127,7 +1127,7 @@ pub(crate) fn from_save(
         bevy::log::warn!(target: "save-migrate", "{line}");
     }
     let again = sim::Save {
-        sections: Default::default(),
+        sections: world.sections().clone(),
         hz: save.hz,
         level: level.id(),
         snapshot: world.snapshot(),

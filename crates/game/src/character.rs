@@ -56,7 +56,8 @@ pub struct CharacterPlugin;
 
 impl Plugin for CharacterPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Made>()
+        app.add_plugins(crate::head_record::HeadRecordPlugin)
+            .init_resource::<Made>()
             .init_resource::<crate::workbench_view::OpenBench>()
             .add_systems(
                 Update,

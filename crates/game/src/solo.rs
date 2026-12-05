@@ -860,6 +860,14 @@ impl Solo {
         sent
     }
 
+    /// Shares a save section with every player who joined, and with those
+    /// who join later (`net::session::Server::share`).
+    pub fn share(&mut self, section: sim::sections::Section) {
+        lock(&self.hosted).server.share(section);
+        self.pump();
+        self.wake();
+    }
+
     /// The name this host plays under: whose its players' copies are.
     pub fn name(&self) -> String {
         lock(&self.hosted).server.name().to_string()
