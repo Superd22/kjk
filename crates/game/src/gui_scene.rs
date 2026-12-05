@@ -917,6 +917,9 @@ fn made_figure(
                 });
             }
         }
+        if view_still() {
+            models.iter_mut().for_each(|model| model.clip = None);
+        }
         let mut textures = BTreeMap::new();
         if ours {
             crate::our_head::put_on(&crate::our_head::folder(), &mut models, &mut textures)?;
@@ -1802,6 +1805,25 @@ fn view_tilt() -> f32 {
     })
 }
 
+/// How far `KJK_VIEW_TURN` turns each posed figure about its upright axis,
+/// in degrees, on top of the view's own turn, so that a picture can look at a
+/// head from the side (0 when unset).
+fn view_turn() -> f32 {
+    static TURN: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    *TURN.get_or_init(|| {
+        std::env::var("KJK_VIEW_TURN")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0.0)
+    })
+}
+
+/// Whether `KJK_VIEW_STILL=1` holds each made character's figure in its rest
+/// pose, with no idle or expression, so that a close film stays on the face.
+fn view_still() -> bool {
+    std::env::var("KJK_VIEW_STILL").is_ok_and(|v| v == "1")
+}
+
 /// How much `KJK_VIEW_SPAN` scales each view's frame, so that a picture can
 /// come close on the face (1 when unset).
 fn view_span() -> f32 {
@@ -1869,7 +1891,7 @@ fn pose_views(
         let turned = Transform::from_matrix(
             Mat4::from_translation(posing.pivot)
                 * Mat4::from_axis_angle(right, view_tilt().to_radians())
-                * Mat4::from_rotation_z(pose.turn.to_radians())
+                * Mat4::from_rotation_z((pose.turn + view_turn()).to_radians())
                 * Mat4::from_translation(-posing.pivot),
         );
         if let Ok(mut transform) = roots.get_mut(*root)
