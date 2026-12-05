@@ -67,6 +67,7 @@ fn quick(
         skills,
         name: name.to_string(),
         feats: Vec::new(),
+        head: None,
     })
 }
 
@@ -118,6 +119,14 @@ pub fn start(
             "seat 0 made: {} (class {}, appearance {})",
             made.name, made.class, creation.persona.appearance
         ));
+        if let Some(record) = &made.head {
+            notes.push(format!(
+                "seat 0 head: {} settings, from {}",
+                record.settings.len(),
+                record.start
+            ));
+            world.set_section(crate::head_record::section(Seat(0), record));
+        }
         if classes(world).is_some() {
             world.create(&creation)?;
         } else {

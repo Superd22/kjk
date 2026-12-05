@@ -512,6 +512,7 @@ fn scenario() -> Result<Ran, String> {
         if at == 5 {
             // Saved while seat 0 holds the near one and the one behind open.
             let save = crate::Save {
+                sections: Default::default(),
                 hz: crate::TICK_HZ,
                 level: world.level().id(),
                 snapshot: world.snapshot(),

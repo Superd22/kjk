@@ -277,7 +277,7 @@ pub fn part_of(part: &MeshIr) -> Option<OurHeadPart> {
 }
 
 /// The kit in `folder()`, read once.
-fn kit() -> Option<&'static head_live::Kit> {
+pub(crate) fn kit() -> Option<&'static head_live::Kit> {
     static KIT: OnceLock<Option<head_live::Kit>> = OnceLock::new();
     KIT.get_or_init(|| {
         head_live::Kit::read(&folder())
@@ -288,7 +288,7 @@ fn kit() -> Option<&'static head_live::Kit> {
 }
 
 /// The kit's face rig, read once.
-fn face_rig() -> Option<&'static head_live::rig::FaceRig> {
+pub(crate) fn face_rig() -> Option<&'static head_live::rig::FaceRig> {
     static RIG: OnceLock<Option<head_live::rig::FaceRig>> = OnceLock::new();
     RIG.get_or_init(|| {
         head_live::rig::FaceRig::read(&folder(), kit()?)
@@ -369,20 +369,28 @@ impl OurHeadModel {
     }
 }
 
-/// A paint done on the paint's thread: its pictures, and how long it took.
+/// A paint done on the paint's thread: its pictures, how long it took,
+/// and the number of the ask it answers.
 struct Painted {
     pictures: head_live::paint::Painted,
     ms: f64,
+    ask: u64,
 }
 
-/// The paint's thread: where to ask it for a paint, what it answers, and
-/// the values last asked for.
+/// The paint's thread: where to ask it for a paint, what it answers, the
+/// values last asked for, and the number of the last ask. Each ask takes
+/// the next number.
 #[derive(Resource)]
 pub struct Repaint {
-    ask: Sender<Vec<f32>>,
+    ask: Sender<(u64, Vec<f32>)>,
     answers: Mutex<Receiver<Painted>>,
     asked: Option<Vec<f32>>,
+    asks: u64,
     shown: Mutex<Option<ShownSkin>>,
+    /// The number of the ask whose paint is on our head, and how many
+    /// render frames had been drawn (`warmup::Compiled::frames`) when its
+    /// pictures were last put on.
+    put_on: Option<(u64, u64)>,
 }
 
 /// The last skin put on our head, and its Classic lighting version when the
@@ -395,7 +403,7 @@ struct ShownSkin {
 
 impl Default for Repaint {
     fn default() -> Repaint {
-        let (ask, asks) = channel::<Vec<f32>>();
+        let (ask, asks) = channel::<(u64, Vec<f32>)>();
         let (answer, answers) = channel();
         std::thread::Builder::new()
             .name("our head's paint".into())
@@ -405,18 +413,49 @@ impl Default for Repaint {
             ask,
             answers: Mutex::new(answers),
             asked: None,
+            asks: 0,
             shown: Mutex::new(None),
+            put_on: None,
         }
+    }
+}
+
+impl Repaint {
+    /// Asks the paint's thread to paint the head at `values`.
+    fn send(&mut self, values: &[f32]) {
+        self.asks += 1;
+        self.asked = Some(values.to_vec());
+        let _ = self.ask.send((self.asks, values.to_vec()));
+    }
+
+    /// Asks for the head at the values last asked for to be painted again,
+    /// as the head's test settings have changed
+    /// (`head_live::paint::settings`).
+    pub fn again(&mut self) {
+        if let Some(values) = self.asked.clone() {
+            self.send(&values);
+        }
+    }
+
+    /// Whether the paint of the last ask is on our head and has been drawn:
+    /// two render frames have ended since its pictures were put on, so the
+    /// render frame that took them has ended too, and no pipeline is left
+    /// to compile, such as the skin's after a change of its shader's
+    /// settings.
+    pub fn drawn(&self, compiled: &crate::warmup::Compiled) -> bool {
+        self.put_on.is_some_and(|(ask, frames)| {
+            ask == self.asks && compiled.frames() >= frames + 2 && compiled.quiet_now()
+        })
     }
 }
 
 /// Paints each shape asked for, the last of those waiting, until kjk ends.
 /// The painter is made at the first ask.
-fn paint_thread(asks: &Receiver<Vec<f32>>, answer: &Sender<Painted>) {
+fn paint_thread(asks: &Receiver<(u64, Vec<f32>)>, answer: &Sender<Painted>) {
     let mut painter = None;
-    while let Ok(mut values) = asks.recv() {
+    while let Ok((mut ask, mut values)) = asks.recv() {
         while let Ok(newer) = asks.try_recv() {
-            values = newer;
+            (ask, values) = newer;
         }
         let Some(kit) = kit() else {
             continue;
@@ -432,7 +471,7 @@ fn paint_thread(asks: &Receiver<Vec<f32>>, answer: &Sender<Painted>) {
         let started = Instant::now();
         let pictures = painter.paint(kit, kit.world(&values));
         let ms = started.elapsed().as_secs_f64() * 1000.0;
-        if answer.send(Painted { pictures, ms }).is_err() {
+        if answer.send(Painted { pictures, ms, ask }).is_err() {
             return;
         }
     }
@@ -537,7 +576,24 @@ pub fn follow(
                 .as_ref()
                 .map_or(Vec::new(), |(skirt, _, _)| skirt.positions.clone()),
         };
-        if mesh.count_vertices() != positions.len() {
+        let lashed = match part.kind {
+            Kind::Lash => head.lash.as_ref(),
+            Kind::Skirt => head.skirt.as_ref(),
+            _ => None,
+        };
+        // The shape sets how many vertices a lash band has, so the band is
+        // drawn anew when their count changes.
+        if let Some((band, _, _)) = lashed
+            && mesh.count_vertices() != positions.len()
+        {
+            let n = positions.len();
+            let uv: Vec<[f32; 2]> = band.uv.iter().map(|c| [c[0], 1.0 - c[1]]).collect();
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.0f32; 2]; n]);
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; n]);
+            mesh.insert_indices(bevy::mesh::Indices::U32(band.triangles.clone()));
+        }
+        if mesh.count_vertices() != positions.len() && lashed.is_none() {
             continue;
         }
         mesh.insert_attribute(
@@ -550,11 +606,6 @@ pub fn follow(
                 VertexAttributeValues::Float32x3(lids.normals.clone()),
             );
         }
-        let lashed = match part.kind {
-            Kind::Lash => head.lash.as_ref(),
-            Kind::Skirt => head.skirt.as_ref(),
-            _ => None,
-        };
         if let Some((band, joints, weights)) = lashed {
             mesh.insert_attribute(
                 Mesh::ATTRIBUTE_NORMAL,
@@ -585,8 +636,7 @@ pub fn follow(
         part.shown = Some(wanted.to_vec());
     }
     if repaint.asked.as_deref() != Some(wanted) {
-        repaint.asked = Some(wanted.to_vec());
-        let _ = repaint.ask.send(wanted.to_vec());
+        repaint.send(wanted);
     }
 }
 
@@ -715,12 +765,13 @@ fn texture(width: u32, height: u32, rgba: Vec<u8>) -> TextureIr {
 /// pictures each time: a material keeps the pictures it was first bound
 /// with until it changes.
 pub fn repainted(
-    repaint: &Repaint,
+    repaint: &mut Repaint,
     parts: &Query<Parts>,
     materials: &mut Assets<crate::material::OdysseyMaterial>,
     images: &mut Assets<Image>,
+    frames: u64,
 ) {
-    let (Ok(answers), Ok(mut shown)) = (repaint.answers.lock(), repaint.shown.lock()) else {
+    let (Ok(answers), Ok(shown)) = (repaint.answers.get_mut(), repaint.shown.get_mut()) else {
         return;
     };
     let classic_now = !crate::rolloff::enhanced_in_shaders();
@@ -740,10 +791,14 @@ pub fn repainted(
                     let _ = images.insert(&base, skin.clone());
                 }
             }
+            if let Some((_, at)) = repaint.put_on.as_mut() {
+                *at = frames;
+            }
         }
         return;
     };
     debug!(target: "ui", ms = painted.ms, "our head painted again");
+    let ask = painted.ask;
     let size = head_live::paint::SIZE;
     let n = painted.pictures.eye_size;
     let skin_plain = crate::scene::upload(&texture(size, size, painted.pictures.skin));
@@ -765,6 +820,7 @@ pub fn repainted(
         side,
         painted.pictures.thin,
     )));
+    repaint.put_on = Some((ask, frames));
     for (_, material, part, _) in parts.iter() {
         let Some(mut material) = materials.get_mut(&material.0) else {
             continue;

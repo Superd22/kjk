@@ -111,6 +111,7 @@ pub fn kitchen_sink() -> (Level, Save) {
     run.install(&ground);
     steps(&mut run, 200);
     let mut save = Save {
+        sections: Default::default(),
         hz: setup.rate.hz(),
         level: ground.id(),
         snapshot: run.world.snapshot(),

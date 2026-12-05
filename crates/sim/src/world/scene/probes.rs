@@ -5251,6 +5251,7 @@ impl Ground {
     fn reloaded(&self) -> Result<Ground, String> {
         let level = self.world.level();
         let save = crate::Save {
+            sections: Default::default(),
             hz: crate::TICK_HZ,
             level: level.id(),
             snapshot: self.last.clone(),

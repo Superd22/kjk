@@ -128,6 +128,7 @@ pub(super) fn k1_save(discovery: &vfs::Discovery) -> Result<(sim::Level, Save), 
         sim::StepReason::Authority,
     );
     let save = Save {
+        sections: Default::default(),
         hz: rate.hz(),
         level: level.id(),
         snapshot: world.snapshot(),
@@ -185,6 +186,7 @@ pub(super) fn party_joins_k1() -> Result<String, String> {
 /// `world` saved as `like` was (its rate and level).
 fn saved(mut world: sim::SimWorld, like: &Save) -> Save {
     Save {
+        sections: Default::default(),
         hz: like.hz,
         level: like.level.clone(),
         snapshot: world.snapshot(),

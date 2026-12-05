@@ -350,6 +350,7 @@ pub fn stores(discovery: &Discovery, game: &str, module: &str, opens: &str) -> E
         let snapshot = probe.world.snapshot();
         let state = probe.world.script_state().clone();
         let save = sim::Save {
+            sections: Default::default(),
             hz: sim::TICK_HZ,
             level: probe.world.level().id(),
             snapshot: snapshot.clone(),

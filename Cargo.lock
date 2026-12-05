@@ -3843,6 +3843,7 @@ name = "head_live"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "blake3",
  "head_eyes",
  "head_paint",
  "head_paint_gpu",

@@ -256,7 +256,9 @@ impl SimWorld {
             }
             _ => Vec::new(),
         };
+        let sections = self.sections().clone();
         *self = next;
+        self.set_sections(sections);
         self.enter_module(carried);
         if let Some(report) = reconciled {
             self.reconciled_with(report);

@@ -166,6 +166,7 @@ fn not_saved() -> Result<String, String> {
     let flying = run(&mut world, &[(0, 0), (1, 0)]);
     let level = crate::determinism::proving_ground();
     let save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: flying.clone(),
@@ -224,6 +225,7 @@ type Seeded = (Vec<Option<SimId>>, Vec<u8>, [SimId; 2]);
 fn seeded(seeds: &[(u8, u8)], party: &[u8]) -> Result<Seeded, String> {
     let (mut alone, level, ids) = party_world(Guests::Avatars, 1)?;
     let mut save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: alone.snapshot(),
@@ -251,6 +253,7 @@ fn seeded(seeds: &[(u8, u8)], party: &[u8]) -> Result<Seeded, String> {
 fn queued(start: &[u8], wanted: &[u8]) -> Result<(crate::SimWorld, Vec<u8>, [SimId; 2]), String> {
     let (mut alone, level, ids) = party_world(Guests::Avatars, 1)?;
     let mut save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: alone.snapshot(),
@@ -321,6 +324,7 @@ fn lobby_no_duplicate() -> Result<String, String> {
     let (_, level, ids) = party_world(Guests::Avatars, 1)?;
     let (mut world, _, _) = queued(&[0, 1], &[1])?;
     let mut save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: world.snapshot(),

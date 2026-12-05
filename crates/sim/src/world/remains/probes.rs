@@ -723,6 +723,7 @@ fn corpse_lies_on() -> Result<String, String> {
     }
     let before = last.ok_or("no steps")?;
     let save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: before.clone(),
@@ -924,6 +925,7 @@ fn scenario() -> Result<Ran, String> {
             .map(|candidate| candidate.feet)
     });
     let save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: snapshot.clone(),

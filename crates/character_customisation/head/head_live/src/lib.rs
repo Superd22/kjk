@@ -19,8 +19,11 @@
 //! `rig`, `rig::FaceRig` places the face bones on each new shape and gives its face weights, and `Kit::build_rigged` builds the head
 //! with them.
 
+#[cfg(all(feature = "paint", feature = "rig"))]
+pub mod bake;
 pub mod lash;
 pub mod lids;
+pub mod record;
 pub mod skin_lids;
 #[cfg(feature = "paint")]
 pub mod paint;
@@ -39,6 +42,9 @@ pub const SKIN_PICTURE: &str = "skin.png";
 pub const EYES_PICTURE: &str = "eyes.png";
 pub const LASH_PICTURE: &str = "lash.png";
 pub const SKIRT_PICTURE: &str = "lashskirt.png";
+
+/// The head's hair groups in the kit's folder (`head_paint::hair_groups::HairGroups`).
+pub const HAIR_GROUPS: &str = "paint_hair_groups.json";
 
 /// How many rounds of averaging fill an ear flap's move (`sliders.js`'s `earFill`).
 const EAR_ROUNDS: usize = 400;
@@ -61,6 +67,11 @@ pub struct Tab {
 /// A slider of the panel, in the order of the kit's movements.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Slider {
+    /// The slider's id, such as `chin.width`, which a head record stores its value by (`record`). The player never sees it. It stays
+    /// the same when the slider's name changes, and a slider whose meaning changes, for example whose range doubles, takes a new id.
+    /// A kit written before ids takes the id `id_of` makes from the tab and the name.
+    #[serde(default)]
+    pub id: String,
     /// The tab it is shown under (`Tab::key`).
     pub tab: String,
     pub name: String,
@@ -102,12 +113,52 @@ pub struct Meta {
     pub lash: Option<usize>,
 }
 
+/// The list of retired slider ids in the head data's folder, one per line: the ids of sliders that were removed, or whose meaning
+/// changed. A retired id is never given to another slider (`retired_ids`).
+pub const RETIRED_IDS: &str = "retired_slider_ids.txt";
+
+/// The retired slider ids in the head data's folder `folder` (`RETIRED_IDS`), none when it has no list.
+pub fn retired_ids(folder: &Path) -> std::collections::BTreeSet<String> {
+    std::fs::read_to_string(folder.join(RETIRED_IDS))
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The ids the head record stores the paint's controls by: each control's own id after `record::PAINT`.
+#[cfg(feature = "paint")]
+pub fn paint_ids() -> Vec<String> {
+    head_paint::controls::controls().iter().map(|c| format!("{}{}", record::PAINT, c.id)).collect()
+}
+
+/// The id of a slider with no id of its own, from its tab and its name: the tab's key without `mh_`, a dot, and the name in lower
+/// case with each run of other characters than letters and digits made one `_`. "Neck: neck circ" under `mh_chin` is
+/// `chin.neck_neck_circ`.
+pub fn id_of(tab: &str, name: &str) -> String {
+    let mut words = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            words.push(c);
+        } else if !words.ends_with('_') {
+            words.push('_');
+        }
+    }
+    format!("{}.{}", tab.strip_prefix("mh_").unwrap_or(tab), words.trim_matches('_'))
+}
+
 impl Meta {
     /// The kit's `kit.json` in `folder`.
     pub fn read(folder: &Path) -> Result<Meta, String> {
         let file = folder.join("kit.json");
         let text = std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-        serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", file.display()))
+        let mut meta: Meta = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", file.display()))?;
+        for slider in meta.sliders.iter_mut().filter(|s| s.id.is_empty()) {
+            slider.id = id_of(&slider.tab, &slider.name);
+        }
+        Ok(meta)
     }
 
     /// The head's own values, one per slider.
@@ -135,6 +186,19 @@ impl Arrays {
 
     pub fn put_u32(&mut self, name: &str, values: &[u32]) {
         self.0.insert(name.into(), values.iter().flat_map(|v| v.to_le_bytes()).collect());
+    }
+
+    pub fn put_u8(&mut self, name: &str, values: &[u8]) {
+        self.0.insert(name.into(), values.to_vec());
+    }
+
+    pub fn u8s(&self, name: &str) -> Result<Vec<u8>, String> {
+        self.bytes(name).map(<[u8]>::to_vec)
+    }
+
+    /// Whether there is an array called `name`.
+    pub fn has(&self, name: &str) -> bool {
+        self.0.contains_key(name)
     }
 
     fn bytes(&self, name: &str) -> Result<&[u8], String> {

@@ -51,16 +51,22 @@ pub struct Tab {
     pub rows: Vec<Row>,
 }
 
-/// The panel's tabs, and the kit's number of sliders and their head's
-/// values when there is a kit in `folder`.
-pub fn panel(folder: &std::path::Path) -> (Vec<Tab>, Option<Vec<f32>>) {
+/// The panel's tabs, and the kit's words and numbers when there is a kit in
+/// `folder`.
+pub fn panel(folder: &std::path::Path) -> (Vec<Tab>, Option<head_live::Meta>) {
     match head_live::Meta::read(folder) {
-        Ok(meta) => {
-            let values = meta.values();
-            (kit_tabs(&meta), Some(values))
-        }
+        Ok(meta) => (kit_tabs(&meta), Some(meta)),
         Err(_) => (makehuman_tabs(), None),
     }
+}
+
+/// The hair groups of the kit in `folder`, as its file holds them, or null
+/// when it has none.
+pub fn hair(folder: &std::path::Path) -> serde_json::Value {
+    std::fs::read(folder.join(head_live::HAIR_GROUPS))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or(serde_json::Value::Null)
 }
 
 /// MakeHuman's groups as tabs, with the icons in their order.
@@ -190,6 +196,15 @@ pub const SKIN_SLIDERS: [Slider; 3] = [
         high: 1.0,
     },
 ];
+/// The ids a head record stores the colouring group's choices and sliders
+/// by (`head_live::record`), in the order of `CHOICES` and `SKIN_SLIDERS`.
+pub const CHOICE_IDS: [&str; 4] = [
+    "look.skin_tone",
+    "look.eye_colour",
+    "look.hair",
+    "look.hair_colour",
+];
+pub const SKIN_IDS: [&str; 3] = ["look.skin_smoothness", "look.skin_detail", "look.wrinkles"];
 pub const SKIN_ABOUT: [&str; 3] = [
     "How smooth the skin looks. KOTOR's heads are smooth.",
     "How much grain and how many pores the skin shows.",
@@ -210,6 +225,14 @@ pub struct Values {
 }
 
 impl Values {
+    /// The colouring group's choices and sliders by their ids, for a head
+    /// record.
+    pub fn look(&self) -> Vec<(&'static str, f64)> {
+        let choices = (CHOICE_IDS.iter()).zip(self.choices.map(|choice| choice as f64));
+        let skin = (SKIN_IDS.iter()).zip(self.skin.map(f64::from));
+        choices.chain(skin).map(|(id, value)| (*id, value)).collect()
+    }
+
     /// The values of `tabs` from the kit's `start`, or 0 without a kit.
     pub fn of(tabs: &[Tab], start: Option<&[f32]>) -> Values {
         let at = |kit: Option<usize>| kit.and_then(|k| start?.get(k).copied());
@@ -446,3 +469,18 @@ pub const GROUPS: [Group; 10] = [
         ],
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn look_ids_are_unique() {
+        let mut ids = std::collections::BTreeSet::new();
+        for id in CHOICE_IDS.iter().chain(&SKIN_IDS) {
+            assert!(id.starts_with("look."), "{id} has no look. prefix");
+            assert!(ids.insert(id), "two designer settings have the id {id}");
+        }
+        assert_eq!((CHOICE_IDS.len(), SKIN_IDS.len()), (CHOICES.len(), SKIN_SLIDERS.len()));
+    }
+}

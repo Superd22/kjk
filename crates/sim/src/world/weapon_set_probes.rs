@@ -623,6 +623,7 @@ fn saved() -> Result<String, String> {
     let before = ground.sets(ally);
     let level = ground.world.level().clone();
     let save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: ground.world.snapshot(),

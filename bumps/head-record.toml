@@ -1,0 +1,7 @@
+# Each format whose encoding changes, with the line its version's history
+# gets (the comment above its `VERSION`).
+[formats]
+save = "a save keeps the sections that a feature or a mod owns after the scripts' state, such as each seat's head record (`Save::sections`, `sim::sections`). Each section is framed by its length, so a build skips a section it does not know and keeps it as it is."
+
+[migrations]
+save = "old saves read no sections: no seat has a head record, and every character shows the KOTOR head of its appearance."

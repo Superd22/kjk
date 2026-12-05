@@ -232,6 +232,10 @@ pub enum ClientEvent {
     /// A save the host made, whole (I30 P17): the bytes it sent, opaque
     /// here; the game keeps them among this player's saves.
     SaveCopy(Vec<u8>),
+    /// A save section the host shares with every player
+    /// (`sim::sections`), such as a seat's head record: once when this
+    /// player joins, and again whenever it changes.
+    Section(sim::sections::Section),
     /// The host's co-op lobby as it stands now, sent on every change, and
     /// this player's slot in it.
     LobbyState {
@@ -1298,6 +1302,7 @@ impl Client {
                 | Message::Lobby { .. }
                 | Message::Start
                 | Message::Closed(_)
+                | Message::Section(_)
         );
         if needs_settled_ring {
             self.land_rebuild(true);
@@ -1436,6 +1441,7 @@ impl Client {
                 .push_back(ClientEvent::LobbyState { slot, lobby }),
             Message::Start => self.events.push_back(ClientEvent::Starting),
             Message::Closed(reason) => self.events.push_back(ClientEvent::Closed(reason)),
+            Message::Section(section) => self.events.push_back(ClientEvent::Section(section)),
             Message::Loaded { .. }
             | Message::Resync
             | Message::Action(_)

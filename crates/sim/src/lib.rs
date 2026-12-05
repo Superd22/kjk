@@ -58,6 +58,7 @@ pub mod remote;
 mod replay;
 pub mod rng;
 mod save;
+pub mod sections;
 #[cfg(feature = "probes")]
 pub mod scaling;
 pub mod script;

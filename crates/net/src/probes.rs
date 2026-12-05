@@ -120,6 +120,7 @@ pub fn groups() -> Vec<Group> {
         ("determinism", determinism),
         ("mutation", || mutation(MUTATIONS)),
         ("save copies", crate::session::probes::copy_probes),
+        ("save sections", crate::session::probes::section_probes),
         ("seats", crate::session::probes::seat_probes),
         (
             "transport fixes",

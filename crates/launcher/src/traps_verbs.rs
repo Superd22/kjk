@@ -385,6 +385,7 @@ pub fn traps(discovery: &Discovery, game: &str, module: &str) -> ExitCode {
         // 7. A save with it; a Sith walking onto it in the loaded world.
         let snapshot = probe.world.snapshot();
         let save = sim::Save {
+            sections: Default::default(),
             hz: sim::TICK_HZ,
             level: level.id(),
             snapshot: snapshot.clone(),

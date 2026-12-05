@@ -51,6 +51,7 @@ fn written(root: &Path) -> Result<Checks, String> {
         .map_err(|error| error.to_string())?;
     world.add_player_flags(IMMORTAL | MIGHTY);
     let checkpoint = sim::Save {
+        sections: Default::default(),
         hz: sim::TICK_HZ,
         level: world.level().id(),
         script: world.script_state().clone(),

@@ -1582,6 +1582,65 @@ pub fn copy_probes() -> crate::probes::Probes {
     probes
 }
 
+/// Save sections shared with every player (`Server::share`): a player who
+/// joins gets those shared before, and a joined player gets each change; a
+/// section kept by the host alone goes to no one, and the message reads
+/// back as sent.
+pub fn section_probes() -> crate::probes::Probes {
+    use sim::sections::{Net, Section};
+    let mut probes = crate::probes::Probes::default();
+    let head = |data: &[u8]| Section {
+        id: "kjk:head".into(),
+        seat: Some(Seat(0)),
+        net: Net::AllPeers,
+        data: data.to_vec(),
+    };
+    let bytes = Message::Section(head(b"record")).to_bytes();
+    probes.check(
+        "save sections: message",
+        "a section message reads back as sent",
+        matches!(Message::decode(&bytes), Ok(Message::Section(s)) if s == head(b"record")),
+        format!("{} bytes", bytes.len()),
+    );
+    let sections = |hand: &Hand| -> Vec<Section> {
+        (hand.heard.iter())
+            .filter_map(|bytes| match Message::decode(bytes) {
+                Ok(Message::Section(section)) => Some(section),
+                _ => None,
+            })
+            .collect()
+    };
+    let (mut server, _) = one_seat();
+    server.share(head(b"before the join"));
+    server.share(Section {
+        id: "mod:host".into(),
+        seat: None,
+        net: Net::AuthorityOnly,
+        data: vec![1],
+    });
+    let Ok(mut hand) = Hand::join(&mut server, NetTime(0), Peer::Local(1), None) else {
+        probes.check("save sections: join", "the player joins", false, "refused".into());
+        return probes;
+    };
+    let at_join = sections(&hand);
+    probes.check(
+        "save sections: at the join",
+        "a player who joins gets the shared section, and not the host's own",
+        at_join == [head(b"before the join")],
+        format!("{at_join:?}"),
+    );
+    server.share(head(b"changed"));
+    hand.pump(&mut server, NetTime(1_000));
+    let after = sections(&hand);
+    probes.check(
+        "save sections: a change",
+        "a joined player gets the section again when it changes",
+        after.last() == Some(&head(b"changed")) && after.len() == 2,
+        format!("{after:?}"),
+    );
+    probes
+}
+
 // ---------------------------------------------------------------------------
 // Seats and actions, by hand.
 
@@ -1596,6 +1655,8 @@ struct Hand {
     link: Link,
     seat: Option<Seat>,
     token: Option<u64>,
+    /// Every message the host sent it, in order.
+    heard: Vec<Vec<u8>>,
 }
 
 impl Hand {
@@ -1642,6 +1703,7 @@ impl Hand {
             link: Link::new(session, now),
             seat: None,
             token: None,
+            heard: Vec::new(),
         };
         for bytes in early {
             let _ = hand.link.receive(now, &bytes);
@@ -1663,6 +1725,7 @@ impl Hand {
                 self.seat = Some(welcome.seat);
                 self.token = Some(welcome.token);
             }
+            self.heard.push(message);
         }
     }
 
@@ -3607,4 +3670,14 @@ pub fn bench(samples: &[Sample], ticks: usize, clock: &dyn Fn() -> f64) -> (f64,
     };
     pass();
     pass()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn save_sections_reach_players() {
+        let probes = super::section_probes();
+        let failed: Vec<_> = probes.list.iter().filter(|p| !p.pass).map(|p| (&p.name, &p.detail)).collect();
+        assert!(failed.is_empty(), "{failed:?}");
+    }
 }

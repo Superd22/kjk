@@ -1468,10 +1468,10 @@ if (lmDebug > 2.5) gl_FragColor = vec4(normal * 0.5 + 0.5, 1.0);
       if (!parts.has(c.part)) { const part = el("div"); const h = el("p", "caption", c.part); h.style.marginTop = "10px"; part.append(h); box.append(part); parts.set(c.part, part); }
       const r = el("div", "sl");
       const top = el("div", "sl-top");
-      const val = el("output", "sl-val", fmt(c, g.values[k]));
+      const val = el("output", "sl-val", fmt(c, g.values[c.id]));
       top.append(el("label", "sl-name", c.label), val);
       const input = el("input");
-      input.type = "range"; input.min = c.min; input.max = c.max; input.step = c.step; input.value = g.values[k];
+      input.type = "range"; input.min = c.min; input.max = c.max; input.step = c.step; input.value = g.values[c.id];
       input.addEventListener("input", () => {
         if (!hg.sliding) { painter.hair_groups_checkpoint(); hg.sliding = true; }
         painter.hair_group_set(hg.sel, c.id, Number(input.value)); val.textContent = fmt(c, Number(input.value)); request(); saveGroups();

@@ -348,6 +348,8 @@ pub struct Chargen {
     /// The character designer, while it is open in the portrait picker's
     /// place.
     designer: Option<DesignerModern>,
+    /// The head the designer made, kept when the player accepted it.
+    head: Option<head_live::record::Record>,
 }
 
 /// An ability score's modifier.
@@ -447,6 +449,7 @@ impl Chargen {
             timers: [TILE_IDLE; 6],
             lit: None,
             designer: None,
+            head: None,
         })
     }
 
@@ -490,6 +493,7 @@ impl Chargen {
             timers: [TILE_IDLE; 6],
             lit: None,
             designer: None,
+            head: None,
         };
         chargen.skip();
         Some(chargen)
@@ -1046,6 +1050,7 @@ impl Chargen {
             skills: self.choices.skills,
             name: self.choices.name.as_str().to_string(),
             feats: self.choices.feats.clone(),
+            head: self.head.clone(),
         });
         Some(match self.then {
             Then::Solo => SessionIntent::Solo {
@@ -1471,6 +1476,7 @@ impl Screen for Chargen {
         {
             if tag == "BTN_ACCEPT" {
                 self.choices.portrait = designer.head();
+                self.head = designer.record(vm);
                 self.designer = None;
                 self.accept();
             } else {

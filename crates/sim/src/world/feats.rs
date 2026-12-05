@@ -1769,6 +1769,7 @@ fn companion_feat_columns() -> (&'static str, Result<String, String>) {
                     },
                 );
                 let save = Save {
+                    sections: Default::default(),
                     hz: crate::TICK_HZ,
                     level: level.id(),
                     snapshot: snap,

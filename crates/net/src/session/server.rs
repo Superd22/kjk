@@ -604,6 +604,9 @@ pub struct Server {
     actions: Vec<(Seat, sim::action::Action)>,
     /// The next save copy's number.
     next_copy: u32,
+    /// The save sections shared with every player (`share`): each player
+    /// gets them all when they join.
+    sections: sim::sections::Sections,
     /// The co-op lobby, while there is one (`Server::lobby`).
     lobby: Option<Lobby>,
     /// The seat the host's own player (`in_process`) takes when it
@@ -646,6 +649,7 @@ impl Server {
             reserved: Vec::new(),
             actions: Vec::new(),
             next_copy: 0,
+            sections: sim::sections::Sections::default(),
             lobby: None,
             host_seat: 0,
         }
@@ -904,6 +908,22 @@ impl Server {
             .and_then(Option::as_mut)
         {
             let _ = slot.conn.link.send_reliable(&message);
+        }
+    }
+
+    /// Shares `section` with every player: those who joined get it now,
+    /// and those who join later get it as they join (`join_waiting`). A section that
+    /// is not shared (`Section::shared`) goes to no one.
+    pub fn share(&mut self, section: sim::sections::Section) {
+        if !section.shared() {
+            return;
+        }
+        let message = Message::Section(section.clone()).to_bytes();
+        self.sections.set(section);
+        for slot in self.connections.iter_mut().flatten() {
+            if slot.conn.joined {
+                let _ = slot.conn.link.send_reliable(&message);
+            }
         }
     }
 
@@ -1259,6 +1279,9 @@ impl Server {
         }
         self.idle_ticks = 0;
         let level = Message::Level(self.level.clone()).to_bytes();
+        let sections: Vec<Vec<u8>> = (self.sections.iter())
+            .map(|section| Message::Section(section.clone()).to_bytes())
+            .collect();
         for slot in self
             .connections
             .iter_mut()
@@ -1266,6 +1289,11 @@ impl Server {
             .filter(|slot| !slot.conn.joined)
         {
             slot.conn.joined = true;
+            // The shared sections as they stand: `share` sends each later
+            // change to every joined player.
+            for section in &sections {
+                let _ = slot.conn.link.send_reliable(section);
+            }
             slot.conn.confirmed = Confirmed::default();
             slot.conn.confirmed_mask = 0;
             slot.conn.paced_fragments.clear();
