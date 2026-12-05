@@ -4180,7 +4180,11 @@ fn shade(in: VertexOutput) -> vec4<f32> {
 #else
     let sheen = lash_sheen(in.world_position.xyz, in.world_normal, uv);
 #endif
+#ifdef OUR_LASH_DITHER
+    let seen = base.a;
+#else
     let seen = max(base.a, lash_body(in.world_position.xyz, in.world_normal));
+#endif
 #else
     let seen = base.a;
 #endif

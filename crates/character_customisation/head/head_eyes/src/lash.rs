@@ -49,6 +49,7 @@ use crate::lid::CLIP_TURN_DEG;
 use crate::lid_close::{MARGIN, Rig, Rings, height_at, lower_edge, upper_edge};
 use crate::upper_lid::Skin;
 
+pub mod cards;
 pub mod hairs;
 
 pub const COUNT: usize = 10;

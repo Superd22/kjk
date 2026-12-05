@@ -7,7 +7,8 @@
 
 use crate::Kit;
 use crate::lids::Frame;
-use head_eyes::lash::hairs::{Look, MAN, WOMAN, build_hairs};
+use head_eyes::lash::cards::{self, Card, build_cards};
+use head_eyes::lash::hairs::{self, Look, build_hairs};
 use head_eyes::lash::{Edge, Sliders, build};
 use head_eyes::lid::CLIP_TURN_DEG;
 use head_eyes::lid_close::{MARGIN, Rings, hooded, rig, turned};
@@ -21,13 +22,86 @@ const NEAR: f64 = 40.0;
 pub const STRAND_DENSITY: f64 = 5.0;
 pub const PICTURE_STRANDS: f64 = 8.0;
 
-/// The single hairs `KJK_LASH` asks for in place of the band (`woman` or `man`), a prototype to compare with the band.
-pub fn hair_look() -> Option<Look> {
+/// A lash drawn in place of the band, a prototype to compare with it.
+#[derive(Clone, Copy, Debug)]
+pub enum Style {
+    /// Single hairs (`head_eyes::lash::hairs`).
+    Hairs(Look),
+    /// Strips carrying a picture of wisps (`head_eyes::lash::cards`).
+    Cards(Card),
+}
+
+/// The lash `KJK_LASH` asks for in place of the band: `woman` or `man` for the strips of wisps, `woman-hairs` or `man-hairs` for
+/// single hairs.
+pub fn hair_look() -> Option<Style> {
     match std::env::var("KJK_LASH").ok()?.as_str() {
-        "woman" => Some(WOMAN),
-        "man" => Some(MAN),
+        "woman" => Some(Style::Cards(cards::WOMAN)),
+        "man" => Some(Style::Cards(cards::MAN)),
+        "woman-hairs" => Some(Style::Hairs(hairs::WOMAN)),
+        "man-hairs" => Some(Style::Hairs(hairs::MAN)),
         _ => None,
     }
+}
+
+/// A number from 0 to 1 that looks random and is the same for the same `i` and `salt`.
+fn hash(i: u64, salt: u64) -> f64 {
+    let mut x = i.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ salt.wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    x ^= x >> 31;
+    x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x ^= x >> 29;
+    (x >> 11) as f64 / (1u64 << 53) as f64
+}
+
+/// How many wisps one width of the wisps' picture holds.
+const WISPS: u64 = 45;
+
+/// The picture the lash's strips are drawn with, `size` texels wide and tall, tiling across: overlapping wisps spread evenly across it, each
+/// moved a little at random, that grow from a solid
+/// root line (the bottom rows), each thickest at its root and coming to a point, leaning and waving a little, and reaching from half
+/// to all of the way up. Their colour goes from `root`'s at the bottom to `tip`'s at the top. RGBA, rows from the top.
+pub fn wisp_picture(size: [u32; 2], root: [u8; 3], tip: [u8; 3]) -> Vec<u8> {
+    let [w, h] = size.map(|x| x as usize);
+    let (wf, hf) = (w as f64, h as f64);
+    let mut cover = vec![0.0f64; w * h];
+    let mut shade = vec![1.0f64; w * h];
+    for k in 0..WISPS {
+        let x0 = (k as f64 + 0.9 * (hash(k, 1) - 0.5)) / WISPS as f64 * wf;
+        let reach = 0.5 + 0.5 * hash(k, 2);
+        let lean = (hash(k, 3) - 0.35) * 0.6 * hf;
+        let half_root = 5.0 + 5.0 * hash(k, 4);
+        let (wave, phase) = (2.0 + 4.0 * hash(k, 5), 6.3 * hash(k, 6));
+        let tone = 0.8 + 0.35 * hash(k, 7);
+        for j in 0..h {
+            let v = 1.0 - (j as f64 + 0.5) / hf;
+            if v > reach {
+                continue;
+            }
+            let f = v / reach;
+            let centre = x0 + lean * v + wave * (6.0 * v + phase).sin() * v;
+            let half = half_root * (1.0 - f).powf(0.8);
+            for dx in (-(half.ceil() as i64) - 1)..=(half.ceil() as i64 + 1) {
+                let x = centre.floor() + dx as f64;
+                let a = (half + 0.5 - (x + 0.5 - centre).abs()).clamp(0.0, 1.0);
+                let i = j * w + (x as i64).rem_euclid(w as i64) as usize;
+                if a > cover[i] {
+                    cover[i] = a;
+                    shade[i] = tone;
+                }
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(w * h * 4);
+    for j in 0..h {
+        let v = 1.0 - (j as f64 + 0.5) / hf;
+        let base = 1.0 - ((v - 0.04) / 0.1).clamp(0.0, 1.0);
+        for i in 0..w {
+            let a = cover[j * w + i].max(base);
+            let t = shade[j * w + i];
+            out.extend([0, 1, 2].map(|k| ((f64::from(root[k]) + (f64::from(tip[k]) - f64::from(root[k])) * v) * t).round().clamp(0.0, 255.0) as u8));
+            out.push((a * 255.0).round() as u8);
+        }
+    }
+    out
 }
 
 /// The picture the single hairs are drawn with, `size` texels wide and tall: across each hair (the first texture coordinate) it is
@@ -116,7 +190,8 @@ impl Kit {
                 tris.iter().filter(|t| t.iter().all(|&i| near(&pts[i as usize]))).map(|t| t.map(|i| shut[i as usize])).collect();
             let edge = Edge::read(r, &|i| pts[i], &lid, &open_skin, &shut_skin, eye.radii);
             let band = match hair_look() {
-                Some(look) => build_hairs(&edge, &look),
+                Some(Style::Hairs(look)) => build_hairs(&edge, &look),
+                Some(Style::Cards(card)) => build_cards(&edge, &card),
                 None => build(&edge, &sliders),
             };
             if band.positions.is_empty() {

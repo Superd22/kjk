@@ -102,9 +102,39 @@ fn hair_picture(band: &TextureIr) -> TextureIr {
     let (root, tip) = (mean(3 * h / 4..h), mean(0..h / 4));
     // the band's free edge is pale: the hairs keep most of the root's colour
     let tip = [0, 1, 2].map(|k| ((f64::from(root[k]) * 2.0 + f64::from(tip[k])) / 3.0).round() as u8);
-    let size = [16, 64];
-    let mut out = texture(size[0], size[1], head_live::lash::hair_picture(size, root, tip));
+    let mut out = match head_live::lash::hair_look() {
+        Some(head_live::lash::Style::Cards(_)) => {
+            let mut out = texture(512, 128, head_live::lash::wisp_picture([512, 128], root, tip));
+            out.mips = mips(512, 128, std::mem::take(&mut out.mips[0]));
+            out
+        }
+        _ => texture(16, 64, head_live::lash::hair_picture([16, 64], root, tip)),
+    };
     out.facts = band.facts.clone();
+    out
+}
+
+/// The RGBA picture `rgba`, `width` by `height`, and each half-size picture
+/// below it down to 1 texel tall, each texel the mean of four.
+fn mips(width: u32, height: u32, rgba: Vec<u8>) -> Vec<Vec<u8>> {
+    let mut out = vec![rgba];
+    let (mut w, mut h) = (width as usize, height as usize);
+    while w > 1 && h > 1 {
+        let last = out.last().unwrap();
+        let (nw, nh) = (w / 2, h / 2);
+        let mut next = Vec::with_capacity(nw * nh * 4);
+        for j in 0..nh {
+            for i in 0..nw {
+                for k in 0..4 {
+                    let at = |x: usize, y: usize| u32::from(last[4 * (y * w + x) + k]);
+                    let sum = at(2 * i, 2 * j) + at(2 * i + 1, 2 * j) + at(2 * i, 2 * j + 1) + at(2 * i + 1, 2 * j + 1);
+                    next.push(((sum + 2) / 4) as u8);
+                }
+            }
+        }
+        out.push(next);
+        (w, h) = (nw, nh);
+    }
     out
 }
 
