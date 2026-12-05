@@ -41,6 +41,8 @@ pub struct Painted {
     pub zones: Vec<u8>,
     /// Where the skin is thin enough to let light through (`thin_map`), `ZONE_SIZE` texels square.
     pub thin: Vec<u8>,
+    /// The skin for Classic lighting, `SIZE` texels square, while `KJK_HEAD_CLASSIC` is set (`head_paint::classic`).
+    pub skin_classic: Option<Vec<u8>>,
 }
 
 /// The zone map's picture, square, in texels. The zones are a few centimetres wide, so a small picture holds them.
@@ -220,6 +222,18 @@ fn nose_shade() -> f64 {
 /// both paint the nose more saturated than the cheek at about the same lightness: pinker on light skin, more orange on dark skin.
 const NOSE_SATURATION: f64 = 0.1;
 const JUNCTION_SATURATION: f64 = 0.1;
+
+/// The Classic bake's settings while `KJK_HEAD_CLASSIC` is set, as a test: empty for its start values, or the light all round as a share
+/// of the key light. The grain follows `KJK_HEAD_BUMP`, as the shader's does, and is left out without it.
+fn classic_bake() -> Option<head_paint::classic::Bake> {
+    let text = std::env::var("KJK_HEAD_CLASSIC").ok()?;
+    let mut bake = head_paint::classic::Bake::START;
+    if let Ok(ambient) = text.trim().parse() {
+        bake.ambient = ambient;
+    }
+    bake.grain = std::env::var("KJK_HEAD_BUMP").ok().map(|t| head_paint::classic::Grain::from_fields(&t));
+    Some(bake)
+}
 
 /// The pore pits' settings while `KJK_HEAD_PITS` is set, as a test: empty for their start values, or "radius_mm,spacing_mm,dark,
 /// saturation,shade", where an empty field keeps its start value.
@@ -668,6 +682,21 @@ impl Painter {
         for (t, p) in thin.chunks_exact_mut(4).zip(pores.chunks_exact(4)) {
             t[1..4].copy_from_slice(&p[1..4]);
         }
-        Painted { skin, eyes, eye_size: self.balls.size(), zones, thin }
+        let skin_classic = classic_bake().map(|settings| {
+            let layout = Layout {
+                uv: kit.paint_uv.as_chunks::<2>().0.to_vec(),
+                triangles: kit.paint_triangles.as_chunks::<3>().0.to_vec(),
+                layout_to_mesh: kit.paint_to_head.iter().map(|&v| v as usize).collect(),
+                mesh_triangles: kit.head_triangles.as_chunks::<3>().0.to_vec(),
+            };
+            let baked = head_paint::classic::bake(&skin, &layout, &world, &zones, &thin, ZONE_SIZE as usize, &settings);
+            if let Some(path) = std::env::var_os("KJK_HEAD_SKIN_DUMP") {
+                let mut path = std::path::PathBuf::from(path);
+                path.set_extension("classic.png");
+                let _ = image::save_buffer(path, &baked, SIZE, SIZE, image::ExtendedColorType::Rgba8);
+            }
+            baked
+        });
+        Painted { skin, eyes, eye_size: self.balls.size(), zones, thin, skin_classic }
     }
 }

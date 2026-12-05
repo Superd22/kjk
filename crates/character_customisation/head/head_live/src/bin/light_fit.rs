@@ -87,7 +87,14 @@ fn load(folder: &Path, bake: &image::RgbImage, name: &str) -> Head {
     let mesh_triangles: Vec<[u32; 3]> = kit.head_triangles.as_chunks::<3>().0.to_vec();
     let detail = HeadDetail::new(&uv, &layout_triangles, &layout_to_mesh, &positions).expect("the head's landmarks");
     let lm = ShadeLandmarks::of(&detail).expect("the head's landmarks");
+    let start = std::time::Instant::now();
     let maps = ShapeMaps::compute(&positions, &mesh_triangles);
+    if std::env::var("TIME_CHEEK").is_ok() {
+        println!("{name}: shape maps took {:?}", start.elapsed());
+        let start = std::time::Instant::now();
+        let _ = HeadDetail::new(&uv, &layout_triangles, &layout_to_mesh, &positions);
+        println!("{name}: head detail took {:?}", start.elapsed());
+    }
     let normals = vertex_normals(&positions, &mesh_triangles, &lm);
     let old = terms(&positions, &normals, &maps, &lm, &Places::MEASURED);
     let f = lm.frame;
@@ -133,6 +140,16 @@ fn load(folder: &Path, bake: &image::RgbImage, name: &str) -> Head {
         "{name}: face mean L* {:.1} a* {:.1} b* {:.1}, cheek L* {cheek:.1}; per L* lighter than the mean a* {:+.3} b* {:+.3}; per L* darker a* {:+.3} b* {:+.3}",
         mean[0], mean[1], mean[2], slope(1, &|d| d > 0.0), slope(2, &|d| d > 0.0), -slope(1, &|d| d < 0.0), -slope(2, &|d| d < 0.0)
     );
+    if std::env::var("TIME_CHEEK").is_ok() {
+        let start = std::time::Instant::now();
+        let c = head_paint::light_shade::cheek_modelling(&positions, &normals, &lm);
+        let start2 = std::time::Instant::now();
+        let _ = head_paint::light_shade::patterns(&positions, &mesh_triangles, &maps, &lm);
+        println!("{name}: patterns took {:?}", start2.elapsed());
+        let took = start.elapsed();
+        let (sum, sq) = c.iter().fold((0.0, 0.0), |(s, q), v| (s + v, q + v * v));
+        println!("{name}: {} vertices, cheek modelling took {took:?}, sum {sum:.9} squares {sq:.9}", positions.len());
+    }
     let light = light_terms(&normals, &maps, &f).iter().map(|t| t.to_vec()).collect();
     let planes = if std::env::var("PLANES").is_ok() { planes_terms(&positions, &normals, &skin, &f) } else { vec![Vec::new(); positions.len()] };
     let cheek: Vec<bool> = positions.iter().map(|p| cheeks.iter().any(|c| length(sub(p.map(|x| 1000.0 * x), *c)) < 25.0)).collect();

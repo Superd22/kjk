@@ -361,28 +361,37 @@ pub fn cheek_modelling(positions: &[[f64; 3]], normals: &[[f64; 3]], lm: &ShadeL
     let key = add(f.forward.map(|x| x * u.cos()), f.up, u.sin());
     let side_of = |p: [f64; 3]| if length(sub(p, centres[0])) < length(sub(p, centres[1])) { 0 } else { 1 };
     let near: Vec<usize> = (0..mm.len()).filter(|&i| centres.iter().any(|c| length(sub(mm[i], *c)) < 60.0) && normals[i][0].is_finite()).collect();
+    // The normals are averaged within 30 mm. The vertices are sorted along the face's across direction, so each vertex reads only the
+    // run of them that lies within 30 mm across from it, and each vertex's side is found once.
+    let side: Vec<usize> = mm.iter().map(|&p| side_of(p)).collect();
+    let mut sorted: Vec<(f64, usize)> = near.iter().map(|&j| (dot(mm[j], f.across), j)).collect();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mut facing = vec![0.0; mm.len()];
     let mut weight = vec![0.0; mm.len()];
     for &i in &near {
-        let side = side_of(mm[i]);
-        let w = (-0.5 * (length(sub(mm[i], centres[side])) / 16.0).powi(2)).exp();
+        let w = (-0.5 * (length(sub(mm[i], centres[side[i]])) / 16.0).powi(2)).exp();
         if w < 1e-3 {
             continue;
         }
+        let x = dot(mm[i], f.across);
+        let first = sorted.partition_point(|&(a, _)| a < x - 30.0);
         let mut n = [0.0; 3];
-        for &j in &near {
+        for &(a, j) in &sorted[first..] {
+            if a > x + 30.0 {
+                break;
+            }
             let d = sub(mm[j], mm[i]);
             let d2 = dot(d, d);
-            if d2 < 900.0 && side_of(mm[j]) == side {
+            if d2 < 900.0 && side[j] == side[i] {
                 n = add(n, normals[j], (-0.5 * d2 / 100.0).exp());
             }
         }
         facing[i] = dot(n, key) / length(n).max(1e-12);
         weight[i] = w;
     }
-    let mean = [0, 1].map(|side| {
-        let (s, w) = near.iter().filter(|&&i| side_of(mm[i]) == side).fold((0.0, 0.0), |(s, w), &i| (s + weight[i] * facing[i], w + weight[i]));
+    let mean = [0, 1].map(|which| {
+        let (s, w) = near.iter().filter(|&&i| side[i] == which).fold((0.0, 0.0), |(s, w), &i| (s + weight[i] * facing[i], w + weight[i]));
         s / w.max(1e-12)
     });
-    (0..mm.len()).map(|i| if weight[i] > 0.0 { weight[i] * (facing[i] - mean[side_of(mm[i])]) } else { 0.0 }).collect()
+    (0..mm.len()).map(|i| if weight[i] > 0.0 { weight[i] * (facing[i] - mean[side[i]]) } else { 0.0 }).collect()
 }

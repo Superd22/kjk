@@ -426,6 +426,15 @@ pub struct Repaint {
     ask: Sender<Vec<f32>>,
     answers: Mutex<Receiver<Painted>>,
     asked: Option<Vec<f32>>,
+    shown: Mutex<Option<ShownSkin>>,
+}
+
+/// The last skin put on our head, and its Classic lighting version when the
+/// paint made one, so the skin can follow a change of the lighting option.
+struct ShownSkin {
+    skin: Image,
+    classic: Option<Image>,
+    classic_on: bool,
 }
 
 impl Default for Repaint {
@@ -440,6 +449,7 @@ impl Default for Repaint {
             ask,
             answers: Mutex::new(answers),
             asked: None,
+            shown: Mutex::new(None),
         }
     }
 }
@@ -754,16 +764,39 @@ pub fn repainted(
     materials: &mut Assets<crate::material::OdysseyMaterial>,
     images: &mut Assets<Image>,
 ) {
-    let Ok(answers) = repaint.answers.lock() else {
+    let (Ok(answers), Ok(mut shown)) = (repaint.answers.lock(), repaint.shown.lock()) else {
         return;
     };
+    let classic_now = !crate::rolloff::enhanced_in_shaders();
     let Some(painted) = answers.try_iter().last() else {
+        // Classic lighting takes the skin baked for it (`head_paint::classic`),
+        // so a change of the lighting option puts the other skin on.
+        if let Some(shown) = shown.as_mut()
+            && let Some(classic) = &shown.classic
+            && shown.classic_on != classic_now
+        {
+            shown.classic_on = classic_now;
+            let skin = if classic_now { classic.clone() } else { shown.skin.clone() };
+            for (_, material, part, _) in parts.iter() {
+                if matches!(part.kind, Kind::Skin | Kind::Lids)
+                    && let Some(base) = materials.get(&material.0).and_then(|m| m.base.clone())
+                {
+                    let _ = images.insert(&base, skin.clone());
+                }
+            }
+        }
         return;
     };
     debug!(target: "ui", ms = painted.ms, "our head painted again");
     let size = head_live::paint::SIZE;
     let n = painted.pictures.eye_size;
-    let skin = crate::scene::upload(&texture(size, size, painted.pictures.skin));
+    let skin_plain = crate::scene::upload(&texture(size, size, painted.pictures.skin));
+    let skin_classic = painted.pictures.skin_classic.map(|rgba| crate::scene::upload(&texture(size, size, rgba)));
+    let skin = match &skin_classic {
+        Some(classic) if classic_now => classic.clone(),
+        _ => skin_plain.clone(),
+    };
+    *shown = Some(ShownSkin { skin: skin_plain, classic: skin_classic, classic_on: classic_now });
     let eyes = crate::scene::upload(&texture(2 * n, n, painted.pictures.eyes));
     let side = head_live::paint::ZONE_SIZE;
     let zones = images.add(crate::scene::upload(&texture(

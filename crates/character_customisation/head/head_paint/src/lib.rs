@@ -32,6 +32,7 @@ pub mod zones;
 pub mod light_shade;
 pub mod definition;
 pub mod gloss;
+pub mod classic;
 pub mod grain;
 pub mod maps;
 pub mod skin;
