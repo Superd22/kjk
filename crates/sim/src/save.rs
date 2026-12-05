@@ -763,3 +763,80 @@ pub struct StoredVersions {
     /// (`crate::snapshot::PRERELEASES`), if it was one's.
     pub prerelease: Option<&'static str>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::persona::Persona;
+    use crate::sections::{Net, Section};
+    use crate::{Seat, WorldConfig};
+
+    fn section(id: &str, seat: Option<u8>, data: &[u8]) -> Section {
+        Section {
+            id: id.into(),
+            seat: seat.map(Seat),
+            net: Net::AllPeers,
+            data: data.to_vec(),
+        }
+    }
+
+    /// A save of the arena whose first seat has a persona and whose world
+    /// holds `sections`.
+    fn saved(sections: &[Section]) -> Save {
+        let mut world = SimWorld::new(WorldConfig::one_seat(), Level::arena()).expect("the arena");
+        world.set_persona(Persona {
+            seat: Seat(0),
+            appearance: 91,
+            gender: crate::persona::MALE,
+            portrait: 26,
+            name: "Revan".into(),
+        });
+        for one in sections {
+            world.set_section(one.clone());
+        }
+        Save {
+            hz: crate::TICK_HZ,
+            level: world.level().id(),
+            snapshot: world.snapshot(),
+            script: world.script_state().clone(),
+            stances: world.stance_ids(),
+            sections: world.sections().clone(),
+        }
+    }
+
+    #[test]
+    fn a_save_keeps_its_sections_through_a_load_and_a_new_save() {
+        let head = section("kjk:head", Some(0), b"{\"format\":1}");
+        let save = saved(std::slice::from_ref(&head));
+        let bytes = save.encode();
+        let read = Save::decode(&bytes).expect("the save reads");
+        assert_eq!(read.sections.get("kjk:head", Some(Seat(0))), Some(&head));
+        assert_eq!(Save::sections_of(&bytes).expect("the sections alone"), read.sections);
+        // The world made from the save holds the section, and offers it to
+        // the network as changed once, so a player who joins gets it.
+        let mut world = read.world(&Level::arena(), 1, None).expect("the world");
+        assert_eq!(world.sections().get("kjk:head", Some(Seat(0))), Some(&head));
+        assert_eq!(world.take_changed_sections(), vec![head.clone()]);
+        assert!(world.take_changed_sections().is_empty());
+        let again = Save {
+            sections: world.sections().clone(),
+            ..read
+        };
+        assert_eq!(Save::decode(&again.encode()).expect("the save again").sections, again.sections);
+    }
+
+    #[test]
+    fn a_section_no_one_reads_is_kept_and_the_persona_stands() {
+        // A section of a feature this build lacks loads, is kept as it is,
+        // and leaves the character as its persona describes it: the KOTOR
+        // head its appearance names.
+        let unknown = section("mod:later", None, &[9, 8, 7]);
+        let head = section("kjk:head", Some(0), b"not even JSON");
+        let save = saved(&[unknown.clone(), head]);
+        let read = Save::decode(&save.encode()).expect("the save reads");
+        assert_eq!(read.sections.get("mod:later", None), Some(&unknown));
+        let mut world = read.world(&Level::arena(), 1, None).expect("the world");
+        let persona = crate::persona::of(&world.snapshot().personas, Seat(0)).cloned();
+        assert_eq!(persona.map(|p| (p.appearance, p.portrait)), Some((91, 26)));
+    }
+}
