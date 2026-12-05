@@ -8,8 +8,8 @@
 //!    and bent evenly away from the eye by `Row::curl`. It is shortest at the inner corner and longest two thirds of the way out.
 //! 2. Each line's root is glued to the rim (`Glue`): it lies on the mesh's edge between two of the rim's vertices, and the game hangs
 //!    the whole line from those two vertices' bones, so that the root moves with the rim as the skin does.
-//! 3. Past its root, no point of a line lies behind the front-most skin: where the lid's skin overhangs the rim, the line comes out
-//!    from under it.
+//! 3. Past its root, no point of a line lies less than `CLEAR` in front of the front-most skin (`Edge::front_skin`): where the lid's
+//!    skin overhangs the rim, or the lower lid curves forward at the inner corner, the line comes out from under it.
 //! 4. The lines side by side make the strip. Its first texture coordinate is the way along the rim in widths of the picture
 //!    (`Card::tile` mm each), and its second runs from 0 at the root to `TIP_V` at the free edge, short of the picture's top so that
 //!    its smoothing never reaches round to the root line at the bottom.
@@ -48,8 +48,9 @@ const STEP: f64 = 0.25;
 const POINTS: usize = 6;
 /// How many strips the upper row has.
 const LAYERS: usize = 2;
-/// How far in front of the skin a line's points past its root stay, in mm.
-const CLEAR: f64 = 0.05;
+/// How far in front of the skin a line's points past its root stay, in mm: a strip lying closer than this along the skin is cut into
+/// dashes by the skin in front of it.
+const CLEAR: f64 = 0.15;
 /// The share of its length an upper strip loses toward its root when the lid is fully closed.
 const SHUT_SHORTEN: f64 = 0.35;
 /// The second texture coordinate at a strip's free edge.
@@ -95,7 +96,7 @@ fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: 
             if j > 0 {
                 let s = (j as f64 - 0.5) / (POINTS - 1) as f64;
                 p = add(p, scale(add(scale(d, (curl * s).cos()), scale(n, (curl * s).sin())), step));
-                if let Some(z) = edge.skin_depth(p[0], p[1]) {
+                if let Some(z) = edge.front_skin(p[0], p[1]) {
                     p[2] = p[2].max(z + CLEAR);
                 }
             }

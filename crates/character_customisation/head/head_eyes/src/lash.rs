@@ -392,6 +392,11 @@ impl Edge {
         )
     }
 
+    /// The front-most depth of the open skin at (x, y) and round it, on the fine grid, when the skin is there.
+    fn front_skin(&self, x: f64, y: f64) -> Option<f64> {
+        self.open_fine.front(x, y)
+    }
+
     /// The edge's place and weight at `k` samples from the inner corner, `k` between two samples.
     fn at(&self, k: f64) -> (V3, f64) {
         let last = self.points.len() - 1;
