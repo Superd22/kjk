@@ -3277,6 +3277,9 @@ impl Material for OdysseyMaterial {
                 if key.cut {
                     fragment.shader_defs.push("CUT_ZERO_ALPHA".into());
                 }
+                if key.our_lash && head_live::lash::hair_look().is_some() {
+                    fragment.shader_defs.push("OUR_LASH_DITHER".into());
+                }
                 if key.motion_only {
                     fragment.shader_defs.push("MOTION_PROXY".into());
                     fragment.shader_defs.push(ShaderDefVal::UInt(
@@ -3410,6 +3413,9 @@ impl Material for OdysseyMaterial {
             }
             if key.our_lash {
                 fragment.shader_defs.push("OUR_LASH".into());
+                if head_live::lash::hair_look().is_some() {
+                    fragment.shader_defs.push("OUR_LASH_DITHER".into());
+                }
             }
             // A surface of the opaque pass is in the prepass the occlusion
             // is worked out from, so it takes the occlusion. What is truly

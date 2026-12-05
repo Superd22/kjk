@@ -95,7 +95,12 @@ fn cut(in: VertexOutput) {
 #else
 #ifdef CUT_ZERO_ALPHA
     let alpha = coverage(in);
-    if alpha == 0.0 || ((params.flags & PUNCH_THROUGH) != 0u && alpha <= PUNCH_THROUGH_CUT) {
+#ifdef OUR_LASH_DITHER
+    let cut_at = mix(0.08, 0.92, fract(52.9829189 * fract(dot(floor(in.position.xy), vec2<f32>(0.06711056, 0.00583715)))));
+#else
+    let cut_at = PUNCH_THROUGH_CUT;
+#endif
+    if alpha == 0.0 || ((params.flags & PUNCH_THROUGH) != 0u && alpha <= cut_at) {
         discard;
     }
 #endif

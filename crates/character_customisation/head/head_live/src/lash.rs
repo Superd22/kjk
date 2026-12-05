@@ -7,6 +7,7 @@
 
 use crate::Kit;
 use crate::lids::Frame;
+use head_eyes::lash::hairs::{Look, MAN, WOMAN, build_hairs};
 use head_eyes::lash::{Edge, Sliders, build};
 use head_eyes::lid::CLIP_TURN_DEG;
 use head_eyes::lid_close::{MARGIN, Rings, hooded, rig, turned};
@@ -19,6 +20,34 @@ const NEAR: f64 = 40.0;
 /// holds (`kjk_head`'s `lash.png`): a vertex's first texture coordinate is its place along the band in widths of the picture.
 pub const STRAND_DENSITY: f64 = 5.0;
 pub const PICTURE_STRANDS: f64 = 8.0;
+
+/// The single hairs `KJK_LASH` asks for in place of the band (`woman` or `man`), a prototype to compare with the band.
+pub fn hair_look() -> Option<Look> {
+    match std::env::var("KJK_LASH").ok()?.as_str() {
+        "woman" => Some(WOMAN),
+        "man" => Some(MAN),
+        _ => None,
+    }
+}
+
+/// The picture the single hairs are drawn with, `size` texels wide and tall: across each hair (the first texture coordinate) it is
+/// solid in the middle and clear at the sides, so the cut-out leaves a round hair, and toward the tip (the top rows) it goes from
+/// `root`'s colour to `tip`'s and clears over the last fifth. RGBA, rows from the top.
+pub fn hair_picture(size: [u32; 2], root: [u8; 3], tip: [u8; 3]) -> Vec<u8> {
+    let [w, h] = size;
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for j in 0..h {
+        let s = 1.0 - (f64::from(j) + 0.5) / f64::from(h);
+        for i in 0..w {
+            let u = 2.0 * (f64::from(i) + 0.5) / f64::from(w) - 1.0;
+            let fade = ((s - 0.8) / 0.2).clamp(0.0, 1.0);
+            let alpha = (1.0 - u * u) * (1.0 - fade * fade * (3.0 - 2.0 * fade));
+            out.extend([0, 1, 2].map(|k| (f64::from(root[k]) + (f64::from(tip[k]) - f64::from(root[k])) * s).round() as u8));
+            out.push((alpha * 255.0).round() as u8);
+        }
+    }
+    out
+}
 
 /// Both eyes' bands, in the KOTOR head model's space.
 #[derive(Debug, Clone, Default)]
@@ -86,7 +115,10 @@ impl Kit {
             let shut_skin: Vec<[V3; 3]> =
                 tris.iter().filter(|t| t.iter().all(|&i| near(&pts[i as usize]))).map(|t| t.map(|i| shut[i as usize])).collect();
             let edge = Edge::read(r, &|i| pts[i], &lid, &open_skin, &shut_skin, eye.radii);
-            let band = build(&edge, &sliders);
+            let band = match hair_look() {
+                Some(look) => build_hairs(&edge, &look),
+                None => build(&edge, &sliders),
+            };
             if band.positions.is_empty() {
                 continue;
             }
@@ -105,7 +137,8 @@ impl Kit {
                 let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
                 out.normals.push(n.map(|x| x / l));
                 out.lid_weights.push(band.weights[k] as f32);
-                out.uv.push([(band.strands[k][0] * STRAND_DENSITY / PICTURE_STRANDS) as f32, band.strands[k][1] as f32]);
+                let u = if band.hairs { band.strands[k][0] } else { band.strands[k][0] * STRAND_DENSITY / PICTURE_STRANDS };
+                out.uv.push([u as f32, band.strands[k][1] as f32]);
                 out.skin_at.push(nearest(&pts, &edge_vertices, *q));
             }
             let skirt_base = skirt.positions.len() as u32;

@@ -49,6 +49,8 @@ use crate::lid::CLIP_TURN_DEG;
 use crate::lid_close::{MARGIN, Rig, Rings, height_at, lower_edge, upper_edge};
 use crate::upper_lid::Skin;
 
+pub mod hairs;
+
 pub const COUNT: usize = 10;
 
 /// Each slider's name, its plain description, its range and its value on a new head.
@@ -411,6 +413,10 @@ pub struct Lash {
     /// Each vertex's place on the strands: mm along the band from its inner end, and 0 at the root to 1 at the free edge.
     pub strands: Vec<[f64; 2]>,
     pub skirt: Skirt,
+    /// Whether the lash is single hairs (`hairs`): then each vertex's place on the strands is 0 or 1 across its hair and 0 at the root
+    /// to 1 at the tip, and `hair_normals` gives each vertex's normal.
+    pub hairs: bool,
+    pub hair_normals: Vec<V3>,
 }
 
 /// The strip on the lid's skin above the band's root.
@@ -490,6 +496,9 @@ impl Lash {
 
     /// The normal of each vertex of the band at `positions`, pointing out of the band.
     pub fn normals(&self, positions: &[V3]) -> Vec<V3> {
+        if self.hairs {
+            return self.hair_normals.clone();
+        }
         let mut n = vec![[0.0; 3]; positions.len()];
         for t in &self.triangles {
             let [a, b, c] = t.map(|i| positions[i as usize]);

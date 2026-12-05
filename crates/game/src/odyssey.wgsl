@@ -3120,6 +3120,14 @@ fn lash_body(world: vec3<f32>, normal: vec3<f32>) -> f32 {
     return 1.0 - smoothstep(1.0 - LASH_FRINGE - 0.04, 1.0 - LASH_FRINGE + 0.02, rim);
 }
 
+// The cut-out of our own head's single lash hairs (`OUR_LASH_DITHER`): a
+// threshold that changes from pixel to pixel, so that a hair's soft edges
+// and thinning tip leave a scatter of pixels that TAA blends into a soft
+// line. `odyssey_prepass.wgsl` cuts with the same numbers.
+fn lash_cut(pixel: vec2<f32>) -> f32 {
+    return mix(0.08, 0.92, fract(52.9829189 * fract(dot(floor(pixel), vec2<f32>(0.06711056, 0.00583715)))));
+}
+
 // Interleaved gradient noise for temporally jittered screen-space raymarching.
 fn ign_noise(pixel_xy: vec2<f32>, phase: f32) -> f32 {
     let shifted = pixel_xy + vec2<f32>(phase * 5.588238, phase * 5.588238);
@@ -3899,9 +3907,15 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     if (params.flags & DISCARD_ZERO_ALPHA) != 0u && alpha == 0.0 {
         discard;
     }
+#ifdef OUR_LASH_DITHER
+    if (params.flags & PUNCH_THROUGH) != 0u && alpha <= lash_cut(in.position.xy) {
+        discard;
+    }
+#else
     if (params.flags & PUNCH_THROUGH) != 0u && alpha <= PUNCH_THROUGH_CUT {
         discard;
     }
+#endif
 #endif
 #ifdef SRC_ALPHA_BLEND
     if alpha <= 0.001 {
@@ -4076,9 +4090,15 @@ fn finish_surface(
     if (params.flags & DISCARD_ZERO_ALPHA) != 0u && alpha == 0.0 {
         discard;
     }
+#ifdef OUR_LASH_DITHER
+    if (params.flags & PUNCH_THROUGH) != 0u && alpha <= lash_cut(in.position.xy) {
+        discard;
+    }
+#else
     if (params.flags & PUNCH_THROUGH) != 0u && alpha <= PUNCH_THROUGH_CUT {
         discard;
     }
+#endif
 #endif
     // An added surface a clip fades (the swoop's thruster cards, its start
     // lights' flares) adds by the alpha it keys (`faded_additive`).
@@ -4155,7 +4175,11 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     }
     let base = texel * shade;
 #ifdef OUR_LASH
+#ifdef OUR_LASH_DITHER
+    let sheen = 0.0;
+#else
     let sheen = lash_sheen(in.world_position.xyz, in.world_normal, uv);
+#endif
     let seen = max(base.a, lash_body(in.world_position.xyz, in.world_normal));
 #else
     let seen = base.a;

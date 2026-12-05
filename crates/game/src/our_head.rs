@@ -79,6 +79,35 @@ fn picture(path: &Path) -> Result<TextureIr, String> {
     Ok(texture(rgba.width(), rgba.height(), rgba.into_raw()))
 }
 
+/// The single hairs' picture (`head_live::lash::hair_picture`), in the
+/// colours of the band's strands' picture `band`: its opaque texels' mean in
+/// the bottom quarter (the root), and a third of the way from there to their
+/// mean in the top quarter (the free edge).
+fn hair_picture(band: &TextureIr) -> TextureIr {
+    let (w, h) = (band.width as usize, band.height as usize);
+    let mean = |rows: std::ops::Range<usize>| {
+        let mut sum = [0.0f64; 3];
+        let mut count = 0.0;
+        for j in rows {
+            for i in 0..w {
+                let t = &band.mips[0][4 * (j * w + i)..4 * (j * w + i) + 4];
+                if t[3] > 128 {
+                    (0..3).for_each(|k| sum[k] += f64::from(t[k]));
+                    count += 1.0;
+                }
+            }
+        }
+        sum.map(|c| (c / f64::max(count, 1.0)).round() as u8)
+    };
+    let (root, tip) = (mean(3 * h / 4..h), mean(0..h / 4));
+    // the band's free edge is pale: the hairs keep most of the root's colour
+    let tip = [0, 1, 2].map(|k| ((f64::from(root[k]) * 2.0 + f64::from(tip[k])) / 3.0).round() as u8);
+    let size = [16, 64];
+    let mut out = texture(size[0], size[1], head_live::lash::hair_picture(size, root, tip));
+    out.facts = band.facts.clone();
+    out
+}
+
 /// The skin of a mesh of our head on the KOTOR head's nodes, in the space
 /// of the head model's root at rest.
 fn skin(mesh: &head_live::HeadMesh, joints: &[usize], ir: &ModelIr) -> SkinIr {
@@ -129,6 +158,9 @@ pub fn put_on(
         let texture = format!("{PREFIX}{}", name.trim_end_matches(".png"));
         if !textures.contains_key(&texture) {
             let mut picture = picture(&folder.join(name))?;
+            if texture.strip_prefix(PREFIX) == Some(LASH) && head_live::lash::hair_look().is_some() {
+                picture = hair_picture(&picture);
+            }
             // the lash's strands are cut out where their alpha is low, as
             // KOTOR's hair is, and drawn from both sides; the skirt blends
             match texture.strip_prefix(PREFIX) {
