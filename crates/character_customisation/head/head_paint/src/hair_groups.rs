@@ -8,7 +8,8 @@
 //!   default, such as back over the scalp and down the nape. A buzz cut is a filled area over the scalp.
 //! - A brow has no control points. Its line is laid from the brow's three landmarks on the head and its own sliders, as the painted
 //!   brow layer lays it (`brows.rs`), and its hairs are drawn per pixel around that line (`brows.wgsl`), not on the grid. It shares the
-//!   look sliders with the other groups and adds its shape sliders, Hair angle and Upright inner hairs.
+//!   look sliders with the other groups and adds its shape sliders, Hair angle, Upright inner hairs, Lower edge trim and Inner end
+//!   fullness.
 //! - A stubble has no control points. It covers the beard's seven regions (`facial_hair::REGIONS`), each with its own density slider,
 //!   inside the cheek line, the neck line and the sideburns' top, which are sliders too. These were the facial hair's global sliders
 //!   until 2026-11-21.
@@ -87,7 +88,7 @@ const fn brow_slider(id: &'static str, label: &'static str, part: &'static str, 
 
 /// The sliders of a hair group, in the order of `HairGroup::values`. The first nine were the only ones before 2026-11-21, and a group
 /// saved then reads the rest at their defaults.
-pub const GROUP_SLIDERS: [GroupSlider; 66] = [
+pub const GROUP_SLIDERS: [GroupSlider; 68] = [
     slider("length_mm", "Length", "Hair", [0.2, 20.0, 3.0, 0.05], "mm", "The typical length of the group's hairs, in millimetres along the skin. Each hair is between 60% and 140% of it. A day's stubble is about 0.5 mm, and a week's about 3 mm.", false),
     slider("density", "Density", "Hair", [0.0, 1.0, 0.9, 0.01], "", "How dense the group's hair is. At 1 there are two hairs per square millimetre, a full beard's density. On a stubble it multiplies the density of every region, and at 0 the stubble is gone. On a brow, at 1 there are about 5 hairs per square millimetre in the middle of the brow.", false),
     slider("thickness_mm", "Thickness", "Hair", [0.04, 0.25, 0.12, 0.005], "mm", "How thick each hair is at its root, in millimetres. Real beard hairs are about 0.1 mm thick. Each hair thins toward its tip.", false),
@@ -154,6 +155,8 @@ pub const GROUP_SLIDERS: [GroupSlider; 66] = [
     brow_slider("brow_tail", "Pointed tail", "Ends", [0.0, 1.0, 0.6, 0.01], "", "How the outer end finishes. At 0 it is blunt. At 1 the brow narrows to a point over its last third."),
     brow_slider("brow_angle_degrees", "Hair angle", "Hair", [0.0, 45.0, 24.0, 0.5], "degrees", "How steeply the hairs of the body of the brow cross it. The lower hairs grow up toward the temple and the upper hairs down toward it, at this angle to the brow's line. At 0 they lie along the brow."),
     brow_slider("brow_inner_up", "Upright inner hairs", "Hair", [0.0, 0.5, 0.2, 0.01], "", "How much of the brow, from its inner end, has hairs that grow upright and fan out. It is a share of the brow's length. Groomed brows have more."),
+    brow_slider("brow_trim", "Lower edge trim", "Grooming", [0.0, 1.0, 0.3, 0.01], "", "How cleanly the lower edge is plucked. At 1 no hair crosses the lower edge."),
+    brow_slider("brow_inner_full", "Inner end fullness", "Grooming", [0.0, 1.0, 0.6, 0.01], "", "How full and dark the inner end is. At 1 it is as full as the middle. At 0 it is sparse and pale, and fills in over about a quarter of the brow."),
 ];
 
 /// The place of a slider in `GROUP_SLIDERS` by its id. It panics on an unknown id, which is a mistake in this file.
@@ -226,6 +229,8 @@ const STREAK_SHARP: usize = at("streak_sharp");
 const BROW: usize = at("brow_height_mm");
 const BROW_ANGLE: usize = at("brow_angle_degrees");
 const BROW_INNER_UP: usize = at("brow_inner_up");
+const BROW_TRIM: usize = at("brow_trim");
+const BROW_INNER_FULL: usize = at("brow_inner_full");
 
 /// Every slider at its default.
 pub fn default_values() -> Vec<f64> {
@@ -572,6 +577,8 @@ impl HairGroup {
         v[BROW..BROW + 12].copy_from_slice(&[b.height_mm, b.tilt_mm, b.arch_mm, b.peak_mm, b.corner_mm, b.corner_at, b.thick_mm, b.taper_mm, b.belly_mm, b.inner_mm, b.outer_mm, b.tail]);
         v[BROW_ANGLE] = b.angle_degrees;
         v[BROW_INNER_UP] = b.inner_up;
+        v[BROW_TRIM] = b.trim;
+        v[BROW_INNER_FULL] = b.inner_full;
         v[LENGTH] = b.length_mm;
         v[DENSITY] = b.density;
         v[THICKNESS] = b.hair_mm;
@@ -599,6 +606,8 @@ impl HairGroup {
         [b.height_mm, b.tilt_mm, b.arch_mm, b.peak_mm, b.corner_mm, b.corner_at, b.thick_mm, b.taper_mm, b.belly_mm, b.inner_mm, b.outer_mm, b.tail] = std::array::from_fn(|k| v[BROW + k]);
         b.angle_degrees = v[BROW_ANGLE];
         b.inner_up = v[BROW_INNER_UP];
+        b.trim = v[BROW_TRIM];
+        b.inner_full = v[BROW_INNER_FULL];
         b.length_mm = v[LENGTH];
         b.density = v[DENSITY];
         b.hair_mm = v[THICKNESS];

@@ -524,13 +524,12 @@ fn layers() -> Layers {
     layers
 }
 
-/// The brow's look on a head that had only the painted brow layer's sliders. Those sliders were fitted to KOTOR's brows, but the painted
-/// layer drew its brows thinner and sparser than KOTOR's from them: on A4 (pmha04) about half as tall, and on the dark head pmba01
-/// almost gone. The brow keeps their line, and is 1.6 times as thick. Its hairs are 1.5 times as long and fine, with skin between them
-/// and a soft shadow under them, as KOTOR's are. Its colour is 2.5 times as strong, its hairs differ more from each other, and its upper
-/// edge is ragged. Near-black hair is painted as KOTOR paints it on dark skin, where single dark hairs hardly show: a dark core under
-/// broader strands, a few of which catch the light. Hair of lightness 4 or less gets all of that, hair of lightness 14 or more none, and
-/// the hair between gets a share.
+/// The brow's look on a head that had only the painted brow layer's sliders. The brow keeps their line, thickness and colour. Its hairs
+/// are 1.5 times as long and fine, with skin between them and a soft shadow under them, as KOTOR's are. Its hairs differ more from each
+/// other, and its upper edge is ragged. A few hairs catch a little light, with a sheen of 0.1, as KOTOR's brows have almost no lit hairs.
+/// Near-black hair is painted as KOTOR paints it on dark skin, where single dark hairs hardly show: a dark core under broader strands,
+/// with a sheen of up to 0.3. Hair of lightness 4 or less gets all of that, hair of lightness 14 or more none, and the hair between gets
+/// a share.
 fn brow_look(g: &mut HairGroup) {
     let lightness = g.values[GROUP_SLIDERS.iter().position(|s| s.id == "lightness").expect("a group slider")];
     let t = ((14.0 - lightness) / 10.0).clamp(0.0, 1.0);
@@ -539,16 +538,32 @@ fn brow_look(g: &mut HairGroup) {
         let k = GROUP_SLIDERS.iter().position(|s| s.id == id).expect("a group slider");
         g.values[k] = f(g.values[k]).clamp(GROUP_SLIDERS[k].min, GROUP_SLIDERS[k].max);
     };
-    set(g, "brow_thick_mm", &|t| 1.6 * t);
     set(g, "length_mm", &|l| 1.5 * l);
     set(g, "density", &|_| 0.85);
-    set(g, "chroma", &|c| 2.5 * c);
     set(g, "tone_var", &|_| 0.9);
     set(g, "shadow", &|_| 10.0);
     set(g, "packing", &|_| 0.2 + 0.5 * dark);
     set(g, "strand_mm", &|_| 0.2 * dark);
     set(g, "feather", &|_| 0.5);
-    set(g, "sheen", &|_| 0.3 + 0.4 * dark);
+    set(g, "sheen", &|_| 0.1 + 0.2 * dark);
+}
+
+/// The brows fitted to the KOTOR heads' own brows, by head name: the brow group sliders that differ from the brow made from the head's
+/// old brow sliders with its look (`brow_look`). `brow_measure --shape` read the brows' line, thickness, ends and colour in KOTOR's
+/// texture and in our skin, and the fit moved these sliders until they agreed.
+const BROW_FITS: &str = include_str!("../data/brow_fits.json");
+
+/// The KOTOR head `name`'s fitted brow (`BROW_FITS`), made from the head's paint values `values`, or `None` for a head with no fit.
+pub fn fitted_brow(name: &str, values: &[f64]) -> Option<HairGroup> {
+    let fits: serde_json::Value = serde_json::from_str(BROW_FITS).expect("brow_fits.json");
+    let own = fits["heads"][name].as_object()?;
+    let mut g = HairGroup::brow("Brows", &recipe_from(values).brows);
+    brow_look(&mut g);
+    for (id, value) in own {
+        let k = GROUP_SLIDERS.iter().position(|s| s.id == id).unwrap_or_else(|| panic!("brow_fits.json: no group slider {id}"));
+        g.values[k] = value.as_f64().expect("a number");
+    }
+    Some(g)
 }
 
 /// Gives the groups a brow when they have none, from the painted brow layer's sliders `brows`, with the brow's look (`brow_look`). The
