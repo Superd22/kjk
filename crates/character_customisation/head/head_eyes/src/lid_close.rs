@@ -152,6 +152,16 @@ pub fn lower_edge(r: &Rings, at: &dyn Fn(usize) -> V3) -> Vec<V3> {
     lower_line(r, at, inner, outer, &low)
 }
 
+/// The lower lid's rim from the inner corner to the outer one, as head vertices: per spoke the vertex `lower_line` takes, sorted across
+/// the face, with the corners' rim vertices at its ends.
+pub fn lower_rim(r: &Rings, at: &dyn Fn(usize) -> V3) -> Vec<usize> {
+    let (inner, outer, _, low) = runs(r, at);
+    let top = |s: usize| (2..=4).map(|k| r.at[k][s][0]).max_by(|&a, &b| at(a)[1].total_cmp(&at(b)[1])).unwrap();
+    let mut ids: Vec<usize> = low.iter().map(|&s| if r.upper[s] { r.at[MARGIN][s][0] } else { top(s) }).collect();
+    ids.sort_by(|&a, &b| at(a)[0].total_cmp(&at(b)[0]));
+    std::iter::once(r.at[MARGIN][inner][0]).chain(ids).chain(std::iter::once(r.at[MARGIN][outer][0])).collect()
+}
+
 /// The height of the line `line` (sorted across the face) at `x`, held past its ends.
 pub fn height_at(line: &[V3], x: f64) -> f64 {
     on_line(line, x)[1]

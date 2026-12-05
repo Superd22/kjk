@@ -46,7 +46,7 @@
 
 use crate::lid::{V3, turn};
 use crate::lid::CLIP_TURN_DEG;
-use crate::lid_close::{MARGIN, Rig, Rings, height_at, lower_edge, upper_edge};
+use crate::lid_close::{MARGIN, Rig, Rings, height_at, lower_edge, lower_rim, upper_edge};
 use crate::upper_lid::Skin;
 
 pub mod cards;
@@ -310,6 +310,17 @@ pub struct Edge {
     hinge: [f64; 2],
     /// The eyeball's radii across, up and forward.
     radii: V3,
+    /// The upper and lower lids' rims from the inner corner to the outer one: each head vertex, its place and its weight on the lid bone.
+    upper_rim: Vec<(usize, V3, f64)>,
+    lower_rim: Vec<(usize, V3, f64)>,
+}
+
+/// A point glued to the skin: on the mesh's edge between two head vertices, a share of the way from the first to the second.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Glue {
+    pub from: usize,
+    pub to: usize,
+    pub share: f64,
 }
 
 impl Edge {
@@ -360,7 +371,10 @@ impl Edge {
             .flat_map(|j| (0..grid_n[0]).map(move |i| (i, j)))
             .map(|(i, j)| depth.depth(grid_at[0] + i as f64 * GRID, grid_at[1] + j as f64 * GRID))
             .collect();
-        Edge { points, weights, skin, open_fine, shut_fine, grid_at, grid_n, lower, hinge: rig.hinge, radii }
+        let rim = |ids: Vec<usize>| ids.into_iter().map(|v| (v, at(v), weight.get(&v).copied().unwrap_or(0.0))).collect::<Vec<_>>();
+        let upper_rim = rim(spokes.iter().map(|&s| r.at[MARGIN][s][0]).collect());
+        let lower_rim = rim(lower_rim(r, at));
+        Edge { points, weights, skin, open_fine, shut_fine, grid_at, grid_n, lower, hinge: rig.hinge, radii, upper_rim, lower_rim }
     }
 
     /// The front-most skin's depth at (x, y), when the skin is there.
@@ -393,6 +407,29 @@ impl Edge {
         (x > span[0].min(span[1]) && x < span[0].max(span[1])).then(|| (height_at(&self.points, x), height_at(&self.lower, x)))
     }
 
+    /// The point a share `t` of the way along a lid's rim (`lower` for the lower lid's) from the inner corner, by length: its place, its
+    /// weight on the lid bone, and the two vertices it lies between.
+    pub fn rim_at(&self, lower: bool, t: f64) -> (V3, f64, Glue) {
+        let rim = if lower { &self.lower_rim } else { &self.upper_rim };
+        let lengths: Vec<f64> = rim.windows(2).map(|w| dot(sub(w[1].1, w[0].1), sub(w[1].1, w[0].1)).sqrt()).collect();
+        let mut left = t.clamp(0.0, 1.0) * lengths.iter().sum::<f64>();
+        for (k, &l) in lengths.iter().enumerate() {
+            if left <= l || k == lengths.len() - 1 {
+                let f = (left / l.max(1e-9)).clamp(0.0, 1.0);
+                let (a, b) = (rim[k], rim[k + 1]);
+                return (add(scale(a.1, 1.0 - f), scale(b.1, f)), a.2 * (1.0 - f) + b.2 * f, Glue { from: a.0, to: b.0, share: f });
+            }
+            left -= l;
+        }
+        (rim[0].1, rim[0].2, Glue { from: rim[0].0, to: rim[0].0, share: 0.0 })
+    }
+
+    /// The length of a lid's rim (`lower` for the lower lid's) from corner to corner, in mm.
+    pub fn rim_length(&self, lower: bool) -> f64 {
+        let rim = if lower { &self.lower_rim } else { &self.upper_rim };
+        rim.windows(2).map(|w| dot(sub(w[1].1, w[0].1), sub(w[1].1, w[0].1)).sqrt()).sum()
+    }
+
     /// The edge's length from corner to corner, in mm.
     pub fn length(&self) -> f64 {
         self.points.windows(2).map(|w| dot(sub(w[1], w[0]), sub(w[1], w[0])).sqrt()).sum()
@@ -418,10 +455,9 @@ pub struct Lash {
     /// to 1 at the tip, and `hair_normals` gives each vertex's normal.
     pub hairs: bool,
     pub hair_normals: Vec<V3>,
-    /// For hairs and strips: each vertex's root on the lid's edge, and whether that edge is the lower lid's. The game hangs each vertex
-    /// from the skin at its root, so that it moves with the lid's edge as the skin does.
-    pub roots: Vec<V3>,
-    pub on_lower: Vec<bool>,
+    /// For hairs and strips: where each vertex's root is glued to the lid's rim. The game hangs each vertex from those two vertices'
+    /// bones, so that it moves with the rim as the skin does.
+    pub glue: Vec<Glue>,
 }
 
 /// The strip on the lid's skin above the band's root.

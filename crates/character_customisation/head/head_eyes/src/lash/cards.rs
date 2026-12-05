@@ -1,18 +1,21 @@
 //! The lash drawn as cards, a prototype beside the band (`lash::build`) and the single hairs (`hairs`): a thin strip along each lid's
-//! edge that carries a picture of overlapping wisps, as games draw lashes.
+//! rim that carries a picture of overlapping wisps, as games draw lashes.
 //!
 //! In the eye's frame (`lid`): mm, x toward the temple, y up and z forward.
 //!
-//! 1. Every `STEP` mm along each lid's edge from `Row::start`, a line leaves the lid the way a hair of `hairs` does there: forward,
-//!    turned away from the eye by `Row::lift`, fanned toward the nose or the temple by up to `Row::splay` at the ends, and bent evenly
-//!    away from the eye by `Row::curl`. It is as long as such a hair: shortest at the inner corner, longest two thirds of the way out.
-//! 2. The lines side by side make the strip. Its first texture coordinate is the way along the lid in widths of the picture
-//!    (`Card::tile` mm each), and its second runs from 0 at the root to 1 at the free edge.
-//! 3. Each upper row has `LAYERS` strips, each a little shorter, more turned up and further along the picture than the one before, so
+//! 1. Every `STEP` mm along each lid's rim (`Edge::rim_at`: the skin's own vertices round the opening) from `Row::start`, a line leaves
+//!    the rim: forward, turned away from the eye by `Row::lift`, fanned toward the nose or the temple by up to `Row::splay` at the ends,
+//!    and bent evenly away from the eye by `Row::curl`. It is shortest at the inner corner and longest two thirds of the way out.
+//! 2. Each line's root is glued to the rim (`Glue`): it lies on the mesh's edge between two of the rim's vertices, and the game hangs
+//!    the whole line from those two vertices' bones, so that the root moves with the rim as the skin does.
+//! 3. Past its root, no point of a line lies behind the front-most skin: where the lid's skin overhangs the rim, the line comes out
+//!    from under it.
+//! 4. The lines side by side make the strip. Its first texture coordinate is the way along the rim in widths of the picture
+//!    (`Card::tile` mm each), and its second runs from 0 at the root to `TIP_V` at the free edge, short of the picture's top so that
+//!    its smoothing never reaches round to the root line at the bottom.
+//! 5. The upper row has `LAYERS` strips, each a little shorter, more turned up and further along the picture than the one before, so
 //!    that the wisps of one show between the wisps of the next.
-//! 4. No point of a strip lies behind the front-most skin: where the lid's skin overhangs the edge, the strip comes forward with it.
-//! 5. An upper strip hangs from the lid bone with its root's weight and shortens toward its root by `SHUT_SHORTEN` as the lid closes.
-//!    A lower strip does not move.
+//! 6. An upper strip shortens toward its root by `SHUT_SHORTEN` as the lid closes. A lower strip does not.
 
 use super::hairs::Row;
 use super::{Edge, Lash, Sliders, add, build, dot, scale, sub, unit};
@@ -39,16 +42,18 @@ pub const MAN: Card = Card {
     tile: 7.5,
 };
 
-/// The spacing of the strip's lines along the lid, in mm.
+/// The spacing of the strip's lines along the rim, in mm.
 const STEP: f64 = 0.25;
 /// The points along each line, root and tip included.
 const POINTS: usize = 6;
 /// How many strips the upper row has.
 const LAYERS: usize = 2;
-/// How far in front of the lid's edge a root sits, in mm.
-const ROOT_LIFT: f64 = 0.05;
+/// How far in front of the skin a line's points past its root stay, in mm.
+const CLEAR: f64 = 0.05;
 /// The share of its length an upper strip loses toward its root when the lid is fully closed.
 const SHUT_SHORTEN: f64 = 0.35;
+/// The second texture coordinate at a strip's free edge.
+pub const TIP_V: f64 = 0.94;
 
 /// How long the line at `t` is, its place along the row from the inner corner (0) to the outer one (1), as a share of the longest.
 fn length_at(t: f64) -> f64 {
@@ -58,31 +63,19 @@ fn length_at(t: f64) -> f64 {
     (0.45 + 0.55 * rise * rise * (3.0 - 2.0 * rise)) * (1.0 - 0.25 * fall) * (0.3 + 0.7 * ends)
 }
 
-/// One strip: `line` gives a place and a weight at a share of the row's lid edge, `away` is the way out of the eye across the face (up
-/// for the upper row, down for the lower one), `layer` how far this strip is down the row's stack, and `shuts` whether it shortens as
-/// the lid closes. `edge_skin` gives the front-most skin's depth in front of a point, which the strip stays in front of.
-#[allow(clippy::too_many_arguments)]
-fn strip(
-    out: &mut Lash,
-    row: &Row,
-    line: &dyn Fn(f64) -> (V3, f64),
-    edge_skin: &dyn Fn(V3) -> Option<f64>,
-    span: f64,
-    away: f64,
-    tile: f64,
-    layer: usize,
-    shuts: bool,
-) {
-    let stations = ((span * (1.0 - row.start)) / STEP).ceil().max(2.0) as usize;
+/// One strip along the upper rim, or the lower one when `lower`; `layer` is how far this strip is down the row's stack.
+fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: usize) {
+    let stations = ((edge.rim_length(lower) * (1.0 - row.start)) / STEP).ceil().max(2.0) as usize;
+    let away = if lower { -1.0 } else { 1.0 };
     let first = out.positions.len() as u32;
     let mut along_mm = 0.0;
     let mut last_root: Option<V3> = None;
     let l = layer as f64;
     for i in 0..=stations {
         let t = row.start + (1.0 - row.start) * i as f64 / stations as f64;
-        let (root, w) = line(t);
-        let (a, _) = line((t + 0.01).min(1.0));
-        let (b, _) = line((t - 0.01).max(0.0));
+        let (root, w, glue) = edge.rim_at(lower, t);
+        let a = edge.rim_at(lower, (t + 0.02).min(1.0)).0;
+        let b = edge.rim_at(lower, (t - 0.02).max(0.0)).0;
         if let Some(r) = last_root {
             along_mm += dot(sub(root, r), sub(root, r)).sqrt();
         }
@@ -96,23 +89,21 @@ fn strip(
         let length = row.length * length_at(t) * (1.0 - 0.18 * l);
         let curl = row.curl.to_radians();
         let step = length / (POINTS - 1) as f64;
-        let mut p = add(root, [0.0, 0.0, ROOT_LIFT + 0.03 * l]);
         let normal = unit(add([0.0, 0.0, 1.0], scale(out_dir, 0.5))).unwrap_or([0.0, 0.0, 1.0]);
+        let mut p = root;
         for j in 0..POINTS {
             if j > 0 {
                 let s = (j as f64 - 0.5) / (POINTS - 1) as f64;
                 p = add(p, scale(add(scale(d, (curl * s).cos()), scale(n, (curl * s).sin())), step));
-            }
-            // where the lid's skin overhangs the edge, the strip comes out in front of it
-            if let Some(z) = edge_skin(p) {
-                p[2] = p[2].max(z + ROOT_LIFT);
+                if let Some(z) = edge.skin_depth(p[0], p[1]) {
+                    p[2] = p[2].max(z + CLEAR);
+                }
             }
             out.positions.push(p);
-            out.roots.push(root);
-            out.on_lower.push(!shuts);
+            out.glue.push(glue);
             out.weights.push(w);
-            out.shut.push(if shuts { scale(sub(root, p), SHUT_SHORTEN) } else { [0.0; 3] });
-            out.strands.push([along_mm / tile + 0.37 * l, j as f64 / (POINTS - 1) as f64]);
+            out.shut.push(if lower { [0.0; 3] } else { scale(sub(root, p), SHUT_SHORTEN) });
+            out.strands.push([along_mm / tile + 0.37 * l, TIP_V * j as f64 / (POINTS - 1) as f64]);
             out.hair_normals.push(normal);
         }
     }
@@ -127,25 +118,10 @@ fn strip(
 
 /// One eye's lash as cards.
 pub fn build_cards(edge: &Edge, card: &Card) -> Lash {
-    let last = (edge.points.len() - 1) as f64;
-    let upper_line = |t: f64| edge.at(t * last);
-    let lower = &edge.lower;
-    let lower_line = |t: f64| {
-        let f = t * (lower.len() - 1) as f64;
-        let i = (f.floor() as usize).min(lower.len() - 2);
-        let u = f - i as f64;
-        let p = add(scale(lower[i], 1.0 - u), scale(lower[i + 1], u));
-        let z = edge.skin_depth(p[0], p[1]).map_or(p[2], |z| z.max(p[2]));
-        ([p[0], p[1], z], 0.0)
-    };
-    let skin = |p: V3| edge.skin_depth(p[0], p[1]);
     let mut out = Lash { hairs: true, skirt: build(edge, &Sliders::default()).skirt, ..Lash::default() };
     for layer in 0..LAYERS {
-        strip(&mut out, &card.upper, &upper_line, &skin, edge.length(), 1.0, card.tile, layer, true);
+        strip(&mut out, edge, &card.upper, false, card.tile, layer);
     }
-    if lower.len() >= 2 {
-        let span: f64 = lower.windows(2).map(|w| dot(sub(w[1], w[0]), sub(w[1], w[0])).sqrt()).sum();
-        strip(&mut out, &card.lower, &lower_line, &skin, span, -1.0, card.tile * 0.8, 0, false);
-    }
+    strip(&mut out, edge, &card.lower, true, card.tile * 0.8, 0);
     out
 }

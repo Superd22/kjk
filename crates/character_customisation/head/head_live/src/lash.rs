@@ -66,7 +66,7 @@ pub fn wisp_picture(size: [u32; 2], root: [u8; 3], tip: [u8; 3]) -> Vec<u8> {
     let mut shade = vec![1.0f64; w * h];
     for k in 0..WISPS {
         let x0 = (k as f64 + 0.9 * (hash(k, 1) - 0.5)) / WISPS as f64 * wf;
-        let reach = 0.5 + 0.5 * hash(k, 2);
+        let reach = 0.5 + 0.44 * hash(k, 2);
         let lean = (hash(k, 3) - 0.35) * 0.6 * hf;
         let half_root = 5.0 + 5.0 * hash(k, 4);
         let (wave, phase) = (2.0 + 4.0 * hash(k, 5), 6.3 * hash(k, 6));
@@ -203,8 +203,6 @@ impl Kit {
                 [0, 1, 2].map(|k| b[k] - a[k])
             };
             let edge_vertices: Vec<usize> = (0..r.upper.len()).filter(|&s| r.upper[s]).map(|s| r.at[MARGIN][s][0]).collect();
-            let lower_vertices: Vec<usize> = (0..r.upper.len()).filter(|&s| !r.upper[s]).map(|s| r.at[MARGIN][s][0]).collect();
-            let skin_weight: std::collections::HashMap<usize, f64> = lid.weights.iter().copied().collect();
             let base = out.positions.len() as u32;
             let normals = band.normals(&band.positions);
             for (k, q) in band.positions.iter().enumerate() {
@@ -214,13 +212,10 @@ impl Kit {
                 let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
                 out.normals.push(n.map(|x| x / l));
                 if band.hairs {
-                    // hairs and strips hang from the skin at their root, as the lid's edge there does
-                    let list = if band.on_lower[k] { &lower_vertices } else { &edge_vertices };
-                    let (a, b) = nearest_two(&pts, list, band.roots[k]);
-                    let weight = |v: usize| skin_weight.get(&v).copied().unwrap_or(0.0);
-                    let (da, db) = (gap(&pts, a, band.roots[k]), gap(&pts, b, band.roots[k]));
-                    out.lid_weights.push(((weight(a) * db + weight(b) * da) / (da + db).max(1e-9)) as f32);
-                    out.skin_at.push(a);
+                    // hairs and strips hang from the rim vertex nearest their glued root, with the rim's own weight there
+                    let glue = band.glue[k];
+                    out.lid_weights.push(band.weights[k] as f32);
+                    out.skin_at.push(if glue.share < 0.5 { glue.from } else { glue.to });
                 } else {
                     out.lid_weights.push(band.weights[k] as f32);
                     out.skin_at.push(nearest(&pts, &edge_vertices, *q));
@@ -249,18 +244,6 @@ impl Kit {
         }
         (!out.positions.is_empty()).then_some((out, skirt))
     }
-}
-
-/// How far vertex `v` is from `q` seen from the front, in mm.
-fn gap(pts: &[V3], v: usize, q: V3) -> f64 {
-    ((pts[v][0] - q[0]).powi(2) + (pts[v][1] - q[1]).powi(2)).sqrt()
-}
-
-/// Of the vertices `of`, the two nearest `q` seen from the front, the nearest first.
-fn nearest_two(pts: &[V3], of: &[usize], q: V3) -> (usize, usize) {
-    let mut by: Vec<usize> = of.to_vec();
-    by.sort_by(|&a, &b| gap(pts, a, q).total_cmp(&gap(pts, b, q)));
-    (by.first().copied().unwrap_or(0), by.get(1).or(by.first()).copied().unwrap_or(0))
 }
 
 /// Of the vertices `of`, the one nearest `q` seen from the front.
