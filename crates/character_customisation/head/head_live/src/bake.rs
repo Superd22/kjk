@@ -5,7 +5,8 @@
 //! A bake's folder holds:
 //! - `bake.json`: the bake's format version (`FORMAT`), the record it was built from, and the eyeballs' picture's size;
 //! - `mesh.bin`: the built head (`Built`) as named arrays (`Arrays`), with the skin's shading zones and thin map;
-//! - `skin.png` and `eyes.png`: the painted skin and eyeballs.
+//! - `skin.png` and `eyes.png`: the painted skin and eyeballs;
+//! - `skin_classic.png`, the skin for Classic lighting, when the paint made one.
 //!
 //! The format version changes when the bake's contents change, for example when a new bone for lip sync or a new picture is added.
 //! A bake of another format is not read, and the game builds the head again from its record. That is the one case where a face changes
@@ -26,6 +27,7 @@ const ABOUT: &str = "bake.json";
 const MESH: &str = "mesh.bin";
 const SKIN: &str = "skin.png";
 const EYES: &str = "eyes.png";
+const SKIN_CLASSIC: &str = "skin_classic.png";
 
 #[derive(Serialize, Deserialize)]
 struct About {
@@ -81,9 +83,16 @@ impl Bake {
         picture(&self.painted.skin, SIZE, SIZE, SKIN)?;
         let eye = self.painted.eye_size;
         picture(&self.painted.eyes, 2 * eye, eye, EYES)?;
+        let _ = std::fs::remove_file(folder.join(SKIN_CLASSIC));
+        let mut names = vec![MESH, SKIN, EYES];
+        if let Some(classic) = &self.painted.skin_classic {
+            picture(classic, SIZE, SIZE, SKIN_CLASSIC)?;
+            names.push(SKIN_CLASSIC);
+        }
         let about = About { format: FORMAT, record: self.record.clone(), eye_size: eye };
         std::fs::write(fresh(ABOUT), serde_json::to_vec(&about).map_err(|e| e.to_string())?).map_err(|e| format!("{ABOUT}: {e}"))?;
-        for name in [MESH, SKIN, EYES, ABOUT] {
+        names.push(ABOUT);
+        for name in names {
             std::fs::rename(fresh(name), folder.join(name)).map_err(|e| format!("{name}: {e}"))?;
         }
         Ok(())
@@ -103,6 +112,7 @@ impl Bake {
             eye_size: about.eye_size,
             zones: arrays.u8s("zones")?,
             thin: arrays.u8s("thin")?,
+            skin_classic: folder.join(SKIN_CLASSIC).exists().then(|| rgba(SKIN_CLASSIC)).transpose()?,
         };
         if painted.skin.len() != (SIZE * SIZE * 4) as usize || painted.zones.len() != (ZONE_SIZE * ZONE_SIZE * 4) as usize {
             return Err("the bake's pictures are not of this build's sizes".into());

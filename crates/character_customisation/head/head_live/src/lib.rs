@@ -19,7 +19,7 @@
 //! `rig`, `rig::FaceRig` places the face bones on each new shape and gives its face weights, and `Kit::build_rigged` builds the head
 //! with them.
 
-#[cfg(feature = "paint")]
+#[cfg(all(feature = "paint", feature = "rig"))]
 pub mod bake;
 pub mod lash;
 pub mod lids;
@@ -111,6 +111,27 @@ pub struct Meta {
     /// lash. The lash sliders move no vertex: they shape the lash bands (`lash`).
     #[serde(default)]
     pub lash: Option<usize>,
+}
+
+/// The list of retired slider ids in the head data's folder, one per line: the ids of sliders that were removed, or whose meaning
+/// changed. A retired id is never given to another slider (`retired_ids`).
+pub const RETIRED_IDS: &str = "retired_slider_ids.txt";
+
+/// The retired slider ids in the head data's folder `folder` (`RETIRED_IDS`), none when it has no list.
+pub fn retired_ids(folder: &Path) -> std::collections::BTreeSet<String> {
+    std::fs::read_to_string(folder.join(RETIRED_IDS))
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The ids the head record stores the paint's controls by: each control's own id after `record::PAINT`.
+#[cfg(feature = "paint")]
+pub fn paint_ids() -> Vec<String> {
+    head_paint::controls::controls().iter().map(|c| format!("{}{}", record::PAINT, c.id)).collect()
 }
 
 /// The id of a slider with no id of its own, from its tab and its name: the tab's key without `mh_`, a dot, and the name in lower

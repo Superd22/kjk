@@ -126,6 +126,8 @@ pub fn sparse(m: &[f64]) -> Vec<(usize, f64)> {
 
 /// The words and range of a slider the solve uses, in the order of `sliders`.
 pub struct SliderWords {
+    /// The id the slider file gives the slider (`"id"`), when it gives one: a slider renamed keeps its old id this way.
+    pub id: Option<String>,
     pub feature: String,
     pub name: String,
     pub hint: String,
@@ -159,6 +161,7 @@ pub fn slider_words(root: &Path, js: &str, bases: &str) -> Result<Vec<SliderWord
         for s in file["sliders"].as_array().into_iter().flatten().filter(|s| used(&f, s)) {
             let text = |k: &str| s[k].as_str().unwrap_or("").to_string();
             out.push(SliderWords {
+                id: s["id"].as_str().map(str::to_string),
                 feature: f.key.clone(),
                 name: text("name"),
                 hint: text("hint"),

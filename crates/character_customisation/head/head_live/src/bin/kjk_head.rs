@@ -211,7 +211,7 @@ fn live_kit(
     let words = head_readings::viewer2::slider_words(root, &js, &kit.bases).expect("the sliders' words");
     let sliders: Vec<head_live::Slider> = (words.iter().zip(&solved))
         .map(|(w, v)| head_live::Slider {
-            id: String::new(),
+            id: w.id.clone().unwrap_or_default(),
             tab: tab_of(&w.feature),
             // A slider of a feature shown under another's tab is named with its feature, as "Cheeks: volume".
             name: match features.iter().find(|f| f.key == w.feature && f.tab.is_some()).and_then(|f| f.title.as_deref()) {
@@ -243,8 +243,10 @@ fn live_kit(
     }
     // Each slider's id, which head records store its value by. Two sliders with one id would share a saved value.
     let mut ids = std::collections::BTreeSet::new();
-    for slider in &mut sliders {
+    for slider in sliders.iter_mut().filter(|s| s.id.is_empty()) {
         slider.id = head_live::id_of(&slider.tab, &slider.name);
+    }
+    for slider in &sliders {
         assert!(ids.insert(slider.id.clone()), "two sliders have the id {}", slider.id);
     }
     let sparse = |m: &[(usize, f64)]| m.iter().map(|&(i, d)| (i as u32, d as f32)).collect::<Vec<_>>();
@@ -454,6 +456,7 @@ fn main() {
 
     let paint = controls().iter().zip(&values).map(|(c, v)| (c.id.to_string(), *v)).collect();
     let mut kit_out = live_kit(&root, &kit, &name, (&common, &viewer_map, &layout, paint), (eyes_kotor, count / 2), &to, lids);
+    retire_ids(&out, &kit_out.meta);
     (kit_out.meta.version, kit_out.skin_uv, kit_out.eye_uv, kit_out.eye_normals) = (version, skin_uv, eye_uv, eye_normals);
     kit_out.write(&out).expect("the kit");
     let live = head_live::Kit::read(&out).unwrap_or_else(|e| panic!("{e}"));
@@ -485,6 +488,28 @@ fn main() {
         meta.version
     };
     println!("{name} of set {}: {skin_vertices} skin vertices, {count} eyeball vertices, head data version {version}, written to {}", kit.set, out.display());
+}
+
+/// Checks the new kit's slider ids against the head data in `out` before it is replaced (`crates/character_customisation/SLIDERS.md`).
+/// A new id that was retired before stops the export: an id is never reused. An id of the old kit that the new kit lacks is retired,
+/// added to the folder's list of retired ids, and named, since a slider that was only renamed should have kept it with an `"id"` in
+/// its slider file.
+fn retire_ids(out: &Path, new: &head_live::Meta) {
+    let file = out.join(head_live::RETIRED_IDS);
+    let mut retired = head_live::retired_ids(out);
+    for slider in &new.sliders {
+        assert!(!retired.contains(&slider.id), "the slider {:?} takes the retired id {}: give it a new id", slider.name, slider.id);
+    }
+    let Ok(old) = head_live::Meta::read(out) else {
+        return;
+    };
+    let kept: std::collections::BTreeSet<&str> = new.sliders.iter().map(|s| s.id.as_str()).collect();
+    for slider in old.sliders.iter().filter(|s| !kept.contains(s.id.as_str())) {
+        println!("the slider {:?} is gone, and its id {} is retired. If it was only renamed, give it \"id\": \"{}\" in its slider file and export again.", slider.name, slider.id, slider.id);
+        retired.insert(slider.id.clone());
+    }
+    let text: String = retired.iter().map(|id| format!("{id}\n")).collect();
+    std::fs::write(&file, text).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
 }
 
 /// The root of the checkout this tool was built from.

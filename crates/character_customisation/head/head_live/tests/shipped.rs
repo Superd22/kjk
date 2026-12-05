@@ -34,13 +34,23 @@ fn shipped_head_data_holds_the_paint_and_rig_inputs() {
     }
 }
 
+/// Every shipped slider has an id written in the kit, no two share one, and none takes a retired id (`SLIDERS.md` in
+/// `crates/character_customisation`).
 #[test]
 fn shipped_sliders_have_one_id_each() {
-    let meta = head_live::Meta::read(&shipped()).unwrap_or_else(|e| panic!("{e}"));
+    let folder = shipped();
+    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join("kit.json")).expect("kit.json")).expect("kit.json reads");
+    let retired = head_live::retired_ids(&folder);
     let mut ids = std::collections::BTreeSet::new();
-    for slider in &meta.sliders {
-        assert!(!slider.id.is_empty(), "{} has no id", slider.name);
-        assert!(ids.insert(slider.id.as_str()), "two sliders have the id {}", slider.id);
+    for slider in raw["sliders"].as_array().expect("the kit's sliders") {
+        let (name, id) = (slider["name"].as_str().unwrap_or(""), slider["id"].as_str().unwrap_or(""));
+        assert!(!id.is_empty(), "the slider {name:?} has no id in kit.json");
+        assert!(ids.insert(id), "two sliders have the id {id}");
+        assert!(!retired.contains(id), "the slider {name:?} takes the retired id {id}");
+    }
+    #[cfg(feature = "paint")]
+    for id in head_live::paint_ids() {
+        assert!(!ids.contains(id.as_str()), "a paint control and a slider share the id {id}");
     }
 }
 

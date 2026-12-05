@@ -469,3 +469,18 @@ pub const GROUPS: [Group; 10] = [
         ],
     },
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn look_ids_are_unique() {
+        let mut ids = std::collections::BTreeSet::new();
+        for id in CHOICE_IDS.iter().chain(&SKIN_IDS) {
+            assert!(id.starts_with("look."), "{id} has no look. prefix");
+            assert!(ids.insert(id), "two designer settings have the id {id}");
+        }
+        assert_eq!((CHOICE_IDS.len(), SKIN_IDS.len()), (CHOICES.len(), SKIN_SLIDERS.len()));
+    }
+}

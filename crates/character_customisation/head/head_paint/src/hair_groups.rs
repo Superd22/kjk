@@ -1862,6 +1862,14 @@ mod tests {
     }
 
     #[test]
+    fn no_two_group_sliders_share_an_id() {
+        let mut ids = std::collections::BTreeSet::new();
+        for s in &GROUP_SLIDERS {
+            assert!(ids.insert(s.id), "two hair group sliders have the id {}", s.id);
+        }
+    }
+
+    #[test]
     fn values_are_written_by_id_and_read_by_id() {
         let mut g = square(GroupKind::Area);
         g.values[LENGTH] = 7.5;

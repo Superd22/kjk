@@ -36,6 +36,10 @@ _Avoid_: Hair mesh
 The saved values of one head: its sliders, paint, eye look, hair groups, makeup and markings.
 _Avoid_: Kit, preset
 
+**Slider id**:
+The name a head record stores a setting's value by, such as `chin.width`. The player never sees it, and it never changes once it has shipped. [Declaring a slider](SLIDERS.md) says how ids are formed and what changes with a new slider.
+_Avoid_: Slider key, slider index
+
 **Starting head**:
 One of the 8 heads per sex a player starts from in the designer.
 _Avoid_: Preset head, base head
