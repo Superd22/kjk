@@ -365,16 +365,20 @@ const SKIN_FORM: f32 = 0.45;
 // colour, at its middle, and how wide it is as a cosine.
 const SKIN_BAND: vec3<f32> = vec3<f32>(0.07, 0.025, 0.01);
 const SKIN_BAND_WIDTH: f32 = 0.15;
+// How much of the facing tint's soft light our head's skin takes
+// (`OUR_SKIN_FACING`), as in Kenny Praise's skin shader.
+const SKIN_FACING_MIX: f32 = 0.5;
 // How much sooner the jaw and the skin under it turn into shadow, as a
 // cosine, so the jaw line reads.
 const SKIN_JAW_SHIFT: f32 = 0.1;
 // The colour each zone of the face moves the skin's shadow toward, as a
 // factor on the light that reaches the shadow (`skin_shadow_colour`): a
 // warm brown on all the skin, rose on the cheeks, the nose and the ears,
-// mauve round the eyes, deep red on the lips and olive on the jaw.
+// mauve round the eyes, deep red on the lips and olive on the jaw. The
+// mauve sits halfway to the warm brown: at full it read as pink makeup.
 const SKIN_SHADE: vec3<f32> = vec3<f32>(1.06, 0.97, 0.92);
 const SKIN_SHADE_RED: vec3<f32> = vec3<f32>(1.14, 0.9, 0.9);
-const SKIN_SHADE_SOCKETS: vec3<f32> = vec3<f32>(1.02, 0.9, 1.06);
+const SKIN_SHADE_SOCKETS: vec3<f32> = vec3<f32>(1.04, 0.935, 0.99);
 const SKIN_SHADE_LIPS: vec3<f32> = vec3<f32>(1.22, 0.8, 0.84);
 const SKIN_SHADE_JAW: vec3<f32> = vec3<f32>(0.97, 1.01, 0.9);
 // How much darker the skin turns at the face's outline, by colour, as a
@@ -723,6 +727,161 @@ fn sanitize_hdr(c: vec3<f32>) -> vec3<f32> {
 fn safe_normalize(v: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
     return select(fallback, normalize(v), dot(v, v) > 1e-8);
 }
+
+#ifdef OUR_SKIN_BUMP
+// A test of Kenny Praise's procedural skin (issue 66, `OUR_SKIN_BUMP`), in
+// Enhanced lighting only. One fine fractal noise, laid in the layout, sets
+// four things, as his Blender shader does: a speckle of darker, more
+// saturated colour, the roughness, a weak bump, and so the lamps' glints.
+// The layout's texture coordinates span about `SKIN_UV_MM` millimetres of
+// the face. The noise's coarsest octave is `SKIN_GRAIN_MM` across on the
+// forehead and the nose and `SKIN_GRAIN_COARSE_MM` on the cheeks and the
+// jaw, as the pores' map (`head_live::paint::pore_map`) blends them, and
+// that map also fades the pores out where KOTOR paints none. The
+// bump's height spans `SKIN_BUMP_MM` over the noise's range, and the bumped
+// normal is mixed in by `SKIN_BUMP_STRENGTH`, as Blender's Bump node does.
+// On the lips (the zones' blue) the roughness is `SKIN_LIP_ROUGH`, and they
+// have no bump and no speckle.
+const SKIN_UV_MM: f32 = 227.6;
+const SKIN_GRAIN_MM: f32 = f32(#{SKIN_GRAIN_UM}u) / 1000.0;
+const SKIN_GRAIN_COARSE_MM: f32 = f32(#{SKIN_GRAIN_COARSE_UM}u) / 1000.0;
+const SKIN_BUMP_MM: f32 = f32(#{SKIN_BUMP_HEIGHT_UM}u) / 1000.0;
+const SKIN_BUMP_STRENGTH: f32 = f32(#{SKIN_BUMP_STRENGTH_K}u) / 1000.0;
+const SKIN_LIP_ROUGH: f32 = f32(#{SKIN_LIP_ROUGH_K}u) / 1000.0;
+// The skin's reflectance at normal incidence, for Blender's index of
+// refraction of 1.5.
+const SKIN_F0: f32 = 0.04;
+// How strongly the bump's change of light and the glints show, and how
+// much of the speckle's colour is mixed in.
+const SKIN_RELIEF_GAIN: f32 = f32(#{SKIN_RELIEF_GAIN_K}u) / 1000.0;
+const SKIN_SPEC_GAIN: f32 = f32(#{SKIN_SPEC_GAIN_K}u) / 1000.0;
+const SKIN_SPECKLE: f32 = f32(#{SKIN_SPECKLE_K}u) / 1000.0;
+// How much each lamp's glint widens, as a roughness added in quadrature,
+// as if the lamp were a large soft light (Karis 2013). KOTOR's painted
+// sheen spreads over the cheekbones, the forehead and the whole bridge of
+// the nose, as a broad light gives it.
+const SKIN_SHEEN_SPREAD: f32 = f32(#{SKIN_SHEEN_SPREAD_K}u) / 1000.0;
+// The video's speckle: where the noise passes from 0.528 to 0.544, the skin
+// turns to its own colour with 1.09 times the saturation and 0.81 times
+// the value.
+const SKIN_SPECKLE_CUT: vec2<f32> = vec2<f32>(0.528, 0.544);
+// The roughness where the noise is 0 and where it is 1. The video's ramp
+// runs from 0 to 1; a narrower range keeps the skin from mirror-like
+// patches that read as wet.
+const SKIN_ROUGH_LOW: f32 = f32(#{SKIN_ROUGH_LOW_K}u) / 1000.0;
+const SKIN_ROUGH_HIGH: f32 = f32(#{SKIN_ROUGH_HIGH_K}u) / 1000.0;
+const SKIN_SPECKLE_HSV: vec2<f32> = vec2<f32>(1.09, 0.81);
+
+fn skin_hash(p: vec2<i32>) -> vec2<f32> {
+    var h = vec2<u32>(bitcast<u32>(p.x), bitcast<u32>(p.y)) * vec2<u32>(1597334673u, 3812015801u);
+    h = (h.x ^ h.y) * vec2<u32>(1597334673u, 3812015801u);
+    let k = vec2<f32>(h & vec2<u32>(0xFFFFu)) / 65535.0;
+    return normalize(k * 2.0 - 1.0 + vec2<f32>(1e-4, 0.0));
+}
+
+// Perlin's gradient noise in two dimensions, about -0.7 to 0.7.
+fn skin_gradient_noise(p: vec2<f32>) -> f32 {
+    let c = vec2<i32>(floor(p));
+    let f = fract(p);
+    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    let a = dot(skin_hash(c), f);
+    let b = dot(skin_hash(c + vec2<i32>(1, 0)), f - vec2<f32>(1.0, 0.0));
+    let d = dot(skin_hash(c + vec2<i32>(0, 1)), f - vec2<f32>(0.0, 1.0));
+    let e = dot(skin_hash(c + vec2<i32>(1, 1)), f - vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(d, e, u.x), u.y);
+}
+
+// The noise at texture coordinates `uv`, around 0.5 as Blender's
+// normalised noise: three octaves, each half as strong and twice as fine
+// as the one before. An octave finer than two pixels (`footprint`
+// millimetres each) fades to its mean, so it does not flicker.
+fn skin_noise_at(uv: vec2<f32>, footprint: f32, grain: f32) -> f32 {
+    let p = uv * (SKIN_UV_MM / grain);
+    var sum = 0.0;
+    var size = grain;
+    var amplitude = 1.0;
+    var scale = 1.0;
+    for (var k = 0; k < 3; k = k + 1) {
+        let seen = 1.0 - smoothstep(0.5 * size, size, 2.0 * footprint);
+        sum = sum + amplitude * seen * skin_gradient_noise(p * scale + f32(k) * 17.0);
+        size = 0.5 * size;
+        amplitude = 0.5 * amplitude;
+        scale = 2.0 * scale;
+    }
+    return 0.5 + 0.7 * sum / 1.75;
+}
+
+// The noise at `uv` with the grain size the pores' map gives, from 0 for
+// the fine size to 1 for the coarse one.
+fn skin_noise(uv: vec2<f32>, footprint: f32, coarse: f32) -> f32 {
+    return mix(skin_noise_at(uv, footprint, SKIN_GRAIN_MM), skin_noise_at(uv, footprint, SKIN_GRAIN_COARSE_MM), coarse);
+}
+
+// The skin's bumped normal and its noise. The slope is found by
+// differences across the next pixels, as Blender's Bump node finds it,
+// and laid on the surface through the position's screen derivatives
+// (Mikkelsen 2010), so the mesh needs no tangents. `pores` scales the
+// bump, from 0 where KOTOR paints no pores, and `coarse` picks the grain.
+fn skin_bump(n: vec3<f32>, position: vec3<f32>, uv: vec2<f32>, pores: f32, coarse: f32) -> vec4<f32> {
+    // In millimetres: across one pixel the vectors are so short in metres
+    // that their products fall under `safe_normalize`'s floor.
+    let px = dpdx(position) * 1000.0;
+    let py = dpdy(position) * 1000.0;
+    let footprint = max(length(px), length(py));
+    let v = skin_noise(uv, footprint, coarse);
+    let height = SKIN_BUMP_MM * pores;
+    let hx = (skin_noise(uv + dpdx(uv), footprint, coarse) - v) * height;
+    let hy = (skin_noise(uv + dpdy(uv), footprint, coarse) - v) * height;
+    let r1 = cross(py, n);
+    let r2 = cross(n, px);
+    let det = dot(px, r1);
+    let slope = sign(det) * (hx * r1 + hy * r2);
+    // Across a seam of the layout the texture coordinates jump between
+    // neighbouring pixels; there a pixel's step in the layout is far longer
+    // than its step on the skin, and the bump is left out.
+    let step_uv = max(length(dpdx(uv)), length(dpdy(uv))) * SKIN_UV_MM;
+    let seamless = 1.0 - smoothstep(1.3, 2.0, step_uv / max(footprint, 1e-6));
+    var bumped = normalize(mix(n, safe_normalize(abs(det) * n - slope, n), SKIN_BUMP_STRENGTH * seamless));
+    // The bump tilts the normal by at most about 30 degrees, so deep folds
+    // and the edges of the layout do not flash.
+    let tilt = bumped - n * dot(bumped, n);
+    let most = 0.5;
+    if length(tilt) > most {
+        bumped = normalize(n * sqrt(1.0 - most * most) + normalize(tilt) * most);
+    }
+    return vec4<f32>(bumped, v);
+}
+
+// A lamp's glint on the skin: GGX with Schlick's Fresnel and a plain
+// visibility term, for a roughness `rough`, where `smooth_n` is the skin's
+// normal without the bump.
+fn skin_highlight(n: vec3<f32>, smooth_n: vec3<f32>, to_light: vec3<f32>, to_eye: vec3<f32>, rough: f32) -> f32 {
+    let nl = dot(n, to_light);
+    if nl <= 0.0 {
+        return 0.0;
+    }
+    let half_way = normalize(to_light + to_eye);
+    let nh = saturate(dot(n, half_way));
+    let wide = sqrt(rough * rough + SKIN_SHEEN_SPREAD * SKIN_SHEEN_SPREAD);
+    let a2 = wide * wide * wide * wide;
+    let q = nh * nh * (a2 - 1.0) + 1.0;
+    let distribution = a2 / (3.14159265 * q * q);
+    let fresnel = SKIN_F0 + (1.0 - SKIN_F0) * pow(1.0 - saturate(dot(half_way, to_eye)), 5.0);
+    // Where the skin turns away from the eye, the bump's normals face the
+    // eye at random and the glints sparkle; they fade out there.
+    let edge = smoothstep(0.1, 0.4, dot(smooth_n, to_eye));
+    return distribution * fresnel * 0.25 * nl * edge;
+}
+
+// The speckle's colour: `c` with its saturation and value scaled as
+// `SKIN_SPECKLE_HSV` says, keeping its hue.
+fn skin_speckle_colour(c: vec3<f32>) -> vec3<f32> {
+    let top = vec3<f32>(max3(c));
+    let saturated = top - (top - c) * SKIN_SPECKLE_HSV.x;
+    return clamp(saturated, vec3<f32>(0.0), top) * SKIN_SPECKLE_HSV.y;
+}
+
+#endif
 
 // How much of a lamp's light our head's skin takes, by colour, where the
 // cosine between its normal and the lamp's direction is `cosine`, and the
@@ -4142,6 +4301,19 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     let raw_has_normal = dot(in.world_normal, in.world_normal) > 1e-8;
     let geom_normal = select(vec3<f32>(0.0, 1.0, 0.0), normalize(in.world_normal), raw_has_normal);
     var shade_normal = geom_normal;
+    var skin_spec = vec3<f32>(0.0);
+    var skin_relief = vec3<f32>(0.0);
+#ifdef OUR_SKIN_BUMP
+    let skin_lips = lightmap_texel.b;
+    // The pores' map shares the thin skin's picture: green picks the grain
+    // size and blue is how strongly the pores show.
+    let skin_pore_map = textureSample(sphere_texture, sphere_sampler, uv);
+    let skin_pores = skin_pore_map.b;
+    let skin_bumped = skin_bump(geom_normal, in.world_position.xyz, uv, skin_pores, skin_pore_map.g);
+    let skin_grain = skin_bumped.w;
+    // Where the pores fade out, the roughness settles at the noise's mean.
+    let skin_rough = mix(mix(0.5, clamp(mix(SKIN_ROUGH_LOW, SKIN_ROUGH_HIGH, skin_grain), 0.02, 1.0), skin_pores), SKIN_LIP_ROUGH, skin_lips);
+#endif
 #ifdef ENHANCED_LIGHTING
 #ifdef HAS_BUMP_OR_NORMAL
     if pbr_on && raw_has_normal && (params.flags & (HAS_BUMPMAP | HAS_NORMAL_MAP)) != 0u {
@@ -4501,6 +4673,14 @@ fn shade(in: VertexOutput) -> vec4<f32> {
                 }
 #endif
                 diffuse_sum = diffuse_sum + ((strength * facing) * kept) * params.diffuse.rgb;
+#ifdef OUR_SKIN_BUMP
+                if enhanced && raw_has_normal {
+                    let skin_eye_dir = normalize(view.world_position - position);
+                    skin_spec = skin_spec + skin_highlight(skin_bumped.xyz, geom_normal, direction, skin_eye_dir, skin_rough) * strength * kept;
+                    let skin_change = max(0.0, dot(skin_bumped.xyz, direction)) - max(0.0, dot(geom_normal, direction));
+                    skin_relief = skin_relief + strength * kept * skin_change;
+                }
+#endif
             }
         }
 #ifdef FITTED_LIGHTS
@@ -4831,7 +5011,35 @@ fn shade(in: VertexOutput) -> vec4<f32> {
         );
     }
     let diffuse_scale = select(1.0, (1.0 - pbr.metalness * 0.72) * pbr.cavity, pbr_on);
+#ifdef OUR_SKIN_FACING
+    // A test of Kenny Praise's facing tint (issue 66): the skin's colour
+    // takes a soft light of how squarely it faces the eye. Skin that faces
+    // the eye turns lighter, and skin turning away turns darker and more
+    // saturated, which shows the face's shape.
+    let skin_eye = normalize(view.world_position - in.world_position.xyz);
+    let skin_front = smoothstep(0.0, 1.0, abs(dot(geom_normal, skin_eye)));
+    // Blender mixes in linear colour, and the texture is stored encoded.
+    let skin_linear = pow(base.rgb, vec3<f32>(2.2));
+    let skin_screen = vec3<f32>(1.0) - (vec3<f32>(1.0) - skin_front) * (vec3<f32>(1.0) - skin_linear);
+    let skin_soft = (vec3<f32>(1.0) - skin_linear) * skin_front * skin_linear + skin_linear * skin_screen;
+    let skin_tinted = pow(mix(skin_linear, skin_soft, SKIN_FACING_MIX), vec3<f32>(1.0 / 2.2));
+    var colour = lighting * skin_tinted;
+#else
     var colour = lighting * base.rgb;
+#endif
+#ifdef OUR_SKIN_BUMP
+    if enhanced {
+        // The speckle mixes the lit colour toward the speckle's colour. The
+        // bump's change of each lamp's light is added after the light sum
+        // stops at full, so the lit side keeps its grain, and where no lamp
+        // reaches the change is nothing. The glints come last.
+        let speckle = SKIN_SPECKLE * smoothstep(SKIN_SPECKLE_CUT.x, SKIN_SPECKLE_CUT.y, skin_grain) * skin_pores;
+        // Blender mixes in linear colour, and the colour here is encoded.
+        let skin_lit = pow(max(colour, vec3<f32>(0.0)), vec3<f32>(2.2));
+        colour = pow(mix(skin_lit, skin_speckle_colour(skin_lit), speckle), vec3<f32>(1.0 / 2.2));
+        colour = colour + SKIN_RELIEF_GAIN * skin_relief * base.rgb * params.diffuse.rgb + SKIN_SPEC_GAIN * skin_spec;
+    }
+#endif
 #ifdef OUR_LASH
     // only on the strands themselves, which the picture's alpha marks
     if enhanced {

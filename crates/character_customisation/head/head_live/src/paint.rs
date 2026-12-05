@@ -41,6 +41,8 @@ pub struct Painted {
     pub zones: Vec<u8>,
     /// Where the skin is thin enough to let light through (`thin_map`), `ZONE_SIZE` texels square.
     pub thin: Vec<u8>,
+    /// The skin for Classic lighting, `SIZE` texels square, while `KJK_HEAD_CLASSIC` is set (`head_paint::classic`).
+    pub skin_classic: Option<Vec<u8>>,
 }
 
 /// The zone map's picture, square, in texels. The zones are a few centimetres wide, so a small picture holds them.
@@ -48,6 +50,63 @@ pub const ZONE_SIZE: u32 = 256;
 
 /// How many texels the zone map grows past the layout's patches, so that a sample at a patch's edge does not read the empty background.
 const ZONE_GROWTH: usize = 4;
+
+/// The skin picture `KJK_HEAD_SKIN` names, worn in place of the paint, so that a test can show a target such as a KOTOR head's texture
+/// carried into our layout (`kotor_bake`). It is scaled to `SIZE` texels square.
+fn skin_override() -> Option<Vec<u8>> {
+    let path = std::env::var_os("KJK_HEAD_SKIN")?;
+    let picture = image::open(&path).ok()?.to_rgba8();
+    let picture = image::imageops::resize(&picture, SIZE, SIZE, image::imageops::FilterType::CatmullRom);
+    Some(picture.into_raw())
+}
+
+/// The definition layer's settings while `KJK_HEAD_DEFINITION` is set, as a test: empty for its start values, or
+/// "dark,light,depth_min_mm,core_mm,band_mm,band_offset_mm,blur_mm", where an empty field keeps its start value.
+fn definition_settings() -> Option<head_paint::definition::Definition> {
+    let text = std::env::var("KJK_HEAD_DEFINITION").ok()?;
+    let mut d = head_paint::definition::Definition::START;
+    let fields = [&mut d.dark, &mut d.light, &mut d.depth_min_mm, &mut d.core_mm, &mut d.band_mm, &mut d.band_offset_mm, &mut d.blur_mm];
+    for (field, value) in fields.into_iter().zip(text.split(',')) {
+        if let Ok(v) = value.trim().parse() {
+            *field = v;
+        }
+    }
+    Some(d)
+}
+
+/// The grain layer's settings while `KJK_HEAD_GRAIN` is set, as a test: empty for its start values, or "speckle_mm,speckle_mix,speck_mm,
+/// speck_size,smoothness,speck_mix,saturation,value", where an empty field keeps its start value.
+fn grain_settings() -> Option<head_paint::grain::Grain> {
+    let text = std::env::var("KJK_HEAD_GRAIN").ok()?;
+    let mut g = head_paint::grain::Grain::START;
+    let fields = [&mut g.speckle_mm, &mut g.speckle_mix, &mut g.speck_mm, &mut g.speck_size, &mut g.smoothness, &mut g.speck_mix, &mut g.saturation, &mut g.value];
+    for (field, value) in fields.into_iter().zip(text.split(',')) {
+        if let Ok(v) = value.trim().parse() {
+            *field = v;
+        }
+    }
+    Some(g)
+}
+
+/// The gloss layer's settings while `KJK_HEAD_GLOSS` is set, as a test: empty for its start values, or "grain_mm,height_mm,strength,
+/// rough_low,rough_high,lip_rough,gain,light_up_deg,light_radius_deg,floor", where an empty field keeps its start value.
+fn gloss_settings() -> Option<head_paint::gloss::Gloss> {
+    let text = std::env::var("KJK_HEAD_GLOSS").ok()?;
+    let mut g = head_paint::gloss::Gloss::START;
+    let fields = [&mut g.grain_mm, &mut g.height_mm, &mut g.strength, &mut g.rough_low, &mut g.rough_high, &mut g.lip_rough, &mut g.gain, &mut g.light_up_deg, &mut g.light_radius_deg, &mut g.floor];
+    for (field, value) in fields.into_iter().zip(text.split(',')) {
+        if let Ok(v) = value.trim().parse() {
+            *field = v;
+        }
+    }
+    Some(g)
+}
+
+/// The paint controls that `KJK_HEAD_PAINT` sets over the kit's own values, as a test: "id=value" pairs separated by commas.
+fn paint_overrides() -> Vec<(String, f64)> {
+    let text = std::env::var("KJK_HEAD_PAINT").unwrap_or_default();
+    text.split(',').filter_map(|pair| pair.split_once('=')).filter_map(|(id, v)| Some((id.trim().to_string(), v.trim().parse().ok()?))).collect()
+}
 
 fn gauss(d: f64, sigma: f64) -> f64 {
     (-d * d / (2.0 * sigma * sigma)).exp()
@@ -95,6 +154,229 @@ fn zones_at(p: [f64; 3], points: &[[f64; 3]]) -> [f64; 4] {
     // The jaw starts 18 mm below the mouth line and is whole from 35 mm below it.
     let jaw = 1.0 - smooth_step(-35.0, -18.0, y);
     [red, sockets, lips, jaw]
+}
+
+/// The skin where the nose meets the face, at a point of the head in millimetres, from the zone points (`zone_points`), as KOTOR's
+/// painters mark it on light and dark heads alike (pmha04, pmba01, pfhb04). The nose's outer edge, where it meets the cheek, lies about
+/// 10 mm off the nose's middle line at its root and 21 mm at its tip. The first value is where the pores fade: from 4 mm off the middle
+/// line, which keeps the bridge's strip of pores, to about 3 mm past the edge. The second is the nose, which fades out over about 7 mm
+/// across the edge. The third is the junction, the skin round the edge that KOTOR paints a little redder and darker: about 3.5 mm to
+/// either side of it, strongest round the wings. The band paints only its redness. Its darkness comes from the painted light and shade
+/// (`head_paint::light_shade`). None is a line: each fades over several millimetres. All end a little above the eyes'
+/// line and at the mouth's corners.
+fn nose_band(p: [f64; 3], points: &[[f64; 3]]) -> [f64; 3] {
+    let (root, tip) = (points[6], points[7]);
+    let along = sub(tip, root);
+    let t = (dot(sub(p, root), along) / dot(along, along).max(1e-9)).clamp(0.0, 1.0);
+    let middle = distance_to_segment(p, root, tip);
+    let outer = 10.0 + 11.0 * t;
+    let up = points[16];
+    let below_eyes = 1.0 - smooth_step(-6.0, 0.0, dot(sub(p, points[14]), up));
+    let above_mouth = smooth_step(-4.0, 2.0, dot(sub(p, mid3(points[8], points[9])), up));
+    let kept = below_eyes * above_mouth;
+    let band = smooth_step(3.0, 7.0, middle) * (1.0 - smooth_step(outer, outer + 3.0, middle));
+    let nose = 1.0 - smooth_step(outer - 3.0, outer + 4.0, middle);
+    let junction = gauss(middle - outer, 3.5) * (0.4 + 0.6 * t);
+    [band * kept, nose * kept, junction * kept]
+}
+
+/// The pores at a point of the head in millimetres, from the zone points (`zone_points`), as a test of issue 66 ("Skin style"): which
+/// of the two grain sizes it takes, from 0 for the fine one to 1 for the coarse one, how strongly its pores show, and the band along the
+/// sides of the nose and over its wings that KOTOR's painters leave darker, redder and without pores. The coarse grain lies on the cheeks and the jaw, the fine one
+/// on the forehead and the nose, as KOTOR's A4 texture has them. The pores fade out on the lips, the band and, partly, round the eyes.
+fn pores_at(p: [f64; 3], points: &[[f64; 3]]) -> [f64; 3] {
+    let [_, sockets, lips, jaw] = zones_at(p, points);
+    let cheeks = gauss(dot(sub(p, points[0]), sub(p, points[0])).sqrt(), 22.0).max(gauss(dot(sub(p, points[1]), sub(p, points[1])).sqrt(), 22.0));
+    let coarse = cheeks.max(jaw);
+    let [band, _, _] = nose_band(p, points);
+    let strength = (1.0 - lips) * (1.0 - band) * (1.0 - 0.6 * sockets);
+    [coarse, strength, band]
+}
+
+fn mid3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])]
+}
+
+/// The pores' map (`pores_at`) painted into the paint's layout, as RGBA bytes with rows from the top: green for the grain size, blue for
+/// the pores' strength and alpha for the darker band along the nose. Its red is left for the thin skin's map, which kjk's head shader
+/// reads from the same picture.
+fn pore_map(kit: &Kit, head: &head_paint_gpu::head::PreparedHead, points: Option<Vec<[f64; 3]>>) -> Vec<u8> {
+    let Some(points) = points else {
+        return vec![0u8; 4 * (ZONE_SIZE * ZONE_SIZE) as usize];
+    };
+    let mm = |v: u32| head.positions[kit.paint_to_head[v as usize] as usize].map(|x| 1000.0 * x);
+    layout_map(kit, |t, w| {
+        let p = t.map(mm);
+        let [coarse, strength, band] = pores_at([0, 1, 2].map(|k| w[0] * p[0][k] + w[1] * p[1][k] + w[2] * p[2][k]), &points);
+        [0.0, coarse, strength, band]
+    })
+}
+
+/// How strongly `KJK_HEAD_NOSE_SHADE` paints the band along the nose (`paint_nose_band`), as a test: 0 when it is not set, 1 for the
+/// amounts below.
+fn nose_shade() -> f64 {
+    std::env::var("KJK_HEAD_NOSE_SHADE").ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0.0)
+}
+
+/// How much the nose's saturation grows at full, and the junction's on top, as shares of the skin's own. KOTOR's light and dark heads
+/// both paint the nose more saturated than the cheek at about the same lightness: pinker on light skin, more orange on dark skin.
+const NOSE_SATURATION: f64 = 0.1;
+const JUNCTION_SATURATION: f64 = 0.1;
+
+/// The Classic bake's settings while `KJK_HEAD_CLASSIC` is set, as a test: empty for its start values, or the light all round as a share
+/// of the key light. The grain follows `KJK_HEAD_BUMP`, as the shader's does, and is left out without it.
+fn classic_bake() -> Option<head_paint::classic::Bake> {
+    let text = std::env::var("KJK_HEAD_CLASSIC").ok()?;
+    let mut bake = head_paint::classic::Bake::START;
+    if let Ok(ambient) = text.trim().parse() {
+        bake.ambient = ambient;
+    }
+    bake.grain = std::env::var("KJK_HEAD_BUMP").ok().map(|t| head_paint::classic::Grain::from_fields(&t));
+    Some(bake)
+}
+
+/// The pore pits' settings while `KJK_HEAD_PITS` is set, as a test: empty for their start values, or "radius_mm,spacing_mm,dark,
+/// saturation,shade,classic_dark", where an empty field keeps its start value.
+fn pit_settings() -> Option<Pits> {
+    let text = std::env::var("KJK_HEAD_PITS").ok()?;
+    let mut s = Pits::START;
+    let fields = [&mut s.radius_mm, &mut s.spacing_mm, &mut s.dark, &mut s.saturation, &mut s.shade, &mut s.classic_dark];
+    for (field, value) in fields.into_iter().zip(text.split(',')) {
+        if let Ok(v) = value.trim().parse() {
+            *field = v;
+        }
+    }
+    Some(s)
+}
+
+/// KOTOR's pores, painted as small separate pits: darker and a little more saturated than the skin round them. On pmha04's cheek in our
+/// layout they are 0.4 to 0.5 mm across and 1.2 to 1.5 mm apart. Each pit is a ball round a point of a jittered grid in the head's own
+/// space, `spacing_mm` wide, and the pit is where the ball cuts the skin. The pits are therefore round on the skin whatever the layout's
+/// stretch, and their sizes vary, up to `radius_mm`, as a ball cuts the skin nearer or further from its middle. A grid of 1 mm with balls
+/// of 0.3 mm gives about 0.6 pits per square millimetre, 0.47 mm across on average. The cheeks and the jaw take a grid a fifth wider,
+/// as the pores' map picks the coarse grain there.
+#[derive(Clone, Copy, Debug)]
+struct Pits {
+    radius_mm: f64,
+    spacing_mm: f64,
+    /// The share of the skin's value a pit's middle loses, and the share of saturation it gains on light skin. On KOTOR's light heads the
+    /// pits are orange-red. On its dark heads they are only darker, in the skin's own hue. So the gain follows the median value of the
+    /// skin where the pores show: whole above 0.65 and gone below 0.45. It is decided once for the head, because the painted light makes
+    /// a dark head's nose and cheekbones as light as a light head's shade.
+    dark: f64,
+    saturation: f64,
+    /// How much darker the pits are again in the Classic lighting skin (`head_paint::classic`), on dark skin only. KOTOR's pmba01 in
+    /// Classic lighting has twice the fine detail on the cheek that our baked skin had without it.
+    classic_dark: f64,
+    /// How much the pits fade in the painted shade, from 0 for not at all to 1 for gone where the skin is half as light as the median of
+    /// the skin where the pores show. KOTOR's pores show most where its painted light falls on the cheek and fade in its deep shade.
+    shade: f64,
+}
+
+impl Pits {
+    const START: Pits = Pits { radius_mm: 0.25, spacing_mm: 1.0, dark: 0.1, saturation: 0.6, shade: 0.0, classic_dark: 0.0 };
+}
+
+/// How much the point `p`, in millimetres, lies in a pit of a grid `spacing` wide, from 0 to 1, with an edge of about one texel.
+fn pit_at(p: [f64; 3], spacing: f64, radius: f64) -> f64 {
+    let cell = p.map(|x| (x / spacing).floor() as i64);
+    let mut nearest = f64::MAX;
+    for dz in -1..=1 {
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let c = [cell[0] + dx, cell[1] + dy, cell[2] + dz];
+                let mut h = (c[0] as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (c[1] as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ (c[2] as u64).wrapping_mul(0x1656_67B1_9E37_79F9);
+                let mut jitter = [0.0; 3];
+                for j in &mut jitter {
+                    h ^= h >> 29;
+                    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    *j = (h >> 11) as f64 / (1u64 << 53) as f64;
+                }
+                let centre = [0, 1, 2].map(|k| (c[k] as f64 + jitter[k]) * spacing);
+                let d = [0, 1, 2].map(|k| p[k] - centre[k]);
+                nearest = nearest.min((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt());
+            }
+        }
+    }
+    1.0 - smooth_step(radius - 0.08, radius + 0.04, nearest)
+}
+
+/// Paints the pore pits (`Pits`) into `skin`, a `SIZE` picture of the paint's layout, for the head whose vertices are `world`. The pores'
+/// map (`pores_at`) sets where they show, so they fade out on the lips, round the eyes and along the nose as the shader's grain does.
+/// KOTOR's pores show mostly on the cheeks and the nose, so they are half as strong on the forehead and a fifth as strong on the jaw,
+/// where they read as stubble.
+fn paint_pits(skin: &mut [u8], kit: &Kit, world: &[[f64; 3]], points: &[[f64; 3]], pits: &Pits, dark_skin_only: bool) {
+    let uv = kit.paint_uv.as_chunks::<2>().0;
+    let triangles = kit.paint_triangles.as_chunks::<3>().0;
+    let n = SIZE as usize;
+    let mut texels = Vec::new();
+    head_paint::live::rasterise(uv, triangles, n, |px| {
+        let t = triangles[px.triangle as usize];
+        let at = |k: usize| world[kit.paint_to_head[t[k] as usize] as usize].map(|x| 1000.0 * x);
+        let p = [0, 1, 2].map(|c| (0..3).map(|k| px.barycentric[k] * at(k)[c]).sum::<f64>());
+        let [coarse, strength, _] = pores_at(p, points);
+        if strength > 0.0 {
+            let [_, _, _, jaw] = zones_at(p, points);
+            let forehead = smooth_step(15.0, 25.0, dot(sub(p, points[14]), points[16]));
+            let strength = strength * (1.0 - 0.8 * jaw) * (1.0 - 0.5 * forehead);
+            texels.push((px.x as usize, px.y as usize, p, coarse, strength));
+        }
+    });
+    let mut values: Vec<f64> = texels
+        .iter()
+        .filter(|t| t.4 > 0.5)
+        .map(|&(x, y, ..)| {
+            let i = 4 * (y * n + x);
+            f64::from(skin[i].max(skin[i + 1]).max(skin[i + 2])) / 255.0
+        })
+        .collect();
+    values.sort_by(f64::total_cmp);
+    let median = values.get(values.len() / 2).copied().unwrap_or(0.0);
+    let light_skin = smooth_step(0.45, 0.65, median);
+    let saturation = pits.saturation * light_skin;
+    let dark = if dark_skin_only { pits.dark * (1.0 - light_skin) } else { pits.dark };
+    if dark <= 0.0 && saturation <= 0.0 {
+        return;
+    }
+    for (x, y, p, coarse, strength) in texels {
+        let fine = pit_at(p, pits.spacing_mm, pits.radius_mm);
+        let wide = pit_at(p, 1.2 * pits.spacing_mm, 1.2 * pits.radius_mm);
+        let i = 4 * (y * n + x);
+        let [h, sat, v] = head_paint::grain::rgb_to_hsv([0, 1, 2].map(|c| skin[i + c] as f64 / 255.0));
+        let lit = smooth_step(0.5, 0.95, v / median.max(1e-6));
+        let pit = strength * (fine + coarse * (wide - fine)) * (1.0 - pits.shade * (1.0 - lit));
+        if pit <= 0.0 {
+            continue;
+        }
+        let rgb = head_paint::grain::hsv_to_rgb([h, (sat * (1.0 + saturation * pit)).min(1.0), v * (1.0 - dark * pit)]);
+        for c in 0..3 {
+            skin[i + c] = (rgb[c].clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    }
+}
+
+/// Paints the band along the nose (`nose_band`) into `skin`, a `SIZE` picture of the paint's layout, for the head whose vertices are
+/// `world`. It scales the skin's own saturation, so it keeps its look on light and dark skin.
+fn paint_nose_band(skin: &mut [u8], kit: &Kit, world: &[[f64; 3]], points: &[[f64; 3]], shade: f64) {
+    let uv = kit.paint_uv.as_chunks::<2>().0;
+    let triangles = kit.paint_triangles.as_chunks::<3>().0;
+    let n = SIZE as usize;
+    head_paint::live::rasterise(uv, triangles, n, |px| {
+        let t = triangles[px.triangle as usize];
+        let at = |k: usize| world[kit.paint_to_head[t[k] as usize] as usize].map(|x| 1000.0 * x);
+        let p = [0, 1, 2].map(|c| (0..3).map(|k| px.barycentric[k] * at(k)[c]).sum::<f64>());
+        let [_, nose, junction] = nose_band(p, points);
+        if nose <= 0.0 && junction <= 0.0 {
+            return;
+        }
+        let i = 4 * (px.y as usize * n + px.x as usize);
+        let [h, sat, v] = head_paint::grain::rgb_to_hsv([0, 1, 2].map(|c| skin[i + c] as f64 / 255.0));
+        let sat = (sat * (1.0 + shade * (nose * NOSE_SATURATION + junction * JUNCTION_SATURATION))).min(1.0);
+        let rgb = head_paint::grain::hsv_to_rgb([h, sat, v]);
+        for c in 0..3 {
+            skin[i + c] = (rgb[c].clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    });
 }
 
 /// The skin's shading zones painted into the paint's layout, as RGBA bytes with rows from the top: red for the cheeks, the nose and the
@@ -221,6 +503,25 @@ fn layout_map(kit: &Kit, value: impl Fn([u32; 3], [f64; 3]) -> [f64; 4]) -> Vec<
 pub const LAYERS: Layers =
     Layers { base_tone: true, shading: false, sheen: false, wrinkles: false, pores: false, eyes: false, lips: true, brows: false, facial_hair: false, maps: false };
 
+/// `LAYERS`, with the old layers that `KJK_HEAD_LAYERS` names (ids of `head_paint::controls::GROUPS`, separated by commas) turned on, so
+/// that a test can see them in kjk.
+fn layers() -> Layers {
+    let mut layers = LAYERS;
+    let names = std::env::var("KJK_HEAD_LAYERS").unwrap_or_default();
+    for name in names.split(',') {
+        match name.trim() {
+            "shading" => layers.shading = true,
+            "sheen" => layers.sheen = true,
+            "wrinkles" => layers.wrinkles = true,
+            "pores" => layers.pores = true,
+            "eyes" => layers.eyes = true,
+            "brows" => layers.brows = true,
+            _ => {}
+        }
+    }
+    layers
+}
+
 /// The value a control takes when the kit gives none: the colours under the skin start at `ColourZones::START`, and every other control
 /// at its default.
 fn start(c: &Control) -> f64 {
@@ -251,6 +552,8 @@ pub struct Painter {
     zones: Option<Vec<u8>>,
     /// The thin skin's map (`thin_map`), made at the first paint.
     thin: Option<Vec<u8>>,
+    /// The pores' map (`pore_map`), made at the first paint.
+    pores: Option<Vec<u8>>,
 }
 
 fn rgba(path: &Path) -> Result<(Vec<u8>, u32), String> {
@@ -286,7 +589,11 @@ impl Painter {
         let own = |id: &str| kit.meta.paint.iter().find(|(k, _)| k == id).map(|(_, v)| *v);
         let values = controls().iter().map(|c| own(&c.id).unwrap_or_else(|| start(c))).collect();
         let balls = EyeballPainter::new(&gpu);
-        Ok(Painter { gpu, painter, balls, values, prepared: false, zones: None, thin: None })
+        let mut painter = Painter { gpu, painter, balls, values, prepared: false, zones: None, thin: None, pores: None };
+        for (id, value) in paint_overrides() {
+            painter.set_control(&id, value);
+        }
+        Ok(painter)
     }
 
     /// Sets the paint control `id` to `value` for the next paint. It returns false when no control has that id.
@@ -309,19 +616,108 @@ impl Painter {
             pollster::block_on(self.painter.prepare(SIZE));
             self.prepared = true;
         }
-        self.painter.paint(SIZE, &recipe, &LAYERS);
-        let skin = pollster::block_on(self.painter.read_rgba(SIZE));
+        let layers = layers();
+        self.painter.paint(SIZE, &recipe, &layers);
+        let mut skin = skin_override().unwrap_or_else(|| pollster::block_on(self.painter.read_rgba(SIZE)));
+        if let Some(settings) = definition_settings() {
+            let layout = Layout {
+                uv: kit.paint_uv.as_chunks::<2>().0.to_vec(),
+                triangles: kit.paint_triangles.as_chunks::<3>().0.to_vec(),
+                layout_to_mesh: kit.paint_to_head.iter().map(|&v| v as usize).collect(),
+                mesh_triangles: kit.head_triangles.as_chunks::<3>().0.to_vec(),
+            };
+            head_paint::definition::paint(&mut skin, &layout, &world, &settings);
+        }
+        if let Some(settings) = grain_settings() {
+            let layout = Layout {
+                uv: kit.paint_uv.as_chunks::<2>().0.to_vec(),
+                triangles: kit.paint_triangles.as_chunks::<3>().0.to_vec(),
+                layout_to_mesh: kit.paint_to_head.iter().map(|&v| v as usize).collect(),
+                mesh_triangles: kit.head_triangles.as_chunks::<3>().0.to_vec(),
+            };
+            head_paint::grain::paint(&mut skin, &layout, &settings);
+        }
+        if let Some(settings) = gloss_settings() {
+            let layout = Layout {
+                uv: kit.paint_uv.as_chunks::<2>().0.to_vec(),
+                triangles: kit.paint_triangles.as_chunks::<3>().0.to_vec(),
+                layout_to_mesh: kit.paint_to_head.iter().map(|&v| v as usize).collect(),
+                mesh_triangles: kit.head_triangles.as_chunks::<3>().0.to_vec(),
+            };
+            let painter = &self.painter;
+            let zones = self.zones.get_or_insert_with(|| {
+                let head = painter.head().expect("the head was set");
+                let input = LayerInput { recipe: &recipe, layers: &layers, head, new_head: true, hair_edit: None, hair_groups: &Default::default() };
+                zone_map(kit, head, zone_points(&input))
+            });
+            let (z, s) = (ZONE_SIZE as usize, SIZE as usize);
+            let lips = |x: usize, y: usize| zones[4 * ((y * z / s) * z + x * z / s) + 2] as f64 / 255.0;
+            head_paint::gloss::paint(&mut skin, &layout, &world, lips, &settings);
+        }
+        let painter = &self.painter;
+        let pores = self
+            .pores
+            .get_or_insert_with(|| {
+                let head = painter.head().expect("the head was set");
+                let input = LayerInput { recipe: &recipe, layers: &layers, head, new_head: true, hair_edit: None, hair_groups: &Default::default() };
+                pore_map(kit, head, zone_points(&input))
+            })
+            .clone();
+        let shade = nose_shade();
+        let pits = pit_settings();
+        if shade > 0.0 || pits.is_some() {
+            let painter = &self.painter;
+            let head = painter.head().expect("the head was set");
+            let input = LayerInput { recipe: &recipe, layers: &layers, head, new_head: true, hair_edit: None, hair_groups: &Default::default() };
+            if let Some(points) = zone_points(&input) {
+                if shade > 0.0 {
+                    paint_nose_band(&mut skin, kit, &world, &points, shade);
+                }
+                if let Some(pits) = &pits {
+                    paint_pits(&mut skin, kit, &world, &points, pits, false);
+                }
+            }
+        }
+        if let Some(path) = std::env::var_os("KJK_HEAD_SKIN_DUMP") {
+            let _ = image::save_buffer(path, &skin, SIZE, SIZE, image::ExtendedColorType::Rgba8);
+        }
         let centres = head_paint::eyeball::iris_centres_on(&world, &recipe.eyes.ball, self.painter.eye_edge());
         self.balls.paint(&self.gpu, &recipe.eyes.ball, centres, head_paint::eyes::eyeball_radii(&world));
         let eyes = pollster::block_on(self.balls.read_rgba(&self.gpu));
         let painter = &self.painter;
         let zones = self.zones.get_or_insert_with(|| {
             let head = painter.head().expect("the head was set");
-            let input = LayerInput { recipe: &recipe, layers: &LAYERS, head, new_head: true, hair_edit: None, hair_groups: &Default::default() };
+            let input = LayerInput { recipe: &recipe, layers: &layers, head, new_head: true, hair_edit: None, hair_groups: &Default::default() };
             zone_map(kit, head, zone_points(&input))
         });
         let zones = zones.clone();
-        let thin = self.thin.get_or_insert_with(|| thin_map(kit)).clone();
-        Painted { skin, eyes, eye_size: self.balls.size(), zones, thin }
+        let mut thin = self.thin.get_or_insert_with(|| thin_map(kit)).clone();
+        for (t, p) in thin.chunks_exact_mut(4).zip(pores.chunks_exact(4)) {
+            t[1..4].copy_from_slice(&p[1..4]);
+        }
+        let skin_classic = classic_bake().map(|settings| {
+            let layout = Layout {
+                uv: kit.paint_uv.as_chunks::<2>().0.to_vec(),
+                triangles: kit.paint_triangles.as_chunks::<3>().0.to_vec(),
+                layout_to_mesh: kit.paint_to_head.iter().map(|&v| v as usize).collect(),
+                mesh_triangles: kit.head_triangles.as_chunks::<3>().0.to_vec(),
+            };
+            let mut baked = head_paint::classic::bake(&skin, &layout, &world, &zones, &thin, ZONE_SIZE as usize, &settings);
+            if let Some(pits) = pits.filter(|p| p.classic_dark > 0.0) {
+                let painter = &self.painter;
+                let head = painter.head().expect("the head was set");
+                let input = LayerInput { recipe: &recipe, layers: &layers, head, new_head: true, hair_edit: None, hair_groups: &Default::default() };
+                if let Some(points) = zone_points(&input) {
+                    paint_pits(&mut baked, kit, &world, &points, &Pits { dark: pits.classic_dark, saturation: 0.0, ..pits }, true);
+                }
+            }
+            if let Some(path) = std::env::var_os("KJK_HEAD_SKIN_DUMP") {
+                let mut path = std::path::PathBuf::from(path);
+                path.set_extension("classic.png");
+                let _ = image::save_buffer(path, &baked, SIZE, SIZE, image::ExtendedColorType::Rgba8);
+            }
+            baked
+        });
+        Painted { skin, eyes, eye_size: self.balls.size(), zones, thin, skin_classic }
     }
 }

@@ -44,5 +44,9 @@ name = "zone_map"
 required-features = ["paint"]
 
 [[bin]]
+name = "light_fit"
+required-features = ["paint"]
+
+[[bin]]
 name = "shade_measure"
 required-features = ["paint"]

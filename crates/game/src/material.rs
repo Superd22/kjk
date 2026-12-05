@@ -3375,6 +3375,38 @@ impl Material for OdysseyMaterial {
             }
             if key.our_skin {
                 fragment.shader_defs.push("OUR_SKIN".into());
+                // a test of the facing tint (issue 66)
+                if std::env::var_os("KJK_HEAD_FACING").is_some() {
+                    fragment.shader_defs.push("OUR_SKIN_FACING".into());
+                }
+                if let Ok(text) = std::env::var("KJK_HEAD_BUMP") {
+                    fragment.shader_defs.push("OUR_SKIN_BUMP".into());
+                    // "fine grain mm,strength,relief gain,glint gain,bump height
+                    // mm,speckle,lip roughness,coarse grain mm,sheen spread,roughness low,roughness
+                    // high", each in thousandths in the shader; an empty field keeps the start value
+                    let start = [800u32, 228, 1000, 4000, 1000, 500, 300, 1150, 0, 0, 1000];
+                    let names = [
+                        "SKIN_GRAIN_UM",
+                        "SKIN_BUMP_STRENGTH_K",
+                        "SKIN_RELIEF_GAIN_K",
+                        "SKIN_SPEC_GAIN_K",
+                        "SKIN_BUMP_HEIGHT_UM",
+                        "SKIN_SPECKLE_K",
+                        "SKIN_LIP_ROUGH_K",
+                        "SKIN_GRAIN_COARSE_UM",
+                        "SKIN_SHEEN_SPREAD_K",
+                        "SKIN_ROUGH_LOW_K",
+                        "SKIN_ROUGH_HIGH_K",
+                    ];
+                    let fields: Vec<&str> = text.split(',').collect();
+                    for (k, name) in names.iter().enumerate() {
+                        let value = fields
+                            .get(k)
+                            .and_then(|f| f.trim().parse::<f64>().ok())
+                            .map_or(start[k], |v| (v * 1000.0).round() as u32);
+                        fragment.shader_defs.push(ShaderDefVal::UInt((*name).into(), value));
+                    }
+                }
             }
             if key.our_lash {
                 fragment.shader_defs.push("OUR_LASH".into());
