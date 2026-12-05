@@ -15,11 +15,17 @@
 //!    its smoothing never reaches round to the root line at the bottom.
 //! 5. The upper row has `LAYERS` strips, each a little shorter, more turned up and further along the picture than the one before, so
 //!    that the wisps of one show between the wisps of the next.
-//! 6. An upper strip shortens toward its root by `SHUT_SHORTEN` as the lid closes. A lower strip does not.
+//! 6. As the lid closes, each line of an upper strip folds down about its root by the share of the closing turn that its root does not
+//!    make (its root's weight on the lid bone is under 1), and `FOLD` degrees more, and shortens toward its root by `SHUT_SHORTEN`. The
+//!    skin above the rim makes the whole turn, so without the fold it comes down over lashes that still point up, and they show through
+//!    it. A lower strip does not move.
+//! 7. The upper row stops `CORNER_GAP` of the rim short of the outer corner, where the rim turns down into the corner, and each line
+//!    takes its way across the face from the rim no further out than `TANGENT_UNTIL`, so that the last lashes point out along the lid
+//!    instead of turning down round the corner. The skirt has no wing.
 
 use super::hairs::Row;
 use super::{Edge, Lash, Sliders, add, build, dot, scale, sub, unit};
-use crate::lid::V3;
+use crate::lid::{CLIP_TURN_DEG, V3, turn};
 
 /// The lash's strips.
 #[derive(Clone, Copy, Debug)]
@@ -69,8 +75,13 @@ const LAYERS: usize = 2;
 /// How far in front of the skin a line's points past its root stay, in mm: a strip lying closer than this along the skin is cut into
 /// dashes by the skin in front of it.
 const CLEAR: f64 = 0.15;
-/// The share of its length an upper strip loses toward its root when the lid is fully closed.
-const SHUT_SHORTEN: f64 = 0.35;
+/// The share of its length an upper strip loses toward its root when the lid is fully closed, and how many degrees further than the
+/// skin it folds down.
+const SHUT_SHORTEN: f64 = 0.2;
+const FOLD: f64 = 15.0;
+/// The share of the upper rim left bare at the outer corner, and the furthest share out that a line's way across the face is read at.
+const CORNER_GAP: f64 = 0.05;
+const TANGENT_UNTIL: f64 = 0.85;
 /// At a flick of 1, the outer end's lashes are this much longer than the row's longest, and fan this many more degrees toward the temple.
 const FLICK_LENGTH: f64 = 0.5;
 const FLICK_FAN: f64 = 30.0;
@@ -89,17 +100,19 @@ fn length_at(t: f64, flick: f64) -> f64 {
 
 /// One strip along the upper rim, or the lower one when `lower`; `layer` is how far this strip is down the row's stack.
 fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: usize, flick: f64) {
-    let stations = ((edge.rim_length(lower) * (1.0 - row.start)) / STEP).ceil().max(2.0) as usize;
+    let end = if lower { 1.0 } else { 1.0 - CORNER_GAP };
+    let stations = ((edge.rim_length(lower) * (end - row.start)) / STEP).ceil().max(2.0) as usize;
     let away = if lower { -1.0 } else { 1.0 };
     let first = out.positions.len() as u32;
     let mut along_mm = 0.0;
     let mut last_root: Option<V3> = None;
     let l = layer as f64;
     for i in 0..=stations {
-        let t = row.start + (1.0 - row.start) * i as f64 / stations as f64;
+        let t = row.start + (end - row.start) * i as f64 / stations as f64;
         let (root, w, glue) = edge.rim_at(lower, t);
-        let a = edge.rim_at(lower, (t + 0.02).min(1.0)).0;
-        let b = edge.rim_at(lower, (t - 0.02).max(0.0)).0;
+        let ta = if lower { t } else { t.min(TANGENT_UNTIL) };
+        let a = edge.rim_at(lower, (ta + 0.02).min(1.0)).0;
+        let b = edge.rim_at(lower, (ta - 0.02).max(0.0)).0;
         if let Some(r) = last_root {
             along_mm += dot(sub(root, r), sub(root, r)).sqrt();
         }
@@ -126,7 +139,12 @@ fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: 
             out.positions.push(p);
             out.glue.push(glue);
             out.weights.push(w);
-            out.shut.push(if lower { [0.0; 3] } else { scale(sub(root, p), SHUT_SHORTEN) });
+            out.shut.push(if lower {
+                [0.0; 3]
+            } else {
+                let folded = turn(p, root, (1.0 - w) * CLIP_TURN_DEG + FOLD);
+                sub(add(root, scale(sub(folded, root), 1.0 - SHUT_SHORTEN)), p)
+            });
             out.strands.push([along_mm / tile + 0.37 * l, TIP_V * j as f64 / (POINTS - 1) as f64]);
             out.hair_normals.push(normal);
         }
@@ -142,7 +160,8 @@ fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: 
 
 /// One eye's lash as cards.
 pub fn build_cards(edge: &Edge, card: &Card) -> Lash {
-    let mut out = Lash { hairs: true, skirt: build(edge, &Sliders::default()).skirt, ..Lash::default() };
+    let skirt = build(edge, &Sliders { wing: 0.0, ..Sliders::default() }).skirt;
+    let mut out = Lash { hairs: true, skirt, ..Lash::default() };
     for layer in 0..LAYERS {
         strip(&mut out, edge, &card.upper, false, card.tile, layer, card.flick);
     }
