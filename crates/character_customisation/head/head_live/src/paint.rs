@@ -749,6 +749,14 @@ impl Painter {
         self.brow_overrides = now;
     }
 
+    /// The head's hair groups are the ones the JSON `text` holds (`crate::HAIR_GROUPS`) from the next paint on. It returns false,
+    /// and keeps the groups, when the text holds none.
+    pub fn set_hair_groups_json(&mut self, text: &str) -> bool {
+        let Some(groups) = head_paint::hair_groups::HairGroups::from_json(text) else { return false };
+        self.set_hair_groups(groups);
+        true
+    }
+
     /// The designer's hair colour, a place in `crate::hair_colour::HAIR_COLOURS`, from the next paint on.
     pub fn set_hair_colour(&mut self, hair: Option<usize>) {
         self.hair_colour = hair;

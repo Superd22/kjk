@@ -8,6 +8,8 @@
 //! them, in ten groups, which move no head. A last group holds the skin,
 //! eye and hair colours.
 
+use head_paint::hair_groups::{GroupKind, HairGroup, HairGroups};
+
 /// One of MakeHuman's sliders: its words and its range.
 #[derive(Debug, Clone, Copy)]
 pub struct Slider {
@@ -30,6 +32,9 @@ pub struct Group {
 /// the right side.
 #[derive(Debug, Clone)]
 pub struct Row {
+    /// The kit's slider id of the row, or of its left slider. Empty
+    /// without a kit.
+    pub id: String,
     pub label: String,
     pub about: String,
     pub unit: String,
@@ -44,6 +49,8 @@ pub struct Row {
 /// A tab of the panel and its rows.
 #[derive(Debug, Clone)]
 pub struct Tab {
+    /// The kit's tab key, or the group's name without a kit.
+    pub key: String,
     pub name: String,
     pub about: String,
     /// Its icon, one of `icons::FACE_PARTS`.
@@ -60,24 +67,52 @@ pub fn panel(folder: &std::path::Path) -> (Vec<Tab>, Option<head_live::Meta>) {
     }
 }
 
-/// The hair groups of the kit in `folder`, as its file holds them, or null
-/// when it has none.
-pub fn hair(folder: &std::path::Path) -> serde_json::Value {
-    std::fs::read(folder.join(head_live::HAIR_GROUPS))
+/// The hair groups of the kit in `folder`, as its file holds them, with a
+/// brow: the kit's own, or a new one of the Natural style that matches the
+/// hair.
+pub fn hair(folder: &std::path::Path) -> HairGroups {
+    let mut groups = std::fs::read_to_string(folder.join(head_live::HAIR_GROUPS))
         .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or(serde_json::Value::Null)
+        .and_then(|text| HairGroups::from_json(&text))
+        .unwrap_or_default();
+    if !groups.groups.iter().any(|g| g.kind == GroupKind::Brow) {
+        groups.groups.push(HairGroup::natural_brow());
+    }
+    groups
 }
+
+/// The brow ridge's sliders by their kit ids, with the names and the words
+/// the designer gives them. They move the skin of the ridge under the brow,
+/// not the brow's hair (`head_paint::brows`).
+pub const RIDGE: [(&str, &str, &str); 3] = [
+    (
+        "brow.eyebrows_angle_down_up",
+        "Ridge angle",
+        "Tilts the brow ridge, so that its outer end sits lower or higher. It moves the skin, and the brow's hair moves with it.",
+    ),
+    (
+        "brow.eyebrows_position_down_up",
+        "Ridge height",
+        "Moves the brow ridge down or up. It moves the skin, and the brow's hair moves with it.",
+    ),
+    (
+        "brow.eyebrows_position_back_forward",
+        "Ridge depth",
+        "Moves the brow ridge back or forward, so that it juts out more or less over the eyes. It moves the skin, and the brow's hair moves with it.",
+    ),
+];
 
 /// MakeHuman's groups as tabs, with the icons in their order.
 fn makehuman_tabs() -> Vec<Tab> {
     (GROUPS.iter().zip(crate::icons::FACE_PARTS))
         .map(|(group, icon)| Tab {
+            key: group.name.into(),
             name: group.name.into(),
             about: group.about.into(),
             icon: icon.into(),
             rows: (group.sliders.iter())
                 .map(|slider| Row {
+                    id: String::new(),
                     label: slider.label.into(),
                     about: String::new(),
                     unit: String::new(),
@@ -114,13 +149,14 @@ fn kit_tabs(meta: &head_live::Meta) -> Vec<Tab> {
                     row.paired = true;
                     continue;
                 }
+                let renamed = RIDGE.iter().find(|(id, ..)| *id == slider.id);
                 rows.push(Row {
-                    label: slider
-                        .name
-                        .strip_suffix(LEFT)
-                        .unwrap_or(&slider.name)
-                        .into(),
-                    about: slider.hint.clone(),
+                    id: slider.id.clone(),
+                    label: renamed.map_or_else(
+                        || slider.name.strip_suffix(LEFT).unwrap_or(&slider.name).into(),
+                        |(_, label, _)| (*label).into(),
+                    ),
+                    about: renamed.map_or_else(|| slider.hint.clone(), |(.., about)| (*about).into()),
                     unit: slider.unit.clone(),
                     low: slider.low,
                     high: slider.high,
@@ -129,6 +165,7 @@ fn kit_tabs(meta: &head_live::Meta) -> Vec<Tab> {
                 });
             }
             Tab {
+                key: tab.key.clone(),
                 name: tab.title.clone(),
                 about: String::new(),
                 icon: tab.icon.clone(),
@@ -214,6 +251,8 @@ pub struct Values {
     pub sliders: Vec<Vec<[f32; 2]>>,
     pub skin: [f32; 3],
     pub choices: [usize; 4],
+    /// The head's hair groups, with its brow.
+    pub hair: HairGroups,
 }
 
 impl Values {
@@ -241,6 +280,7 @@ impl Values {
                 .collect(),
             skin: [0.5, 0.5, 0.0],
             choices: [2, 0, 0, 1],
+            hair: HairGroups::default(),
         }
     }
 

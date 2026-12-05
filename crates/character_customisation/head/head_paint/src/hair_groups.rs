@@ -245,6 +245,13 @@ const COMB: usize = at("comb");
 const STREAK: usize = at("streak_mm");
 const STREAK_SHARP: usize = at("streak_sharp");
 const BROW: usize = at("brow_thickness");
+
+impl GroupSlider {
+    /// Whether the slider changes a brow: a brow's own sliders and its colour (`HairGroup::brows`).
+    pub fn on_brow(&self) -> bool {
+        self.brow_only || matches!(self.id, "lightness" | "hue" | "chroma")
+    }
+}
 const BROW_COLOUR: usize = at("brow_colour");
 
 /// Every slider at its default.
@@ -644,6 +651,21 @@ impl HairGroup {
         v[CHROMA] = b.chroma;
         v[BROW_COLOUR] = 0.0;
         HairGroup { name: name.to_string(), kind: GroupKind::Brow, points: Vec::new(), mirror: true, values: v, unknown: Default::default(), hidden: b.is_none(), pull: false, flow: Vec::new(), brow_offsets: Vec::new() }
+    }
+
+    /// A new brow of the Natural style (`brows::STYLES`), which matches the hair.
+    pub fn natural_brow() -> Self {
+        let mut g = Self::brow("Brows", &Brows::DEFAULT, [0.0; 3], 28.0);
+        if let Some(natural) = crate::brows::STYLES.iter().find(|s| s.name == "Natural") {
+            g.set_brow_style(natural);
+        }
+        g.values[BROW_COLOUR] = 1.0;
+        g
+    }
+
+    /// Sets where a brow's colour comes from (`brow_colour_choice`).
+    pub fn set_brow_colour_choice(&mut self, choice: usize) {
+        self.values[BROW_COLOUR] = choice as f64;
     }
 
     /// A brow's controls.
@@ -2043,6 +2065,21 @@ mod tests {
         assert_eq!(cheeks.look()[21..], [1.0, 0.5, 1.0, 0.5, 1.0, 0.0, 3.0, 0.4, 1.0, 1.0, 0.7, 11.0, 0.7]);
         assert!(HairGroups { groups: beard.clone() }.over_lips());
         assert!(!HairGroups::from_json(old).expect("a file from round 12").over_lips());
+    }
+
+    /// The sliders a brow hides, among those the other kinds of group share with it, do not change it.
+    #[test]
+    fn a_brow_shows_only_the_sliders_that_change_it() {
+        let shared = GROUP_SLIDERS.iter().filter(|s| !s.stubble_only && !s.area_only && !s.pull_only);
+        let hidden: Vec<&str> = shared.filter(|s| !s.on_brow()).map(|s| s.id).collect();
+        let before = Brows::DEFAULT;
+        let mut g = HairGroup::brow("Brows", &before, [0.1, 0.5, 0.2], 28.0);
+        let start = (g.brows().values(), g.brow_look());
+        for id in hidden {
+            let k = GROUP_SLIDERS.iter().position(|s| s.id == id).expect("a slider");
+            g.values[k] = GROUP_SLIDERS[k].max;
+        }
+        assert_eq!((g.brows().values(), g.brow_look()), start);
     }
 
     #[test]

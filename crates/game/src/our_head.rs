@@ -531,10 +531,10 @@ struct Painted {
 /// the next number.
 #[derive(Resource)]
 pub struct Repaint {
-    ask: Sender<(u64, Vec<f32>, usize)>,
+    ask: Sender<(u64, Vec<f32>, Hair)>,
     answers: Mutex<Receiver<Painted>>,
-    /// The slider values and the hair colour last asked for.
-    asked: Option<(Vec<f32>, usize)>,
+    /// The slider values and the hair last asked for.
+    asked: Option<(Vec<f32>, Hair)>,
     asks: u64,
     shown: Mutex<Option<ShownSkin>>,
     /// The number of the ask whose paint is on our head, and how many
@@ -542,6 +542,11 @@ pub struct Repaint {
     /// pictures were last put on.
     put_on: Option<(u64, u64)>,
 }
+
+/// The designer's hair colour (`head_live::hair_colour::HAIR_COLOURS`) and
+/// hair groups, as the JSON of `head_live::HAIR_GROUPS`, empty to keep the
+/// kit's own.
+pub type Hair = (usize, String);
 
 /// The last skin put on our head, and its Classic lighting version when the
 /// paint made one, so the skin can follow a change of the lighting option.
@@ -553,7 +558,7 @@ struct ShownSkin {
 
 impl Default for Repaint {
     fn default() -> Repaint {
-        let (ask, asks) = channel::<(u64, Vec<f32>, usize)>();
+        let (ask, asks) = channel::<(u64, Vec<f32>, Hair)>();
         let (answer, answers) = channel();
         std::thread::Builder::new()
             .name("our head's paint".into())
@@ -571,17 +576,16 @@ impl Default for Repaint {
 }
 
 impl Repaint {
-    /// Asks the paint's thread to paint the head at `values`, with the hair colour `hair`
-    /// (`head_live::hair_colour::HAIR_COLOURS`).
-    fn send(&mut self, values: &[f32], hair: usize) {
+    /// Asks the paint's thread to paint the head at `values`, with `hair`.
+    fn send(&mut self, values: &[f32], hair: &Hair) {
         self.asks += 1;
-        self.asked = Some((values.to_vec(), hair));
-        let _ = self.ask.send((self.asks, values.to_vec(), hair));
+        self.asked = Some((values.to_vec(), hair.clone()));
+        let _ = self.ask.send((self.asks, values.to_vec(), hair.clone()));
     }
 
     /// Asks for a paint when `values` or `hair` differ from the last ask.
-    fn follow(&mut self, values: &[f32], hair: usize) {
-        if self.asked.as_ref().is_none_or(|(v, h)| v.as_slice() != values || *h != hair) {
+    fn follow(&mut self, values: &[f32], hair: &Hair) {
+        if self.asked.as_ref().is_none_or(|(v, h)| v.as_slice() != values || h != hair) {
             self.send(values, hair);
         }
     }
@@ -591,7 +595,7 @@ impl Repaint {
     /// (`head_live::paint::settings`).
     pub fn again(&mut self) {
         if let Some((values, hair)) = self.asked.clone() {
-            self.send(&values, hair);
+            self.send(&values, &hair);
         }
     }
 
@@ -609,8 +613,9 @@ impl Repaint {
 
 /// Paints each shape asked for, the last of those waiting, until kjk ends.
 /// The painter is made at the first ask.
-fn paint_thread(asks: &Receiver<(u64, Vec<f32>, usize)>, answer: &Sender<Painted>) {
+fn paint_thread(asks: &Receiver<(u64, Vec<f32>, Hair)>, answer: &Sender<Painted>) {
     let mut painter = None;
+    let mut groups = String::new();
     while let Ok((mut ask, mut values, mut hair)) = asks.recv() {
         while let Ok(newer) = asks.try_recv() {
             (ask, values, hair) = newer;
@@ -627,7 +632,10 @@ fn paint_thread(asks: &Receiver<(u64, Vec<f32>, usize)>, answer: &Sender<Painted
             continue;
         };
         let started = Instant::now();
-        painter.set_hair_colour(Some(hair));
+        painter.set_hair_colour(Some(hair.0));
+        if !hair.1.is_empty() && hair.1 != groups && painter.set_hair_groups_json(&hair.1) {
+            groups = hair.1;
+        }
         let pictures = painter.paint(kit, kit.world(&values));
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         if answer.send(Painted { pictures, ms, ask }).is_err() {
@@ -645,7 +653,7 @@ fn paint_thread(asks: &Receiver<(u64, Vec<f32>, usize)>, answer: &Sender<Painted
 /// new shape.
 pub fn follow(
     wanted: Option<&[f32]>,
-    hair: usize,
+    hair: &Hair,
     (parts, models, transforms): (
         &mut Query<Parts>,
         &mut Query<(&OurHeadModel, Option<&mut Animator>)>,

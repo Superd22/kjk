@@ -1969,7 +1969,7 @@ fn design_views(
     }
     crate::our_head::follow(
         Some(&wanted),
-        design.hair_colour,
+        &(design.hair_colour, design.hair.clone()),
         (&mut parts, &mut models, &mut transforms),
         (&mut meshes, &mut binds),
         repaint,

@@ -40,6 +40,21 @@ pub const HAIR_COLOUR_NAMES: [&str; 7] = {
     names
 };
 
+/// A colour given as L*, hue in degrees and chroma, in sRGB from 0 to 1, for a swatch.
+pub fn lch_to_srgb(lch: [f64; 3]) -> [f32; 3] {
+    let [l, h, c] = lch;
+    let (a, b) = (c * h.to_radians().cos(), c * h.to_radians().sin());
+    let fy = (l + 16.0) / 116.0;
+    let (fx, fz) = (fy + a / 500.0, fy - b / 200.0);
+    let back = |f: f64| if f.powi(3) > 0.008856 { f.powi(3) } else { (f - 16.0 / 116.0) / 7.787 };
+    let (x, y, z) = (0.95047 * back(fx), back(fy), 1.08883 * back(fz));
+    let linear = [3.2406 * x - 1.5372 * y - 0.4986 * z, -0.9689 * x + 1.8758 * y + 0.0415 * z, 0.0557 * x - 0.2040 * y + 1.0570 * z];
+    linear.map(|v| {
+        let v = v.clamp(0.0, 1.0);
+        (if v <= 0.0031308 { 12.92 * v } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }) as f32
+    })
+}
+
 /// The hair colour a name gives, ignoring case, or the one at a number in `HAIR_COLOURS`.
 pub fn named(text: &str) -> Option<usize> {
     let text = text.trim();
@@ -62,5 +77,7 @@ mod tests {
         assert_eq!(named("blond"), Some(4));
         assert_eq!(named("6"), Some(6));
         assert_eq!(named("green"), None);
+        let white = lch_to_srgb([100.0, 0.0, 0.0]);
+        assert!(white.iter().all(|v| (v - 1.0).abs() < 0.01), "{white:?}");
     }
 }

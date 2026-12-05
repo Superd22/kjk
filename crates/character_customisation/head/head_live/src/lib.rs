@@ -47,12 +47,14 @@ pub const SKIRT_PICTURE: &str = "lashskirt.png";
 /// The head's hair groups in the kit's folder (`head_paint::hair_groups::HairGroups`).
 pub const HAIR_GROUPS: &str = "paint_hair_groups.json";
 
-/// What the character designer asks our head to be: one value per slider of the kit, and the hair colour, a place in
-/// `hair_colour::HAIR_COLOURS`, which a brow that matches the hair follows.
+/// What the character designer asks our head to be: one value per slider of the kit, the hair colour, a place in
+/// `hair_colour::HAIR_COLOURS`, which a brow that matches the hair follows, and the hair groups with the brow, as the JSON of
+/// `HAIR_GROUPS`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Design {
     pub sliders: Vec<f32>,
     pub hair_colour: usize,
+    pub hair: String,
 }
 
 /// How many rounds of averaging fill an ear flap's move (`sliders.js`'s `earFill`).

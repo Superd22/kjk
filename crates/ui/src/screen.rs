@@ -387,6 +387,8 @@ struct Entry {
     /// The list whose scrollbar's thumb the pointer drags, and where on
     /// the thumb it took hold (layout pixels from its top).
     dragged: Option<(String, f32)>,
+    /// The slider a press took, which follows the pointer while held.
+    sliding: Option<String>,
     clock: f32,
 }
 
@@ -1110,6 +1112,7 @@ impl Stack {
             lists: BTreeMap::new(),
             clicked: None,
             dragged: None,
+            sliding: None,
             clock: 0.0,
         });
     }
@@ -2146,6 +2149,13 @@ impl Entry {
         // else by its middle), which follows the pointer while held.
         if !input.held {
             self.dragged = None;
+            self.sliding = None;
+        }
+        if let (Some(tag), Some(at), true) = (self.sliding.clone(), pointed, input.moved && !input.click)
+            && let Some(e) = gui.find(&tag).map(|control| control.extent)
+        {
+            let value = (at[0] - e.left as f32) / e.width.max(1) as f32;
+            self.screen.slide(&tag, value.clamp(0.0, 1.0), out);
         }
         if input.click
             && let Some(at) = pointed
@@ -2177,6 +2187,7 @@ impl Entry {
                     let e = control.expect("slider").extent;
                     let value = (at[0] - e.left as f32) / e.width.max(1) as f32;
                     self.screen.slide(&tag, value.clamp(0.0, 1.0), out);
+                    self.sliding = Some(tag.clone());
                 }
                 Some(Kind::ListBox) => {
                     if let Some((row, cell)) = self.row_at(gui, textures, vm, &tag, at) {
