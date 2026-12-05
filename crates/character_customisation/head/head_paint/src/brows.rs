@@ -100,6 +100,12 @@ pub struct Brows {
     pub chroma: f64,
     pub tone_var: f64,
     pub grey: f64,
+    /// Where the middle thickness peaks, from -1 at the inner end to 1 at the outer end. At 0, the painted brow's place, the thickness
+    /// falls the same way toward both ends. Away from 0 it falls faster on the shorter side. No painted brow slider sets it.
+    pub thickest_at: f64,
+    /// When set, the distance between the two brows' inner ends in millimetres across the face, which puts the inner end in place of
+    /// `inner_mm`. At 0 or less the brows meet between the eyes. No painted brow slider sets it.
+    pub gap_mm: Option<f64>,
 }
 
 impl Brows {
@@ -134,6 +140,8 @@ impl Brows {
         chroma: SLIDERS[26].default,
         tone_var: SLIDERS[27].default,
         grey: SLIDERS[28].default,
+        thickest_at: 0.0,
+        gap_mm: None,
     };
 
     /// Brows that paint nothing.
@@ -190,7 +198,224 @@ impl Brows {
 
     /// The brow's full thickness at `t`, before the ends are shaped, in millimetres.
     pub fn thickness(&self, t: f64) -> f64 {
-        (self.thick_mm + self.taper_mm * 0.5 * t + self.belly_mm * (1.0 - t * t) - self.belly_mm).max(0.0)
+        let c = self.thickest_at.clamp(-1.0, 0.95);
+        let x = if t < c { (t - c) / (1.0 + c).max(1e-6) } else { (t - c) / (1.0 - c) };
+        (self.thick_mm + self.taper_mm * 0.5 * t + self.belly_mm * (1.0 - x * x) - self.belly_mm).max(0.0)
+    }
+}
+
+/// The brow's controls in the character designer, each from 0 to 100. Several of them drive more than one of the painted brow's sliders
+/// (`Brows`), as `Panel::brows` says. An advanced control that changes a slider which a main control also sets, such as Lower edge trim
+/// under Grooming, moves that slider from where the main control puts it: at 50 it leaves it there, and at 0 or 100 it takes it to the
+/// slider's lowest or highest value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Panel {
+    pub thickness: f64,
+    pub height: f64,
+    pub arch: f64,
+    pub arch_shape: f64,
+    pub arch_at: f64,
+    pub slant: f64,
+    pub length: f64,
+    pub gap: f64,
+    pub tail: f64,
+    pub fullness: f64,
+    pub grooming: f64,
+    pub grey: f64,
+    pub thickest_at: f64,
+    pub inner_full: f64,
+    pub hair_length: f64,
+    pub hair_thickness: f64,
+    pub hair_angle: f64,
+    pub upright: f64,
+    pub trim: f64,
+    pub stray: f64,
+    pub messy: f64,
+    pub packing: f64,
+    pub shadow: f64,
+    pub lit: f64,
+    pub tone: f64,
+    pub strand: f64,
+}
+
+/// The number of the panel's controls.
+pub const PANEL_CONTROLS: usize = 26;
+
+fn lerp(a: f64, b: f64, v: f64) -> f64 {
+    a + (b - a) * (v / 100.0).clamp(0.0, 1.0)
+}
+
+fn unlerp(a: f64, b: f64, x: f64) -> f64 {
+    (100.0 * (x - a) / (b - a)).clamp(0.0, 100.0)
+}
+
+/// A slider of range `lo` to `hi` that a main control sets to `base`, moved by an advanced control `adjust` (`Panel`).
+fn adjusted(base: f64, adjust: f64, lo: f64, hi: f64) -> f64 {
+    (base + (adjust - 50.0) / 50.0 * (hi - lo)).clamp(lo, hi)
+}
+
+/// The advanced control that moves a slider from the main control's `base` to `x`.
+fn adjustment(base: f64, x: f64, lo: f64, hi: f64) -> f64 {
+    (50.0 + 50.0 * (x - base) / (hi - lo)).clamp(0.0, 100.0)
+}
+
+/// The Length control's three places, 0, 50 and 100, as the painted brow's Outer end in millimetres. At 50 the brow ends 11 mm past the
+/// outer landmark, where KOTOR's brows end, 6 mm further than the painted brow's start.
+const LENGTH_MM: [f64; 3] = [-6.0, 11.0, 18.0];
+
+/// The thickness at the brow's ends against its thickest point, at the inner end and at the outer end for a blunt and a pointed tail.
+const INNER_SHARE: f64 = 0.6;
+const OUTER_SHARE: [f64; 2] = [0.85, 0.3];
+
+impl Panel {
+    /// The controls in the order of the brow's controls in `hair_groups::GROUP_SLIDERS`.
+    pub fn values(&self) -> [f64; PANEL_CONTROLS] {
+        [self.thickness, self.height, self.arch, self.arch_shape, self.arch_at, self.slant, self.length, self.gap, self.tail, self.fullness, self.grooming, self.grey, self.thickest_at, self.inner_full, self.hair_length, self.hair_thickness, self.hair_angle, self.upright, self.trim, self.stray, self.messy, self.packing, self.shadow, self.lit, self.tone, self.strand]
+    }
+
+    pub fn from_values(v: &[f64]) -> Panel {
+        Panel {
+            thickness: v[0],
+            height: v[1],
+            arch: v[2],
+            arch_shape: v[3],
+            arch_at: v[4],
+            slant: v[5],
+            length: v[6],
+            gap: v[7],
+            tail: v[8],
+            fullness: v[9],
+            grooming: v[10],
+            grey: v[11],
+            thickest_at: v[12],
+            inner_full: v[13],
+            hair_length: v[14],
+            hair_thickness: v[15],
+            hair_angle: v[16],
+            upright: v[17],
+            trim: v[18],
+            stray: v[19],
+            messy: v[20],
+            packing: v[21],
+            shadow: v[22],
+            lit: v[23],
+            tone: v[24],
+            strand: v[25],
+        }
+    }
+
+    /// The painted brow's sliders that the controls set, with the brow's colour, and the look of its hairs that the painted brow did not
+    /// have: the strands' width in millimetres, the packing and the sheen.
+    ///
+    /// - Thickness is the brow's thickness at its thickest point, from 1 mm to 12 mm.
+    /// - Thickest point puts that point from the inner end to 95% of the way from the inner end. The inner end is 60% as thick as that point. A
+    ///   blunt Tail leaves the outer end 85% as thick, and a pointed one 30% as thick, with the painted brow's pointed tail.
+    /// - Arch is the lift of the brow's middle, from -6 mm to 8 mm. Arch shape shares it between the round arch and the peak angle.
+    ///   Arch position puts the peak angle from 20% to 90% of the way along, and moves the round arch's highest point toward it.
+    /// - Height is from -6 mm to 8 mm, and Slant from -8 mm to 6 mm.
+    /// - Length puts the outer end at `LENGTH_MM`.
+    /// - Gap between the brows is the distance between their inner ends, from 42 mm down to -4 mm, where the brows overlap and join.
+    /// - Fullness sets the packing from 0 to 1 and the hair density from 0.45 to 1. Grooming takes the stray hairs from 0.6 to 0, the
+    ///   messiness from 0.6 to 0.05, the lower edge trim from 0 to 1 and the upright inner hairs from 0.25 to 0.05.
+    pub fn brows(&self, lightness: f64, hue: f64, chroma: f64) -> (Brows, [f64; 3]) {
+        let thick = lerp(1.0, 12.0, self.thickness);
+        let c = lerp(-1.0, 0.9, self.thickest_at);
+        let tail = (self.tail / 100.0).clamp(0.0, 1.0);
+        let outer = OUTER_SHARE[0] + (OUTER_SHARE[1] - OUTER_SHARE[0]) * tail;
+        // The thickness model's numbers that give the peak, the inner end and the outer end their thickness (`Brows::thickness`).
+        let taper = (outer - INNER_SHARE) * thick;
+        let base = thick - 0.5 * taper * c;
+        let belly = base + 0.5 * taper - outer * thick;
+
+        let lift = lerp(-6.0, 8.0, self.arch);
+        let shape = (self.arch_shape / 100.0).clamp(0.0, 1.0);
+        let at = lerp(-0.6, 0.8, self.arch_at);
+        let round = (1.0 - shape) * lift;
+        // The round arch's highest point is where the slope of arch * (1 - t²) + peak * 1.3 t (1 - t²) is 0, kept within 0.45 of the
+        // middle.
+        let r = at.clamp(-0.45, 0.45);
+        let peak = round * 2.0 * r / (1.3 * (1.0 - 3.0 * r * r));
+        let length = if self.length < 50.0 { lerp(LENGTH_MM[0], LENGTH_MM[1], 2.0 * self.length) } else { lerp(LENGTH_MM[1], LENGTH_MM[2], 2.0 * (self.length - 50.0)) };
+
+        let fullness = self.fullness / 100.0;
+        let groom = (self.grooming / 100.0).clamp(0.0, 1.0);
+        let packing = adjusted(fullness.clamp(0.0, 1.0), self.packing, 0.0, 1.0);
+        let feather = adjusted(0.6 * (1.0 - groom), self.stray, 0.0, 1.0);
+        let b = Brows {
+            amount: 1.0,
+            height_mm: lerp(-6.0, 8.0, self.height),
+            tilt_mm: lerp(-8.0, 6.0, self.slant),
+            arch_mm: round,
+            peak_mm: peak,
+            corner_mm: shape * lift,
+            corner_at: at,
+            thick_mm: base,
+            taper_mm: taper,
+            belly_mm: belly,
+            inner_mm: 0.0,
+            outer_mm: length,
+            tail,
+            density: (0.45 + 0.8 * fullness).clamp(0.0, 1.0),
+            length_mm: lerp(1.5, 9.0, self.hair_length),
+            hair_mm: lerp(0.04, 0.25, self.hair_thickness),
+            angle_degrees: lerp(0.0, 45.0, self.hair_angle),
+            inner_up: adjusted(0.25 - 0.2 * groom, self.upright, 0.0, 0.5),
+            messy: adjusted(0.6 - 0.55 * groom, self.messy, 0.0, 1.0),
+            spill_mm: 0.6 + 2.4 * feather,
+            trim: adjusted(groom, self.trim, 0.0, 1.0),
+            inner_full: lerp(0.0, 1.0, self.inner_full),
+            fill: packing,
+            shadow: lerp(0.0, 20.0, self.shadow),
+            lightness,
+            hue,
+            chroma,
+            tone_var: lerp(0.0, 1.0, self.tone),
+            grey: lerp(0.0, 1.0, self.grey),
+            thickest_at: c,
+            gap_mm: Some(lerp(42.0, -4.0, self.gap)),
+        };
+        (b, [lerp(0.0, 0.5, self.strand), packing, lerp(0.0, 1.0, self.lit)])
+    }
+
+    /// Controls that give about the painted brow `b` with the look `look` (strands' width, packing and sheen), for a head that has only
+    /// the painted brow's sliders. The brows stand `gap` millimetres apart. Each control is read from the slider it sets most, so a brow
+    /// whose sliders no control setting makes comes out near it, not the same. Fullness comes from the hair density, and Packing moves the
+    /// packing from there.
+    pub fn from_brows(b: &Brows, look: [f64; 3], gap: f64) -> Panel {
+        let fullness = unlerp(0.45, 1.25, b.density);
+        let groom = unlerp(0.0, 1.0, b.trim);
+        let g = groom / 100.0;
+        let thick = b.thickness(b.thickest_at);
+        let lift = b.arch_mm + b.corner_mm;
+        let length = if b.outer_mm < LENGTH_MM[1] { 0.5 * unlerp(LENGTH_MM[0], LENGTH_MM[1], b.outer_mm) } else { 50.0 + 0.5 * unlerp(LENGTH_MM[1], LENGTH_MM[2], b.outer_mm) };
+        Panel {
+            thickness: unlerp(1.0, 12.0, thick),
+            height: unlerp(-6.0, 8.0, b.height_mm),
+            arch: unlerp(-6.0, 8.0, lift),
+            arch_shape: if lift.abs() < 1e-6 { 0.0 } else { (100.0 * b.corner_mm / lift).clamp(0.0, 100.0) },
+            arch_at: unlerp(-0.6, 0.8, b.corner_at),
+            slant: unlerp(-8.0, 6.0, b.tilt_mm),
+            length,
+            gap: unlerp(42.0, -4.0, gap),
+            tail: unlerp(0.0, 1.0, b.tail),
+            fullness,
+            grooming: groom,
+            grey: unlerp(0.0, 1.0, b.grey),
+            thickest_at: unlerp(-1.0, 0.9, b.thickest_at),
+            inner_full: unlerp(0.0, 1.0, b.inner_full),
+            hair_length: unlerp(1.5, 9.0, b.length_mm),
+            hair_thickness: unlerp(0.04, 0.25, b.hair_mm),
+            hair_angle: unlerp(0.0, 45.0, b.angle_degrees),
+            upright: adjustment(0.25 - 0.2 * g, b.inner_up, 0.0, 0.5),
+            trim: 50.0,
+            stray: adjustment(0.6 * (1.0 - g), ((b.spill_mm - 0.6) / 2.4).clamp(0.0, 1.0), 0.0, 1.0),
+            messy: adjustment(0.6 - 0.55 * g, b.messy, 0.0, 1.0),
+            packing: adjustment(fullness / 100.0, look[1], 0.0, 1.0),
+            shadow: unlerp(0.0, 20.0, b.shadow),
+            lit: unlerp(0.0, 1.0, look[2]),
+            tone: unlerp(0.0, 1.0, b.tone_var),
+            strand: unlerp(0.0, 0.5, look[0]),
+        }
     }
 }
 
@@ -398,6 +623,26 @@ impl BrowHead {
         [0, 1, 2].map(|k| base[i - 1][k] + f * (base[i][k] - base[i - 1][k]))
     }
 
+    /// The distance along a base line, from the inner landmark, where the brow's inner end lies `gap / 2` millimetres across the face
+    /// from the point between the brows. A negative gap puts it past that point. `at` gives the base line's point at a distance, and
+    /// `first` is the base line's first distance.
+    fn inner_start(&self, side: usize, at: &dyn Fn(f64) -> [f64; 3], first: f64, gap: f64) -> f64 {
+        let sign = if side == 0 { -1.0 } else { 1.0 };
+        let across = |s: f64| sign * dot(sub(at(s), self.middle), self.across) - 0.5 * gap;
+        let (mut lo, mut hi) = (first, 0.0);
+        if across(lo) > 0.0 {
+            return lo;
+        }
+        if across(hi) < 0.0 {
+            return hi;
+        }
+        for _ in 0..40 {
+            let m = 0.5 * (lo + hi);
+            if across(m) < 0.0 { lo = m } else { hi = m }
+        }
+        0.5 * (lo + hi)
+    }
+
     /// One brow's middle line for some slider values.
     pub fn line(&self, brows: &Brows, side: usize) -> BrowLine {
         // The base line from half its length before the inner landmark to half its length past the outer one, with the distance along it
@@ -415,7 +660,10 @@ impl BrowHead {
             let f = ((d - dist[i - 1]) / (dist[i] - dist[i - 1]).max(1e-9)).clamp(0.0, 1.0);
             [0, 1, 2].map(|k| base[i - 1][k] + f * (base[i][k] - base[i - 1][k]))
         };
-        let start = -brows.inner_mm.min(0.45 * full + 6.0);
+        let start = match brows.gap_mm {
+            Some(gap) => self.inner_start(side, &at, -zero, gap),
+            None => -brows.inner_mm.min(0.45 * full + 6.0),
+        };
         let end = full + brows.outer_mm.max(-0.6 * full);
         let middle: Vec<[f64; 3]> = (0..POINTS)
             .map(|i| {
