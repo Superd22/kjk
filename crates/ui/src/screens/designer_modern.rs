@@ -146,8 +146,10 @@ pub struct DesignerModern {
     first_preset: usize,
     /// The panel's tabs (`sliders::panel`).
     tabs: Vec<Tab>,
-    /// Our head's kit's own values, one per slider, when there is a kit.
-    kit: Option<Vec<f32>>,
+    /// Our head's kit's words and numbers, when there is a kit.
+    kit: Option<head_live::Meta>,
+    /// The kit's hair groups, which a head record keeps (`sliders::hair`).
+    hair: serde_json::Value,
     /// The group the rows show: one of `tabs`, or `tabs.len()` for the
     /// colouring group. A search shows every group's.
     group: usize,
@@ -184,13 +186,15 @@ impl DesignerModern {
     /// A design of a woman's head or a man's, from KOTOR head `head` of the
     /// sex's portraits.
     pub fn starting(female: bool, head: usize) -> DesignerModern {
-        let (tabs, kit) = sliders::panel(&crate::catalogue::designer_head());
-        let values = Values::of(&tabs, kit.as_deref());
+        let folder = crate::catalogue::designer_head();
+        let (tabs, kit) = sliders::panel(&folder);
+        let values = Values::of(&tabs, kit.as_ref().map(head_live::Meta::values).as_deref());
         DesignerModern {
             values: values.clone(),
             start: values,
             tabs,
             kit,
+            hair: sliders::hair(&folder),
             female,
             head,
             first_preset: head.saturating_sub(PRESETS.count / 2),
@@ -215,6 +219,23 @@ impl DesignerModern {
     /// The KOTOR head the design starts from, among the sex's portraits.
     pub fn head(&self) -> usize {
         self.head
+    }
+
+    /// The head made, as a head record: the kit's sliders, the paint and
+    /// the colouring group by id, the hair groups, and the KOTOR portrait the
+    /// design started from. None without a kit, whose sliders move no head.
+    pub fn record(&self, vm: &ViewModel) -> Option<head_live::record::Record> {
+        let kit = self.kit.as_ref()?;
+        let values = self.values.kit(&self.tabs, kit.sliders.len());
+        let start = self.portraits(vm).get(self.head).cloned()?;
+        Some(head_live::record::Record::of_kit(
+            kit,
+            &values,
+            &self.values.look(),
+            self.female,
+            &start,
+            self.hair.clone(),
+        ))
     }
 
     fn portraits(&self, vm: &ViewModel) -> Vec<String> {
@@ -666,7 +687,7 @@ impl DesignerModern {
         ControlState {
             scene: self.view(vm),
             pose: Some(self.pose()),
-            design: (self.kit.as_ref()).map(|kit| self.values.kit(&self.tabs, kit.len())),
+            design: (self.kit.as_ref()).map(|kit| self.values.kit(&self.tabs, kit.sliders.len())),
             ..ControlState::default()
         }
     }

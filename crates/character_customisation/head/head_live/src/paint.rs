@@ -28,7 +28,7 @@ pub const SIZE: u32 = 2048;
 /// The kit's pictures of the skin's detail and of the lips, and its hair groups, in the kit's folder.
 pub const SKIN_DETAIL: &str = "paint_skin_detail.png";
 pub const SKIN_LIPS: &str = "paint_skin_lips.png";
-pub const HAIR_GROUPS: &str = "paint_hair_groups.json";
+pub use crate::HAIR_GROUPS;
 
 /// The pictures of one paint, as RGBA bytes with rows from the top.
 pub struct Painted {
