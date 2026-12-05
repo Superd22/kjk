@@ -624,12 +624,13 @@ impl BrowHead {
     }
 
     /// The distance along a base line, from the inner landmark, where the brow's inner end lies `gap / 2` millimetres across the face
-    /// from the point between the brows. A negative gap puts it past that point. `at` gives the base line's point at a distance, and
-    /// `first` is the base line's first distance.
+    /// from the point between the brows. A negative gap puts it past that point. The end stays within 12 mm past the inner landmark, as
+    /// far as the painted brow's Inner end reaches. `at` gives the base line's point at a distance, and `first` is the base line's first
+    /// distance.
     fn inner_start(&self, side: usize, at: &dyn Fn(f64) -> [f64; 3], first: f64, gap: f64) -> f64 {
         let sign = if side == 0 { -1.0 } else { 1.0 };
         let across = |s: f64| sign * dot(sub(at(s), self.middle), self.across) - 0.5 * gap;
-        let (mut lo, mut hi) = (first, 0.0);
+        let (mut lo, mut hi) = (first, 12.0);
         if across(lo) > 0.0 {
             return lo;
         }
