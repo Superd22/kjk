@@ -106,6 +106,9 @@ pub struct Brows {
     /// When set, the distance between the two brows' inner ends in millimetres across the face, which puts the inner end in place of
     /// `inner_mm`. At 0 or less the brows meet between the eyes. No painted brow slider sets it.
     pub gap_mm: Option<f64>,
+    /// When true, the line's offsets start from the straight line between the brow's ends instead of from the base line's own curve, so
+    /// that an arch of 0 is a straight brow on every head. No painted brow slider sets it.
+    pub straight_base: bool,
 }
 
 impl Brows {
@@ -142,6 +145,7 @@ impl Brows {
         grey: SLIDERS[28].default,
         thickest_at: 0.0,
         gap_mm: None,
+        straight_base: false,
     };
 
     /// Brows that paint nothing.
@@ -310,7 +314,8 @@ impl Panel {
     /// - Thickness is the brow's thickness at its thickest point, from 1 mm to 12 mm.
     /// - Thickest point puts that point from the inner end to 95% of the way from the inner end. The inner end is 60% as thick as that point. A
     ///   blunt Tail leaves the outer end 85% as thick, and a pointed one 30% as thick, with the painted brow's pointed tail.
-    /// - Arch is the lift of the brow's middle, from -6 mm to 8 mm. Arch shape shares it between the round arch and the peak angle.
+    /// - Arch is the lift of the brow's middle above the straight line between its ends, from -2 mm to 10 mm. Arch shape shares a lift between the round arch and the peak
+    ///   angle. A sag is all round.
     ///   Arch position puts the peak angle from 20% to 90% of the way along, and moves the round arch's highest point toward it when
     ///   the round arch lifts the brow.
     /// - Height is from -6 mm to 8 mm, and Slant from -8 mm to 6 mm.
@@ -328,10 +333,12 @@ impl Panel {
         let base = thick - 0.5 * taper * c;
         let belly = base + 0.5 * taper - outer * thick;
 
-        let lift = lerp(-6.0, 8.0, self.arch);
+        let lift = lerp(-2.0, 10.0, self.arch);
         let shape = (self.arch_shape / 100.0).clamp(0.0, 1.0);
         let at = lerp(-0.6, 0.8, self.arch_at);
-        let round = (1.0 - shape) * lift;
+        // A brow that sags takes all of it in the round curve, as a dip at the peak angle's place would bend its tail up into a hook.
+        let angled = shape * lift.max(0.0);
+        let round = lift - angled;
         // The round arch's highest point is where the slope of arch * (1 - t²) + peak * 1.3 t (1 - t²) is 0, kept within 0.45 of the
         // middle. A brow that sags has no highest point to move, and moving its lowest point would bend it into a wave.
         let r = at.clamp(-0.45, 0.45);
@@ -348,7 +355,7 @@ impl Panel {
             tilt_mm: lerp(-8.0, 6.0, self.slant),
             arch_mm: round,
             peak_mm: peak,
-            corner_mm: shape * lift,
+            corner_mm: angled,
             corner_at: at,
             thick_mm: base,
             taper_mm: taper,
@@ -374,6 +381,7 @@ impl Panel {
             grey: lerp(0.0, 1.0, self.grey),
             thickest_at: c,
             gap_mm: Some(lerp(42.0, -4.0, self.gap)),
+            straight_base: true,
         };
         (b, [lerp(0.0, 0.25, self.strand), packing, lerp(0.0, 1.0, self.lit)])
     }
@@ -392,7 +400,7 @@ impl Panel {
         Panel {
             thickness: unlerp(1.0, 12.0, thick),
             height: unlerp(-6.0, 8.0, b.height_mm),
-            arch: unlerp(-6.0, 8.0, lift),
+            arch: unlerp(-2.0, 10.0, lift),
             arch_shape: if lift.abs() < 1e-6 { 0.0 } else { (100.0 * b.corner_mm / lift).clamp(0.0, 100.0) },
             arch_at: unlerp(-0.6, 0.8, b.corner_at),
             slant: unlerp(-8.0, 6.0, b.tilt_mm),
@@ -671,7 +679,13 @@ impl BrowHead {
             .map(|i| {
                 let t = -1.0 + 2.0 * i as f64 / (POINTS - 1) as f64;
                 let s = start + (end - start) * (t + 1.0) / 2.0;
-                self.walk_up(at(s), brows.offset(t))
+                let bend = if brows.straight_base {
+                    let chord = add(at(start), sub(at(end), at(start)), (t + 1.0) / 2.0);
+                    dot(sub(at(s), chord), self.up)
+                } else {
+                    0.0
+                };
+                self.walk_up(at(s), brows.offset(t) - bend)
             })
             .collect();
         let mut points = Vec::with_capacity(POINTS);

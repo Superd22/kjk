@@ -16,7 +16,7 @@ const GREY_LCH: [f64; 3] = [70.0, 75.0, 5.0];
 #[derive(Default)]
 pub struct BrowLayer {
     /// The shape sliders and the head that the lines were made from, and the lines.
-    key: Option<(u64, [u64; 12])>,
+    key: Option<(u64, [u64; 15])>,
     lines: Option<[BrowLine; 2]>,
     head_count: u64,
 }
@@ -25,8 +25,10 @@ fn f(v: f64) -> u32 {
     (v as f32).to_bits()
 }
 
-fn shape_key(b: &Brows) -> [u64; 12] {
-    [b.height_mm, b.tilt_mm, b.arch_mm, b.peak_mm, b.corner_mm, b.corner_at, b.thick_mm, b.taper_mm, b.belly_mm, b.inner_mm, b.outer_mm, b.tail].map(f64::to_bits)
+fn shape_key(b: &Brows) -> [u64; 15] {
+    let gap = b.gap_mm.map_or(f64::NAN, |g| g);
+    let straight = if b.straight_base { 1.0 } else { 0.0 };
+    [b.height_mm, b.tilt_mm, b.arch_mm, b.peak_mm, b.corner_mm, b.corner_at, b.thick_mm, b.taper_mm, b.belly_mm, b.inner_mm, b.outer_mm, b.tail, b.thickest_at, gap, straight].map(f64::to_bits)
 }
 
 impl GpuLayer for BrowLayer {
