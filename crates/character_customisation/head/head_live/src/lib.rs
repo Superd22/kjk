@@ -1,10 +1,14 @@
 //! A customized head built live from its slider values, for kjk's character designer (roadmap A3 and B5).
 //!
-//! The tool `kjk_head` (crate `head_paint_gpu`) reads viewer 2's set and writes a kit to `kjk-artifacts/designer-head`. The kit holds
-//! everything kjk needs to build the head again whenever a slider moves, without viewer 2's files:
-//! - `kit.json`: the head, the set, the panel's tabs and each slider's words, range and the head's solved value (`Meta`);
-//! - `kit.bin`: the sex's base, each slider's movement, the ears' fill, viewer 2's drawn mesh, the eyes' centre vertices and the move into
-//!   a KOTOR head model's space, as named arrays (`Arrays`).
+//! The tool `kjk_head` reads viewer 2's set and writes a kit to the game's head data, `data/head` in the checkout (`FOLDER`). The kit
+//! holds everything kjk needs to build and paint the head, without viewer 2's files:
+//! - `kit.json`: the head data's version, the head, the set, the panel's tabs and each slider's words, range and the head's solved
+//!   value (`Meta`);
+//! - `kit.bin`: the sex's base, each slider's movement, the ears' fill, viewer 2's drawn mesh with its texture coordinates, the
+//!   eyeballs, the eyes' centre vertices and the move into a KOTOR head model's space, as named arrays (`Arrays`);
+//! - the paint's inputs and the face rig's calibration, and the head's skin, eyeball and lash pictures at its own values.
+//!
+//! `Kit::meshes` gives the meshes the game draws, built from the kit at the head's own values.
 //!
 //! `Kit::build` makes the head as viewer 2's `sliders.js` builds it: the base plus each value times its slider's movement, the ears'
 //! outer flaps kept as the base's ears and moved with the skin round them, and the drawn mesh with its edges' midpoints. The eyeballs keep the shape the tool fitted
@@ -27,8 +31,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// The kit's folder in a checkout.
-pub const FOLDER: &str = "kjk-artifacts/designer-head";
+/// The head data's folder in a checkout: the kit the game ships.
+pub const FOLDER: &str = "data/head";
+
+/// The pictures of the head's meshes, in the kit's folder.
+pub const SKIN_PICTURE: &str = "skin.png";
+pub const EYES_PICTURE: &str = "eyes.png";
+pub const LASH_PICTURE: &str = "lash.png";
+pub const SKIRT_PICTURE: &str = "lashskirt.png";
 
 /// How many rounds of averaging fill an ear flap's move (`sliders.js`'s `earFill`).
 const EAR_ROUNDS: usize = 400;
@@ -66,6 +76,10 @@ pub struct Slider {
 /// The kit's words and numbers for the panel (`kit.json`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Meta {
+    /// The head data's version. `kjk_head` raises it by one each time an export changes the shipped files, and a saved head keeps the
+    /// version it was built with. A kit written before versions read 0.
+    #[serde(default)]
+    pub version: u32,
     pub head: String,
     pub set: String,
     pub tabs: Vec<Tab>,
@@ -277,6 +291,25 @@ pub struct Kit {
     pub eyeball_centres: Vec<f32>,
     /// Each eyeball's radii across, up and forward at the head's own values, in viewer 2's units, three numbers per eye.
     pub eyeball_radii: Vec<f32>,
+    /// The texture coordinates of the drawn mesh's vertices, midpoints included, and of the eyeballs' vertices, two numbers each.
+    pub skin_uv: Vec<f32>,
+    pub eye_uv: Vec<f32>,
+    /// The eyeballs' normals at the head's own values, in the KOTOR head model's space.
+    pub eye_normals: Vec<f32>,
+}
+
+/// A mesh the game draws for the head (`Kit::meshes`), in the KOTOR head model's space. Each vertex hangs from four bones, by their
+/// place in `Meta::bones`, with their weights.
+pub struct HeadMesh {
+    pub name: &'static str,
+    /// Its picture's file in the kit's folder.
+    pub picture: &'static str,
+    pub positions: Vec<[f32; 3]>,
+    pub normals: Vec<[f32; 3]>,
+    pub uv: Vec<[f32; 2]>,
+    pub triangles: Vec<u32>,
+    pub joints: Vec<[u16; 4]>,
+    pub weights: Vec<[f32; 4]>,
 }
 
 fn triples(v: Vec<f32>) -> Vec<[f32; 3]> {
@@ -345,6 +378,9 @@ impl Kit {
         a.put_u32("eye_triangles", &self.eye_triangles);
         a.put_f32("eyeball_centres", &self.eyeball_centres);
         a.put_f32("eyeball_radii", &self.eyeball_radii);
+        a.put_f32("skin_uv", &self.skin_uv);
+        a.put_f32("eye_uv", &self.eye_uv);
+        a.put_f32("eye_normals", &self.eye_normals);
         a.write(&folder.join("kit.bin"))
     }
 
@@ -398,6 +434,9 @@ impl Kit {
             eye_triangles: a.u32s("eye_triangles").unwrap_or_default(),
             eyeball_centres: a.f32s("eyeball_centres").unwrap_or_default(),
             eyeball_radii: a.f32s("eyeball_radii").unwrap_or_default(),
+            skin_uv: a.f32s("skin_uv").unwrap_or_default(),
+            eye_uv: a.f32s("eye_uv").unwrap_or_default(),
+            eye_normals: a.f32s("eye_normals").unwrap_or_default(),
         };
         let own = kit.world(&kit.meta.values());
         kit.own_eyes = [kit.eye(&own, 0), kit.eye(&own, 1)];
@@ -646,6 +685,46 @@ impl Kit {
                 s.map(|x| x / l)
             })
             .collect()
+    }
+
+    /// The meshes the game draws at the head's own values, built without a rig: the skin, the eyeballs, and the lash bands and their
+    /// skirts when the kit has a lash. The eyeballs hang from the eyes' bones, `eyela` and `eyera`.
+    pub fn meshes(&self) -> Result<Vec<HeadMesh>, String> {
+        let built = self.build(&self.meta.values());
+        let pairs = |v: &[f32]| v.as_chunks::<2>().0.to_vec();
+        if self.skin_uv.len() != 2 * built.skin.len() || self.eye_uv.len() != 2 * built.eyes.len() || self.eye_normals.len() != 3 * built.eyes.len() {
+            return Err("the kit has no texture coordinates for its meshes: export it again with kjk_head".into());
+        }
+        let bone = |name: &str| self.meta.bones.iter().position(|b| b == name).map(|b| b as u16).ok_or(format!("the kit has no bone {name}"));
+        let eye_bones = [bone("eyela")?, bone("eyera")?];
+        let mut meshes = vec![
+            HeadMesh {
+                name: "skin",
+                picture: SKIN_PICTURE,
+                positions: built.skin,
+                normals: built.skin_normals,
+                uv: pairs(&self.skin_uv),
+                triangles: self.triangles.clone(),
+                joints: built.joints,
+                weights: built.weights,
+            },
+            HeadMesh {
+                name: "eyeballs",
+                picture: EYES_PICTURE,
+                joints: (0..built.eyes.len()).map(|i| [eye_bones[usize::from(i >= self.first_eye)], 0, 0, 0]).collect(),
+                weights: vec![[1.0, 0.0, 0.0, 0.0]; built.eyes.len()],
+                positions: built.eyes,
+                normals: triples(self.eye_normals.clone()),
+                uv: pairs(&self.eye_uv),
+                triangles: self.eye_triangles.clone(),
+            },
+        ];
+        for (name, picture, lashed) in [("lash", LASH_PICTURE, built.lash), ("lash_skirt", SKIRT_PICTURE, built.skirt)] {
+            if let Some((band, joints, weights)) = lashed {
+                meshes.push(HeadMesh { name, picture, positions: band.positions, normals: band.normals, uv: band.uv, triangles: band.triangles, joints, weights });
+            }
+        }
+        Ok(meshes)
     }
 
     /// The marked neighbour `group` of an ear group, for `ear_neighbours`.

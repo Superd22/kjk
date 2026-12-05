@@ -264,10 +264,14 @@ and the log says why. KOTOR 2 is read as installed, `override/` included
     head, as the head viewer builds it (roadmap item A3 of
     docs/research/2026-11-19-head-roadmap.md). The tool `kjk_head` of the
     crate `head_live` builds viewer 2's head, Bastila by default,
-    paints its skin and its eyeballs on the GPU, and writes them to
-    `kjk-artifacts/designer-head` in the checkout. Run it as `cargo run
-    --release -p head_live --features export --bin kjk_head
-    kjk-artifacts/designer-head`.
+    paints its skin and its eyeballs on the GPU, and writes them to the
+    head data the game ships, `data/head` in the checkout. Run it as
+    `cargo run --release -p head_live --features export --bin kjk_head`.
+    The game builds the head's meshes from that kit
+    (`head_live::Kit::meshes`), so it needs neither viewer 2's folder nor
+    Python. The kit's `kit.json` holds the head data's version. Each
+    export that changes a file of the folder raises it by one, and an
+    export that changes nothing keeps it.
     `kjk_game::our_head` puts the meshes on the head the body wears, so
     the head hangs on the body's head hook. Its vertices follow the
     body's neck and head bones by the head viewer's weights. The face
@@ -306,7 +310,7 @@ and the log says why. KOTOR 2 is read as installed, `override/` included
     (`tlklaugh`) or sad (`tlksad`). The view loads again for each.
   - The tool
     that writes the kit is now `cargo run --release -p head_live
-    --features export --bin kjk_head kjk-artifacts/designer-head`.
+    --features export --bin kjk_head`.
   - The head takes most of the left side. The player turns it by dragging
     it with the mouse, with the arrows under it, or with the triggers. The
     zoom button, the pad's X and the wheel over the head show the face, the

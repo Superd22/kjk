@@ -1,16 +1,16 @@
 //! Our head in place of a KOTOR head (roadmap A3 of
-//! docs/research/2026-11-19-head-roadmap.md). The tool `kjk_head` of the
-//! crate `head_live` builds a head as the head viewer builds it, and
-//! writes it to `kjk-artifacts/designer-head` in the checkout: `head.json`
-//! with its skin and its eyeballs as meshes in a KOTOR head model's space,
-//! and their painted pictures. The character designer's view draws it in
-//! place of the meshes of the KOTOR head the body wears, so the head hangs
-//! on the body's head hook as KOTOR's does. Its vertices hang from the
-//! KOTOR head's bones, by the head viewer's weights, so it turns with the
-//! body's clips.
+//! docs/research/2026-11-19-head-roadmap.md). The game ships the head's
+//! data in `data/head` (`head_live::FOLDER`): the head's kit, which the
+//! tool `kjk_head` of the crate `head_live` exports from the head viewer,
+//! and the pictures of the head painted at its own values. `put_on` builds
+//! the skin, the eyeballs and the lash from the kit (`head_live::Kit::meshes`),
+//! in a KOTOR head model's space. The character designer's view draws them
+//! in place of the meshes of the KOTOR head the body wears, so the head
+//! hangs on the body's head hook as KOTOR's does. Its vertices hang from
+//! the KOTOR head's bones, by the head viewer's weights, so it turns with
+//! the body's clips.
 //!
-//! The folder also holds the head's kit (`head_live`). While the designer
-//! moves its sliders, `follow` builds the head again from the kit at the
+//! While the designer moves its sliders, `follow` builds the head again from the kit at the
 //! new values and moves the vertices of our meshes, which keep their bones
 //! and their paint, and the face rig places the face bones on the new
 //! shape and gives the face its weights (`head_live::rig`), so KOTOR's
@@ -34,7 +34,6 @@ use bevy::mesh::{Mesh, VertexAttributeValues};
 use bevy::prelude::*;
 
 use crate::scene::Animator;
-use serde_json::Value;
 
 use crate::viewer::Placed;
 
@@ -73,17 +72,6 @@ pub fn no_zones() -> Image {
 /// stand-in zone map does.
 pub const THIN: Handle<Image> = uuid_handle!("732d2f3f-881e-4062-8025-6e5e2425b346");
 
-/// The numbers of `field` of a mesh of `head.json`.
-fn numbers(mesh: &Value, field: &str) -> Result<Vec<f32>, String> {
-    let list = mesh[field]
-        .as_array()
-        .ok_or(format!("a mesh has no {field}"))?;
-    Ok(list
-        .iter()
-        .map(|x| x.as_f64().unwrap_or(0.0) as f32)
-        .collect())
-}
-
 fn picture(path: &Path) -> Result<TextureIr, String> {
     let rgba = image::open(path)
         .map_err(|e| format!("{}: {e}", path.display()))?
@@ -91,65 +79,36 @@ fn picture(path: &Path) -> Result<TextureIr, String> {
     Ok(texture(rgba.width(), rgba.height(), rgba.into_raw()))
 }
 
-/// The skin of a mesh of `head.json` on the KOTOR head's nodes, in the
-/// space of the head model's root at rest.
-fn skin(
-    mesh: &Value,
-    joints: &[usize],
-    ir: &asset_odyssey::model::ModelIr,
-) -> Result<SkinIr, String> {
-    let index = mesh["bone_index"]
-        .as_array()
-        .ok_or("a mesh has no bone_index")?;
-    let weight = numbers(mesh, "bone_weight")?;
+/// The skin of a mesh of our head on the KOTOR head's nodes, in the space
+/// of the head model's root at rest.
+fn skin(mesh: &head_live::HeadMesh, joints: &[usize], ir: &ModelIr) -> SkinIr {
     let binds: Vec<_> = (joints.iter())
         .map(|&node| multiply(&invert_rigid(&ir.nodes[node].world), &ir.nodes[0].world))
         .collect();
-    let (vertex_joints, vertex_weights) = (index
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .zip(weight.as_chunks::<4>().0))
-    .map(|(bones, weights)| {
-        let mut joint = [0u16; 4];
-        let mut share = [0.0f32; 4];
-        for k in 0..4 {
-            let bone = bones[k].as_u64().unwrap_or(255);
-            if bone != 255 {
-                joint[k] = bone as u16;
-                share[k] = weights[k];
-            }
-        }
-        (joint, share)
-    })
-    .unzip();
-    Ok(SkinIr {
+    SkinIr {
         joints: joints.to_vec(),
         inverse_binds: binds.clone(),
         rest_inverse_binds: binds,
-        vertex_joints,
-        vertex_weights,
-    })
+        vertex_joints: mesh.joints.clone(),
+        vertex_weights: mesh.weights.clone(),
+    }
 }
 
 /// Our head's meshes put on the head the body wears, the first model hung
 /// from the body, in place of its own meshes, and their pictures added to
 /// `textures`. Each mesh keeps the first KOTOR mesh's material, sits in the
 /// space of the head model's root and hangs from the head's bones by name.
-/// Nothing changes when the folder holds no head.
+/// The meshes are built from the kit (`kit`), and their pictures are read
+/// from `folder`. Nothing changes when the folder holds no kit.
 pub fn put_on(
     folder: &Path,
     models: &mut [Placed],
     textures: &mut BTreeMap<String, TextureIr>,
 ) -> Result<(), String> {
-    let file = folder.join("head.json");
-    if !file.exists() {
+    if !folder.join("kit.json").exists() {
         return Ok(());
     }
-    let head: Value = serde_json::from_slice(
-        &std::fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?,
-    )
-    .map_err(|e| format!("{}: {e}", file.display()))?;
+    let kit = kit().ok_or("our head's kit is not read")?;
     let worn = (models.iter_mut())
         .find(|model| model.hook.is_some())
         .ok_or("the body wears no head")?;
@@ -161,13 +120,12 @@ pub fn put_on(
         .ok_or("the head has no mesh")?;
     let node =
         |name: &str| (worn.ir.nodes.iter()).position(|node| node.name.eq_ignore_ascii_case(name));
-    let joints: Vec<usize> = (head["bones"].as_array().ok_or("head.json has no bones")?)
-        .iter()
-        .map(|bone| node(bone.as_str().unwrap_or("")).unwrap_or(0))
+    let joints: Vec<usize> = (kit.meta.bones.iter())
+        .map(|bone| node(bone).unwrap_or(0))
         .collect();
     let mut meshes = Vec::new();
-    for mesh in head["meshes"].as_array().ok_or("head.json has no meshes")? {
-        let name = mesh["texture"].as_str().ok_or("a mesh has no texture")?;
+    for mesh in kit.meshes()? {
+        let name = mesh.picture;
         let texture = format!("{PREFIX}{}", name.trim_end_matches(".png"));
         if !textures.contains_key(&texture) {
             let mut picture = picture(&folder.join(name))?;
@@ -184,28 +142,26 @@ pub fn put_on(
             }
             textures.insert(texture.clone(), picture);
         }
-        let triples = |v: Vec<f32>| v.as_chunks::<3>().0.to_vec();
-        let uv: Vec<[f32; 2]> = (numbers(mesh, "uv")?.as_chunks::<2>().0.iter())
-            .map(|c| [c[0], 1.0 - c[1]])
-            .collect();
-        let indices = (mesh["indices"].as_array().ok_or("a mesh has no indices")?)
-            .iter()
-            .map(|i| i.as_u64().unwrap_or(0) as u32)
-            .collect();
+        let uv: Vec<[f32; 2]> = mesh.uv.iter().map(|c| [c[0], 1.0 - c[1]]).collect();
+        let skin = skin(&mesh, &joints, &worn.ir);
         meshes.push(MeshIr {
             node: 0,
-            positions: triples(numbers(mesh, "positions")?),
-            normals: triples(numbers(mesh, "normals")?),
+            positions: mesh.positions,
+            normals: mesh.normals,
             uv2: Vec::new(),
             uv1: uv,
-            indices,
+            indices: mesh.triangles,
             texture: Some(texture),
             lightmap: None,
             skinned: true,
-            skin: Some(skin(mesh, &joints, &worn.ir)?),
+            skin: Some(skin),
             dangly: None,
             // a mesh alpha under 1 blends the skirt by its picture's alpha
-            alpha: if name == "lashskirt.png" { SKIRT_ALPHA } else { template.alpha },
+            alpha: if name == head_live::SKIRT_PICTURE {
+                SKIRT_ALPHA
+            } else {
+                template.alpha
+            },
             ..template.clone()
         });
     }

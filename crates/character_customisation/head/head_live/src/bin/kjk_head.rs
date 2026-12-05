@@ -1,8 +1,11 @@
-//! Writes one of viewer 2's heads for kjk to draw (roadmap A3): the skin and the eyeballs as meshes in the space of a KOTOR head model,
-//! with the skin's paint and the eyeballs' paint as pictures.
+//! Exports viewer 2's current head data into the game's head data (`head_live::FOLDER`, `data/head` in the checkout): the kit kjk
+//! builds and paints the head from, and the pictures of the head's skin, eyeballs and lash at its own values.
 //!
-//! `kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>] [--set <solved set>]`, the set being the one viewer 2's
-//! page names by default.
+//! `kjk_head [<out dir>] [<head>] [--root <served folder>] [--as <kotor head>] [--set <solved set>]`, the set being the one viewer 2's
+//! page names by default, and the out dir the checkout's `data/head`.
+//!
+//! The head data has a version (`head_live::Meta::version`). When the export changes any file of the folder, the version goes up by
+//! one. When it changes nothing, the version stays.
 //!
 //! `kjk_head --paint-values <file>` writes instead the paint every head takes in kjk, for viewer 2's live paint to show the same paint.
 //!
@@ -17,11 +20,10 @@
 //! - The meshes are moved from the head's frame to the space of the KOTOR head model `--as` (the head's own by default), through that
 //!   model's `toFit` in viewer 2's data and the turn of axes between them. That space has +Y forward, +Z up and the character's left at -X.
 //!
-//! It writes `head.json` (the bones by name, and the meshes, each with its positions, normals, texture coordinates, triangles, bone
-//! weights and picture), the kit kjk builds and paints the head from live (`head_live::Kit`, with the paint's inputs), and the pictures
-//! `skin.png` and `eyes.png`, painted through the kit (`head_live::paint`).
+//! It writes the kit (`head_live::Kit`, with the meshes' texture coordinates and the paint's inputs), from which the game builds the
+//! meshes (`head_live::Kit::meshes`), and the pictures `skin.png` and `eyes.png`, painted through the kit (`head_live::paint`).
 //!
-//! Run it as `cargo run --release -p head_live --features export --bin kjk_head kjk-artifacts/designer-head`.
+//! Run it as `cargo run --release -p head_live --features export --bin kjk_head`.
 
 use base64::Engine;
 use head_paint::controls::{controls, recipe_from};
@@ -29,6 +31,7 @@ use head_paint::live::Layout;
 use head_readings::viewer2::{Kit, ROOT, f64s, u32s};
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 type V3 = [f64; 3];
@@ -123,29 +126,6 @@ fn skin_pick(values: &[f64]) -> usize {
     if chosen >= 1 { chosen.min(count) } else { head_paint::skin::texture_pick(r.base_tone.melanin, r.wrinkles.age) }
 }
 
-/// Each vertex's normal: the sum of the faces round every vertex at the same place, so that a seam of the layout does not show.
-fn normals(positions: &[V3], triangles: &[[u32; 3]]) -> Vec<V3> {
-    let key = |p: &V3| p.map(|x| (x * 1e5).round() as i64);
-    let mut groups: HashMap<[i64; 3], usize> = HashMap::new();
-    let group: Vec<usize> = positions.iter().map(|p| { let n = groups.len(); *groups.entry(key(p)).or_insert(n) }).collect();
-    let mut sum = vec![[0.0; 3]; groups.len()];
-    for t in triangles {
-        let [a, b, c] = t.map(|i| positions[i as usize]);
-        let (e, f) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
-        let n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
-        for i in t {
-            for k in 0..3 {
-                sum[group[*i as usize]][k] += n[k];
-            }
-        }
-    }
-    group.iter().map(|g| {
-        let n = sum[*g];
-        let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-12);
-        n.map(|x| x / l)
-    }).collect()
-}
-
 /// The move from the head's frame to the KOTOR head model's: the inverse of the model's `toFit`, then the turn of axes, which is its own
 /// inverse (`build_rig.TO_OUR`).
 struct ToKotor {
@@ -180,74 +160,18 @@ impl ToKotor {
     }
 }
 
-/// Up to four bones a vertex hangs from, by their place in `common.json`'s list, and how much.
-type Weights = Vec<(u8, f32)>;
-
-struct Mesh<'a> {
-    name: &'a str,
-    picture: &'a str,
-    positions: Vec<V3>,
-    uv: Vec<[f64; 2]>,
-    triangles: Vec<[u32; 3]>,
-    weights: Vec<Weights>,
-}
-
-impl Mesh<'_> {
-    fn json(&self, normals: &[V3], to: &ToKotor) -> Value {
-        let flat3 = |v: Vec<V3>| v.into_iter().flatten().map(|x| x as f32).collect::<Vec<f32>>();
-        let index: Vec<u8> = self.weights.iter().flat_map(|w| (0..4).map(|k| w.get(k).map_or(255, |b| b.0))).collect();
-        let weight: Vec<f32> = self.weights.iter().flat_map(|w| (0..4).map(|k| w.get(k).map_or(0.0, |b| b.1))).collect();
-        json!({
-            "name": self.name,
-            "texture": self.picture,
-            "positions": flat3(self.positions.iter().map(|p| to.point(*p)).collect()),
-            "normals": flat3(normals.iter().map(|n| to.direction(*n)).collect()),
-            "uv": self.uv.iter().flatten().map(|x| *x as f32).collect::<Vec<f32>>(),
-            "indices": self.triangles.iter().flatten().copied().collect::<Vec<u32>>(),
-            "bone_index": index,
-            "bone_weight": weight,
-        })
-    }
-}
-
 fn bytes(common: &Value, field: &str) -> Vec<u8> {
     base64::engine::general_purpose::STANDARD.decode(common[field].as_str().unwrap_or_else(|| panic!("common.json has no {field}"))).expect("base64")
 }
 
-/// The two ends' weights, half each, the four largest kept and summing to 1.
-fn between(a: &Weights, b: &Weights) -> Weights {
-    let mut sum: Vec<(u8, f32)> = Vec::new();
-    for &(bone, w) in a.iter().chain(b) {
-        match sum.iter_mut().find(|s| s.0 == bone) {
-            Some(s) => s.1 += w / 2.0,
-            None => sum.push((bone, w / 2.0)),
-        }
-    }
-    sum.sort_by(|x, y| y.1.total_cmp(&x.1));
-    sum.truncate(4);
-    let total: f32 = sum.iter().map(|s| s.1).sum::<f32>().max(1e-6);
-    sum.iter().map(|&(bone, w)| (bone, w / total)).collect()
-}
-
-/// Viewer 2's drawn skin (`common.json`): the head's vertices in the viewer's order and the midpoints of `edges`, the drawn
-/// triangles, the texture coordinates and the bone weights.
-fn viewer_skin<'a>(common: &Value, viewer_map: &[u32], world: &[V3]) -> Mesh<'a> {
+/// The texture coordinates of viewer 2's drawn skin (`common.json`): the head's vertices in the viewer's order, then the midpoints of
+/// its edges.
+fn skin_uv(common: &Value) -> Vec<f32> {
     let n = common["n"].as_u64().expect("common.json's n") as usize;
-    let edges: Vec<u32> = bytes(common, "edges").as_chunks::<2>().0.iter().map(|c| u32::from(u16::from_le_bytes([c[0], c[1]]))).collect();
-    let mut positions: Vec<V3> = viewer_map[..n].iter().map(|&v| world[v as usize]).collect();
-    let index = bytes(common, "skinIndex");
-    let weight: Vec<f32> = bytes(common, "skinWeight").as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
-    let mut weights: Vec<Weights> =
-        (0..n).map(|v| (0..4).filter(|&k| index[4 * v + k] != 255 && weight[4 * v + k] > 0.0).map(|k| (index[4 * v + k], weight[4 * v + k])).collect()).collect();
-    for e in edges.as_chunks::<2>().0 {
-        let (a, b) = (e[0] as usize, e[1] as usize);
-        positions.push([0, 1, 2].map(|k| (positions[a][k] + positions[b][k]) / 2.0));
-        weights.push(between(&weights[a], &weights[b]));
-    }
-    let uv: Vec<[f64; 2]> = bytes(common, "uv").as_chunks::<8>().0.iter().map(|c| [0, 4].map(|o| f64::from(f32::from_le_bytes([c[o], c[o + 1], c[o + 2], c[o + 3]])))).collect();
-    assert_eq!(uv.len(), positions.len(), "common.json's uv is for another mesh");
-    let triangles: Vec<[u32; 3]> = bytes(common, "tris").as_chunks::<6>().0.iter().map(|c| [0, 2, 4].map(|o| u32::from(u16::from_le_bytes([c[o], c[o + 1]])))).collect();
-    Mesh { name: "skin", picture: "skin.png", positions, uv, triangles, weights }
+    let midpoints = bytes(common, "edges").len() / 4;
+    let uv: Vec<f32> = bytes(common, "uv").as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
+    assert_eq!(uv.len(), 2 * (n + midpoints), "common.json's uv is for another mesh");
+    uv
 }
 
 /// The icon of each of viewer 2's tabs among the designer's icons (`ui::icons::FACE_PARTS`).
@@ -332,6 +256,7 @@ fn live_kit(
         .collect();
     head_live::Kit {
         meta: head_live::Meta {
+            version: 0,
             head: name.to_string(),
             set: kit.set.clone(),
             tabs,
@@ -373,6 +298,9 @@ fn live_kit(
         eye_triangles: lids.eye_triangles,
         eyeball_centres: lids.eyeball_centres,
         eyeball_radii: lids.eyeball_radii,
+        skin_uv: Vec::new(),
+        eye_uv: Vec::new(),
+        eye_normals: Vec::new(),
     }
 }
 
@@ -422,11 +350,12 @@ fn main() {
         write_paint_values(&root, &Kit::load(&root, None), &file);
         return;
     }
-    let Some(out) = out else {
-        eprintln!("Usage: kjk_head <out dir> [<head>] [--root <served folder>] [--as <kotor head>] [--set <solved set>], or kjk_head --paint-values <file>");
-        std::process::exit(2);
-    };
+    let out = out.unwrap_or_else(|| checkout().join(head_live::FOLDER));
     std::fs::create_dir_all(&out).expect("out dir");
+    let (before, version) = (digest(&out), head_live::Meta::read(&out).map_or(0, |m| m.version));
+    for stale in ["head.json", "paint_change.png", "paint_high.png", "paint_low.png"] {
+        let _ = std::fs::remove_file(out.join(stale));
+    }
     let to = ToKotor::of(&root, kotor.as_deref().unwrap_or(&name));
 
     let kit = Kit::load(&root, set.as_deref());
@@ -443,9 +372,8 @@ fn main() {
     };
     let common = json_at(&root.join("viewer2/data/common.json"));
     let viewer_map = u32s(&read(&root.join("viewer2/viewer_map.bin")));
-    let skin = viewer_skin(&common, &viewer_map, &world);
-    let bones: Vec<String> = common["bones"].as_array().expect("common.json's bones").iter().map(|b| b["name"].as_str().or(b.as_str()).expect("a bone's name").to_string()).collect();
-    let eye_bones = ["eyela", "eyera"].map(|eye| bones.iter().position(|b| b == eye).unwrap_or_else(|| panic!("the bone {eye}")) as u8);
+    let skin_uv = skin_uv(&common);
+    let skin_vertices = skin_uv.len() / 2;
 
     // The paint's inputs go into the kit: the head's recipe, the skin and lips pictures it picks, and its hair groups.
     let values = kjk_values(&root, &kit, &name);
@@ -476,7 +404,7 @@ fn main() {
     let ellipsoids = head_readings::eyeballs::ellipsoids(&world);
     let rings: Vec<usize> = (0..head_eyes::ball::FRONT_RINGS).step_by(BALL_STEP).chain(head_eyes::ball::FRONT_RINGS..head_eyes::ball::rings()).collect();
     let columns: Vec<usize> = (0..head_eyes::ball::COLUMNS).step_by(BALL_STEP).collect();
-    let (mut positions, mut normals_, mut uv, mut triangles, mut weights) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut positions, mut normals_, mut uv, mut triangles) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (e, ellipsoid) in ellipsoids.iter().enumerate() {
         let ring = &kit.centres[e];
         let c = ring.iter().fold([0.0; 3], |s, &v| [0, 1, 2].map(|k| s[k] + world[v][k] / ring.len() as f64));
@@ -493,7 +421,6 @@ fn main() {
                 }
                 positions.push(p);
                 normals_.push(ellipsoid.normal(u));
-                weights.push(vec![(eye_bones[e], 1.0)]);
                 uv.push([x / 4.0 + 0.25 + 0.5 * e as f64, y / 2.0 + 0.5]);
             }
         }
@@ -510,47 +437,30 @@ fn main() {
     let eyes_kotor: Vec<[f32; 3]> = positions.iter().map(|p| to.point(*p).map(|x| x as f32)).collect();
     let lids = LidInputs {
         frame: head_frame(),
-        eye_triangles: triangles.iter().flatten().copied().collect(),
+        eye_triangles: triangles.iter().flatten().copied().collect::<Vec<u32>>(),
         eyeball_centres: ellipsoids.iter().flat_map(|e| to.point(e.centre).map(|x| x as f32)).collect(),
         eyeball_radii: ellipsoids.iter().flat_map(|e| e.radii.map(|x| x as f32)).collect(),
     };
-    let eyes = Mesh { name: "eyeballs", picture: "eyes.png", positions, uv, triangles, weights }.json(&normals_, &to);
+    let eye_uv: Vec<f32> = uv.iter().flatten().map(|x| *x as f32).collect();
+    let eye_normals: Vec<f32> = normals_.iter().flat_map(|n| to.direction(*n)).map(|x| x as f32).collect();
 
     let paint = controls().iter().zip(&values).map(|(c, v)| (c.id.to_string(), *v)).collect();
-    live_kit(&root, &kit, &name, (&common, &viewer_map, &layout, paint), (eyes_kotor, count / 2), &to, lids).write(&out).expect("the kit");
+    let mut kit_out = live_kit(&root, &kit, &name, (&common, &viewer_map, &layout, paint), (eyes_kotor, count / 2), &to, lids);
+    (kit_out.meta.version, kit_out.skin_uv, kit_out.eye_uv, kit_out.eye_normals) = (version, skin_uv, eye_uv, eye_normals);
+    kit_out.write(&out).expect("the kit");
     let live = head_live::Kit::read(&out).unwrap_or_else(|e| panic!("{e}"));
+    live.meshes().unwrap_or_else(|e| panic!("{e}"));
 
-    let mut meshes = vec![skin.json(&normals(&skin.positions, &skin.triangles), &to), eyes];
-    // the lash bands and their skirts, built through the kit at the head's own values, already in the KOTOR head model's space
+    // the lash's pictures, for the lash bands and their skirts the game builds through the kit
     let built = live.build(&live.meta.values());
-    let lashed = |name: &str, picture: &str, (band, joints, weights): &head_live::Lashed| {
-        let flat = |v: &[[f32; 3]]| v.iter().flatten().copied().collect::<Vec<f32>>();
-        json!({
-            "name": name,
-            "texture": picture,
-            "positions": flat(&band.positions),
-            "normals": flat(&band.normals),
-            "uv": band.uv.iter().flatten().copied().collect::<Vec<f32>>(),
-            "indices": band.triangles,
-            "bone_index": joints.iter().zip(weights).flat_map(|(j, w)| (0..4).map(move |k| if w[k] > 0.0 { j[k] as u8 } else { 255 })).collect::<Vec<u8>>(),
-            "bone_weight": weights.iter().flatten().copied().collect::<Vec<f32>>(),
-        })
-    };
-    if let (Some(band), Some(skirt)) = (&built.lash, &built.skirt) {
-        let (root_colour, tip_colour) = lash_colours(&root, &name);
-        meshes.push(lashed("lash", "lash.png", band));
-        meshes.push(lashed("lash_skirt", "lashskirt.png", skirt));
-        strands_picture(root_colour, tip_colour).save(out.join("lash.png")).expect("lash.png");
-        skirt_picture(root_colour).save(out.join("lashskirt.png")).expect("lashskirt.png");
+    for stale in [head_live::LASH_PICTURE, head_live::SKIRT_PICTURE] {
+        let _ = std::fs::remove_file(out.join(stale));
     }
-    let head = json!({
-        "head": name,
-        "set": kit.set,
-        "kotor_head": kotor.unwrap_or(name.clone()),
-        "bones": bones,
-        "meshes": meshes,
-    });
-    std::fs::write(out.join("head.json"), head.to_string()).expect("head.json");
+    if built.lash.is_some() && built.skirt.is_some() {
+        let (root_colour, tip_colour) = lash_colours(&root, &name);
+        strands_picture(root_colour, tip_colour).save(out.join(head_live::LASH_PICTURE)).expect("lash.png");
+        skirt_picture(root_colour).save(out.join(head_live::SKIRT_PICTURE)).expect("lashskirt.png");
+    }
 
     // The paint, through the kit, as kjk paints the head when a slider moves.
     let painted = head_live::paint::Painter::new(&live, &out).unwrap_or_else(|e| panic!("{e}")).paint(&live, world.clone());
@@ -558,7 +468,32 @@ fn main() {
     image::RgbaImage::from_raw(size, size, painted.skin).expect("the skin's texels").save(out.join("skin.png")).expect("skin.png");
     let n = painted.eye_size;
     image::RgbaImage::from_raw(2 * n, n, painted.eyes).expect("the eyeballs' texels").save(out.join("eyes.png")).expect("eyes.png");
-    println!("{name} of set {}: {} skin vertices, {count} eyeball vertices, written to {}", kit.set, skin.positions.len(), out.display());
+    let version = if digest(&out) == before {
+        version
+    } else {
+        let mut meta = live.meta.clone();
+        meta.version = version + 1;
+        std::fs::write(out.join("kit.json"), serde_json::to_string(&meta).expect("kit.json")).expect("kit.json");
+        meta.version
+    };
+    println!("{name} of set {}: {skin_vertices} skin vertices, {count} eyeball vertices, head data version {version}, written to {}", kit.set, out.display());
+}
+
+/// The root of the checkout this tool was built from.
+fn checkout() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(4).expect("the checkout").to_path_buf()
+}
+
+/// A digest of the files in `folder`: their names and their bytes.
+fn digest(folder: &Path) -> u64 {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(folder).map_or(Vec::new(), |d| d.filter_map(|e| e.ok()).map(|e| e.path()).collect());
+    files.sort();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for file in files {
+        file.file_name().hash(&mut hasher);
+        std::fs::read(&file).unwrap_or_default().hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 /// The lash's colours at its root and at its tips, linear, as viewer 2's `lashColours` picks them: the darker half of the colours the
