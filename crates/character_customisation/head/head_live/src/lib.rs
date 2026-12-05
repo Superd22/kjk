@@ -111,10 +111,6 @@ pub struct Meta {
     /// lash. The lash sliders move no vertex: they shape the lash bands (`lash`).
     #[serde(default)]
     pub lash: Option<usize>,
-    /// The version of the head data: the kit's movements, base, paint inputs and hair. A head record stores the version its head was
-    /// built with (`record::Record::data`). 0 in a kit written before it.
-    #[serde(default)]
-    pub version: u32,
 }
 
 /// The id of a slider with no id of its own, from its tab and its name: the tab's key without `mh_`, a dot, and the name in lower

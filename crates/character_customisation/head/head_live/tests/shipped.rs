@@ -33,3 +33,24 @@ fn shipped_head_data_holds_the_paint_and_rig_inputs() {
         assert!(folder.join(file).exists(), "the shipped head data has no {file}");
     }
 }
+
+#[test]
+fn shipped_sliders_have_one_id_each() {
+    let meta = head_live::Meta::read(&shipped()).unwrap_or_else(|e| panic!("{e}"));
+    let mut ids = std::collections::BTreeSet::new();
+    for slider in &meta.sliders {
+        assert!(!slider.id.is_empty(), "{} has no id", slider.name);
+        assert!(ids.insert(slider.id.as_str()), "two sliders have the id {}", slider.id);
+    }
+}
+
+#[test]
+fn a_record_of_the_shipped_head_gives_back_its_values() {
+    let meta = head_live::Meta::read(&shipped()).unwrap_or_else(|e| panic!("{e}"));
+    let mut values = meta.values();
+    values[0] += 0.25;
+    let record = head_live::record::Record::of_kit(&meta, &values, &[], false, "po_pmhc04", serde_json::Value::Null);
+    assert_eq!(record.data, meta.version);
+    let read = head_live::record::Record::decode(&record.encode()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(read.values(&meta), values);
+}

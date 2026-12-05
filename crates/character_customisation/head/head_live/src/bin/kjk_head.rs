@@ -274,7 +274,6 @@ fn live_kit(
             bone_parents: common["bones"].as_array().expect("common.json's bones").iter().map(|b| b["parent"].as_i64().unwrap_or(-1)).collect(),
             lids: None,
             lash: Some(lash),
-            version: 0,
         },
         start: kit.starts[usize::from(female)].clone(),
         movements,
