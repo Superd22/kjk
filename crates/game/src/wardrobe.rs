@@ -10,6 +10,10 @@
 //! wears goes to the run's bodies (`play::Redressed`), so the next
 //! module's scene is composed with it.
 //!
+//! A seat whose head is cached (`head_record::Heads::baked`) wears it in
+//! place of its KOTOR head, so a head that the cache builds after the
+//! session starts dresses the seat again once it is built.
+//!
 //! The rule is every character's (`made::guise` dresses any other creature
 //! by it): its appearance's body by the item the snapshot says is in its
 //! body slot (`Snapshot::worn`, `creature::resolve_appearance`); a seat's
@@ -161,9 +165,10 @@ pub fn dress(
     mut assets: ModelAssets,
     mut commands: Commands,
     (mut facts, dump_due): (ResMut<DumpFacts>, Res<DumpDue>),
-    (settings, talk): (
+    (settings, talk, heads): (
         Option<Res<crate::settings::Settings>>,
         Res<crate::headgear::TalkHides>,
+        Option<Res<crate::head_record::Heads>>,
     ),
 ) {
     let wardrobe = &mut *wardrobe;
@@ -185,8 +190,12 @@ pub fn dress(
         .clone();
     for (seat, now) in worn.iter().enumerate() {
         let seat = seat as u8;
-        let Some(wanted) = wardrobe.wanted((snapshot, tsl), seat, &hidden) else {
+        let Some(mut wanted) = wardrobe.wanted((snapshot, tsl), seat, &hidden) else {
             continue;
+        };
+        wanted.our_head = match &heads {
+            Some(heads) => heads.worn(sim::Seat(seat), now.our_head.as_deref()),
+            None => now.our_head.clone(),
         };
         if wanted == *now {
             wardrobe.loading.remove(&seat);

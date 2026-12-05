@@ -61,6 +61,34 @@ const PRESETS: Numbered = Numbered::new("BTN_PRESET#", 6);
 const SIDES: [&str; 3] = ["BTN_SIDE0", "BTN_SIDE1", "BTN_SIDE2"];
 const SIDE_WORDS: [&str; 3] = ["Both sides", "Left", "Right"];
 
+/// The parts of the brow and forehead group, in the side buttons' place:
+/// the forehead's sliders, the brow ridge's and the eyebrows' section.
+const PARTS: [&str; 3] = ["BTN_PART0", "BTN_PART1", "BTN_PART2"];
+const PART_WORDS: [&str; 3] = ["Forehead", "Brow ridge", "Eyebrows"];
+const EYEBROWS: usize = 2;
+/// The kit's tab that holds the brow ridge (`sliders::RIDGE`).
+const BROW_TAB: &str = "mh_brow";
+
+/// The places in `head_paint::brows::Panel::values` of the eyebrows'
+/// sliders under each heading, before Advanced. Grey hairs sits with the
+/// colour.
+const BROW_GREY: usize = 11;
+const BROW_SHAPE: std::ops::Range<usize> = 0..9;
+const BROW_HAIR: std::ops::Range<usize> = 9..11;
+const BROW_ADVANCED: std::ops::Range<usize> = 12..head_paint::brows::PANEL_CONTROLS;
+
+/// The brow colour choice's words, in the order of
+/// `head_paint::hair_groups::HairGroup::brow_colour_choice`: its own
+/// colour, the hair's, then each hair colour as a swatch.
+fn brow_colour_words(choice: usize) -> &'static str {
+    match choice {
+        0 => "Its own colour",
+        1 => "Match the hair",
+        k => head_live::hair_colour::HAIR_COLOUR_NAMES.get(k - 2).copied().unwrap_or(""),
+    }
+}
+const BROW_COLOUR_CHOICES: usize = 2 + head_live::hair_colour::HAIR_COLOURS.len();
+
 /// How far the arrows and the triggers turn the head (degrees), and how
 /// far a drag turns it for each layout pixel.
 const TURN_STEP: f32 = 30.0;
@@ -105,16 +133,22 @@ const SWATCHES: [&[[f32; 3]]; 4] = [
         [0.78, 0.55, 0.18],
     ],
     &[],
-    &[
-        [0.08, 0.07, 0.07],
-        [0.23, 0.15, 0.10],
-        [0.40, 0.27, 0.16],
-        [0.52, 0.24, 0.13],
-        [0.85, 0.72, 0.45],
-        [0.62, 0.62, 0.62],
-        [0.92, 0.92, 0.90],
-    ],
+    &HAIR_SWATCHES,
 ];
+
+/// The swatches of the hair colours (`head_live::hair_colour`).
+const HAIR_SWATCHES: [[f32; 3]; 7] = {
+    let mut swatches = [[0.0; 3]; 7];
+    let mut k = 0;
+    while k < 7 {
+        swatches[k] = head_live::hair_colour::HAIR_COLOURS[k].swatch;
+        k += 1;
+    }
+    swatches
+};
+
+/// The place of the hair colour among the colouring group's choices.
+const HAIR_COLOUR: usize = 3;
 
 /// The longest search.
 const SEARCH_LONGEST: usize = 24;
@@ -128,6 +162,16 @@ enum Line {
     Choice(usize),
     /// Slider `slider` of the colouring group.
     Skin(usize),
+    /// The eyebrows' style (`head_paint::brows::STYLES`).
+    BrowStyle,
+    /// Where the eyebrows' colour comes from.
+    BrowColour,
+    /// The eyebrows' control at this place in `head_paint::brows::Panel::values`.
+    Brow(usize),
+    /// A heading over the eyebrows' sliders.
+    Heading(&'static str),
+    /// The button that shows or hides the eyebrows' advanced sliders.
+    Advanced,
 }
 
 /// Which side of a paired group's sliders a slider moves.
@@ -148,8 +192,6 @@ pub struct DesignerModern {
     tabs: Vec<Tab>,
     /// Our head's kit's words and numbers, when there is a kit.
     kit: Option<head_live::Meta>,
-    /// The kit's hair groups, which a head record keeps (`sliders::hair`).
-    hair: serde_json::Value,
     /// The group the rows show: one of `tabs`, or `tabs.len()` for the
     /// colouring group. A search shows every group's.
     group: usize,
@@ -157,6 +199,13 @@ pub struct DesignerModern {
     /// The first line the rows show.
     first: usize,
     side: Side,
+    /// The part of the brow and forehead group the rows show (`PARTS`).
+    part: usize,
+    /// Whether the eyebrows' advanced sliders show.
+    advanced: bool,
+    /// The style last picked, which the style row steps from when the
+    /// sliders have moved away from every style.
+    brow_style: usize,
     values: Values,
     /// The values Reset and Random start from: the KOTOR head's.
     start: Values,
@@ -188,13 +237,16 @@ impl DesignerModern {
     pub fn starting(female: bool, head: usize) -> DesignerModern {
         let folder = crate::catalogue::designer_head();
         let (tabs, kit) = sliders::panel(&folder);
-        let values = Values::of(&tabs, kit.as_ref().map(head_live::Meta::values).as_deref());
+        let mut values = Values::of(&tabs, kit.as_ref().map(head_live::Meta::values).as_deref());
+        values.hair = sliders::hair(&folder);
         DesignerModern {
             values: values.clone(),
             start: values,
             tabs,
             kit,
-            hair: sliders::hair(&folder),
+            part: EYEBROWS,
+            advanced: false,
+            brow_style: 2,
             female,
             head,
             first_preset: head.saturating_sub(PRESETS.count / 2),
@@ -234,7 +286,7 @@ impl DesignerModern {
             &self.values.look(),
             self.female,
             &start,
-            self.hair.clone(),
+            serde_json::from_str(&self.values.hair.to_json()).unwrap_or_default(),
         ))
     }
 
@@ -262,6 +314,9 @@ impl DesignerModern {
             .map(Line::Choice)
             .chain((0..SKIN_SLIDERS.len()).map(Line::Skin));
         if !self.searching() {
+            if self.on_brow_tab() {
+                return self.brow_part_lines();
+            }
             return match self.tabs.get(self.group) {
                 Some(tab) => (0..tab.rows.len())
                     .map(|slider| Line::Slider {
@@ -280,8 +335,142 @@ impl DesignerModern {
                 (0..tab.rows.len()).map(move |slider| Line::Slider { group: at, slider })
             })
             .chain(colouring)
+            .chain(self.brow_tab().map_or_else(Vec::new, |_| {
+                [Line::BrowStyle, Line::BrowColour]
+                    .into_iter()
+                    .chain((0..head_paint::brows::PANEL_CONTROLS).map(Line::Brow))
+                    .collect()
+            }))
             .filter(|line| found(&self.label_of(*line)))
             .collect()
+    }
+
+    /// The kit's brow and forehead tab, among `tabs`.
+    fn brow_tab(&self) -> Option<usize> {
+        self.tabs.iter().position(|tab| tab.key == BROW_TAB)
+    }
+
+    fn on_brow_tab(&self) -> bool {
+        !self.searching() && self.brow_tab() == Some(self.group)
+    }
+
+    /// The lines of the brow and forehead group's part shown: the
+    /// forehead's sliders, the brow ridge's, or the eyebrows' section.
+    fn brow_part_lines(&self) -> Vec<Line> {
+        let group = self.group;
+        let ridge = |slider: &usize| {
+            let id = &self.tabs[group].rows[*slider].id;
+            sliders::RIDGE.iter().any(|(ridge, ..)| ridge == id)
+        };
+        let slider = |slider| Line::Slider { group, slider };
+        let rows = 0..self.tabs[group].rows.len();
+        match self.part {
+            0 => rows.filter(|at| !ridge(at)).map(slider).collect(),
+            1 => rows.filter(ridge).map(slider).collect(),
+            _ => {
+                let mut lines = vec![Line::BrowStyle, Line::BrowColour, Line::Brow(BROW_GREY)];
+                lines.push(Line::Heading("Shape"));
+                lines.extend(BROW_SHAPE.map(Line::Brow));
+                lines.push(Line::Heading("Hair"));
+                lines.extend(BROW_HAIR.map(Line::Brow));
+                lines.push(Line::Advanced);
+                if self.advanced {
+                    lines.extend(BROW_ADVANCED.map(Line::Brow));
+                }
+                lines
+            }
+        }
+    }
+
+    /// The brow, which `sliders::hair` always gives the design.
+    fn brow(&self) -> Option<&head_paint::hair_groups::HairGroup> {
+        self.values.hair.groups.iter().find(|g| g.kind == head_paint::hair_groups::GroupKind::Brow)
+    }
+
+    fn brow_mut(&mut self) -> Option<&mut head_paint::hair_groups::HairGroup> {
+        (self.values.hair.groups.iter_mut()).find(|g| g.kind == head_paint::hair_groups::GroupKind::Brow)
+    }
+
+    /// The style the brow has: the one whose look its sliders keep, or
+    /// none once they have moved away from every style.
+    fn brow_style_now(&self) -> Option<usize> {
+        let brow = self.brow()?;
+        if brow.hidden {
+            return head_paint::brows::STYLES.iter().position(|style| style.panel.is_none());
+        }
+        let own = brow.brow_panel();
+        let near = |a: &head_paint::brows::Panel, b: &head_paint::brows::Panel| {
+            a.values().iter().zip(b.values()).all(|(a, b)| (a - b).abs() < 0.01)
+        };
+        (head_paint::brows::STYLES.iter())
+            .position(|style| style.panel.as_ref().is_some_and(|panel| near(&own.styled(panel), &own)))
+    }
+
+    fn step_brow_style(&mut self, by: isize) {
+        let count = head_paint::brows::STYLES.len() as isize;
+        let from = self.brow_style_now().unwrap_or(self.brow_style);
+        let to = (from as isize + by).rem_euclid(count) as usize;
+        self.remember();
+        self.brow_style = to;
+        if let Some(brow) = self.brow_mut() {
+            brow.set_brow_style(&head_paint::brows::STYLES[to]);
+        }
+    }
+
+    fn step_brow_colour(&mut self, by: isize) {
+        let Some(was) = self.brow().map(head_paint::hair_groups::HairGroup::brow_colour_choice) else {
+            return;
+        };
+        self.remember();
+        let to = (was as isize + by).rem_euclid(BROW_COLOUR_CHOICES as isize) as usize;
+        if let Some(brow) = self.brow_mut() {
+            brow.set_brow_colour_choice(to);
+        }
+    }
+
+    /// The eyebrows' control at `at` in `head_paint::brows::Panel::values`.
+    fn brow_slider(at: usize) -> &'static head_paint::hair_groups::GroupSlider {
+        (head_paint::hair_groups::GROUP_SLIDERS.iter())
+            .filter(|s| s.brow_only)
+            .nth(at)
+            .expect("a brow control")
+    }
+
+    /// The colour the brow colour row's swatch shows: the brow's own
+    /// colour, the brow that matches the hair, or the swatch's brow.
+    fn brow_swatch(&self) -> Option<[f32; 3]> {
+        use head_live::hair_colour::{HAIR_COLOURS, lch_to_srgb};
+        let brow = self.brow()?;
+        let lch = match brow.brow_colour_choice() {
+            0 => {
+                let b = brow.brows();
+                [b.lightness, b.hue, b.chroma]
+            }
+            1 => HAIR_COLOURS.get(self.values.choices[HAIR_COLOUR])?.brow,
+            k => HAIR_COLOURS.get(k - 2)?.brow,
+        };
+        Some(lch_to_srgb(lch))
+    }
+
+    /// Whether row `row` shows a line the focus can rest on.
+    fn focusable(&self, row: usize) -> bool {
+        self.line(row).is_some_and(|line| !matches!(line, Line::Heading(_)))
+    }
+
+    /// Scrolls so that the next line the focus can rest on, past the
+    /// focused row's, shows in that row, when no row under it can take
+    /// the focus (`by` 1), or the one before it when no row over it can
+    /// (`by` -1).
+    fn scroll_to_next(&mut self, row: usize, by: isize) -> bool {
+        let lines = self.lines();
+        let mut at = (self.first + row) as isize + by;
+        while at >= 0 && (at as usize) < lines.len() {
+            if !matches!(lines[at as usize], Line::Heading(_)) {
+                return self.scroll(at - (self.first + row) as isize);
+            }
+            at += by;
+        }
+        false
     }
 
     /// The line row `row` shows, if it shows one.
@@ -310,7 +499,8 @@ impl DesignerModern {
                 Some((row.low, row.high))
             }
             Line::Skin(at) => SKIN_SLIDERS.get(at).map(|s| (s.low, s.high)),
-            Line::Choice(_) => None,
+            Line::Brow(_) => Some((0.0, 100.0)),
+            _ => None,
         }
     }
 
@@ -327,7 +517,8 @@ impl DesignerModern {
                 })
             }
             Line::Skin(at) => Some(self.values.skin[at]),
-            Line::Choice(_) => None,
+            Line::Brow(at) => Some(self.brow()?.brow_panel().values()[at] as f32),
+            _ => None,
         }
     }
 
@@ -364,7 +555,14 @@ impl DesignerModern {
                 }
             }
             Line::Skin(at) => self.values.skin[at] = value,
-            Line::Choice(_) => {}
+            Line::Brow(at) => {
+                if let Some(brow) = self.brow_mut() {
+                    let mut values = brow.brow_panel().values();
+                    values[at] = f64::from(value);
+                    brow.set_brow_panel(&head_paint::brows::Panel::from_values(&values));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -400,6 +598,21 @@ impl DesignerModern {
                 }
                 Line::Skin(at) => self.values.skin[at] = self.start.skin[at],
                 Line::Choice(at) => self.values.choices[at] = self.start.choices[at],
+                Line::BrowStyle => self.values.hair = self.start.hair.clone(),
+                Line::BrowColour | Line::Brow(_) => {
+                    let start = self.start.hair.groups.iter().find(|g| g.kind == head_paint::hair_groups::GroupKind::Brow).cloned();
+                    if let (Some(start), Some(brow)) = (start, self.brow_mut()) {
+                        match line {
+                            Line::Brow(at) => {
+                                let mut values = brow.brow_panel().values();
+                                values[at] = start.brow_panel().values()[at];
+                                brow.set_brow_panel(&head_paint::brows::Panel::from_values(&values));
+                            }
+                            _ => brow.set_brow_colour_choice(start.brow_colour_choice()),
+                        }
+                    }
+                }
+                Line::Heading(_) | Line::Advanced => {}
             }
         }
     }
@@ -474,6 +687,16 @@ impl DesignerModern {
             }
             Line::Choice(at) => CHOICES[at].label.into(),
             Line::Skin(at) => SKIN_SLIDERS[at].label.into(),
+            Line::BrowStyle if self.searching() => "Eyebrows style".into(),
+            Line::BrowStyle => "Style".into(),
+            Line::BrowColour if self.searching() => "Eyebrows colour".into(),
+            Line::BrowColour => "Colour".into(),
+            Line::Brow(at) if self.searching() => {
+                format!("Eyebrows {}", DesignerModern::brow_slider(at).label.to_lowercase())
+            }
+            Line::Brow(at) => DesignerModern::brow_slider(at).label.into(),
+            Line::Heading(words) => words.into(),
+            Line::Advanced => "Advanced".into(),
         }
     }
 
@@ -481,6 +704,8 @@ impl DesignerModern {
     fn value_words(&self, line: Line) -> String {
         match line {
             Line::Skin(at) => format!("{:.0}%", self.values.skin[at] * 100.0),
+            Line::Brow(BROW_GREY) => format!("{:.0}%", self.value(line).unwrap_or(0.0)),
+            Line::Brow(_) => format!("{:.0}", self.value(line).unwrap_or(0.0)),
             _ => format!("{:+.2}", self.value(line).unwrap_or(0.0)),
         }
     }
@@ -525,6 +750,39 @@ impl DesignerModern {
                     SKIN_SLIDERS[at].label,
                     self.values.skin[at] * 100.0,
                     SKIN_ABOUT[at]
+                ),
+                Line::BrowStyle => format!(
+                    "Style: {}. A style sets the brow's shape and its hair. It keeps the brow's \
+                     height, slant, length and colour. Left and right step through the {} styles.",
+                    self.brow_style_now().map_or("Custom", |at| head_paint::brows::STYLES[at].name),
+                    head_paint::brows::STYLES.len()
+                ),
+                Line::BrowColour => format!(
+                    "Colour: {}. Matching the hair gives the brow the hair colour a shade darker, \
+                     with at least the hair's grey hairs. Its own colour is the one the KOTOR head's \
+                     brow has. Left and right step through the {BROW_COLOUR_CHOICES} choices.",
+                    brow_colour_words(self.brow().map_or(1, |b| b.brow_colour_choice()))
+                ),
+                Line::Brow(at) => {
+                    let slider = DesignerModern::brow_slider(at);
+                    format!(
+                        "{}: {}. {} at 0, {} at 100. {}",
+                        slider.label,
+                        self.value_words(line),
+                        slider.words[0],
+                        slider.words[1].to_lowercase(),
+                        slider.help
+                    )
+                }
+                Line::Heading(_) => String::new(),
+                Line::Advanced if self.advanced => format!(
+                    "Hides the {} advanced sliders.",
+                    BROW_ADVANCED.len()
+                ),
+                Line::Advanced => format!(
+                    "Shows {} more sliders, for close-ups: where the brow is thickest, the hairs' \
+                     length, thickness and angle, the plucking, the shadow and the tone.",
+                    BROW_ADVANCED.len()
                 ),
                 Line::Slider { group, slider } => {
                     let row = &self.tabs[group].rows[slider];
@@ -574,6 +832,13 @@ impl DesignerModern {
             "EDIT_SEARCH" => "Type a word to find the sliders whose names hold it, in every \
                               group. Back empties the search."
                 .into(),
+            "BTN_PART0" => "The forehead's sliders, which move the skin.".into(),
+            "BTN_PART1" => "The brow ridge's sliders, which move the skin of the ridge under \
+                            the brow. The brow's hair moves with it."
+                .into(),
+            "BTN_PART2" => "The eyebrows' hair: its style, its colour, its shape and its hair. \
+                            Both brows change together."
+                .into(),
             "BTN_SIDE0" => "Each slider moves the left and the right side together.".into(),
             "BTN_SIDE1" => "Each slider moves the left side only. The value shown is the \
                             left side's."
@@ -612,13 +877,14 @@ impl DesignerModern {
         // The focused row's name is lit, as a modern list lights its row.
         let lit =
             [SLIDES.tag(row), CHOOSES.tag(row)].contains(&self.focus.as_deref().unwrap_or(""));
+        let heading = matches!(line, Line::Heading(_));
         if is(&LABELS) {
             return ControlState {
-                tint: lit.then_some(crate::paint::Palette::TSL.hilight),
+                tint: (lit || heading).then_some(crate::paint::Palette::TSL.hilight),
                 ..text(self.label_of(line))
             };
         }
-        let slider = !matches!(line, Line::Choice(_));
+        let slider = matches!(line, Line::Slider { .. } | Line::Skin(_) | Line::Brow(_));
         if is(&SLIDES) {
             return match self.share(line) {
                 Some(share) => ControlState {
@@ -641,6 +907,7 @@ impl DesignerModern {
         if is(&SWATCH_ROWS) {
             let shown = match line {
                 Line::Choice(at) => SWATCHES[at].get(self.values.choices[at]).copied(),
+                Line::BrowColour => self.brow_swatch(),
                 _ => None,
             };
             return match shown {
@@ -656,6 +923,16 @@ impl DesignerModern {
                 "< {} >",
                 CHOICES[at].options[self.values.choices[at]]
             )),
+            Line::BrowStyle => text(format!(
+                "< {} >",
+                self.brow_style_now().map_or("Custom", |at| head_paint::brows::STYLES[at].name)
+            )),
+            Line::BrowColour => text(format!(
+                "< {} >",
+                brow_colour_words(self.brow().map_or(1, |b| b.brow_colour_choice()))
+            )),
+            Line::Advanced if self.advanced => text("Hide"),
+            Line::Advanced => text(format!("Show {} more", BROW_ADVANCED.len())),
             _ => hidden(),
         }
     }
@@ -687,7 +964,11 @@ impl DesignerModern {
         ControlState {
             scene: self.view(vm),
             pose: Some(self.pose()),
-            design: (self.kit.as_ref()).map(|kit| self.values.kit(&self.tabs, kit.sliders.len())),
+            design: (self.kit.as_ref()).map(|kit| head_live::Design {
+                sliders: self.values.kit(&self.tabs, kit.sliders.len()),
+                hair_colour: self.values.choices[HAIR_COLOUR],
+                hair: self.values.hair.to_json(),
+            }),
             ..ControlState::default()
         }
     }
@@ -744,8 +1025,18 @@ impl Screen for DesignerModern {
                 None => hidden(),
             };
         }
+        if let Some(at) = PARTS.iter().position(|part| *part == tag) {
+            return ControlState {
+                hidden: !self.on_brow_tab(),
+                selected: self.part == at,
+                ..text(PART_WORDS[at])
+            };
+        }
         if let Some(at) = SIDES.iter().position(|side| *side == tag) {
             let side = [Side::Both, Side::Left, Side::Right][at];
+            if self.on_brow_tab() {
+                return hidden();
+            }
             return ControlState {
                 selected: self.side == side && self.sided(),
                 disabled: !self.sided(),
@@ -797,9 +1088,22 @@ impl Screen for DesignerModern {
 
     fn press(&mut self, tag: &str, vm: &ViewModel, _: &mut Vec<Intent>) {
         if let Some(row) = DesignerModern::row_of(tag) {
-            if let Some(Line::Choice(at)) = self.line(row) {
-                self.step_choice(at, 1);
+            match self.line(row) {
+                Some(Line::Choice(at)) => self.step_choice(at, 1),
+                Some(Line::BrowStyle) => self.step_brow_style(1),
+                Some(Line::BrowColour) => self.step_brow_colour(1),
+                Some(Line::Advanced) => {
+                    self.advanced = !self.advanced;
+                    self.scroll(0);
+                }
+                _ => {}
             }
+            return;
+        }
+        if let Some(at) = PARTS.iter().position(|part| *part == tag) {
+            self.part = at;
+            self.first = 0;
+            self.moving = None;
             return;
         }
         if let Some(group) = TABS.copy(tag) {
@@ -857,14 +1161,22 @@ impl Screen for DesignerModern {
                 self.search.clear();
                 self.first = 0;
             }
-            // Past the last row shown, the rows scroll and the focus stays.
-            Key::Down if row == Some(ROWS - 1) => return self.scroll(1),
-            Key::Up if row == Some(0) => return self.scroll(-1),
+            // Past the last row shown that the focus can rest on, the rows
+            // scroll and the focus stays.
+            Key::Down if row.is_some_and(|row| !(row + 1..ROWS).any(|r| self.focusable(r))) => {
+                return self.scroll_to_next(row.unwrap_or(0), 1);
+            }
+            Key::Up if row.is_some_and(|row| !(0..row).any(|r| self.focusable(r))) => {
+                return self.scroll_to_next(row.unwrap_or(0), -1);
+            }
             Key::Left | Key::Right => {
-                let Some(Line::Choice(at)) = row.and_then(|row| self.line(row)) else {
-                    return false;
-                };
-                self.step_choice(at, if key == Key::Right { 1 } else { -1 });
+                let by = if key == Key::Right { 1 } else { -1 };
+                match row.and_then(|row| self.line(row)) {
+                    Some(Line::Choice(at)) => self.step_choice(at, by),
+                    Some(Line::BrowStyle) => self.step_brow_style(by),
+                    Some(Line::BrowColour) => self.step_brow_colour(by),
+                    _ => return false,
+                }
             }
             _ => return false,
         }
@@ -951,6 +1263,19 @@ impl Screen for DesignerModern {
 
     fn focused(&mut self, tag: &str, _: &ViewModel) {
         self.focus = Some(tag.to_string());
+    }
+
+    /// A row the focus is on keeps it when the rows scroll and the row's
+    /// line takes the other control: its slider or its button.
+    fn focus_to(&mut self, _: &ViewModel) -> Option<String> {
+        let focus = self.focus.as_deref()?;
+        let row = DesignerModern::row_of(focus)?;
+        let tag = match self.line(row)? {
+            Line::Slider { .. } | Line::Skin(_) | Line::Brow(_) => SLIDES.tag(row),
+            Line::Heading(_) => return None,
+            _ => CHOOSES.tag(row),
+        };
+        (tag != focus).then(|| tag.to_string())
     }
 
     fn accept(&self) -> Option<&str> {

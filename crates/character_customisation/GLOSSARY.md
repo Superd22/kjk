@@ -25,7 +25,7 @@ A scar or a tattoo, placed at a set spot on the face.
 _Avoid_: Decal
 
 **Hair group**:
-A stroke or a filled area of hair on a grid, shaped by dragging points, with its own sliders. Scalp hair and facial hair are both made of hair groups.
+A stroke or a filled area of hair on a grid, shaped by dragging points, with its own sliders. Scalp hair and facial hair are both made of hair groups. A stubble and a brow are hair groups too. They have no points, and their own sliders place them on the face.
 _Avoid_: Brush stroke
 
 **Hairstyle**:

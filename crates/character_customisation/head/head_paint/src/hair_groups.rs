@@ -6,6 +6,10 @@
 //!   first point toward its last.
 //! - A filled area is the inside of a closed outline through its control points, and its hairs grow the way the grid's zones set by
 //!   default, such as back over the scalp and down the nape. A buzz cut is a filled area over the scalp.
+//! - A brow has no control points. Its line is laid from the brow's three landmarks on the head and its own sliders, as the painted
+//!   brow layer lays it (`brows.rs`), and its hairs are drawn per pixel around that line (`brows.wgsl`), not on the grid. It shares the
+//!   look sliders with the other groups and adds its shape sliders, Hair angle, Upright inner hairs, Lower edge trim and Inner end
+//!   fullness.
 //! - A stubble has no control points. It covers the beard's seven regions (`facial_hair::REGIONS`), each with its own density slider,
 //!   inside the cheek line, the neck line and the sideburns' top, which are sliders too. These were the facial hair's global sliders
 //!   until 2026-11-21.
@@ -26,6 +30,7 @@
 //! in grid steps. So a group covers the same grid points, the same parts of the face, on every head, and its hairs keep their real size
 //! in millimetres.
 
+use crate::brows::{Brows, PANEL_CONTROLS, Panel};
 use crate::face_grid::FaceGrid;
 use crate::facial_hair::FacialHair;
 use crate::hair_grid::HairField;
@@ -62,25 +67,37 @@ pub struct GroupSlider {
     pub pull_only: bool,
     /// True for a slider that only a filled area has.
     pub area_only: bool,
+    /// True for a slider that only a brow has.
+    pub brow_only: bool,
+    /// The words at the slider's low and high ends. A brow's sliders have them, and go from 0 to 100 with no unit.
+    pub words: [&'static str; 2],
 }
 
 const fn slider(id: &'static str, label: &'static str, part: &'static str, range: [f64; 4], unit: &'static str, help: &'static str, stubble_only: bool) -> GroupSlider {
-    GroupSlider { id, label, part, min: range[0], max: range[1], default: range[2], step: range[3], unit, help, stubble_only, pull_only: false, area_only: false }
+    GroupSlider { id, label, part, min: range[0], max: range[1], default: range[2], step: range[3], unit, help, stubble_only, pull_only: false, area_only: false, brow_only: false, words: ["", ""] }
 }
 
 const fn pull_slider(id: &'static str, label: &'static str, range: [f64; 4], help: &'static str) -> GroupSlider {
-    GroupSlider { id, label, part: "Pull", min: range[0], max: range[1], default: range[2], step: range[3], unit: "", help, stubble_only: false, pull_only: true, area_only: false }
+    GroupSlider { id, label, part: "Pull", min: range[0], max: range[1], default: range[2], step: range[3], unit: "", help, stubble_only: false, pull_only: true, area_only: false, brow_only: false, words: ["", ""] }
 }
 
 const fn area_slider(id: &'static str, label: &'static str, range: [f64; 4], unit: &'static str, help: &'static str) -> GroupSlider {
-    GroupSlider { id, label, part: "Edges", min: range[0], max: range[1], default: range[2], step: range[3], unit, help, stubble_only: false, pull_only: false, area_only: true }
+    GroupSlider { id, label, part: "Edges", min: range[0], max: range[1], default: range[2], step: range[3], unit, help, stubble_only: false, pull_only: false, area_only: true, brow_only: false, words: ["", ""] }
+}
+
+const fn brow_choice(id: &'static str, label: &'static str, count: usize, default: f64, help: &'static str) -> GroupSlider {
+    GroupSlider { id, label, part: "Colour", min: 0.0, max: (count - 1) as f64, default, step: 1.0, unit: "", help, stubble_only: false, pull_only: false, area_only: false, brow_only: true, words: ["", ""] }
+}
+
+const fn brow_slider(id: &'static str, label: &'static str, part: &'static str, default: f64, words: [&'static str; 2], help: &'static str) -> GroupSlider {
+    GroupSlider { id, label, part, min: 0.0, max: 100.0, default, step: 1.0, unit: "", help, stubble_only: false, pull_only: false, area_only: false, brow_only: true, words }
 }
 
 /// The sliders of a hair group, in the order of `HairGroup::values`. The first nine were the only ones before 2026-11-21, and a group
 /// saved then reads the rest at their defaults.
-pub const GROUP_SLIDERS: [GroupSlider; 52] = [
+pub const GROUP_SLIDERS: [GroupSlider; 79] = [
     slider("length_mm", "Length", "Hair", [0.2, 20.0, 3.0, 0.05], "mm", "The typical length of the group's hairs, in millimetres along the skin. Each hair is between 60% and 140% of it. A day's stubble is about 0.5 mm, and a week's about 3 mm.", false),
-    slider("density", "Density", "Hair", [0.0, 1.0, 0.9, 0.01], "", "How dense the group's hair is. At 1 there are two hairs per square millimetre, a full beard's density. On a stubble it multiplies the density of every region, and at 0 the stubble is gone.", false),
+    slider("density", "Density", "Hair", [0.0, 1.0, 0.9, 0.01], "", "How dense the group's hair is. At 1 there are two hairs per square millimetre, a full beard's density. On a stubble it multiplies the density of every region, and at 0 the stubble is gone. On a brow, at 1 there are about 5 hairs per square millimetre in the middle of the brow.", false),
     slider("thickness_mm", "Thickness", "Hair", [0.04, 0.25, 0.12, 0.005], "mm", "How thick each hair is at its root, in millimetres. Real beard hairs are about 0.1 mm thick. Each hair thins toward its tip.", false),
     slider("curl", "Curl", "Hair", [0.0, 1.0, 0.15, 0.01], "", "How much each hair bends and waves. At 0 the hairs are almost straight.", false),
     slider("lightness", "Lightness", "Colour", [3.0, 95.0, 20.0, 0.5], "L*", "How light the hairs are, from black at 3 to white at 95. On a head with dark skin, dark hair is also kept at most 22% as light as the skin under it, so that it shows. On a head whose base skin tone is lighter than 40 L*, the hair keeps its own colour. Hair lighter than 50 keeps its own colour.", false),
@@ -131,6 +148,33 @@ pub const GROUP_SLIDERS: [GroupSlider; 52] = [
     slider("comb", "Combed streaks", "Painted strands", [0.0, 1.0, 0.0, 0.01], "", "How much the strands take their light and dark from long, combed streaks instead of from each strand. A streak runs unbroken along the flow lines, as a long lock of a painted beard does, so that the light and dark run on from the cheek and the chin down to the beard's edge. Inside the beard no strand's own start or tip shows, and only the strands at the beard's edges and at bare patches show their tips. At 1 the strands' own shading, their clumps' shading, their fine lines, their light at the root and their locks' highlight are gone, and only the streaks shade the hair. At 0 each strand is shaded on its own.", false),
     slider("streak_mm", "Streak length", "Painted strands", [4.0, 30.0, 18.0, 0.5], "mm", "How long the combed streaks are, in millimetres along the flow. A streak's light or dark runs on over about this length before it fades into another one. It needs Combed streaks above 0.", false),
     slider("streak_sharp", "Sharp streaks", "Painted strands", [0.0, 1.0, 0.0, 0.01], "", "How sharp and how few the light combed streaks are. At 0 the streaks go softly from dark to light, from about 2.2 times darker to 2.2 times as light as the hair's colour, and half of the hair is lighter than its colour. At 1 the hair between the streaks is 25% darker than its colour, and only about one streak in five is light, up to about 2.3 times as light as that darker base. It needs Combed streaks above 0.", false),
+    brow_slider("brow_thickness", "Thickness", "Shape", 45.0, ["Thin", "Thick"], "How thick the brow is at its thickest point, from its lower edge to its upper edge. At 0 it is a line 1 mm thick, and at 100 it is 12 mm thick."),
+    brow_slider("brow_height", "Height", "Shape", 50.0, ["Low", "High"], "How high the brow sits above the brow ridge. At 0 it is 6 mm lower than the ridge's line, and at 100 it is 8 mm higher."),
+    brow_slider("brow_arch", "Arch", "Shape", 45.0, ["Flat", "High"], "How much higher the middle of the brow is than a straight line between its ends. At 0 the brow sags 2 mm, near 17 it is straight, and at 100 its middle is lifted 10 mm."),
+    brow_slider("brow_arch_shape", "Arch shape", "Shape", 15.0, ["Rounded", "Angled"], "Whether the arch is a smooth curve or a sharp angle with straight sides. It does not change the arch's height."),
+    brow_slider("brow_arch_at", "Arch position", "Shape", 65.0, ["Near the nose", "Near the temple"], "Where along the brow its highest point is, from a fifth of the way from the inner end to nine tenths of the way."),
+    brow_slider("brow_slant", "Slant", "Shape", 45.0, ["Outer end down", "Outer end up"], "How much higher the outer end of the brow is than its inner end. At 0 the outer end is 8 mm lower, and at 100 it is 6 mm higher."),
+    brow_slider("brow_length", "Length", "Shape", 50.0, ["Short", "Long"], "How far toward the temple the brow reaches. At 50 it ends where KOTOR's brows end. At 0 it ends 17 mm sooner, and at 100 it reaches 7 mm further."),
+    brow_slider("brow_gap", "Gap between the brows", "Shape", 30.0, ["Wide", "Joined"], "How far apart the inner ends of the two brows are. At 0 they are 42 mm apart. Near 90 they touch, and at 100 they join into one brow."),
+    brow_slider("brow_tail", "Tail", "Shape", 50.0, ["Blunt", "Pointed"], "How the outer end finishes. A blunt tail stays almost as thick as the brow. A pointed tail thins to a point over the last third of the brow."),
+    brow_slider("brow_fullness", "Fullness", "Hair", 60.0, ["Sparse", "Full"], "How many hairs the brow has and how much the skin between them is filled with the brow's colour. A sparse brow shows skin between its hairs, and a full brow is solid."),
+    brow_slider("brow_grooming", "Grooming", "Hair", 40.0, ["Wild", "Groomed"], "How neat the brow is. A wild brow has stray hairs past its edges and messy, bent hairs. A groomed brow has a clean lower edge and hairs that lie side by side."),
+    brow_slider("brow_grey", "Grey hairs", "Colour", 0.0, ["None", "All"], "The share of the brow's hairs that are grey or white."),
+    brow_slider("brow_thickest_at", "Thickest point", "Advanced", 55.0, ["Near the nose", "Near the temple"], "Where along the brow it is thickest, from its inner end to 95% of the way to its outer end. The brow thins faster on the shorter side. KOTOR's men are thickest at 60 to 80%."),
+    brow_slider("brow_inner_full", "Inner end fullness", "Advanced", 60.0, ["Sparse", "Full"], "How full and dark the inner end is. At 100 it is as full as the middle. At 0 it is sparse and pale, and fills in over about a quarter of the brow."),
+    brow_slider("brow_hair_length", "Hair length", "Advanced", 52.0, ["Short", "Long"], "The typical length of a hair, from 1.5 mm to 9 mm. Each hair is between 60% and 140% of it."),
+    brow_slider("brow_hair_thickness", "Hair thickness", "Advanced", 38.0, ["Fine", "Coarse"], "How thick a hair is at its root, from 0.04 mm to 0.25 mm. Real brow hairs are about 0.1 mm thick."),
+    brow_slider("brow_hair_angle", "Hair angle", "Advanced", 53.0, ["Along the brow", "Steep"], "How steeply the hairs cross the brow. The lower hairs grow up toward the temple and the upper hairs down toward it. At 0 they lie along the brow, and at 100 they cross it at 45 degrees."),
+    brow_slider("brow_upright", "Upright inner hairs", "Advanced", 50.0, ["Fewer", "More"], "How much of the brow, from its inner end, has hairs that grow upright and fan out. At 50 it is what Grooming sets. At 0 there are none, and at 100 they cover half the brow."),
+    brow_slider("brow_trim", "Lower edge trim", "Advanced", 50.0, ["Ragged", "Clean"], "How cleanly the lower edge is plucked. At 50 it is what Grooming sets. At 100 no hair crosses the lower edge."),
+    brow_slider("brow_stray", "Stray hairs", "Advanced", 50.0, ["Fewer", "More"], "How far past the brow's edge hairs still grow. At 50 it is what Grooming sets. At 0 the brow has a clean edge, and at 100 hairs grow up to 3 mm past it."),
+    brow_slider("brow_messy", "Messiness", "Advanced", 50.0, ["Neat", "Messy"], "How much each hair strays from its neighbours' direction and how much it bends. At 50 it is what Grooming sets. At 0 the hairs lie neatly side by side."),
+    brow_slider("brow_packing", "Packing", "Advanced", 50.0, ["Loose", "Packed"], "How much the skin between the hairs takes the brow's colour, as with a brow pencil. At 50 it is what Fullness sets. At 0 only the hairs are painted, and at 100 the brow's core is solid."),
+    brow_slider("brow_shadow", "Shadow", "Advanced", 50.0, ["None", "Deep"], "How much darker the skin under and around the brow is, as the hairs cast a soft shadow."),
+    brow_slider("brow_lit", "Lit hairs", "Advanced", 10.0, ["None", "Many"], "How many hairs catch the light and show lighter than the others."),
+    brow_slider("brow_tone", "Tone variation", "Advanced", 90.0, ["Even", "Varied"], "How much the hairs differ in lightness from each other. At 0 every hair has the same colour."),
+    brow_slider("brow_strand", "Strand width", "Advanced", 0.0, ["Fine", "Broad"], "How broad the painted strands under the hairs are, from none to 0.25 mm. Broad strands give a softer, painted brow, as KOTOR's dark brows on dark skin have."),
+    brow_choice("brow_colour", "Colour", 9, 1.0, "Where the brow's colour comes from. At 0 the brow keeps its own colour, from Lightness, Hue and Colour strength, as KOTOR's heads have. At 1 it matches the hair a shade darker, and has at least the hair's share of grey hairs. From 2 to 8 it takes one of the designer's 7 hair colours as a swatch, as a brow that matches that hair would."),
 ];
 
 /// The place of a slider in `GROUP_SLIDERS` by its id. It panics on an unknown id, which is a mistake in this file.
@@ -200,6 +244,15 @@ const EDGE_MIX: usize = at("edge_mix");
 const COMB: usize = at("comb");
 const STREAK: usize = at("streak_mm");
 const STREAK_SHARP: usize = at("streak_sharp");
+const BROW: usize = at("brow_thickness");
+
+impl GroupSlider {
+    /// Whether the slider changes a brow: a brow's own sliders and its colour (`HairGroup::brows`).
+    pub fn on_brow(&self) -> bool {
+        self.brow_only || matches!(self.id, "lightness" | "hue" | "chroma")
+    }
+}
+const BROW_COLOUR: usize = at("brow_colour");
 
 /// Every slider at its default.
 pub fn default_values() -> Vec<f64> {
@@ -232,6 +285,8 @@ struct StoredGroup {
     pull: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     flow: Vec<FlowLine>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    brow_offsets: Vec<BrowOffset>,
 }
 
 impl From<StoredGroup> for HairGroup {
@@ -253,7 +308,7 @@ impl From<StoredGroup> for HairGroup {
                 }
             }
         }
-        HairGroup { name: g.name, kind: g.kind, points: g.points, mirror: g.mirror, values, unknown, hidden: g.hidden, pull: g.pull, flow: g.flow }
+        HairGroup { name: g.name, kind: g.kind, points: g.points, mirror: g.mirror, values, unknown, hidden: g.hidden, pull: g.pull, flow: g.flow, brow_offsets: g.brow_offsets }
     }
 }
 
@@ -261,7 +316,7 @@ impl From<HairGroup> for StoredGroup {
     fn from(g: HairGroup) -> StoredGroup {
         let mut by_id: BTreeMap<String, f64> = GROUP_SLIDERS.iter().zip(&g.values).map(|(s, v)| (s.id.to_string(), *v)).collect();
         by_id.extend(g.unknown);
-        StoredGroup { name: g.name, kind: g.kind, points: g.points, mirror: g.mirror, values: StoredValues::ById(by_id), hidden: g.hidden, pull: g.pull, flow: g.flow }
+        StoredGroup { name: g.name, kind: g.kind, points: g.points, mirror: g.mirror, values: StoredValues::ById(by_id), hidden: g.hidden, pull: g.pull, flow: g.flow, brow_offsets: g.brow_offsets }
     }
 }
 
@@ -273,6 +328,7 @@ pub enum GroupKind {
     Stroke,
     Area,
     Stubble,
+    Brow,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -335,6 +391,18 @@ pub struct HairGroup {
     /// The group's flow lines. With at least one, every hair of the group takes its direction from them instead of from its curve or
     /// the zones. They are mirrored with the group.
     pub flow: Vec<FlowLine>,
+    /// A brow's moves of its control points, added after the curve its sliders make. They are empty until the brow's advanced mode
+    /// exists.
+    pub brow_offsets: Vec<BrowOffset>,
+}
+
+/// How far one control point of a brow moves from where its sliders put it, in millimetres along the skin: along the brow toward the
+/// temple, and up across it. A control point sits at `at` along the brow, from 0 at its inner end to 1 at its outer end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BrowOffset {
+    pub at: f64,
+    pub along_mm: f64,
+    pub up_mm: f64,
 }
 
 /// The hair groups of a layer, the top one first.
@@ -374,7 +442,7 @@ impl HairGroup {
     /// Flow line `n` as a stroke of its own, mirrored with the group, so that it is drawn and edited as a stroke is.
     pub fn flow_stroke(&self, n: usize) -> Option<HairGroup> {
         let line = self.flow.get(n)?;
-        Some(HairGroup { name: format!("{} flow {}", self.name, n + 1), kind: GroupKind::Stroke, points: line.points.clone(), mirror: self.mirror, values: default_values(), unknown: Default::default(), hidden: false, pull: false, flow: Vec::new() })
+        Some(HairGroup { name: format!("{} flow {}", self.name, n + 1), kind: GroupKind::Stroke, points: line.points.clone(), mirror: self.mirror, values: default_values(), unknown: Default::default(), hidden: false, pull: false, flow: Vec::new(), brow_offsets: Vec::new() })
     }
 
     /// Edits flow line `n` as a stroke (`flow_stroke`) and keeps its new points. `None` when there is no such line.
@@ -542,7 +610,7 @@ impl HairGroup {
         v[NECK_LINE] = fh.neck_line_mm;
         v[SIDEBURN_TOP] = fh.sideburn_top_mm;
         v[EDGE] = fh.edge_mm;
-        HairGroup { name: name.to_string(), kind: GroupKind::Stubble, points: Vec::new(), mirror: false, values: v, unknown: Default::default(), hidden: false, pull: false, flow: Vec::new() }
+        HairGroup { name: name.to_string(), kind: GroupKind::Stubble, points: Vec::new(), mirror: false, values: v, unknown: Default::default(), hidden: false, pull: false, flow: Vec::new(), brow_offsets: Vec::new() }
     }
 
     /// A stubble from the facial hair's old global sliders, given by their control ids ("beard_amount", "beard_cheeks" and so on) as a
@@ -571,6 +639,82 @@ impl HairGroup {
             sheen: v("sheen", d.sheen),
         };
         (fh.amount > 0.0).then(|| Self::stubble("Stubble", &fh))
+    }
+
+    /// A brow whose controls give about the painted brow `b`, with the look `look` of its hairs (strands' width, packing and sheen), and
+    /// its inner ends `gap` millimetres apart (`Panel::from_brows`). It keeps the painted brow's colour as its own.
+    pub fn brow(name: &str, b: &Brows, look: [f64; 3], gap: f64) -> Self {
+        let mut v = default_values();
+        v[BROW..BROW + PANEL_CONTROLS].copy_from_slice(&Panel::from_brows(b, look, gap).values());
+        v[LIGHTNESS] = b.lightness;
+        v[HUE] = b.hue;
+        v[CHROMA] = b.chroma;
+        v[BROW_COLOUR] = 0.0;
+        HairGroup { name: name.to_string(), kind: GroupKind::Brow, points: Vec::new(), mirror: true, values: v, unknown: Default::default(), hidden: b.is_none(), pull: false, flow: Vec::new(), brow_offsets: Vec::new() }
+    }
+
+    /// A new brow of the Natural style (`brows::STYLES`), which matches the hair.
+    pub fn natural_brow() -> Self {
+        let mut g = Self::brow("Brows", &Brows::DEFAULT, [0.0; 3], 28.0);
+        if let Some(natural) = crate::brows::STYLES.iter().find(|s| s.name == "Natural") {
+            g.set_brow_style(natural);
+        }
+        g.values[BROW_COLOUR] = 1.0;
+        g
+    }
+
+    /// Sets where a brow's colour comes from (`brow_colour_choice`).
+    pub fn set_brow_colour_choice(&mut self, choice: usize) {
+        self.values[BROW_COLOUR] = choice as f64;
+    }
+
+    /// A brow's controls.
+    pub fn brow_panel(&self) -> Panel {
+        Panel::from_values(&self.values[BROW..BROW + PANEL_CONTROLS])
+    }
+
+    /// Where a brow's colour comes from, as the slider `brow_colour` says: 0 for its own colour, 1 to match the hair, and 2 or more for
+    /// a swatch.
+    pub fn brow_colour_choice(&self) -> usize {
+        self.values[BROW_COLOUR].round().max(0.0) as usize
+    }
+
+    /// Gives a brow the colour `lch` (L*, hue in degrees and chroma) for its hairs that are not grey, and at least the share `grey` of
+    /// grey hairs, from a hair colour it matches or a swatch.
+    pub fn set_brow_colour(&mut self, lch: [f64; 3], grey: f64) {
+        [self.values[LIGHTNESS], self.values[HUE], self.values[CHROMA]] = lch;
+        let mut panel = self.brow_panel();
+        panel.grey = panel.grey.max(100.0 * grey);
+        self.set_brow_panel(&panel);
+    }
+
+    /// Gives a brow the style `style` of `brows::STYLES`, which hides it for no brow.
+    pub fn set_brow_style(&mut self, style: &crate::brows::Style) {
+        match &style.panel {
+            Some(panel) => {
+                let own = self.brow_panel();
+                self.set_brow_panel(&own.styled(panel));
+                self.hidden = false;
+            }
+            None => self.hidden = true,
+        }
+    }
+
+    pub fn set_brow_panel(&mut self, panel: &Panel) {
+        self.values[BROW..BROW + PANEL_CONTROLS].copy_from_slice(&panel.values());
+    }
+
+    /// A brow's controls as the painted brow layer's sliders, which lay its line and draw its hairs, with the brow's colour.
+    pub fn brows(&self) -> Brows {
+        let v = &self.values;
+        let (b, _) = self.brow_panel().brows(v[LIGHTNESS], v[HUE], v[CHROMA]);
+        Brows { amount: if self.hidden { 0.0 } else { 1.0 }, ..b }
+    }
+
+    /// The look of a brow's hairs that the painted brow layer did not have: the strands' width in mm, the packing and the sheen.
+    pub fn brow_look(&self) -> [f64; 3] {
+        let v = &self.values;
+        self.brow_panel().brows(v[LIGHTNESS], v[HUE], v[CHROMA]).1
     }
 
     /// A stubble's values as the stubble's own settings.
@@ -711,7 +855,7 @@ impl HairGroup {
     /// The curve through the control points, as (column, row, width in mm) every `1 / PIECES` of the way between two points. A filled
     /// area's outline closes from its last point back to its first, and ends where it starts. A stubble has no curve.
     pub fn curve(&self) -> Vec<[f64; 3]> {
-        if self.kind == GroupKind::Stubble {
+        if matches!(self.kind, GroupKind::Stubble | GroupKind::Brow) {
             return Vec::new();
         }
         let p: Vec<[f64; 3]> = self.points.iter().map(|c| [c.i, c.j, c.width_mm]).collect();
@@ -791,6 +935,12 @@ impl HairGroup {
 }
 
 impl HairGroups {
+    /// The first brow that paints, or else the first hidden brow, whose `brows` paint nothing.
+    pub fn brow(&self) -> Option<&HairGroup> {
+        let mut brows = self.groups.iter().filter(|g| g.kind == GroupKind::Brow);
+        brows.clone().find(|g| !g.hidden).or_else(|| brows.next())
+    }
+
     /// Groups from JSON. A group saved before 2026-11-21 has fewer slider values, and reads the missing ones at their defaults.
     pub fn from_json(text: &str) -> Option<Self> {
         serde_json::from_str(text).ok()
@@ -821,7 +971,7 @@ impl HairGroups {
     /// thinned into the hair under it at the group's soft edge, and the look `first_look + n` of the group `n`. A density of 1 is
     /// `full_density` hairs per square millimetre, and the shadow is in L*. `stubble` lays a stubble on the grid.
     pub fn write(&self, grid: &FaceGrid, field: &mut HairField, full_density: f64, first_look: u32, base_direction: &[[f64; 3]], stubble: &dyn Fn(&FacialHair) -> StubbleLayer) {
-        let painted: Vec<usize> = (0..self.groups.len()).rev().filter(|&n| !self.groups[n].hidden && !self.groups[n].pull).collect();
+        let painted: Vec<usize> = (0..self.groups.len()).rev().filter(|&n| !self.groups[n].hidden && !self.groups[n].pull && self.groups[n].kind != GroupKind::Brow).collect();
         if let Some(&n) = painted.first() {
             field.length_mm.iter_mut().for_each(|l| *l = self.groups[n].values[LENGTH]);
             field.look.iter_mut().for_each(|l| *l = first_look + n as u32);
@@ -1145,7 +1295,7 @@ impl HairGroup {
                 }
                 Some(HairGroup { name: format!("{} 2", self.name), points: rest, ..self.clone() })
             }
-            GroupKind::Stubble => None,
+            GroupKind::Stubble | GroupKind::Brow => None,
         }
     }
 
@@ -1330,7 +1480,7 @@ impl HairGroups {
         let kind = if area { GroupKind::Area } else { GroupKind::Stroke };
         let n = self.groups.iter().filter(|g| g.kind == kind).count() + 1;
         let name = if area { format!("Area {n}") } else { format!("Stroke {n}") };
-        self.add(HairGroup { name, kind, points: Vec::new(), mirror: true, values: default_values(), unknown: Default::default(), hidden: false, pull: false, flow: Vec::new() })
+        self.add(HairGroup { name, kind, points: Vec::new(), mirror: true, values: default_values(), unknown: Default::default(), hidden: false, pull: false, flow: Vec::new(), brow_offsets: Vec::new() })
     }
 
     /// Adds an empty pull at the top of the list. Its points are added by clicking on the head. Returns its number.
@@ -1338,7 +1488,7 @@ impl HairGroups {
         let n = self.groups.iter().filter(|g| g.pull).count() + 1;
         let mut values = default_values();
         values[DROOP] = 0.0;
-        self.add(HairGroup { name: format!("Pull {n}"), kind: GroupKind::Stroke, points: Vec::new(), mirror: true, values, unknown: Default::default(), hidden: false, pull: true, flow: Vec::new() })
+        self.add(HairGroup { name: format!("Pull {n}"), kind: GroupKind::Stroke, points: Vec::new(), mirror: true, values, unknown: Default::default(), hidden: false, pull: true, flow: Vec::new(), brow_offsets: Vec::new() })
     }
 
     /// Copies group `n` just above itself. Returns the copy's number.
@@ -1462,7 +1612,7 @@ mod tests {
     }
 
     fn square(kind: GroupKind) -> HairGroup {
-        HairGroup { name: "Patch".into(), kind, points: [(10.0, 10.0), (30.0, 10.0), (30.0, 30.0), (10.0, 30.0)].map(|(i, j)| ControlPoint::new(i, j, 4.0)).to_vec(), mirror: true, values: default_values(), unknown: Default::default(), hidden: false, pull: false, flow: Vec::new() }
+        HairGroup { name: "Patch".into(), kind, points: [(10.0, 10.0), (30.0, 10.0), (30.0, 30.0), (10.0, 30.0)].map(|(i, j)| ControlPoint::new(i, j, 4.0)).to_vec(), mirror: true, values: default_values(), unknown: Default::default(), hidden: false, pull: false, flow: Vec::new(), brow_offsets: Vec::new() }
     }
 
     /// The Catmull-Rom spline the curve was before bends and corners, written out as it was.
@@ -1797,7 +1947,7 @@ mod tests {
     #[test]
     fn the_width_edges_lie_half_the_width_from_the_curve() {
         let cols = grid().0;
-        let mut g = HairGroup { name: "Line".into(), kind: GroupKind::Stroke, points: vec![ControlPoint::new(50.0, 40.0, 8.0), ControlPoint::new(70.0, 40.0, 8.0)], mirror: true, values: default_values(), unknown: Default::default(), hidden: false, pull: false, flow: Vec::new() };
+        let mut g = HairGroup { name: "Line".into(), kind: GroupKind::Stroke, points: vec![ControlPoint::new(50.0, 40.0, 8.0), ControlPoint::new(70.0, 40.0, 8.0)], mirror: true, values: default_values(), unknown: Default::default(), hidden: false, pull: false, flow: Vec::new(), brow_offsets: Vec::new() };
         let edges = g.width_edges(cols);
         assert_eq!(edges.len(), 4);
         for q in edges[0].iter().chain(&edges[1]) {
@@ -1915,5 +2065,35 @@ mod tests {
         assert_eq!(cheeks.look()[21..], [1.0, 0.5, 1.0, 0.5, 1.0, 0.0, 3.0, 0.4, 1.0, 1.0, 0.7, 11.0, 0.7]);
         assert!(HairGroups { groups: beard.clone() }.over_lips());
         assert!(!HairGroups::from_json(old).expect("a file from round 12").over_lips());
+    }
+
+    /// The sliders a brow hides, among those the other kinds of group share with it, do not change it.
+    #[test]
+    fn a_brow_shows_only_the_sliders_that_change_it() {
+        let shared = GROUP_SLIDERS.iter().filter(|s| !s.stubble_only && !s.area_only && !s.pull_only);
+        let hidden: Vec<&str> = shared.filter(|s| !s.on_brow()).map(|s| s.id).collect();
+        let before = Brows::DEFAULT;
+        let mut g = HairGroup::brow("Brows", &before, [0.1, 0.5, 0.2], 28.0);
+        let start = (g.brows().values(), g.brow_look());
+        for id in hidden {
+            let k = GROUP_SLIDERS.iter().position(|s| s.id == id).expect("a slider");
+            g.values[k] = GROUP_SLIDERS[k].max;
+        }
+        assert_eq!((g.brows().values(), g.brow_look()), start);
+    }
+
+    #[test]
+    fn brow_controls_come_back_from_their_brow() {
+        let panel = Panel { thickness: 30.0, arch: 70.0, arch_shape: 40.0, arch_at: 55.0, gap: 80.0, tail: 75.0, grooming: 85.0, fullness: 35.0, upright: 50.0, stray: 50.0, messy: 50.0, packing: 50.0, ..HairGroup::brow("Brows", &Brows::DEFAULT, [0.0; 3], 30.0).brow_panel() };
+        let mut g = HairGroup::brow("Brows", &Brows::DEFAULT, [0.0; 3], 30.0);
+        g.set_brow_panel(&panel);
+        let back = HairGroup::brow("Brows", &g.brows(), g.brow_look(), 42.0 - 0.46 * panel.gap);
+        for (k, (a, b)) in panel.values().iter().zip(back.brow_panel().values()).enumerate() {
+            assert!((a - b).abs() < 1e-6, "control {k}: {a} and {b}");
+        }
+        let gs = HairGroups { groups: vec![g] };
+        let read = HairGroups::from_json(&gs.to_json()).expect("a brow");
+        assert_eq!(read, gs);
+        assert!(!gs.to_json().contains("brow_offsets"));
     }
 }

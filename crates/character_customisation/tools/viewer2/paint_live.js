@@ -412,6 +412,13 @@ window.HeadPaint = (function () {
         r.hidden = true;
         sec.append(groupControls(), gridControls());
       }
+      if (g.id === "brows") {
+        // The brow is a hair group, whose sliders are under the facial hair's hair groups. The old painted brow's sliders paint
+        // nothing, and a head without a brow group has no brow.
+        h2.lastChild.textContent = "In the hair groups";
+        note.textContent = "The eyebrows are a hair group of the kind brow. Their sliders are in the layer \"Facial hair\", under the head's brow group. A head without a brow group has no brows. This switch turns the brows on or off.";
+        r.hidden = true;
+      }
       if (g.id === "maps") {
         sec.append(viewerControls());
         sw.querySelector(".opt-label").textContent = "Light from maps on";
@@ -419,7 +426,7 @@ window.HeadPaint = (function () {
       }
       const parts = new Map();
       list.forEach((c, i) => {
-        if (c.group !== g.id || c.id === "eye_catchlight") return;
+        if (c.group !== g.id || c.id === "eye_catchlight" || c.group === "brows") return;
         let into = sec;
         const partName = c.part || "";
         if (!parts.has(partName)) {
@@ -1319,7 +1326,7 @@ if (lmDebug > 2.5) gl_FragColor = vec4(normal * 0.5 + 0.5, 1.0);
     return b;
   }
   function seg(...buttons) { const s = el("div", "seg sl-buttons"); s.append(...buttons); return s; }
-  const KIND_NAMES = { stroke: "stroke", area: "filled area", stubble: "stubble" };
+  const KIND_NAMES = { stroke: "stroke", area: "filled area", stubble: "stubble", brow: "brow" };
   function syncGroups() {
     const box = hg.box;
     if (!box) return;
@@ -1380,7 +1387,9 @@ if (lmDebug > 2.5) gl_FragColor = vec4(normal * 0.5 + 0.5, 1.0);
       button("Delete group", "Removes this group. Undo brings it back.", () => { const i = hg.sel; act(() => painter.hair_group_remove(i)); select(Math.max(0, Math.min(i, gs.length - 2))); }),
     ));
     box.append(own);
-    if (g.kind !== "stubble") {
+    if (g.kind === "brow") {
+      box.append(el("p", "sl-hint", "A brow has no control points. Its sliders lay its line from the brow's own landmarks on the head, and set its thickness, its ends and the direction of its hairs."));
+    } else if (g.kind !== "stubble") {
       const n = g.points.length;
       box.append(el("p", "sl-hint", `A ${g.pull ? "pull" : KIND_NAMES[g.kind]} with ${n} control point${n === 1 ? "" : "s"}${g.mirror ? ", mirrored to the other side of the face" : ""}.`));
       // The flow lines: curves inside the group that set the direction of its hairs. Each is shaped with the same handles as a stroke.
@@ -1461,6 +1470,8 @@ if (lmDebug > 2.5) gl_FragColor = vec4(normal * 0.5 + 0.5, 1.0);
     hg.spec.sliders.forEach((c, k) => {
       if (c.stubble_only && g.kind !== "stubble") return;
       if (c.area_only && g.kind !== "area") return;
+      if (c.brow_only && g.kind !== "brow") return;
+      if (g.kind === "brow" && !c.on_brow) return;
       if (!!c.pull_only !== !!g.pull) return;
       if (!parts.has(c.part)) { const part = el("div"); const h = el("p", "caption", c.part); h.style.marginTop = "10px"; part.append(h); box.append(part); parts.set(c.part, part); }
       const r = el("div", "sl");

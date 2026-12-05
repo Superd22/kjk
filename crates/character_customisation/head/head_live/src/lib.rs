@@ -21,6 +21,7 @@
 
 #[cfg(all(feature = "paint", feature = "rig"))]
 pub mod bake;
+pub mod hair_colour;
 pub mod lash;
 pub mod lids;
 pub mod record;
@@ -45,6 +46,16 @@ pub const SKIRT_PICTURE: &str = "lashskirt.png";
 
 /// The head's hair groups in the kit's folder (`head_paint::hair_groups::HairGroups`).
 pub const HAIR_GROUPS: &str = "paint_hair_groups.json";
+
+/// What the character designer asks our head to be: one value per slider of the kit, the hair colour, a place in
+/// `hair_colour::HAIR_COLOURS`, which a brow that matches the hair follows, and the hair groups with the brow, as the JSON of
+/// `HAIR_GROUPS`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Design {
+    pub sliders: Vec<f32>,
+    pub hair_colour: usize,
+    pub hair: String,
+}
 
 /// How many rounds of averaging fill an ear flap's move (`sliders.js`'s `earFill`).
 const EAR_ROUNDS: usize = 400;
@@ -759,7 +770,12 @@ impl Kit {
     /// The meshes the game draws at the head's own values, built without a rig: the skin, the eyeballs, and the lash bands and their
     /// skirts when the kit has a lash. The eyeballs hang from the eyes' bones, `eyela` and `eyera`.
     pub fn meshes(&self) -> Result<Vec<HeadMesh>, String> {
-        let built = self.build(&self.meta.values());
+        self.meshes_of(self.build(&self.meta.values()))
+    }
+
+    /// The meshes the game draws for the head `built`, as `meshes` makes them: a head built from a record, kept in a bake
+    /// (`bake::Bake`).
+    pub fn meshes_of(&self, built: Built) -> Result<Vec<HeadMesh>, String> {
         let pairs = |v: &[f32]| v.as_chunks::<2>().0.to_vec();
         if self.skin_uv.len() != 2 * built.skin.len() || self.eye_uv.len() != 2 * built.eyes.len() || self.eye_normals.len() != 3 * built.eyes.len() {
             return Err("the kit has no texture coordinates for its meshes: export it again with kjk_head".into());

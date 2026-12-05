@@ -7287,6 +7287,7 @@ dependencies = [
  "asset_odyssey",
  "fmt_odyssey",
  "head_live",
+ "head_paint",
  "rules",
  "serde",
  "serde_json",

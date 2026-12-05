@@ -498,6 +498,11 @@ impl Catalogue {
                     _ => !self.overrides,
                 });
             }
+            // The head's test settings read from another file from now on
+            // (`head_live::paint::settings`).
+            ["catalogue", "head", path] => {
+                head_live::paint::settings::use_file(path.into());
+            }
             ["catalogue", "bar", "show" | "hide" | "toggle"] => {
                 let hidden = match words[2] {
                     "show" => false,

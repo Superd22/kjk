@@ -197,6 +197,35 @@ width = 85
 height = 24
 text = "Right"
 
+# The parts of the brow and forehead group, in the side buttons' place,
+# which that group hides.
+[[control]]
+tag = "BTN_PART0"
+part = "optionsmain:BTN_GAMEPLAY"
+left = 448
+top = 194
+width = 92
+height = 24
+text = "Forehead"
+
+[[control]]
+tag = "BTN_PART1"
+part = "optionsmain:BTN_GAMEPLAY"
+left = 546
+top = 194
+width = 92
+height = 24
+text = "Brow ridge"
+
+[[control]]
+tag = "BTN_PART2"
+part = "optionsmain:BTN_GAMEPLAY"
+left = 644
+top = 194
+width = 92
+height = 24
+text = "Eyebrows"
+
 # The rows. Each has its name, its slider and its value, or a choice button.
 [[repeat]]
 count = 10

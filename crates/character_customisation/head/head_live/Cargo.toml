@@ -40,6 +40,10 @@ name = "paint_check"
 required-features = ["paint"]
 
 [[bin]]
+name = "brow_skin"
+required-features = ["paint"]
+
+[[bin]]
 name = "zone_map"
 required-features = ["paint"]
 
@@ -49,4 +53,12 @@ required-features = ["paint"]
 
 [[bin]]
 name = "shade_measure"
+required-features = ["paint"]
+
+[[bin]]
+name = "brow_dump"
+required-features = ["paint"]
+
+[[bin]]
+name = "brow_refit"
 required-features = ["paint"]

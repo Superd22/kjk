@@ -402,10 +402,10 @@ pub struct ControlState {
     /// How the 3D view is turned and zoomed from how it is made. A change
     /// of pose does not read the view's scene again.
     pub pose: Option<crate::vm::Pose>,
-    /// The slider values of our head that the 3D view shows, one per
-    /// slider of its kit (`head_live`). A change rebuilds the head's shape
-    /// without reading the view's scene again.
-    pub design: Option<Vec<f32>>,
+    /// Our head as the 3D view shows it: one value per slider of its kit
+    /// (`head_live`) and its hair colour. A change rebuilds the head's
+    /// shape or repaints it without reading the view's scene again.
+    pub design: Option<head_live::Design>,
     /// A colour in place of the layout's: its text's, its border's, a
     /// bar's fill.
     pub tint: Option<[f32; 3]>,

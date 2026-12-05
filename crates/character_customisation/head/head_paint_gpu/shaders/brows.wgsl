@@ -35,6 +35,8 @@ struct BrowParams {
     // The point between the brows and the direction from the x < 0 side to the x > 0 side.
     middle: vec4<f32>,
     across: vec4<f32>,
+    // x: the strands' width in mm; y: the packing; z: the sheen. A brow hair group sets them, and the painted brow has them at 0.
+    look: vec4<f32>,
     sides: array<BrowSide, 2>,
 }
 
@@ -47,6 +49,8 @@ const BROW_STRIPE_MM: f32 = 0.33;
 const BROW_CELL_MM: f32 = 2.5;
 // How much the inner hairs lean toward the temple, as a slope.
 const BROW_INNER_LEAN: f32 = 0.6;
+// The colour a hair's sheen tends to along its middle: a warm grey of about 39 L*, in linear sRGB.
+const BROW_SHEEN: vec3<f32> = vec3<f32>(0.118, 0.104, 0.088);
 
 // A 32-bit hash (PCG), exact on every GPU.
 fn brow_pcg(x: u32) -> u32 {
@@ -236,17 +240,24 @@ fn brow_layer(col_in: vec3<f32>, k: u32, family: u32, layer: u32, s: f32, d: f32
     let n = vec2<f32>(along.y, -along.x);
     let psi = dot(vec2<f32>(s, d), n);
     let chi = dot(vec2<f32>(s, d), along);
+    // Strands wider than the hairs are fewer, so that they cover the skin about as much as the hairs, and packing makes 3.5 times as
+    // many. More strands than stripes put the stripes closer together.
+    let strand = max(pa.look.x, pa.b.x);
+    let many = pa.b.x / strand * (1.0 + 2.5 * pa.look.y);
+    let stripe_mm = BROW_STRIPE_MM / max(many, 1.0);
+    let keep = min(many, 1.0);
+    let reach = min(i32(ceil((0.7 * strand + 2.5 * fp) / stripe_mm)) + 1, 14);
     let h0 = brow_pcg(layer * 7919u + k * 104729u + 17u);
     let phase_psi = brow_rand(h0, 0u);
     let phase_chi = brow_rand(h0, 1u);
     // The upright inner hairs are shorter, as on real brows, so that they stay inside a thin brow.
     let length_mm = select(pa.a.w, 0.55 * pa.a.w, family == 0u);
     let cells = i32(ceil(1.4 * length_mm / BROW_CELL_MM)) + 1;
-    let i0 = i32(floor(psi / BROW_STRIPE_MM + phase_psi));
+    let i0 = i32(floor(psi / stripe_mm + phase_psi));
     let c0 = i32(floor(chi / BROW_CELL_MM + phase_chi));
     let zone = max(pa.b.z * L, 0.5);
     let messy = pa.b.w;
-    for (var j = -2; j <= 2; j = j + 1) {
+    for (var j = -reach; j <= reach; j = j + 1) {
         let stripe = i0 + j;
         for (var m = 0; m < cells; m = m + 1) {
             let cell = c0 - m;
@@ -257,11 +268,11 @@ fn brow_layer(col_in: vec3<f32>, k: u32, family: u32, layer: u32, s: f32, d: f32
             if (u < 0.0 || u > lh) {
                 continue;
             }
-            let root_psi = (f32(stripe) - phase_psi + 0.5 + 0.8 * (brow_rand(h, 1u) - 0.5)) * BROW_STRIPE_MM;
+            let root_psi = (f32(stripe) - phase_psi + 0.5 + 0.8 * (brow_rand(h, 1u) - 0.5)) * stripe_mm;
             let lean = (messy + select(0.0, 0.15, family == 0u)) * min(0.25, 0.6 / lh) * (2.0 * brow_rand(h, 4u) - 1.0);
             let bend = messy * (0.4 / (lh * lh)) * (2.0 * brow_rand(h, 5u) - 1.0);
             let v = psi - root_psi - lean * u - bend * u * u;
-            let w = pa.b.x * (0.7 + 0.7 * brow_rand(h, 8u)) * (1.0 - 0.65 * u / lh);
+            let w = strand * (0.7 + 0.7 * brow_rand(h, 8u)) * (1.0 - 0.65 * u / lh);
             if (abs(v) > 0.5 * w + 2.5 * fp) {
                 continue;
             }
@@ -290,7 +301,7 @@ fn brow_layer(col_in: vec3<f32>, k: u32, family: u32, layer: u32, s: f32, d: f32
             // A sparse inner end unless it is full, and a fuller middle.
             let t = 2.0 * root.x / L - 1.0;
             weight = weight * mix(smooth_step(-0.3, 0.25 * L, root.x), 1.0, pa.c.z) * (0.75 + 0.25 * (1.0 - t * t));
-            if (brow_rand(h, 0u) >= pa.a.z * weight) {
+            if (brow_rand(h, 0u) >= pa.a.z * weight * keep) {
                 continue;
             }
             var cover = brow_box(v, w, fp) * smooth_step(0.0, 0.35, u) * (1.0 - 0.7 * smooth_step(0.55 * lh, lh, u));
@@ -298,11 +309,19 @@ fn brow_layer(col_in: vec3<f32>, k: u32, family: u32, layer: u32, s: f32, d: f32
             let hw_here = brow_half(k, s);
             cover = cover * mix(1.0, smooth_step(-hw_here - 0.7, -hw_here + 0.1, d), pa.c.y);
             var hair = pa.colour.xyz * exp(pa.d.y * 1.6 * (brow_rand(h, 6u) - 0.5));
+            // Each hair's colour also leans to red or to blue, and is stronger or weaker, by up to half of the tone variation.
+            let warm = pa.d.y * (brow_rand(h, 10u) - 0.5);
+            hair = hair * vec3<f32>(1.0 + warm, 1.0, 1.0 - warm);
+            hair = mix(vec3<f32>(luminance(hair)), hair, 1.0 + pa.d.y * (brow_rand(h, 11u) - 0.5));
             if (brow_rand(h, 7u) < pa.d.z) {
                 hair = pa.grey.xyz * exp(0.3 * (brow_rand(h, 6u) - 0.5));
             }
             hair = hair * (1.0 + 0.35 * u / lh);
-            let strength = (0.6 + 0.4 * brow_rand(h, 9u)) * select(1.0, 0.65, family == 0u);
+            let middle = exp(-v * v / max(0.08 * w * w, 1e-6));
+            // A few hairs catch much of the sheen and most catch little, so that single hairs show on dark skin.
+            let caught = 6.0 * pow(brow_rand(h, 12u), 8.0);
+            hair = mix(hair, max(hair, BROW_SHEEN), clamp(pa.look.z * caught * middle, 0.0, 1.0));
+            let strength = mix((0.6 + 0.4 * brow_rand(h, 9u)) * select(1.0, 0.65, family == 0u), 1.0, pa.look.y);
             col = mix(col, clamp(hair, vec3<f32>(0.0), vec3<f32>(1.0)), clamp(cover * pa.a.y, 0.0, 1.0) * strength);
         }
     }
@@ -357,7 +376,7 @@ fn brows_apply(c_in: vec3<f32>, pt: Point) -> vec3<f32> {
     let lower = smooth_step(-hwf - 0.2, -0.8 * hwf + 0.4, d);
     let upper = smooth_step(0.95 * hwf + 0.4, 0.15 * hwf, d) * smooth_step(L + 0.3, L - 2.5, s);
     let front = mix(mix(0.5, 1.0, pa.c.z), 1.0, smooth_step(0.0, 0.3 * L, s));
-    let fill = pa.c.w * pa.a.y * lower * upper * front * smooth_step(0.05, 0.8, hw) * smooth_step(-0.3, 2.0, s) * clamp(0.95 + 0.45 * streak, 0.6, 1.0);
+    let fill = max(pa.c.w, pa.look.y) * pa.a.y * lower * upper * front * smooth_step(0.05, 0.8, hw) * smooth_step(-0.3, 2.0, s) * clamp(0.95 + 0.45 * streak, 0.6, 1.0);
     let lighter = pa.colour.xyz * 1.25 + vec3<f32>(0.002);
     let fill_colour = mix(lighter, vec3<f32>(luminance(lighter)), 0.2);
     c = mix(c, fill_colour, clamp(fill, 0.0, 1.0));

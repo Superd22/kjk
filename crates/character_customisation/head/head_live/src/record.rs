@@ -67,6 +67,12 @@ impl Record {
         meta.sliders.iter().map(|s| self.settings.get(&s.id).map_or(s.value, |v| *v as f32)).collect()
     }
 
+    /// The designer's hair colour, a place in `crate::hair_colour::HAIR_COLOURS`, when the record has one.
+    pub fn hair_colour(&self) -> Option<usize> {
+        let k = *self.settings.get(crate::hair_colour::LOOK_ID)?;
+        (k >= 0.0 && (k as usize) < crate::hair_colour::HAIR_COLOURS.len()).then_some(k as usize)
+    }
+
     /// The paint controls the record sets, by their own ids.
     pub fn paint(&self) -> impl Iterator<Item = (&str, f64)> {
         self.settings.iter().filter_map(|(id, v)| Some((id.strip_prefix(PAINT)?, *v)))

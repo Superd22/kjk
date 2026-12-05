@@ -27,6 +27,7 @@
 
 use base64::Engine;
 use head_paint::controls::{controls, recipe_from};
+use head_paint::hair_groups::{GroupKind, HairGroups};
 use head_paint::live::Layout;
 use head_readings::viewer2::{Kit, ROOT, f64s, u32s};
 use serde_json::{Value, json};
@@ -401,7 +402,8 @@ fn main() {
     let skin_uv = skin_uv(&common);
     let skin_vertices = skin_uv.len() / 2;
 
-    // The paint's inputs go into the kit: the head's recipe, the skin and lips pictures it picks, and its hair groups.
+    // The paint's inputs go into the kit: the head's recipe, the skin and lips pictures it picks, and its hair groups, with its brow
+    // fitted to the KOTOR head's own brow when it has one.
     let values = kjk_values(&root, &kit, &name);
     let skins = root.join("paint/skins");
     let own = head_paint::skin::TEXTURES[skin_pick(&values) - 1].0;
@@ -423,6 +425,12 @@ fn main() {
         copy(groups, head_live::paint::HAIR_GROUPS);
     } else if groups_out.exists() {
         std::fs::remove_file(&groups_out).expect("the old hair groups");
+    }
+    if let Some(brow) = head_live::paint::fitted_brow(&name, &values) {
+        let mut groups = std::fs::read_to_string(&groups_out).ok().and_then(|t| HairGroups::from_json(&t)).unwrap_or_default();
+        groups.groups.retain(|g| g.kind != GroupKind::Brow);
+        groups.groups.push(brow);
+        std::fs::write(&groups_out, groups.to_json()).expect("the hair groups");
     }
 
     // The eyeballs: the fitted ellipsoids, each point reading the paint by its place seen from the front round its eye's 8 eyeball-centre

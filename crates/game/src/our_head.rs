@@ -220,6 +220,105 @@ pub fn put_on(
         return Ok(());
     }
     let kit = kit().ok_or("our head's kit is not read")?;
+    dress(models, kit.meshes()?, None, textures, |name| {
+        picture(&folder.join(name))
+    })
+}
+
+/// The head of a seat's bake (`head_live::bake`), from the cache folder
+/// `folder`, put on the head the body wears as `put_on` puts the kit's on.
+/// The head's face bones move to where the bake's rig placed them, and its
+/// clips' offsets take the rig's scale, as `follow` moves them in the
+/// designer. Its pictures are the bake's paint, named with the bake's key,
+/// so that each seat's head keeps its own: the skin (the one baked for
+/// Classic lighting when that lighting is on and the bake has it), the
+/// eyeballs, and the skin's zone map and thin skin's map, which the skin's
+/// material binds (`maps_of`). The lash's pictures are the kit's.
+pub fn put_on_baked(
+    folder: &Path,
+    models: &mut [Placed],
+    textures: &mut BTreeMap<String, TextureIr>,
+) -> Result<(), String> {
+    let kit = kit().ok_or("our head's kit is not read")?;
+    let bake = head_live::bake::Bake::read(folder)?;
+    let key = (folder.file_name())
+        .and_then(|name| name.to_str())
+        .ok_or("the bake's folder has no name")?
+        .to_string();
+    let worn = (models.iter_mut())
+        .find(|model| model.hook.is_some())
+        .ok_or("the body wears no head")?;
+    if let Some(bones) = &bake.built.bones {
+        let places: Vec<(String, Vec3)> = (kit.meta.bones.iter().zip(bones))
+            .map(|(name, place)| (name.to_ascii_lowercase(), Vec3::from_array(*place)))
+            .collect();
+        moved_bones(&mut worn.ir, &places);
+        worn.ir.animation_scale *= bake.built.key_scale;
+    }
+    let painted = bake.painted;
+    let side = head_live::paint::ZONE_SIZE;
+    let n = painted.eye_size;
+    let classic = !crate::rolloff::enhanced_in_shaders();
+    let skin = match painted.skin_classic {
+        Some(skin) if classic => skin,
+        _ => painted.skin,
+    };
+    let size = head_live::paint::SIZE;
+    let mut pictures = BTreeMap::from([
+        ("skin", texture(size, size, skin)),
+        ("eyes", texture(2 * n, n, painted.eyes)),
+    ]);
+    textures.insert(
+        name_of(ZONES_NAME, Some(&key)),
+        texture(side, side, painted.zones),
+    );
+    textures.insert(
+        name_of(THIN_NAME, Some(&key)),
+        texture(side, side, painted.thin),
+    );
+    let meshes = kit.meshes_of(bake.built)?;
+    dress(models, meshes, Some(&key), textures, |name| match pictures
+        .remove(name.trim_end_matches(".png"))
+    {
+        Some(picture) => Ok(picture),
+        None => picture(&self::folder().join(name)),
+    })
+}
+
+/// The nodes of `ir` that `places` names (by name, in the head model's
+/// space) moved there, and every node's world taken again.
+fn moved_bones(ir: &mut ModelIr, places: &[(String, Vec3)]) {
+    let mut worlds: Vec<Mat4> = Vec::with_capacity(ir.nodes.len());
+    for node in &mut ir.nodes {
+        let parent = node
+            .parent
+            .and_then(|p| worlds.get(p).copied())
+            .unwrap_or(Mat4::IDENTITY);
+        let name = node.name.to_ascii_lowercase();
+        if let Some((_, place)) = places.iter().find(|(bone, _)| *bone == name) {
+            node.translation = parent.inverse().transform_point3(*place).to_array();
+        }
+        let local = Mat4::from_rotation_translation(
+            Quat::from_array(node.rotation),
+            Vec3::from_array(node.translation),
+        );
+        let world = parent * local;
+        node.world = world.transpose().to_cols_array_2d();
+        worlds.push(world);
+    }
+}
+
+/// `meshes` put on the head the body in `models` wears, in place of its
+/// own meshes, each with its picture named by `key` (`name_of`), read by
+/// `read` from the mesh's picture's file name when `textures` lacks it.
+fn dress(
+    models: &mut [Placed],
+    meshes: Vec<head_live::HeadMesh>,
+    key: Option<&str>,
+    textures: &mut BTreeMap<String, TextureIr>,
+    mut read: impl FnMut(&str) -> Result<TextureIr, String>,
+) -> Result<(), String> {
+    let kit = kit().ok_or("our head's kit is not read")?;
     let style = kit.lash_style(&kit.meta.values());
     let worn = (models.iter_mut())
         .find(|model| model.hook.is_some())
@@ -235,31 +334,32 @@ pub fn put_on(
     let joints: Vec<usize> = (kit.meta.bones.iter())
         .map(|bone| node(bone).unwrap_or(0))
         .collect();
-    let mut meshes = Vec::new();
-    for mesh in kit.meshes()? {
+    let mut dressed = Vec::new();
+    for mesh in meshes {
         let name = mesh.picture;
-        let texture = format!("{PREFIX}{}", name.trim_end_matches(".png"));
+        let kind = name.trim_end_matches(".png");
+        let texture = name_of(kind, key);
         if !textures.contains_key(&texture) {
-            let mut picture = picture(&folder.join(name))?;
-            if texture.strip_prefix(PREFIX) == Some(LASH) && style.is_some() {
+            let mut picture = read(name)?;
+            if kind == LASH && style.is_some() {
                 picture = hair_picture(&picture, style);
             }
             // the lash's strands are cut out where their alpha is low, as
             // KOTOR's hair is, and drawn from both sides; the skirt blends
-            match texture.strip_prefix(PREFIX) {
-                Some(LASH) => {
+            match kind {
+                LASH => {
                     picture.facts.alpha = true;
                     picture.facts.blending = asset_odyssey::texture::Blending::PunchThrough;
                     picture.facts.two_sided = true;
                 }
-                Some(SKIRT) => picture.facts.alpha = true,
+                SKIRT => picture.facts.alpha = true,
                 _ => {}
             }
             textures.insert(texture.clone(), picture);
         }
         let uv: Vec<[f32; 2]> = mesh.uv.iter().map(|c| [c[0], 1.0 - c[1]]).collect();
         let skin = skin(&mesh, &joints, &worn.ir);
-        meshes.push(MeshIr {
+        dressed.push(MeshIr {
             node: 0,
             positions: mesh.positions,
             normals: mesh.normals,
@@ -285,9 +385,47 @@ pub fn put_on(
             ..template.clone()
         });
     }
-    worn.ir.meshes = meshes;
+    worn.ir.meshes = dressed;
     worn.ir.folded.clear();
     Ok(())
+}
+
+/// The name of the zone map's picture and of the thin skin's map's, for
+/// a bake's head (`name_of`).
+const ZONES_NAME: &str = "zones";
+const THIN_NAME: &str = "thin";
+
+/// The texture name of our head's picture `kind` (`skin`, `eyes`, `lash`
+/// and so on): `kjkhead_skin` for the designer's head, and
+/// `kjkhead_skin@KEY` for the head of the bake whose key is `KEY`.
+fn name_of(kind: &str, key: Option<&str>) -> String {
+    match key {
+        Some(key) => format!("{PREFIX}{kind}@{key}"),
+        None => format!("{PREFIX}{kind}"),
+    }
+}
+
+/// The picture `texture` names, when it is one of our head's: its kind
+/// and its bake's key, none for the designer's head.
+fn kind_of(texture: &str) -> Option<(&str, Option<&str>)> {
+    let rest = texture.strip_prefix(PREFIX)?;
+    Some(match rest.split_once('@') {
+        Some((kind, key)) => (kind, Some(key)),
+        None => (rest, None),
+    })
+}
+
+/// The zone map's and the thin skin's map's texture names of the skin
+/// picture `texture` of a bake's head. The designer's head has none: its
+/// paint gives its material those maps (`repainted`).
+pub fn maps_of(texture: &str) -> Option<(String, String)> {
+    let ("skin", Some(key)) = kind_of(texture)? else {
+        return None;
+    };
+    Some((
+        name_of(ZONES_NAME, Some(key)),
+        name_of(THIN_NAME, Some(key)),
+    ))
 }
 
 /// Clip `clip` as our head plays it on the KOTOR head `ir`. Each lid bone
@@ -365,21 +503,29 @@ pub struct OurHeadPart {
     /// between as the lids close.
     normals: Option<(Vec<[f32; 3]>, head_live::skin_lids::ShutNormals)>,
     closed: [f32; 2],
+    /// The root node of the head model it hangs from (`OurHeadModel`), so
+    /// that each head's lash follows its own lids.
+    model: Option<Entity>,
+    /// Whether it is a cached head's (`put_on_baked`), which the designer's
+    /// sliders and paint leave alone.
+    baked: bool,
 }
 
 /// Whether `texture` is the name of our head's skin picture.
 pub fn is_skin(texture: &str) -> bool {
-    texture.strip_prefix(PREFIX) == Some("skin")
+    kind_of(texture).is_some_and(|(kind, _)| kind == "skin")
 }
 
 /// Whether `texture` is the name of our head's lash's strands' picture.
 pub fn is_lash(texture: &str) -> bool {
-    texture.strip_prefix(PREFIX) == Some(LASH)
+    kind_of(texture).is_some_and(|(kind, _)| kind == LASH)
 }
 
-/// The mesh `part` of a model as our head's, when it is one of `put_on`'s.
-pub fn part_of(part: &MeshIr) -> Option<OurHeadPart> {
-    let kind = match part.texture.as_deref()?.strip_prefix(PREFIX)? {
+/// The mesh `part` of a model as our head's, when it is one of `put_on`'s
+/// or `put_on_baked`'s, hung from the model whose root node is `model`.
+pub fn part_of(part: &MeshIr, model: Option<Entity>) -> Option<OurHeadPart> {
+    let (kind, key) = kind_of(part.texture.as_deref()?)?;
+    let kind = match kind {
         "skin" => Kind::Skin,
         "eyes" => Kind::Eyes,
         "lids" => Kind::Lids,
@@ -393,6 +539,8 @@ pub fn part_of(part: &MeshIr) -> Option<OurHeadPart> {
         band: None,
         normals: None,
         closed: [0.0; 2],
+        model,
+        baked: key.is_some(),
     })
 }
 
@@ -437,34 +585,35 @@ pub struct OurHeadModel {
     parents: Vec<Option<usize>>,
     rest: Vec<(Vec3, Quat)>,
     scale: f32,
+    /// Whether it wears a cached head (`OurHeadPart::baked`).
+    baked: bool,
 }
 
 /// `placed`'s nodes as our head's model, when its meshes are ours.
 pub fn model_of(placed: &Placed, nodes: &[Entity]) -> Option<OurHeadModel> {
-    placed
-        .ir
-        .meshes
-        .iter()
-        .any(|mesh| part_of(mesh).is_some())
-        .then(|| OurHeadModel {
-            nodes: nodes.to_vec(),
-            names: placed
-                .ir
-                .nodes
-                .iter()
-                .map(|n| n.name.to_ascii_lowercase())
-                .collect(),
-            parents: placed.ir.nodes.iter().map(|n| n.parent).collect(),
-            rest: (placed.ir.nodes.iter())
-                .map(|n| {
-                    (
-                        Vec3::from_array(n.translation),
-                        Quat::from_array(n.rotation),
-                    )
-                })
-                .collect(),
-            scale: placed.ir.animation_scale,
-        })
+    let parts: Vec<OurHeadPart> = (placed.ir.meshes.iter())
+        .filter_map(|mesh| part_of(mesh, None))
+        .collect();
+    (!parts.is_empty()).then(|| OurHeadModel {
+        baked: parts.iter().any(|part| part.baked),
+        nodes: nodes.to_vec(),
+        names: placed
+            .ir
+            .nodes
+            .iter()
+            .map(|n| n.name.to_ascii_lowercase())
+            .collect(),
+        parents: placed.ir.nodes.iter().map(|n| n.parent).collect(),
+        rest: (placed.ir.nodes.iter())
+            .map(|n| {
+                (
+                    Vec3::from_array(n.translation),
+                    Quat::from_array(n.rotation),
+                )
+            })
+            .collect(),
+        scale: placed.ir.animation_scale,
+    })
 }
 
 impl OurHeadModel {
@@ -489,21 +638,35 @@ impl OurHeadModel {
     }
 }
 
-/// A paint done on the paint's thread: its pictures, and how long it took.
+/// A paint done on the paint's thread: its pictures, how long it took,
+/// and the number of the ask it answers.
 struct Painted {
     pictures: head_live::paint::Painted,
     ms: f64,
+    ask: u64,
 }
 
-/// The paint's thread: where to ask it for a paint, what it answers, and
-/// the values last asked for.
+/// The paint's thread: where to ask it for a paint, what it answers, the
+/// values last asked for, and the number of the last ask. Each ask takes
+/// the next number.
 #[derive(Resource)]
 pub struct Repaint {
-    ask: Sender<Vec<f32>>,
+    ask: Sender<(u64, Vec<f32>, Hair)>,
     answers: Mutex<Receiver<Painted>>,
-    asked: Option<Vec<f32>>,
+    /// The slider values and the hair last asked for.
+    asked: Option<(Vec<f32>, Hair)>,
+    asks: u64,
     shown: Mutex<Option<ShownSkin>>,
+    /// The number of the ask whose paint is on our head, and how many
+    /// render frames had been drawn (`warmup::Compiled::frames`) when its
+    /// pictures were last put on.
+    put_on: Option<(u64, u64)>,
 }
+
+/// The designer's hair colour (`head_live::hair_colour::HAIR_COLOURS`) and
+/// hair groups, as the JSON of `head_live::HAIR_GROUPS`, empty to keep the
+/// kit's own.
+pub type Hair = (usize, String);
 
 /// The last skin put on our head, and its Classic lighting version when the
 /// paint made one, so the skin can follow a change of the lighting option.
@@ -515,7 +678,7 @@ struct ShownSkin {
 
 impl Default for Repaint {
     fn default() -> Repaint {
-        let (ask, asks) = channel::<Vec<f32>>();
+        let (ask, asks) = channel::<(u64, Vec<f32>, Hair)>();
         let (answer, answers) = channel();
         std::thread::Builder::new()
             .name("our head's paint".into())
@@ -525,18 +688,57 @@ impl Default for Repaint {
             ask,
             answers: Mutex::new(answers),
             asked: None,
+            asks: 0,
             shown: Mutex::new(None),
+            put_on: None,
         }
+    }
+}
+
+impl Repaint {
+    /// Asks the paint's thread to paint the head at `values`, with `hair`.
+    fn send(&mut self, values: &[f32], hair: &Hair) {
+        self.asks += 1;
+        self.asked = Some((values.to_vec(), hair.clone()));
+        let _ = self.ask.send((self.asks, values.to_vec(), hair.clone()));
+    }
+
+    /// Asks for a paint when `values` or `hair` differ from the last ask.
+    fn follow(&mut self, values: &[f32], hair: &Hair) {
+        if self.asked.as_ref().is_none_or(|(v, h)| v.as_slice() != values || h != hair) {
+            self.send(values, hair);
+        }
+    }
+
+    /// Asks for the head at the values last asked for to be painted again,
+    /// as the head's test settings have changed
+    /// (`head_live::paint::settings`).
+    pub fn again(&mut self) {
+        if let Some((values, hair)) = self.asked.clone() {
+            self.send(&values, &hair);
+        }
+    }
+
+    /// Whether the paint of the last ask is on our head and has been drawn:
+    /// two render frames have ended since its pictures were put on, so the
+    /// render frame that took them has ended too, and no pipeline is left
+    /// to compile, such as the skin's after a change of its shader's
+    /// settings.
+    pub fn drawn(&self, compiled: &crate::warmup::Compiled) -> bool {
+        self.put_on.is_some_and(|(ask, frames)| {
+            ask == self.asks && compiled.frames() >= frames + 2 && compiled.quiet_now()
+        })
     }
 }
 
 /// Paints each shape asked for, the last of those waiting, until kjk ends.
 /// The painter is made at the first ask.
-fn paint_thread(asks: &Receiver<Vec<f32>>, answer: &Sender<Painted>) {
+fn paint_thread(asks: &Receiver<(u64, Vec<f32>, Hair)>, answer: &Sender<Painted>) {
     let mut painter = None;
-    while let Ok(mut values) = asks.recv() {
+    let mut groups = String::new();
+    while let Ok((mut ask, mut values, mut hair)) = asks.recv() {
         while let Ok(newer) = asks.try_recv() {
-            values = newer;
+            (ask, values, hair) = newer;
         }
         let Some(kit) = kit() else {
             continue;
@@ -550,9 +752,13 @@ fn paint_thread(asks: &Receiver<Vec<f32>>, answer: &Sender<Painted>) {
             continue;
         };
         let started = Instant::now();
+        painter.set_hair_colour(Some(hair.0));
+        if !hair.1.is_empty() && hair.1 != groups && painter.set_hair_groups_json(&hair.1) {
+            groups = hair.1;
+        }
         let pictures = painter.paint(kit, kit.world(&values));
         let ms = started.elapsed().as_secs_f64() * 1000.0;
-        if answer.send(Painted { pictures, ms }).is_err() {
+        if answer.send(Painted { pictures, ms, ask }).is_err() {
             return;
         }
     }
@@ -567,6 +773,7 @@ fn paint_thread(asks: &Receiver<Vec<f32>>, answer: &Sender<Painted>) {
 /// new shape.
 pub fn follow(
     wanted: Option<&[f32]>,
+    hair: &Hair,
     (parts, models, transforms): (
         &mut Query<Parts>,
         &mut Query<(&OurHeadModel, Option<&mut Animator>)>,
@@ -580,8 +787,9 @@ pub fn follow(
     };
     if parts
         .iter()
-        .all(|(_, _, part, _)| part.shown.as_deref() == Some(wanted))
+        .all(|(_, _, part, _)| part.baked || part.shown.as_deref() == Some(wanted))
     {
+        repaint.follow(wanted, hair);
         return;
     }
     let started = Instant::now();
@@ -595,7 +803,7 @@ pub fn follow(
         let places: Vec<(String, Vec3)> = (kit.meta.bones.iter().zip(bones))
             .map(|(name, place)| (name.to_ascii_lowercase(), Vec3::from_array(*place)))
             .collect();
-        for (model, mut animator) in models.iter_mut() {
+        for (model, mut animator) in models.iter_mut().filter(|(model, _)| !model.baked) {
             let (locals, model_worlds) = model.placed(&places);
             for (i, local) in locals.iter().enumerate() {
                 if !places.iter().any(|(name, _)| *name == model.names[i]) {
@@ -619,7 +827,7 @@ pub fn follow(
         }
     }
     for (mesh, _, mut part, skinned) in parts.iter_mut() {
-        if part.shown.as_deref() == Some(wanted) {
+        if part.baked || part.shown.as_deref() == Some(wanted) {
             continue;
         }
         if let Some(skinned) = skinned
@@ -657,7 +865,24 @@ pub fn follow(
                 .as_ref()
                 .map_or(Vec::new(), |(skirt, _, _)| skirt.positions.clone()),
         };
-        if mesh.count_vertices() != positions.len() {
+        let lashed = match part.kind {
+            Kind::Lash => head.lash.as_ref(),
+            Kind::Skirt => head.skirt.as_ref(),
+            _ => None,
+        };
+        // The shape sets how many vertices a lash band has, so the band is
+        // drawn anew when their count changes.
+        if let Some((band, _, _)) = lashed
+            && mesh.count_vertices() != positions.len()
+        {
+            let n = positions.len();
+            let uv: Vec<[f32; 2]> = band.uv.iter().map(|c| [c[0], 1.0 - c[1]]).collect();
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.0f32; 2]; n]);
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; n]);
+            mesh.insert_indices(bevy::mesh::Indices::U32(band.triangles.clone()));
+        }
+        if mesh.count_vertices() != positions.len() && lashed.is_none() {
             continue;
         }
         mesh.insert_attribute(
@@ -670,11 +895,6 @@ pub fn follow(
                 VertexAttributeValues::Float32x3(lids.normals.clone()),
             );
         }
-        let lashed = match part.kind {
-            Kind::Lash => head.lash.as_ref(),
-            Kind::Skirt => head.skirt.as_ref(),
-            _ => None,
-        };
         if let Some((band, joints, weights)) = lashed {
             mesh.insert_attribute(
                 Mesh::ATTRIBUTE_NORMAL,
@@ -709,10 +929,7 @@ pub fn follow(
         let _ = mesh.generate_skinned_mesh_bounds();
         part.shown = Some(wanted.to_vec());
     }
-    if repaint.asked.as_deref() != Some(wanted) {
-        repaint.asked = Some(wanted.to_vec());
-        let _ = repaint.ask.send(wanted.to_vec());
-    }
+    repaint.follow(wanted, hair);
 }
 
 /// How far each eye's lid bone has turned toward closing, as a share of
@@ -734,8 +951,9 @@ pub fn blink(
         let t = (seconds / length).fract();
         (1.0 - (std::f32::consts::TAU * t).cos()) / 2.0
     });
-    let mut shares = [0.0f32; 2];
+    let mut each: Vec<(Option<Entity>, [f32; 2])> = Vec::new();
     for model in models.iter() {
+        let mut shares = [0.0f32; 2];
         let (_, worlds) = model.placed(&[]);
         for (e, lid) in ["eyellid", "eyerlid"].into_iter().enumerate() {
             let Some(i) = model.names.iter().position(|n| n == lid) else {
@@ -754,10 +972,18 @@ pub fn blink(
                 let turn = Quat::from_axis_angle(Vec3::X, -share * closing);
                 transform.rotation = parent.inverse() * turn * parent * rest;
             }
-            shares[e] = (rest.inverse() * transform.rotation).angle_between(Quat::IDENTITY) / closing;
+            shares[e] =
+                (rest.inverse() * transform.rotation).angle_between(Quat::IDENTITY) / closing;
         }
+        each.push((model.nodes.first().copied(), shares));
     }
     for (mesh, _, mut part, _) in parts.iter_mut() {
+        let Some(&(_, shares)) = (each.iter())
+            .find(|(root, _)| part.model.is_some() && *root == part.model)
+            .or(each.first())
+        else {
+            continue;
+        };
         if (0..2).all(|e| (part.closed[e] - shares[e]).abs() < 1e-4) {
             continue;
         }
@@ -840,12 +1066,13 @@ fn texture(width: u32, height: u32, rgba: Vec<u8>) -> TextureIr {
 /// pictures each time: a material keeps the pictures it was first bound
 /// with until it changes.
 pub fn repainted(
-    repaint: &Repaint,
+    repaint: &mut Repaint,
     parts: &Query<Parts>,
     materials: &mut Assets<crate::material::OdysseyMaterial>,
     images: &mut Assets<Image>,
+    frames: u64,
 ) {
-    let (Ok(answers), Ok(mut shown)) = (repaint.answers.lock(), repaint.shown.lock()) else {
+    let (Ok(answers), Ok(shown)) = (repaint.answers.get_mut(), repaint.shown.get_mut()) else {
         return;
     };
     let classic_now = !crate::rolloff::enhanced_in_shaders();
@@ -858,17 +1085,21 @@ pub fn repainted(
         {
             shown.classic_on = classic_now;
             let skin = if classic_now { classic.clone() } else { shown.skin.clone() };
-            for (_, material, part, _) in parts.iter() {
+            for (_, material, part, _) in parts.iter().filter(|(_, _, part, _)| !part.baked) {
                 if matches!(part.kind, Kind::Skin | Kind::Lids)
                     && let Some(base) = materials.get(&material.0).and_then(|m| m.base.clone())
                 {
                     let _ = images.insert(&base, skin.clone());
                 }
             }
+            if let Some((_, at)) = repaint.put_on.as_mut() {
+                *at = frames;
+            }
         }
         return;
     };
     debug!(target: "ui", ms = painted.ms, "our head painted again");
+    let ask = painted.ask;
     let size = head_live::paint::SIZE;
     let n = painted.pictures.eye_size;
     let skin_plain = crate::scene::upload(&texture(size, size, painted.pictures.skin));
@@ -890,7 +1121,8 @@ pub fn repainted(
         side,
         painted.pictures.thin,
     )));
-    for (_, material, part, _) in parts.iter() {
+    repaint.put_on = Some((ask, frames));
+    for (_, material, part, _) in parts.iter().filter(|(_, _, part, _)| !part.baked) {
         let Some(mut material) = materials.get_mut(&material.0) else {
             continue;
         };
@@ -907,5 +1139,26 @@ pub fn repainted(
             material.lightmap = Some(zones.clone());
             material.sphere_envmap = Some(thin.clone());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cached_head_names_its_own_pictures() {
+        let skin = name_of("skin", Some("0123abcd"));
+        assert!(is_skin(&skin));
+        assert!(is_lash(&name_of(LASH, Some("0123abcd"))));
+        assert_eq!(
+            maps_of(&skin),
+            Some(("kjkhead_zones@0123abcd".into(), "kjkhead_thin@0123abcd".into()))
+        );
+        assert_ne!(skin, name_of("skin", Some("ffff0000")));
+        // The designer's head takes its maps from its paint, not by name.
+        assert!(is_skin(&name_of("skin", None)));
+        assert_eq!(maps_of(&name_of("skin", None)), None);
+        assert_eq!(maps_of(&name_of("eyes", Some("0123abcd"))), None);
     }
 }
