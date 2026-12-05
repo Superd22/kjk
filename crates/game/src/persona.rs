@@ -189,5 +189,6 @@ pub fn wear(
         strides: strides.unwrap_or(crate::play::STRIDES),
         head_arc_v,
         envmap: look.envmap,
+        our_head: None,
     })
 }

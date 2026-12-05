@@ -754,7 +754,12 @@ impl Kit {
     /// The meshes the game draws at the head's own values, built without a rig: the skin, the eyeballs, and the lash bands and their
     /// skirts when the kit has a lash. The eyeballs hang from the eyes' bones, `eyela` and `eyera`.
     pub fn meshes(&self) -> Result<Vec<HeadMesh>, String> {
-        let built = self.build(&self.meta.values());
+        self.meshes_of(self.build(&self.meta.values()))
+    }
+
+    /// The meshes the game draws for the head `built`, as `meshes` makes them: a head built from a record, kept in a bake
+    /// (`bake::Bake`).
+    pub fn meshes_of(&self, built: Built) -> Result<Vec<HeadMesh>, String> {
         let pairs = |v: &[f32]| v.as_chunks::<2>().0.to_vec();
         if self.skin_uv.len() != 2 * built.skin.len() || self.eye_uv.len() != 2 * built.eyes.len() || self.eye_normals.len() != 3 * built.eyes.len() {
             return Err("the kit has no texture coordinates for its meshes: export it again with kjk_head".into());

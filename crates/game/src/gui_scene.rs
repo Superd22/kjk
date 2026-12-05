@@ -1154,11 +1154,16 @@ fn member(
             }
         })
         .collect();
-    let names: Vec<&String> = models
+    // A cached head's skin binds its zone map and thin skin's map too.
+    let names: Vec<String> = models
         .iter()
         .flat_map(|placed| &placed.ir.meshes)
-        .flat_map(|mesh| [mesh.texture.as_ref(), mesh.lightmap.as_ref()])
+        .flat_map(|mesh| [mesh.texture.clone(), mesh.lightmap.clone()])
         .flatten()
+        .flat_map(|name| {
+            let maps = crate::our_head::maps_of(&name);
+            std::iter::once(name).chain(maps.into_iter().flat_map(|(zones, thin)| [zones, thin]))
+        })
         .collect();
     let textures = scene
         .textures
