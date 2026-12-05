@@ -764,6 +764,11 @@ const SKIN_SHEEN_SPREAD: f32 = f32(#{SKIN_SHEEN_SPREAD_K}u) / 1000.0;
 // turns to its own colour with 1.09 times the saturation and 0.81 times
 // the value.
 const SKIN_SPECKLE_CUT: vec2<f32> = vec2<f32>(0.528, 0.544);
+// The roughness where the noise is 0 and where it is 1. The video's ramp
+// runs from 0 to 1; a narrower range keeps the skin from mirror-like
+// patches that read as wet.
+const SKIN_ROUGH_LOW: f32 = f32(#{SKIN_ROUGH_LOW_K}u) / 1000.0;
+const SKIN_ROUGH_HIGH: f32 = f32(#{SKIN_ROUGH_HIGH_K}u) / 1000.0;
 const SKIN_SPECKLE_HSV: vec2<f32> = vec2<f32>(1.09, 0.81);
 
 fn skin_hash(p: vec2<i32>) -> vec2<f32> {
@@ -4306,7 +4311,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     let skin_bumped = skin_bump(geom_normal, in.world_position.xyz, uv, skin_pores, skin_pore_map.g);
     let skin_grain = skin_bumped.w;
     // Where the pores fade out, the roughness settles at the noise's mean.
-    let skin_rough = mix(mix(0.5, clamp(skin_grain, 0.02, 1.0), skin_pores), SKIN_LIP_ROUGH, skin_lips);
+    let skin_rough = mix(mix(0.5, clamp(mix(SKIN_ROUGH_LOW, SKIN_ROUGH_HIGH, skin_grain), 0.02, 1.0), skin_pores), SKIN_LIP_ROUGH, skin_lips);
 #endif
 #ifdef ENHANCED_LIGHTING
 #ifdef HAS_BUMP_OR_NORMAL

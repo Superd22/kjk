@@ -159,7 +159,8 @@ fn zones_at(p: [f64; 3], points: &[[f64; 3]]) -> [f64; 4] {
 /// 10 mm off the nose's middle line at its root and 21 mm at its tip. The first value is where the pores fade: from 4 mm off the middle
 /// line, which keeps the bridge's strip of pores, to about 3 mm past the edge. The second is the nose, which fades out over about 7 mm
 /// across the edge. The third is the junction, the skin round the edge that KOTOR paints a little redder and darker: about 3.5 mm to
-/// either side of it, strongest round the wings. None is a line: each fades over several millimetres. All end a little above the eyes'
+/// either side of it, strongest round the wings. The band paints only its redness. Its darkness comes from the painted light and shade
+/// (`head_paint::light_shade`). None is a line: each fades over several millimetres. All end a little above the eyes'
 /// line and at the mouth's corners.
 fn nose_band(p: [f64; 3], points: &[[f64; 3]]) -> [f64; 3] {
     let (root, tip) = (points[6], points[7]);
@@ -219,11 +220,116 @@ fn nose_shade() -> f64 {
 /// both paint the nose more saturated than the cheek at about the same lightness: pinker on light skin, more orange on dark skin.
 const NOSE_SATURATION: f64 = 0.1;
 const JUNCTION_SATURATION: f64 = 0.1;
-/// How much darker the junction is at full.
-const JUNCTION_DARK: f64 = 0.06;
+
+/// The pore pits' settings while `KJK_HEAD_PITS` is set, as a test: empty for their start values, or "radius_mm,spacing_mm,dark,
+/// saturation", where an empty field keeps its start value.
+fn pit_settings() -> Option<Pits> {
+    let text = std::env::var("KJK_HEAD_PITS").ok()?;
+    let mut s = Pits::START;
+    let fields = [&mut s.radius_mm, &mut s.spacing_mm, &mut s.dark, &mut s.saturation];
+    for (field, value) in fields.into_iter().zip(text.split(',')) {
+        if let Ok(v) = value.trim().parse() {
+            *field = v;
+        }
+    }
+    Some(s)
+}
+
+/// KOTOR's pores, painted as small separate pits: darker and a little more saturated than the skin round them. On pmha04's cheek in our
+/// layout they are 0.4 to 0.5 mm across and 1.2 to 1.5 mm apart. Each pit is a ball round a point of a jittered grid in the head's own
+/// space, `spacing_mm` wide, and the pit is where the ball cuts the skin. The pits are therefore round on the skin whatever the layout's
+/// stretch, and their sizes vary, up to `radius_mm`, as a ball cuts the skin nearer or further from its middle. A grid of 1 mm with balls
+/// of 0.3 mm gives about 0.6 pits per square millimetre, 0.47 mm across on average. The cheeks and the jaw take a grid a fifth wider,
+/// as the pores' map picks the coarse grain there.
+#[derive(Clone, Copy, Debug)]
+struct Pits {
+    radius_mm: f64,
+    spacing_mm: f64,
+    /// The share of the skin's value a pit's middle loses, and the share of saturation it gains on light skin. On KOTOR's light heads the
+    /// pits are orange-red. On its dark heads they are only darker, in the skin's own hue. So the gain follows the median value of the
+    /// skin where the pores show: whole above 0.65 and gone below 0.45. It is decided once for the head, because the painted light makes
+    /// a dark head's nose and cheekbones as light as a light head's shade.
+    dark: f64,
+    saturation: f64,
+}
+
+impl Pits {
+    const START: Pits = Pits { radius_mm: 0.25, spacing_mm: 1.0, dark: 0.1, saturation: 0.6 };
+}
+
+/// How much the point `p`, in millimetres, lies in a pit of a grid `spacing` wide, from 0 to 1, with an edge of about one texel.
+fn pit_at(p: [f64; 3], spacing: f64, radius: f64) -> f64 {
+    let cell = p.map(|x| (x / spacing).floor() as i64);
+    let mut nearest = f64::MAX;
+    for dz in -1..=1 {
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let c = [cell[0] + dx, cell[1] + dy, cell[2] + dz];
+                let mut h = (c[0] as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (c[1] as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F) ^ (c[2] as u64).wrapping_mul(0x1656_67B1_9E37_79F9);
+                let mut jitter = [0.0; 3];
+                for j in &mut jitter {
+                    h ^= h >> 29;
+                    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    *j = (h >> 11) as f64 / (1u64 << 53) as f64;
+                }
+                let centre = [0, 1, 2].map(|k| (c[k] as f64 + jitter[k]) * spacing);
+                let d = [0, 1, 2].map(|k| p[k] - centre[k]);
+                nearest = nearest.min((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt());
+            }
+        }
+    }
+    1.0 - smooth_step(radius - 0.08, radius + 0.04, nearest)
+}
+
+/// Paints the pore pits (`Pits`) into `skin`, a `SIZE` picture of the paint's layout, for the head whose vertices are `world`. The pores'
+/// map (`pores_at`) sets where they show, so they fade out on the lips, round the eyes and along the nose as the shader's grain does.
+/// KOTOR's pores show mostly on the cheeks and the nose, so they are half as strong on the forehead and a fifth as strong on the jaw,
+/// where they read as stubble.
+fn paint_pits(skin: &mut [u8], kit: &Kit, world: &[[f64; 3]], points: &[[f64; 3]], pits: &Pits) {
+    let uv = kit.paint_uv.as_chunks::<2>().0;
+    let triangles = kit.paint_triangles.as_chunks::<3>().0;
+    let n = SIZE as usize;
+    let mut texels = Vec::new();
+    head_paint::live::rasterise(uv, triangles, n, |px| {
+        let t = triangles[px.triangle as usize];
+        let at = |k: usize| world[kit.paint_to_head[t[k] as usize] as usize].map(|x| 1000.0 * x);
+        let p = [0, 1, 2].map(|c| (0..3).map(|k| px.barycentric[k] * at(k)[c]).sum::<f64>());
+        let [coarse, strength, _] = pores_at(p, points);
+        if strength > 0.0 {
+            let [_, _, _, jaw] = zones_at(p, points);
+            let forehead = smooth_step(15.0, 25.0, dot(sub(p, points[14]), points[16]));
+            let strength = strength * (1.0 - 0.8 * jaw) * (1.0 - 0.5 * forehead);
+            texels.push((px.x as usize, px.y as usize, p, coarse, strength));
+        }
+    });
+    let mut values: Vec<f64> = texels
+        .iter()
+        .filter(|t| t.4 > 0.5)
+        .map(|&(x, y, ..)| {
+            let i = 4 * (y * n + x);
+            f64::from(skin[i].max(skin[i + 1]).max(skin[i + 2])) / 255.0
+        })
+        .collect();
+    values.sort_by(f64::total_cmp);
+    let saturation = pits.saturation * smooth_step(0.45, 0.65, values.get(values.len() / 2).copied().unwrap_or(0.0));
+    for (x, y, p, coarse, strength) in texels {
+        let fine = pit_at(p, pits.spacing_mm, pits.radius_mm);
+        let wide = pit_at(p, 1.2 * pits.spacing_mm, 1.2 * pits.radius_mm);
+        let pit = strength * (fine + coarse * (wide - fine));
+        if pit <= 0.0 {
+            continue;
+        }
+        let i = 4 * (y * n + x);
+        let [h, sat, v] = head_paint::grain::rgb_to_hsv([0, 1, 2].map(|c| skin[i + c] as f64 / 255.0));
+        let rgb = head_paint::grain::hsv_to_rgb([h, (sat * (1.0 + saturation * pit)).min(1.0), v * (1.0 - pits.dark * pit)]);
+        for c in 0..3 {
+            skin[i + c] = (rgb[c].clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    }
+}
 
 /// Paints the band along the nose (`nose_band`) into `skin`, a `SIZE` picture of the paint's layout, for the head whose vertices are
-/// `world`. Both changes scale the skin's own saturation and value, so they keep their look on light and dark skin.
+/// `world`. It scales the skin's own saturation, so it keeps its look on light and dark skin.
 fn paint_nose_band(skin: &mut [u8], kit: &Kit, world: &[[f64; 3]], points: &[[f64; 3]], shade: f64) {
     let uv = kit.paint_uv.as_chunks::<2>().0;
     let triangles = kit.paint_triangles.as_chunks::<3>().0;
@@ -239,7 +345,6 @@ fn paint_nose_band(skin: &mut [u8], kit: &Kit, world: &[[f64; 3]], points: &[[f6
         let i = 4 * (px.y as usize * n + px.x as usize);
         let [h, sat, v] = head_paint::grain::rgb_to_hsv([0, 1, 2].map(|c| skin[i + c] as f64 / 255.0));
         let sat = (sat * (1.0 + shade * (nose * NOSE_SATURATION + junction * JUNCTION_SATURATION))).min(1.0);
-        let v = v * (1.0 - shade * junction * JUNCTION_DARK);
         let rgb = head_paint::grain::hsv_to_rgb([h, sat, v]);
         for c in 0..3 {
             skin[i + c] = (rgb[c].clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -527,12 +632,18 @@ impl Painter {
             })
             .clone();
         let shade = nose_shade();
-        if shade > 0.0 {
+        let pits = pit_settings();
+        if shade > 0.0 || pits.is_some() {
             let painter = &self.painter;
             let head = painter.head().expect("the head was set");
             let input = LayerInput { recipe: &recipe, layers: &layers, head, new_head: true, hair_edit: None, hair_groups: &Default::default() };
             if let Some(points) = zone_points(&input) {
-                paint_nose_band(&mut skin, kit, &world, &points, shade);
+                if shade > 0.0 {
+                    paint_nose_band(&mut skin, kit, &world, &points, shade);
+                }
+                if let Some(pits) = &pits {
+                    paint_pits(&mut skin, kit, &world, &points, pits);
+                }
             }
         }
         if let Some(path) = std::env::var_os("KJK_HEAD_SKIN_DUMP") {
