@@ -391,6 +391,7 @@ fn dress(
         }
     }
     let mut dressed = Vec::new();
+    let mut our_skin = None;
     for mesh in meshes {
         let name = mesh.picture;
         let kind = name.trim_end_matches(".png");
@@ -422,6 +423,9 @@ fn dress(
             textures.insert(named.clone(), picture);
         }
         let uv: Vec<[f32; 2]> = mesh.uv.iter().map(|c| [c[0], 1.0 - c[1]]).collect();
+        if mesh.name == "skin" {
+            our_skin = Some(dressed.len());
+        }
         let skin = skin(&mesh, &joints, &worn.ir);
         let indices = match &graft {
             Some(graft) if mesh.name == "skin" => graft.kept.clone(),
@@ -454,6 +458,27 @@ fn dress(
         });
     }
     dressed.extend(graft.into_iter().flat_map(|graft| graft.patch));
+    // While `KJK_HEAD_LIP_PART` names a file of lip numbers, as a test: our skin's own lips cut out and the lip part built from
+    // those numbers in their place (`lip_part::on_our_head`).
+    if let (Some(at), Ok(numbers)) = (our_skin, std::env::var("KJK_HEAD_LIP_PART")) {
+        let read = |path: PathBuf| -> Result<serde_json::Value, String> {
+            serde_json::from_slice(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| format!("{}: {e}", path.display()))
+        };
+        let (landmarks, wanted) = (read(folder().join("rig_lips.json"))?, read(numbers.into())?);
+        let (kept, mut patch) = crate::lip_part::on_our_head(&worn.ir, &dressed[at], &landmarks, &wanted)?;
+        // the part wears the skin's picture under a name of its own, so that it is not taken for the skin
+        let named = name_of(PATCH, key);
+        if let Some(picture) = dressed[at].texture.as_ref().and_then(|skin| textures.get(skin)).cloned() {
+            textures.insert(named.clone(), picture);
+        }
+        patch.texture = Some(named);
+        // `follow` builds the part again on each new shape of the head, from what is kept here
+        if let Ok(mut source) = LIP_SOURCE.lock() {
+            *source = Some((ModelIr { meshes: Vec::new(), animations: Vec::new(), ..worn.ir.clone() }, dressed[at].clone(), landmarks, wanted));
+        }
+        dressed[at].indices = kept;
+        dressed.push(patch);
+    }
     worn.ir.meshes = dressed;
     worn.ir.folded.clear();
     Ok(())
@@ -643,6 +668,7 @@ enum Kind {
     /// The tongue, which hangs from `f_tonguetip_g` and `f_jaw_g` and
     /// keeps its own picture.
     Tongue,
+    Patch,
 }
 
 /// A mesh of our head, as `put_on` makes it: which one, and the slider
@@ -669,7 +695,25 @@ pub struct OurHeadPart {
 
 /// Whether `texture` is the name of our head's skin picture.
 pub fn is_skin(texture: &str) -> bool {
-    kind_of(texture).is_some_and(|(kind, _)| kind == "skin")
+    kind_of(texture).is_some_and(|(kind, _)| kind == "skin" || kind == PATCH)
+}
+
+/// The kind of the lip part test's mesh (`lip_part::on_our_head`): the lip part and the skin along its rim.
+const PATCH: &str = "patch";
+
+/// What the lip part test's mesh is built from again when the head's shape changes: the head model, our skin's mesh as it was
+/// dressed, the lips' landmarks and the numbers asked for.
+static LIP_SOURCE: Mutex<Option<(ModelIr, MeshIr, serde_json::Value, serde_json::Value)>> = Mutex::new(None);
+
+/// The lip part of the head `head`, when the test has one: our skin's triangles to keep and the part's mesh.
+fn lip_part_of(head: &head_live::Built) -> Option<(Vec<u32>, MeshIr)> {
+    let source = LIP_SOURCE.lock().ok()?;
+    let (model, dressed, landmarks, wanted) = source.as_ref()?;
+    let mut skin = dressed.clone();
+    (skin.positions, skin.normals) = (head.skin.clone(), head.skin_normals.clone());
+    let bound = skin.skin.as_mut()?;
+    (bound.vertex_joints, bound.vertex_weights) = (head.joints.clone(), head.weights.clone());
+    crate::lip_part::on_our_head(model, &skin, landmarks, wanted).inspect_err(|why| warn!(target: "ui", %why, "the lip part is not built")).ok()
 }
 
 /// Whether `texture` is the name of our head's lash's strands' picture.
@@ -689,6 +733,7 @@ pub fn part_of(part: &MeshIr, model: Option<Entity>) -> Option<OurHeadPart> {
         SKIRT => Kind::Skirt,
         TEETH => Kind::Teeth,
         TONGUE => Kind::Tongue,
+        PATCH => Kind::Patch,
         _ => return None,
     };
     Some(OurHeadPart {
@@ -1101,6 +1146,7 @@ pub fn follow(
             );
         }
     }
+    let lips = (parts.iter().any(|(_, _, part, _)| part.kind == Kind::Patch)).then(|| lip_part_of(&head)).flatten();
     for (mesh, _, mut part, skinned) in parts.iter_mut() {
         if part.baked || part.shown.as_deref() == Some(wanted) {
             continue;
@@ -1141,6 +1187,24 @@ pub fn follow(
                 .map_or(Vec::new(), |(skirt, _, _)| skirt.positions.clone()),
             Kind::Teeth | Kind::Tongue => {
                 mouth_part(&head, part.kind).map_or(Vec::new(), |p| p.positions.clone())
+            }
+            Kind::Patch => {
+                if let Some((_, patch)) = &lips {
+                    let n = patch.positions.len();
+                    mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, VertexAttributeValues::Float32x3(patch.positions.clone()));
+                    mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, VertexAttributeValues::Float32x3(patch.normals.clone()));
+                    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, VertexAttributeValues::Float32x2(patch.uv1.clone()));
+                    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[0.0f32; 2]; n]);
+                    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1.0f32; 4]; n]);
+                    if let Some(bound) = &patch.skin {
+                        mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_INDEX, VertexAttributeValues::Uint16x4(bound.vertex_joints.clone()));
+                        mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, bound.vertex_weights.clone());
+                    }
+                    mesh.insert_indices(bevy::mesh::Indices::U32(patch.indices.clone()));
+                    let _ = mesh.generate_skinned_mesh_bounds();
+                }
+                part.shown = Some(wanted.to_vec());
+                continue;
             }
         };
         let lashed = match part.kind {
@@ -1210,6 +1274,9 @@ pub fn follow(
             mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, head.weights.clone());
             part.normals = Some((head.skin_normals.clone(), head.shut_normals.clone()));
             part.closed = [0.0; 2];
+            if let Some((kept, _)) = &lips {
+                mesh.insert_indices(bevy::mesh::Indices::U32(kept.clone()));
+            }
         }
         let _ = mesh.generate_skinned_mesh_bounds();
         part.shown = Some(wanted.to_vec());
@@ -1465,11 +1532,11 @@ fn put_paint(
         };
         let picture = match part.kind {
             Kind::Eyes => eyes.clone(),
-            Kind::Skin | Kind::Lids => skin.clone(),
+            Kind::Skin | Kind::Lids | Kind::Patch => skin.clone(),
             Kind::Lash | Kind::Skirt | Kind::Teeth | Kind::Tongue => continue,
         };
         let _ = images.insert(&base, picture);
-        if part.kind == Kind::Skin {
+        if matches!(part.kind, Kind::Skin | Kind::Patch) {
             material.lightmap = Some(zones.clone());
             material.sphere_envmap = Some(thin.clone());
         }

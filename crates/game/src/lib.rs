@@ -144,6 +144,7 @@ mod net_graph;
 pub mod net_join;
 mod net_thread;
 pub mod head_record;
+pub mod lip_part;
 mod our_head;
 mod expressions;
 mod portrait;
