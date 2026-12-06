@@ -11,6 +11,8 @@ use std::path::Path;
 
 pub type V3 = [f64; 3];
 pub type M3 = [[f64; 3]; 3];
+/// Faces, each its corners' vertex and texture vertex.
+pub type Faces = Vec<Vec<(usize, Option<usize>)>>;
 
 pub fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -94,7 +96,7 @@ pub fn matrix_of(q: [f64; 4]) -> M3 {
 pub struct MakeHuman {
     pub verts: Vec<V3>,
     /// The faces of the base mesh's groups by name, in the file's order: each corner's vertex and texture vertex.
-    pub groups: BTreeMap<String, Vec<Vec<(usize, Option<usize>)>>>,
+    pub groups: BTreeMap<String, Faces>,
     /// The bones, parents first: name, parent, head.
     pub bones: Vec<(String, Option<usize>, V3)>,
     /// Each vertex's bones and weights, summing to 1.
@@ -112,7 +114,7 @@ fn read_json(path: &Path) -> Value {
 impl MakeHuman {
     pub fn read(data: &Path) -> MakeHuman {
         let mut verts: Vec<V3> = Vec::new();
-        let mut groups: BTreeMap<String, Vec<Vec<(usize, Option<usize>)>>> = BTreeMap::new();
+        let mut groups: BTreeMap<String, Faces> = BTreeMap::new();
         let mut group = String::new();
         for line in std::fs::read_to_string(data.join("3dobjs/base.obj")).expect("base.obj").lines() {
             if let Some(l) = line.strip_prefix("v ") {

@@ -395,6 +395,7 @@ fn residual(heads: &[&Head], targets: &[Vec<V3>], rests: &[Vec<V3>], x: &[f64], 
     out
 }
 
+#[allow(clippy::needless_range_loop)]
 fn solve_spd(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
     let n = b.len();
     for i in 0..n {
