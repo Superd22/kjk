@@ -104,6 +104,17 @@ fn test_head(portrait: &str) -> Option<head_live::record::Record> {
     ))
 }
 
+/// The save sections a session writes for the main character `made`
+/// (`start`): their head record, when they have a custom head. A co-op
+/// lobby on a new game reads them as it reads a save's.
+pub fn sections(made: &CharacterDesc) -> sim::sections::Sections {
+    let mut sections = sim::sections::Sections::default();
+    if let Some(record) = &made.head {
+        sections.set(crate::head_record::section(Seat(0), record));
+    }
+    sections
+}
+
 /// Every seat of `world` given its persona (the defaults; a seat drawn as a
 /// body of `bodies`, the seats' in turn, a portrait of that body's sex, so
 /// its portrait and voice match), and seat 0 the character `made`, when one
@@ -158,7 +169,9 @@ pub fn start(
                 record.settings.len(),
                 record.start
             ));
-            world.set_section(crate::head_record::section(Seat(0), record));
+        }
+        for section in sections(made).iter() {
+            world.set_section(section.clone());
         }
         if classes(world).is_some() {
             world.create(&creation)?;

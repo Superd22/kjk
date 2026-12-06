@@ -718,6 +718,7 @@ fn finish(world: &mut World) {
                 mark.0 = false;
             }
             info!(target: "session", "left the co-op lobby");
+            crate::save_sections::lobby_phase(world, crate::save_sections::Phase::Ended);
             let mut ui = world.resource_mut::<Ui>();
             let ui = &mut *ui;
             ui.vm.lobby = None;
@@ -729,6 +730,7 @@ fn finish(world: &mut World) {
                 mark.0 = false;
             }
             warn!(target: "session", %why, "the session did not start");
+            crate::save_sections::lobby_phase(world, crate::save_sections::Phase::Ended);
             let mut ui = world.resource_mut::<Ui>();
             let ui = &mut *ui;
             ui.vm.lobby = None;

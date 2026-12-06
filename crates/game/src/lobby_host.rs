@@ -12,8 +12,8 @@
 //! guest when it changed, and shows it (`ViewModel::lobby`). The chosen
 //! save's lobby-level sections (`save_sections::lobby`) go to each guest
 //! once, before the state that lists them, and are delivered on the host
-//! too, so the host and its guests build the main character's head while
-//! the lobby gathers.
+//! too (`save_sections::lobby_phase`), so the host and its guests build the
+//! main character's head while the lobby gathers.
 //!
 //! **Start** fixes the collision and saber rules the lobby chose (both are
 //! the host's settings), writes the chosen party into the save as party
@@ -137,8 +137,7 @@ pub fn choose(
     let save = read.as_ref().map(|(save, _)| save);
     let (summary, companions, current) =
         summarize(save, meta, character.as_ref(), game, assets.as_mut());
-    let sections =
-        crate::save_sections::lobby(save.map(|save| &save.sections), character.as_ref());
+    let sections = crate::save_sections::lobby(&sections_of(save, character.as_ref()));
     Ok(Chosen {
         id,
         save: read.map(|(save, _)| save),
@@ -198,12 +197,22 @@ pub fn summarize(
         hero_class: hero.class,
         hero_level: hero.level,
         hero_portrait: hero.portrait,
-        sections: crate::save_sections::lobby(save.map(|save| &save.sections), character)
+        sections: crate::save_sections::lobby(&sections_of(save, character))
             .iter()
             .map(sim::sections::Section::tag)
             .collect(),
     };
     (summary, companions, current)
+}
+
+/// The save sections of the game a lobby plays: `save`'s, or for a new game
+/// (no save) those the session will write for `character`, the main
+/// character the player made (`persona::sections`).
+fn sections_of(save: Option<&sim::Save>, character: Option<&CharacterDesc>) -> sim::sections::Sections {
+    match save {
+        Some(save) => save.sections.clone(),
+        None => character.map_or_else(sim::sections::Sections::default, crate::persona::sections),
+    }
 }
 
 /// Whether `save`'s main character can be played: its avatar is in the
@@ -504,15 +513,15 @@ impl LobbyHost {
         }
         if let Some(net) = &self.net {
             net.with_server(|server| {
-                server.share_lobby(&self.chosen.sections);
+                server.share_lobby(self.sections());
                 server.send_lobby(&self.lobby);
             });
         }
         self.sent = Some(self.lobby.clone());
     }
 
-    /// The sections the lobby delivers on this machine: the chosen save's,
-    /// and none while another save is read.
+    /// The sections the lobby sends to its guests and delivers on this
+    /// machine: the chosen save's, and none while another save is read.
     fn sections(&self) -> &[sim::sections::Section] {
         match self.lobby.summary {
             Some(_) => &self.chosen.sections,
@@ -715,7 +724,7 @@ pub fn view(lobby: &Lobby, own_slot: usize) -> LobbyView {
 }
 
 /// Whether the main character of the save the lobby is about to play has a custom head: the lobby delivered its head record
-/// (`save_sections::sync`), on the host and on each guest alike.
+/// (`save_sections::lobby_phase`), on the host and on each guest alike.
 pub(crate) fn has_head(world: &World) -> bool {
     (world.get_resource::<crate::head_record::Heads>())
         .is_some_and(|heads| heads.records.contains_key(&sim::Seat(0)))
@@ -818,7 +827,7 @@ pub(crate) fn frame(world: &mut World) {
     world.resource_mut::<UiIntents>().0 = rest;
     host.send();
     if ended.is_none() {
-        crate::save_sections::sync(world, host.sections());
+        crate::save_sections::lobby_phase(world, crate::save_sections::Phase::Gathering(host.sections()));
     }
     match ended {
         Some(LobbyIntent::Start) => start(world, host),
@@ -874,7 +883,7 @@ const CHANGE_SAVE_SCREENS: [&str; 3] = ["host", "campaign", "chargen"];
 /// opens.
 fn leave(world: &mut World, mut host: LobbyHost) {
     info!(target: "lobby", "the host closed the lobby");
-    crate::save_sections::sync(world, &[]);
+    crate::save_sections::lobby_phase(world, crate::save_sections::Phase::Ended);
     if let Some(net) = host.net.take() {
         net.with_server(|server| server.close_lobby(crate::solo::now(), CLOSED));
         net.flush();
@@ -892,7 +901,7 @@ fn start(world: &mut World, mut host: LobbyHost) {
     let Some(mut net) = host.net.take() else {
         return;
     };
-    crate::save_sections::keep(world);
+    crate::save_sections::lobby_phase(world, crate::save_sections::Phase::Began);
     net.seat_slots(seat_slots(&host.lobby));
     net.with_server(net::session::Server::start);
     crate::settings::fix_session_collision();

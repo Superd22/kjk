@@ -6,9 +6,10 @@
 //! (`persona::start`), so a save keeps it and a load brings it back. The
 //! section is lobby-level (`KIND`): the host sends it to each player who
 //! joins and again when it changes, the co-op lobby sends it to its guests
-//! with the chosen save before the game starts (`save_sections`), and a
-//! player keeps what it receives (`Heads`). A guest's head is therefore
-//! looked for or built while the lobby gathers.
+//! with the chosen save before the game starts, and a player keeps what it
+//! receives (`Heads`), as the owner of the section's kind
+//! (`save_sections::OwnSection`). A guest's head is therefore looked for or
+//! built while the lobby gathers.
 //!
 //! The cache of built heads is the folder `heads` in kjk's own folder, not
 //! the system's temporary folder, so that clean-up tools do not empty it.
@@ -32,6 +33,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use bevy::prelude::*;
 use head_live::bake::Bake;
+
+use crate::save_sections::OwnSection;
 use head_live::record::{Record, SECTION};
 use sim::Seat;
 use sim::sections::{Kind, Net, Section};
@@ -173,7 +176,9 @@ pub struct Heads {
     /// What the cache did for each seat's record, once it is done.
     pub outcomes: BTreeMap<Seat, Outcome>,
     asks: Sender<Ask>,
-    answers: Mutex<Receiver<(Seat, Outcome)>>,
+    /// The cache's answers: the seat, the record it was asked for, and
+    /// what it did.
+    answers: Mutex<Receiver<(Seat, Record, Outcome)>>,
     /// The records answers renamed since `answers` last gave them.
     renamed: Vec<(Seat, Record)>,
 }
@@ -234,9 +239,10 @@ impl Heads {
     }
 
     /// Seat `seat` has no record any more: the co-op lobby's save changed to
-    /// one without it, or the lobby ended before the game started. An
-    /// answer the cache still owes for the old record is dropped when it
-    /// comes, as the seat has no record to match it.
+    /// one without it, the lobby ended before the game started, the session
+    /// did not start, or a save without it was loaded in place. An answer
+    /// the cache still owes for the old record is dropped when it comes, as
+    /// the seat holds no record to match it.
     pub fn remove(&mut self, seat: Seat) {
         if self.records.remove(&seat).is_some() {
             info!(target: "heads", seat = seat.0, "head record removed");
@@ -267,16 +273,20 @@ impl Heads {
         }
     }
 
-    /// Takes the cache's answers into `outcomes`, outside play too: the
-    /// co-op lobby polls, so a head built there is known before the game
-    /// starts. A record renamed by an answer waits for `answers`.
-    pub fn poll(&mut self) {
-        let answers: Vec<(Seat, Outcome)> = self
+    /// Takes the cache's answers into `outcomes`. An answer for a record
+    /// the seat no longer holds is dropped. A record renamed by an answer
+    /// waits for `answers`.
+    fn poll(&mut self) {
+        let answers: Vec<(Seat, Record, Outcome)> = self
             .answers
             .lock()
             .map_or_else(|_| Vec::new(), |answers| answers.try_iter().collect());
-        for (seat, outcome) in answers {
-            if !self.records.contains_key(&seat) {
+        self.take(answers);
+    }
+
+    fn take(&mut self, answers: Vec<(Seat, Record, Outcome)>) {
+        for (seat, asked, outcome) in answers {
+            if self.records.get(&seat) != Some(&asked) {
                 continue;
             }
             match &outcome {
@@ -299,7 +309,7 @@ impl Heads {
     /// Takes the cache's answers (`poll`). A head built with newer head data
     /// than its record named gives the record to keep in its place: the
     /// seat and the new record.
-    pub fn answers(&mut self) -> Vec<(Seat, Record)> {
+    fn answers(&mut self) -> Vec<(Seat, Record)> {
         self.poll();
         let records = &self.records;
         std::mem::take(&mut self.renamed)
@@ -311,7 +321,7 @@ impl Heads {
 
 /// Looks for or builds each record asked for, one at a time, until kjk
 /// ends. The painter is made at the first head that needs building.
-fn cache_thread(asks: &Receiver<Ask>, answer: &Sender<(Seat, Outcome)>) {
+fn cache_thread(asks: &Receiver<Ask>, answer: &Sender<(Seat, Record, Outcome)>) {
     let mut painter = None;
     while let Ok(ask) = asks.recv() {
         let (seat, record, mut designer) = match ask {
@@ -320,7 +330,7 @@ fn cache_thread(asks: &Receiver<Ask>, answer: &Sender<(Seat, Outcome)>) {
         };
         let Some(cache) = cache_folder() else {
             if let Some(seat) = seat {
-                let _ = answer.send((seat, Outcome::Failed("no folder for the head cache here".into())));
+                let _ = answer.send((seat, record, Outcome::Failed("no folder for the head cache here".into())));
             }
             continue;
         };
@@ -349,7 +359,7 @@ fn cache_thread(asks: &Receiver<Ask>, answer: &Sender<(Seat, Outcome)>) {
             }
             continue;
         };
-        if answer.send((seat, outcome)).is_err() {
+        if answer.send((seat, record, outcome)).is_err() {
             return;
         }
     }
@@ -369,11 +379,38 @@ fn clean_at_start() {
     });
 }
 
+/// A head section the host shared: its seat's record from now on.
+fn deliver(world: &mut World, section: &Section) {
+    if let (Some((seat, record)), Some(mut heads)) = (of(section), world.get_resource_mut::<Heads>()) {
+        heads.set(seat, record);
+    }
+}
+
+fn withdraw(world: &mut World, seat: Option<Seat>) {
+    if let (Some(seat), Some(mut heads)) = (seat, world.get_resource_mut::<Heads>()) {
+        heads.remove(seat);
+    }
+}
+
+/// Takes the cache's answers every frame, in the lobby and in play, so
+/// that a head built is worn and pictured at once. A record renamed by an
+/// answer goes back to the host's world as its seat's section
+/// (`save_sections::Revised`), so the next save names the head data.
+fn take_answers(mut heads: ResMut<Heads>, mut revised: ResMut<crate::save_sections::Revised>) {
+    for (seat, record) in heads.answers() {
+        revised.revise(section(seat, &record));
+    }
+}
+
 pub struct HeadRecordPlugin;
 
 impl Plugin for HeadRecordPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Heads>().add_systems(Startup, clean_at_start);
+        app.init_resource::<Heads>()
+            .init_resource::<crate::save_sections::Revised>()
+            .own_section(KIND, deliver, withdraw)
+            .add_systems(Startup, clean_at_start)
+            .add_systems(PreUpdate, take_answers);
     }
 }
 
@@ -442,6 +479,16 @@ mod tests {
         heads.remove(Seat(0));
         assert!(heads.records.is_empty() && heads.outcomes.is_empty());
         assert_eq!(heads.baked(Seat(0)), None);
+    }
+
+    #[test]
+    fn an_answer_for_an_old_record_is_dropped() {
+        let mut heads = Heads::default();
+        heads.records.insert(Seat(0), record(0.75));
+        heads.take(vec![(Seat(0), record(0.5), Outcome::Found)]);
+        assert_eq!(heads.baked(Seat(0)), None);
+        heads.take(vec![(Seat(0), record(0.75), Outcome::Found)]);
+        assert_eq!(heads.outcomes.get(&Seat(0)), Some(&Outcome::Found));
     }
 
     #[test]
