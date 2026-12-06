@@ -6,6 +6,7 @@ kjk --cmds 'wait 60f; screenshot first; dump; quit'
 kjk --headless --cmds 'wait 60f; screenshot; quit'   # no window
 kjk --load quick                      # opens on a save (`quick`, `0001`, …), as the main menu loads it
 KJK_PERF=1 kjk --cmds '…'             # also writes a trace
+KJK_CMDS_AT_ONCE=1 kjk join … --cmds '…'   # the script starts on the first frame, not once the session is in, so it can capture the loading screen and the co-op lobby
 kjk play --mute …                     # no sound (or KJK_MUTE=1); the settings' volumes untouched
 kjk --reset-display                   # opens in a window: the settings' screen resolution put back
 KJK_MOVIES=1 kjk play --headless …    # movies played headless too (SOUND.md)

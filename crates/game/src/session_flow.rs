@@ -10,8 +10,8 @@
 //! `kjk play`, `host` and `join` take the same way from their first frame
 //! (`launch`), the only way a session comes in: its
 //! session loads on a thread while the window already shows the loading
-//! screen, its script waits until the session is in (`console::Hold`), and
-//! a failure ends the run with why.
+//! screen, its script waits until the session is in (`console::Hold`)
+//! unless `KJK_CMDS_AT_ONCE` is set, and a failure ends the run with why.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -230,7 +230,7 @@ impl Plugin for SessionFlowPlugin {
                     launch: true,
                     ..Flow::default()
                 })
-            .insert_resource(console::Hold(true))
+            .insert_resource(console::Hold(std::env::var_os("KJK_CMDS_AT_ONCE").is_none()))
             .add_systems(Startup, move |mut ui: ResMut<Ui>| {
                 show_loading(&mut ui, module.as_ref().map(|module| format!("load_{module}")));
             })
