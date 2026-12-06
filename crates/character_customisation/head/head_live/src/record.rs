@@ -80,7 +80,9 @@ impl Record {
 
     /// The key of the head built from this record in the cache: a hash of everything the head is built from (the head data's version,
     /// the sex, the starting head, the settings and the hair), as 32 hex digits. The format's version is left out: it changes how the
-    /// record is written, not the head. So are the portrait's settings (`portrait::PREFIX`): a new portrait keeps the head.
+    /// record is written, not the head. So are the portrait's settings (`portrait::PREFIX`): a new portrait keeps the head. Each
+    /// setting is hashed at the precision of the sliders, which are `f32`. A record read back from its save section's JSON can differ
+    /// in the last digit of an `f64`, and it keeps its key.
     pub fn key(&self) -> String {
         let mut hasher = blake3::Hasher::new();
         hasher.update(&self.data.to_le_bytes());
@@ -90,7 +92,7 @@ impl Record {
         for (id, value) in self.settings.iter().filter(|(id, _)| !id.starts_with(crate::portrait::PREFIX)) {
             hasher.update(&(id.len() as u64).to_le_bytes());
             hasher.update(id.as_bytes());
-            hasher.update(&value.to_bits().to_le_bytes());
+            hasher.update(&(*value as f32).to_bits().to_le_bytes());
         }
         hasher.update(self.hair.to_string().as_bytes());
         hasher.finalize().to_hex()[..32].to_string()
@@ -129,6 +131,17 @@ mod tests {
             cards: None,
             version: 7,
         }
+    }
+
+    #[test]
+    fn a_record_read_back_keeps_its_key() {
+        let made = Record::of_kit(&meta(vec![slider("mh_chin", "Width", 0.0)]), &[-0.211_339_71], &[], false, "po_pmhc04", serde_json::Value::Null);
+        let mut read = Record::decode(&made.encode()).expect("the record reads back");
+        assert_eq!(read.key(), made.key());
+        // A value one step off in the last digit of its f64, as JSON can give it back, names the same head.
+        let width = read.settings.get_mut("chin.width").expect("the width");
+        *width = f64::from_bits(width.to_bits() + 1);
+        assert_eq!(read.key(), made.key());
     }
 
     #[test]
