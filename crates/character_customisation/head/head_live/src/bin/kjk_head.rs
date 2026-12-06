@@ -500,6 +500,7 @@ fn live_kit(
             .collect(),
         weight_bones: bytes(common, "skinIndex").into_iter().map(u32::from).collect(),
         weight_shares: bytes(common, "skinWeight").as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect(),
+        face_weights: None,
         lid_frame: lids.frame,
         eye_triangles: lids.eye_triangles,
         eyeball_centres: lids.eyeball_centres,
