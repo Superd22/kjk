@@ -28,34 +28,217 @@ use serde_json::json;
 use vfs::resolver::{Resolver, TextureQuality};
 use vfs::{DirIndex, Game};
 
-/// How a slot's face is made: a MakeHuman preset as it is, a preset scaled, or a mix of MakeHuman's units written from a plain
-/// description of the face.
+/// How a slot's face is made: a MakeHuman preset scaled, with a plain description of the face, or a mix of MakeHuman's units
+/// written from such a description.
 enum Made {
-    Preset(&'static str),
-    Scaled(&'static str, f32),
+    Scaled(&'static str, f32, &'static str),
     Described(&'static str, &'static [(&'static str, f32)]),
 }
 
-/// The 16 slots of the designer's expressions, in order, each with the name the designer shows and how its face is made. Each slot
-/// plays the part that KOTOR 2's unused `emotions` clip gives its key of the same number.
+/// The 16 slots of the designer's expressions, in the order the designer lists them, similar faces next to each other, each with
+/// the name the designer shows and how its face is made.
 const SLOTS: [(&str, Made); 16] = [
-    ("Expression 1", Made::Preset("attention01")),
-    ("Expression 2", Made::Preset("boring01")),
-    ("Expression 3", Made::Preset("disgust01")),
-    // smile05 scaled until its largest feature move is the mean largest move of KOTOR's keys (`options`, option B)
-    ("Expression 4", Made::Scaled("smile05", 0.65)),
-    ("Expression 5", Made::Preset("fear01")),
-    ("Expression 6", Made::Preset("determination01")),
-    ("Expression 7", Made::Described(DESCRIBED[1].0, DESCRIBED[1].1)),
-    ("Expression 8", Made::Preset("smile03")),
-    ("Expression 9", Made::Preset("smile01")),
-    ("Expression 10", Made::Preset("determination02")),
-    ("Expression 11", Made::Preset("sceptical01")),
-    ("Expression 12", Made::Described(DESCRIBED[2].0, DESCRIBED[2].1)),
-    ("Expression 13", Made::Preset("sad02")),
-    ("Expression 14", Made::Preset("doubt01")),
-    ("Expression 15", Made::Preset("threaten01")),
-    ("Expression 16", Made::Described(DESCRIBED[3].0, DESCRIBED[3].1)),
+    (
+        "Satisfied",
+        Made::Described(
+            "A calm, contented face. The mouth corners rise a little with the lips closed, and the lower lids lift slightly.",
+            &[("MouthLeftPullUp", 0.4), ("MouthRightPullUp", 0.4), ("LeftLowerLidUp", 0.2), ("RightLowerLidUp", 0.2)],
+        ),
+    ),
+    (
+        "Smile 1",
+        Made::Described(
+            "A gentle smile. The mouth corners are pulled up and a little outward with the lips closed, and the cheeks rise a little.",
+            &[
+                ("MouthLeftPullUp", 0.7),
+                ("MouthRightPullUp", 0.7),
+                ("MouthLeftPullSide", 0.3),
+                ("MouthRightPullSide", 0.3),
+                ("LeftCheekUp", 0.4),
+                ("RightCheekUp", 0.4),
+                ("LeftLowerLidUp", 0.3),
+                ("RightLowerLidUp", 0.3),
+            ],
+        ),
+    ),
+    (
+        "Smile 2",
+        Made::Described(
+            "A warm, open smile. The mouth corners are pulled up and back, the cheeks rise, the lower lids push up, and the lips part a \
+             little.",
+            &[
+                ("MouthLeftPullUp", 1.0),
+                ("MouthRightPullUp", 1.0),
+                ("MouthLeftPullSide", 0.5),
+                ("MouthRightPullSide", 0.5),
+                ("LeftCheekUp", 0.8),
+                ("RightCheekUp", 0.8),
+                ("LeftLowerLidUp", 0.5),
+                ("RightLowerLidUp", 0.5),
+                ("UpperLipUp", 0.3),
+                ("lowerLipDown", 0.2),
+            ],
+        ),
+    ),
+    (
+        "Smile 3",
+        Made::Scaled(
+            "smile05",
+            1.0,
+            "A broad grin. The cheeks rise, the folds from the nose to the mouth deepen, the upper lip stretches wide, and the lower \
+             lip drops and draws back from the teeth. It is MakeHuman's smile05 at its full weights. A mix that pulls the mouth \
+             corners wider tears the lips of KOTOR's heads at the corners.",
+        ),
+    ),
+    (
+        "Smirk",
+        Made::Described(
+            "A one-sided smile. Only the left mouth corner is pulled up and back, the mouth shifts a little to that side, the left \
+             cheek rises a little, and the left brow rises slightly.",
+            &[
+                ("MouthLeftPullUp", 0.9),
+                ("MouthLeftPullSide", 0.4),
+                ("MouthMoveLeft", 0.2),
+                ("LeftCheekUp", 0.4),
+                ("LeftLowerLidUp", 0.2),
+                ("LeftOuterBrowUp", 0.35),
+                ("LeftInnerBrowUp", 0.15),
+            ],
+        ),
+    ),
+    (
+        "Sceptical",
+        Made::Described(
+            "Doubt. One brow is raised while the other is lowered, and the lips press together with one corner pulled to the side.",
+            &[("LeftOuterBrowUp", 0.9), ("LeftInnerBrowUp", 0.4), ("RightBrowDown", 0.6), ("MouthRightPullSide", 0.3), ("lowerLipUp", 0.3)],
+        ),
+    ),
+    (
+        "Thoughtful",
+        Made::Described(
+            "Thinking. The brows draw down slightly, the eyes look up and to the side, and the lips press together and push forward a \
+             little.",
+            &[
+                ("LeftBrowDown", 0.3),
+                ("RightBrowDown", 0.3),
+                ("LeftEyeUp", 0.5),
+                ("RightEyeUp", 0.5),
+                ("LeftEyeturnRight", 0.4),
+                ("RightEyeturnRight", 0.4),
+                ("lowerLipUp", 0.4),
+                ("LipsKiss", 0.2),
+            ],
+        ),
+    ),
+    (
+        "Frown",
+        Made::Described(
+            "A stern frown. The brows are lowered and drawn in, and the mouth corners are pulled down with the lips pressed together.",
+            &[
+                ("LeftBrowDown", 0.7),
+                ("RightBrowDown", 0.7),
+                ("NoseWrinkler", 0.2),
+                ("MouthLeftPullDown", 0.5),
+                ("MouthRightPullDown", 0.5),
+                ("lowerLipUp", 0.3),
+            ],
+        ),
+    ),
+    ("Angry", Made::Described(DESCRIBED[3].0, DESCRIBED[3].1)),
+    (
+        "Menacing",
+        Made::Described(
+            "A cold, threatening look. The brows are lowered hard, the upper and lower lids close in to narrow the eyes, and one corner \
+             of the mouth lifts in a slight sneer.",
+            &[
+                ("LeftBrowDown", 1.0),
+                ("RightBrowDown", 1.0),
+                ("LeftUpperLidClosed", 0.3),
+                ("RightUpperLidClosed", 0.3),
+                ("LeftLowerLidUp", 0.4),
+                ("RightLowerLidUp", 0.4),
+                ("MouthLeftPullUp", 0.4),
+                ("UpperLipUp", 0.3),
+            ],
+        ),
+    ),
+    (
+        "Disgusted",
+        Made::Described(
+            "Disgust. The nose wrinkles, the upper lip is raised, the brows lower, the cheeks rise, and the lower lip pushes up.",
+            &[
+                ("NoseWrinkler", 1.0),
+                ("UpperLipUp", 0.8),
+                ("LeftBrowDown", 0.5),
+                ("RightBrowDown", 0.5),
+                ("LeftCheekUp", 0.5),
+                ("RightCheekUp", 0.5),
+                ("LeftLowerLidUp", 0.3),
+                ("RightLowerLidUp", 0.3),
+                ("lowerLipUp", 0.4),
+            ],
+        ),
+    ),
+    ("Sad", Made::Described(DESCRIBED[2].0, DESCRIBED[2].1)),
+    (
+        "Worried",
+        Made::Described(
+            "Worry. The inner brows rise and draw together, the lips press together, and the mouth stretches a little to the sides.",
+            &[
+                ("LeftInnerBrowUp", 0.8),
+                ("RightInnerBrowUp", 0.8),
+                ("LeftBrowDown", 0.2),
+                ("RightBrowDown", 0.2),
+                ("lowerLipUp", 0.3),
+                ("MouthLeftPullSide", 0.3),
+                ("MouthRightPullSide", 0.3),
+                ("MouthLeftPlatysma", 0.2),
+                ("MouthRightPlatysma", 0.2),
+            ],
+        ),
+    ),
+    (
+        "Afraid",
+        Made::Described(
+            "Fear. The brows rise and draw together, the upper lids open wide, the lips stretch sideways, and the jaw drops a little.",
+            &[
+                ("LeftInnerBrowUp", 1.0),
+                ("RightInnerBrowUp", 1.0),
+                ("LeftOuterBrowUp", 0.5),
+                ("RightOuterBrowUp", 0.5),
+                ("LeftUpperLidOpen", 1.0),
+                ("RightUpperLidOpen", 1.0),
+                ("MouthLeftPullSide", 0.6),
+                ("MouthRightPullSide", 0.6),
+                ("MouthLeftPlatysma", 0.5),
+                ("MouthRightPlatysma", 0.5),
+                ("JawDrop", 0.3),
+                ("lowerLipDown", 0.3),
+            ],
+        ),
+    ),
+    ("Surprised", Made::Described(DESCRIBED[1].0, DESCRIBED[1].1)),
+    (
+        "Shocked",
+        Made::Described(
+            "Shock at something bad. The inner and outer brows rise as high as they go, the upper lids open wide, the jaw drops about \
+             half as far as it can, and the mouth corners are pulled down and stretched, so the open mouth turns down at its ends.",
+            &[
+                ("LeftInnerBrowUp", 1.0),
+                ("RightInnerBrowUp", 1.0),
+                ("LeftOuterBrowUp", 1.0),
+                ("RightOuterBrowUp", 1.0),
+                ("LeftUpperLidOpen", 1.0),
+                ("RightUpperLidOpen", 1.0),
+                ("JawDrop", 0.5),
+                ("MouthLeftPullDown", 0.7),
+                ("MouthRightPullDown", 0.7),
+                ("MouthLeftPlatysma", 0.6),
+                ("MouthRightPlatysma", 0.6),
+                ("lowerLipDown", 0.3),
+            ],
+        ),
+    ),
 ];
 
 /// The heads the bones are solved on: KOTOR 1's and KOTOR 2's, women and men, and the game each is read from.
@@ -775,10 +958,9 @@ fn main() {
         .enumerate()
         .map(|(id, (name, made))| {
             let (source, description, units): (String, String, Vec<(String, f32)>) = match made {
-                Made::Preset(p) => ((*p).into(), format!("MakeHuman's preset {p}."), mh.presets[*p].iter().map(|(u, w)| (u.clone(), *w as f32)).collect()),
-                Made::Scaled(p, by) => (
+                Made::Scaled(p, by, text) => (
                     (*p).into(),
-                    format!("MakeHuman's preset {p}, its weights times {by}."),
+                    (*text).into(),
                     mh.presets[*p].iter().map(|(u, w)| (u.clone(), ((*w as f32 * by) * 1000.0).round() / 1000.0)).collect(),
                 ),
                 Made::Described(text, mix) => ("described".into(), (*text).into(), mix.iter().map(|(u, w)| ((*u).into(), *w)).collect()),
@@ -854,7 +1036,7 @@ const DESCRIBED: [(&str, &[(&str, f32)]); 4] = [
         ],
     ),
     (
-        "Surprise: inner and outer brows raised high, upper lids raised, jaw dropped.",
+        "Surprise. The inner and outer brows rise high, the upper lids open wide, and the jaw drops.",
         &[
             ("LeftInnerBrowUp", 1.0),
             ("RightInnerBrowUp", 1.0),
@@ -866,8 +1048,8 @@ const DESCRIBED: [(&str, &[(&str, f32)]); 4] = [
         ],
     ),
     (
-        "Sad: inner brows raised and drawn together, mouth corners down, chin raised. MakeHuman has no unit that draws the brows \
-         together, so the inner brows only rise.",
+        "Sadness. The inner brows rise, the mouth corners pull down, and the chin pushes the lower lip up. MakeHuman has no unit that \
+         draws the brows together, so the inner brows only rise.",
         &[
             ("LeftInnerBrowUp", 1.0),
             ("RightInnerBrowUp", 1.0),
@@ -878,8 +1060,8 @@ const DESCRIBED: [(&str, &[(&str, f32)]); 4] = [
         ],
     ),
     (
-        "Anger: brows lowered and drawn together, upper lids raised, upper lip raised, nostrils flared. MakeHuman's nose wrinkler \
-         lowers the brows' middle and lifts the nostrils, the nearest it has to drawing the brows together and flaring the nostrils.",
+        "Anger. The brows are lowered and drawn together, the upper lids open wide, the upper lip is raised, and the nostrils lift. \
+         MakeHuman's nose wrinkler stands in for drawing the brows together and flaring the nostrils.",
         &[
             ("LeftBrowDown", 1.0),
             ("RightBrowDown", 1.0),

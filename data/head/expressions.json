@@ -3764,261 +3764,549 @@
   "expressions": [
     {
       "id": 0,
-      "name": "Expression 1",
-      "source": "attention01",
-      "description": "MakeHuman's preset attention01.",
+      "name": "Satisfied",
+      "source": "described",
+      "description": "A calm, contented face. The mouth corners rise a little with the lips closed, and the lower lids lift slightly.",
       "units": [
         [
-          "LeftBrowDown",
-          0.06
+          "MouthLeftPullUp",
+          0.4
         ],
         [
-          "LipsKiss",
-          0.01
+          "MouthRightPullUp",
+          0.4
         ],
         [
-          "MouthMoveLeft",
-          0.01
+          "LeftLowerLidUp",
+          0.2
         ],
         [
-          "NoseWrinkler",
-          0.352
-        ],
-        [
-          "RightBrowDown",
-          0.146
-        ],
-        [
-          "RightCheekUp",
-          0.005
+          "RightLowerLidUp",
+          0.2
         ]
       ]
     },
     {
       "id": 1,
-      "name": "Expression 2",
-      "source": "boring01",
-      "description": "MakeHuman's preset boring01.",
+      "name": "Smile 1",
+      "source": "described",
+      "description": "A gentle smile. The mouth corners are pulled up and a little outward with the lips closed, and the cheeks rise a little.",
       "units": [
         [
-          "CheeksPump",
-          1.0
+          "MouthLeftPullUp",
+          0.7
         ],
         [
-          "LeftInnerBrowUp",
-          0.327
+          "MouthRightPullUp",
+          0.7
         ],
         [
-          "LeftUpperLidClosed",
-          0.101
+          "MouthLeftPullSide",
+          0.3
         ],
         [
-          "LipsKiss",
-          0.241
+          "MouthRightPullSide",
+          0.3
         ],
         [
-          "RightInnerBrowUp",
-          0.256
+          "LeftCheekUp",
+          0.4
         ],
         [
-          "RightUpperLidClosed",
-          0.126
+          "RightCheekUp",
+          0.4
+        ],
+        [
+          "LeftLowerLidUp",
+          0.3
+        ],
+        [
+          "RightLowerLidUp",
+          0.3
         ]
       ]
     },
     {
       "id": 2,
-      "name": "Expression 3",
-      "source": "disgust01",
-      "description": "MakeHuman's preset disgust01.",
+      "name": "Smile 2",
+      "source": "described",
+      "description": "A warm, open smile. The mouth corners are pulled up and back, the cheeks rise, the lower lids push up, and the lips part a little.",
       "units": [
         [
-          "CheeksSuck",
-          0.01
+          "MouthLeftPullUp",
+          1.0
         ],
         [
-          "LeftBrowDown",
-          0.276
+          "MouthRightPullUp",
+          1.0
+        ],
+        [
+          "MouthLeftPullSide",
+          0.5
+        ],
+        [
+          "MouthRightPullSide",
+          0.5
         ],
         [
           "LeftCheekUp",
-          0.598
-        ],
-        [
-          "LeftLowerLidUp",
-          0.161
-        ],
-        [
-          "LeftUpperLidClosed",
-          0.126
-        ],
-        [
-          "LipsKiss",
-          0.01
-        ],
-        [
-          "MouthLeftPlatysma",
-          1.0
-        ],
-        [
-          "MouthMoveLeft",
-          0.01
-        ],
-        [
-          "MouthRightPlatysma",
-          0.95
-        ],
-        [
-          "NasolabialDeepener",
-          1.0
-        ],
-        [
-          "NoseWrinkler",
-          0.181
+          0.8
         ],
         [
           "RightCheekUp",
-          0.698
+          0.8
+        ],
+        [
+          "LeftLowerLidUp",
+          0.5
         ],
         [
           "RightLowerLidUp",
-          0.156
+          0.5
         ],
         [
-          "RightUpperLidClosed",
-          0.106
-        ],
-        [
-          "UpperLipStretched",
-          0.156
+          "UpperLipUp",
+          0.3
         ],
         [
           "lowerLipDown",
-          0.156
+          0.2
         ]
       ]
     },
     {
       "id": 3,
-      "name": "Expression 4",
+      "name": "Smile 3",
       "source": "smile05",
-      "description": "MakeHuman's preset smile05, its weights times 0.65.",
+      "description": "A broad grin. The cheeks rise, the folds from the nose to the mouth deepen, the upper lip stretches wide, and the lower lip drops and draws back from the teeth. It is MakeHuman's smile05 at its full weights. A mix that pulls the mouth corners wider tears the lips of KOTOR's heads at the corners.",
       "units": [
         [
           "LeftCheekUp",
-          0.493
+          0.759
         ],
         [
           "LeftLowerLidUp",
-          0.166
+          0.256
         ],
         [
           "NasolabialDeepener",
-          0.545
+          0.839
         ],
         [
           "RightCheekUp",
-          0.487
+          0.749
         ],
         [
           "RightLowerLidUp",
-          0.131
+          0.201
         ],
         [
           "UpperLipStretched",
-          0.428
+          0.658
         ],
         [
           "lowerLipBackward",
-          0.307
+          0.472
         ],
         [
           "lowerLipDown",
-          0.115
+          0.177
         ],
         [
           "lowerLipUp",
-          0.006
+          0.01
         ]
       ]
     },
     {
       "id": 4,
-      "name": "Expression 5",
-      "source": "fear01",
-      "description": "MakeHuman's preset fear01.",
+      "name": "Smirk",
+      "source": "described",
+      "description": "A one-sided smile. Only the left mouth corner is pulled up and back, the mouth shifts a little to that side, the left cheek rises a little, and the left brow rises slightly.",
       "units": [
         [
-          "CheeksSuck",
-          0.01
+          "MouthLeftPullUp",
+          0.9
         ],
         [
-          "JawDrop",
-          0.432
-        ],
-        [
-          "LeftUpperLidOpen",
-          0.528
-        ],
-        [
-          "LipsKiss",
-          0.01
+          "MouthLeftPullSide",
+          0.4
         ],
         [
           "MouthMoveLeft",
-          0.01
+          0.2
         ],
         [
-          "NasolabialDeepener",
-          1.0
+          "LeftCheekUp",
+          0.4
         ],
         [
-          "RightInnerBrowUp",
-          0.075
+          "LeftLowerLidUp",
+          0.2
         ],
         [
-          "RightLowerLidUp",
-          0.005
+          "LeftOuterBrowUp",
+          0.35
         ],
         [
-          "RightUpperLidOpen",
-          0.457
+          "LeftInnerBrowUp",
+          0.15
         ]
       ]
     },
     {
       "id": 5,
-      "name": "Expression 6",
-      "source": "determination01",
-      "description": "MakeHuman's preset determination01.",
+      "name": "Sceptical",
+      "source": "described",
+      "description": "Doubt. One brow is raised while the other is lowered, and the lips press together with one corner pulled to the side.",
       "units": [
         [
-          "LeftBrowDown",
-          0.312
+          "LeftOuterBrowUp",
+          0.9
         ],
         [
-          "MouthLeftPullSide",
-          0.382
-        ],
-        [
-          "MouthRightPullUp",
-          0.347
-        ],
-        [
-          "NoseWrinkler",
-          0.126
+          "LeftInnerBrowUp",
+          0.4
         ],
         [
           "RightBrowDown",
-          0.075
+          0.6
+        ],
+        [
+          "MouthRightPullSide",
+          0.3
+        ],
+        [
+          "lowerLipUp",
+          0.3
         ]
       ]
     },
     {
       "id": 6,
-      "name": "Expression 7",
+      "name": "Thoughtful",
       "source": "described",
-      "description": "Surprise: inner and outer brows raised high, upper lids raised, jaw dropped.",
+      "description": "Thinking. The brows draw down slightly, the eyes look up and to the side, and the lips press together and push forward a little.",
+      "units": [
+        [
+          "LeftBrowDown",
+          0.3
+        ],
+        [
+          "RightBrowDown",
+          0.3
+        ],
+        [
+          "LeftEyeUp",
+          0.5
+        ],
+        [
+          "RightEyeUp",
+          0.5
+        ],
+        [
+          "LeftEyeturnRight",
+          0.4
+        ],
+        [
+          "RightEyeturnRight",
+          0.4
+        ],
+        [
+          "lowerLipUp",
+          0.4
+        ],
+        [
+          "LipsKiss",
+          0.2
+        ]
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Frown",
+      "source": "described",
+      "description": "A stern frown. The brows are lowered and drawn in, and the mouth corners are pulled down with the lips pressed together.",
+      "units": [
+        [
+          "LeftBrowDown",
+          0.7
+        ],
+        [
+          "RightBrowDown",
+          0.7
+        ],
+        [
+          "NoseWrinkler",
+          0.2
+        ],
+        [
+          "MouthLeftPullDown",
+          0.5
+        ],
+        [
+          "MouthRightPullDown",
+          0.5
+        ],
+        [
+          "lowerLipUp",
+          0.3
+        ]
+      ]
+    },
+    {
+      "id": 8,
+      "name": "Angry",
+      "source": "described",
+      "description": "Anger. The brows are lowered and drawn together, the upper lids open wide, the upper lip is raised, and the nostrils lift. MakeHuman's nose wrinkler stands in for drawing the brows together and flaring the nostrils.",
+      "units": [
+        [
+          "LeftBrowDown",
+          1.0
+        ],
+        [
+          "RightBrowDown",
+          1.0
+        ],
+        [
+          "NoseWrinkler",
+          0.6
+        ],
+        [
+          "LeftUpperLidOpen",
+          0.6
+        ],
+        [
+          "RightUpperLidOpen",
+          0.6
+        ],
+        [
+          "UpperLipUp",
+          0.8
+        ]
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Menacing",
+      "source": "described",
+      "description": "A cold, threatening look. The brows are lowered hard, the upper and lower lids close in to narrow the eyes, and one corner of the mouth lifts in a slight sneer.",
+      "units": [
+        [
+          "LeftBrowDown",
+          1.0
+        ],
+        [
+          "RightBrowDown",
+          1.0
+        ],
+        [
+          "LeftUpperLidClosed",
+          0.3
+        ],
+        [
+          "RightUpperLidClosed",
+          0.3
+        ],
+        [
+          "LeftLowerLidUp",
+          0.4
+        ],
+        [
+          "RightLowerLidUp",
+          0.4
+        ],
+        [
+          "MouthLeftPullUp",
+          0.4
+        ],
+        [
+          "UpperLipUp",
+          0.3
+        ]
+      ]
+    },
+    {
+      "id": 10,
+      "name": "Disgusted",
+      "source": "described",
+      "description": "Disgust. The nose wrinkles, the upper lip is raised, the brows lower, the cheeks rise, and the lower lip pushes up.",
+      "units": [
+        [
+          "NoseWrinkler",
+          1.0
+        ],
+        [
+          "UpperLipUp",
+          0.8
+        ],
+        [
+          "LeftBrowDown",
+          0.5
+        ],
+        [
+          "RightBrowDown",
+          0.5
+        ],
+        [
+          "LeftCheekUp",
+          0.5
+        ],
+        [
+          "RightCheekUp",
+          0.5
+        ],
+        [
+          "LeftLowerLidUp",
+          0.3
+        ],
+        [
+          "RightLowerLidUp",
+          0.3
+        ],
+        [
+          "lowerLipUp",
+          0.4
+        ]
+      ]
+    },
+    {
+      "id": 11,
+      "name": "Sad",
+      "source": "described",
+      "description": "Sadness. The inner brows rise, the mouth corners pull down, and the chin pushes the lower lip up. MakeHuman has no unit that draws the brows together, so the inner brows only rise.",
+      "units": [
+        [
+          "LeftInnerBrowUp",
+          1.0
+        ],
+        [
+          "RightInnerBrowUp",
+          1.0
+        ],
+        [
+          "MouthLeftPullDown",
+          1.0
+        ],
+        [
+          "MouthRightPullDown",
+          1.0
+        ],
+        [
+          "lowerLipUp",
+          0.6
+        ],
+        [
+          "ChinForward",
+          0.3
+        ]
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Worried",
+      "source": "described",
+      "description": "Worry. The inner brows rise and draw together, the lips press together, and the mouth stretches a little to the sides.",
+      "units": [
+        [
+          "LeftInnerBrowUp",
+          0.8
+        ],
+        [
+          "RightInnerBrowUp",
+          0.8
+        ],
+        [
+          "LeftBrowDown",
+          0.2
+        ],
+        [
+          "RightBrowDown",
+          0.2
+        ],
+        [
+          "lowerLipUp",
+          0.3
+        ],
+        [
+          "MouthLeftPullSide",
+          0.3
+        ],
+        [
+          "MouthRightPullSide",
+          0.3
+        ],
+        [
+          "MouthLeftPlatysma",
+          0.2
+        ],
+        [
+          "MouthRightPlatysma",
+          0.2
+        ]
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Afraid",
+      "source": "described",
+      "description": "Fear. The brows rise and draw together, the upper lids open wide, the lips stretch sideways, and the jaw drops a little.",
+      "units": [
+        [
+          "LeftInnerBrowUp",
+          1.0
+        ],
+        [
+          "RightInnerBrowUp",
+          1.0
+        ],
+        [
+          "LeftOuterBrowUp",
+          0.5
+        ],
+        [
+          "RightOuterBrowUp",
+          0.5
+        ],
+        [
+          "LeftUpperLidOpen",
+          1.0
+        ],
+        [
+          "RightUpperLidOpen",
+          1.0
+        ],
+        [
+          "MouthLeftPullSide",
+          0.6
+        ],
+        [
+          "MouthRightPullSide",
+          0.6
+        ],
+        [
+          "MouthLeftPlatysma",
+          0.5
+        ],
+        [
+          "MouthRightPlatysma",
+          0.5
+        ],
+        [
+          "JawDrop",
+          0.3
+        ],
+        [
+          "lowerLipDown",
+          0.3
+        ]
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Surprised",
+      "source": "described",
+      "description": "Surprise. The inner and outer brows rise high, the upper lids open wide, and the jaw drops.",
       "units": [
         [
           "LeftInnerBrowUp",
@@ -4051,270 +4339,58 @@
       ]
     },
     {
-      "id": 7,
-      "name": "Expression 8",
-      "source": "smile03",
-      "description": "MakeHuman's preset smile03.",
-      "units": [
-        [
-          "MouthLeftPullSide",
-          0.327
-        ],
-        [
-          "MouthLeftPullUp",
-          0.357
-        ],
-        [
-          "MouthRightPullUp",
-          0.352
-        ],
-        [
-          "UpperLipBackward",
-          0.548
-        ]
-      ]
-    },
-    {
-      "id": 8,
-      "name": "Expression 9",
-      "source": "smile01",
-      "description": "MakeHuman's preset smile01.",
-      "units": [
-        [
-          "MouthLeftPullUp",
-          0.598
-        ],
-        [
-          "MouthRightPullUp",
-          0.226
-        ],
-        [
-          "NasolabialDeepener",
-          0.05
-        ]
-      ]
-    },
-    {
-      "id": 9,
-      "name": "Expression 10",
-      "source": "determination02",
-      "description": "MakeHuman's preset determination02.",
-      "units": [
-        [
-          "LeftBrowDown",
-          0.312
-        ],
-        [
-          "LeftCheekUp",
-          0.307
-        ],
-        [
-          "LeftLowerLidUp",
-          0.186
-        ],
-        [
-          "MouthLeftPullSide",
-          0.382
-        ],
-        [
-          "MouthLeftPullUp",
-          0.241
-        ],
-        [
-          "MouthRightPullUp",
-          0.347
-        ],
-        [
-          "NoseWrinkler",
-          0.126
-        ],
-        [
-          "RightBrowDown",
-          0.075
-        ],
-        [
-          "RightCheekUp",
-          0.116
-        ],
-        [
-          "RightLowerLidUp",
-          0.236
-        ]
-      ]
-    },
-    {
-      "id": 10,
-      "name": "Expression 11",
-      "source": "sceptical01",
-      "description": "MakeHuman's preset sceptical01.",
-      "units": [
-        [
-          "LeftBrowDown",
-          0.05
-        ],
-        [
-          "RightOuterBrowUp",
-          0.618
-        ]
-      ]
-    },
-    {
-      "id": 11,
-      "name": "Expression 12",
-      "source": "described",
-      "description": "Sad: inner brows raised and drawn together, mouth corners down, chin raised. MakeHuman has no unit that draws the brows together, so the inner brows only rise.",
-      "units": [
-        [
-          "LeftInnerBrowUp",
-          1.0
-        ],
-        [
-          "RightInnerBrowUp",
-          1.0
-        ],
-        [
-          "MouthLeftPullDown",
-          1.0
-        ],
-        [
-          "MouthRightPullDown",
-          1.0
-        ],
-        [
-          "lowerLipUp",
-          0.6
-        ],
-        [
-          "ChinForward",
-          0.3
-        ]
-      ]
-    },
-    {
-      "id": 12,
-      "name": "Expression 13",
-      "source": "sad02",
-      "description": "MakeHuman's preset sad02.",
-      "units": [
-        [
-          "LeftInnerBrowUp",
-          0.523
-        ],
-        [
-          "MouthLeftPullDown",
-          0.533
-        ],
-        [
-          "MouthRightPullDown",
-          0.487
-        ],
-        [
-          "RightInnerBrowUp",
-          0.578
-        ],
-        [
-          "lowerLipUp",
-          0.211
-        ]
-      ]
-    },
-    {
-      "id": 13,
-      "name": "Expression 14",
-      "source": "doubt01",
-      "description": "MakeHuman's preset doubt01.",
-      "units": [
-        [
-          "LeftBrowDown",
-          0.045
-        ],
-        [
-          "LeftEyeUp",
-          0.563
-        ],
-        [
-          "LeftEyeturnRight",
-          0.492
-        ],
-        [
-          "MouthLeftPullDown",
-          0.181
-        ],
-        [
-          "MouthRightPullDown",
-          0.146
-        ],
-        [
-          "RightEyeUp",
-          0.573
-        ],
-        [
-          "RightEyeturnRight",
-          0.497
-        ],
-        [
-          "RightOuterBrowUp",
-          0.322
-        ],
-        [
-          "UpperLipBackward",
-          0.362
-        ],
-        [
-          "lowerLipUp",
-          0.327
-        ]
-      ]
-    },
-    {
-      "id": 14,
-      "name": "Expression 15",
-      "source": "threaten01",
-      "description": "MakeHuman's preset threaten01.",
-      "units": [
-        [
-          "LeftBrowDown",
-          0.352
-        ],
-        [
-          "NoseWrinkler",
-          0.126
-        ],
-        [
-          "RightBrowDown",
-          0.231
-        ]
-      ]
-    },
-    {
       "id": 15,
-      "name": "Expression 16",
+      "name": "Shocked",
       "source": "described",
-      "description": "Anger: brows lowered and drawn together, upper lids raised, upper lip raised, nostrils flared. MakeHuman's nose wrinkler lowers the brows' middle and lifts the nostrils, the nearest it has to drawing the brows together and flaring the nostrils.",
+      "description": "Shock at something bad. The inner and outer brows rise as high as they go, the upper lids open wide, the jaw drops about half as far as it can, and the mouth corners are pulled down and stretched, so the open mouth turns down at its ends.",
       "units": [
         [
-          "LeftBrowDown",
+          "LeftInnerBrowUp",
           1.0
         ],
         [
-          "RightBrowDown",
+          "RightInnerBrowUp",
           1.0
         ],
         [
-          "NoseWrinkler",
-          0.6
+          "LeftOuterBrowUp",
+          1.0
+        ],
+        [
+          "RightOuterBrowUp",
+          1.0
         ],
         [
           "LeftUpperLidOpen",
-          0.6
+          1.0
         ],
         [
           "RightUpperLidOpen",
+          1.0
+        ],
+        [
+          "JawDrop",
+          0.5
+        ],
+        [
+          "MouthLeftPullDown",
+          0.7
+        ],
+        [
+          "MouthRightPullDown",
+          0.7
+        ],
+        [
+          "MouthLeftPlatysma",
           0.6
         ],
         [
-          "UpperLipUp",
-          0.8
+          "MouthRightPlatysma",
+          0.6
+        ],
+        [
+          "lowerLipDown",
+          0.3
         ]
       ]
     }
