@@ -23,7 +23,8 @@ pub enum Face {
     Pose,
     /// One of the talking clips both games have, held at `Expression::at` of its length.
     Talk(&'static str),
-    /// One of the 16 keys of KOTOR 2's unused `emotions` clip, counted from 0. KOTOR 1 has no such clip.
+    /// One of the 16 keys of KOTOR 2's unused `emotions` clip, counted from 0. Both games offer them: KOTOR 1 has no such clip, so
+    /// it takes KOTOR 2's.
     Emotion(u8),
 }
 
@@ -61,13 +62,6 @@ pub const EXPRESSIONS: [Expression; 22] = [
     Expression { name: "Expression 15", face: Face::Emotion(14), at: 0.0 },
     Expression { name: "Expression 16", face: Face::Emotion(15), at: 0.0 },
 ];
-
-impl Expression {
-    /// Whether a game has the clip. KOTOR 2's `emotions` clip is the only one KOTOR 1 lacks.
-    pub fn in_game(&self, kotor2: bool) -> bool {
-        kotor2 || !matches!(self.face, Face::Emotion(_))
-    }
-}
 
 /// A body pose: a clip of the body's, held at `at` of its length.
 #[derive(Debug, Clone, Copy, PartialEq)]
