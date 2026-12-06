@@ -1124,12 +1124,16 @@ fn script_music(mut authority: ResMut<Authority>, volumes: Option<ResMut<crate::
 /// (`Solo::share`), and its head records given to `Heads`, which finds or
 /// builds each seat's head. A head built with newer head data goes back
 /// into the world as its seat's record, so the next save names that data.
-/// Only while the world is home: its sections change only here and when a
-/// session starts.
+/// The sections are read and written only while the world is home: they
+/// change only here and when a session starts. The cache's answers are
+/// taken every frame (`Heads::poll`), so that a head built while the world
+/// steps away on its thread is worn, and its portrait taken, at once; a
+/// record renamed by an answer waits for the world to come home.
 fn share_sections(mut authority: ResMut<Authority>, heads: Option<ResMut<crate::head_record::Heads>>) {
     let Some(mut heads) = heads else {
         return;
     };
+    heads.poll();
     if !authority.world.home() {
         return;
     }
