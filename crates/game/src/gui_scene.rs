@@ -120,6 +120,7 @@ impl Plugin for StagedViewsPlugin {
                 (
                     pose_views,
                     design_views,
+                    crate::headgear_fit::fit,
                     layer,
                     view_samples,
                     crate::emitter_view::step,
@@ -142,6 +143,7 @@ impl Plugin for GuiScenePlugin {
                     want,
                     pose_views,
                     design_views,
+                    crate::headgear_fit::fit,
                     hold_menu,
                     layer,
                     view_samples,
@@ -953,6 +955,12 @@ fn made_figure(
         let ours = ours && std::env::var_os("KJK_VIEW_KOTOR").is_none();
         // Our head goes on first, so that the clips are looked for on the head it is, as the portrait's picture looks for them
         // (`portrait_figure`).
+        if let (Some(mask), Some(head)) = (
+            view_headgear(),
+            models.iter().position(|model| model.hook.is_some()),
+        ) {
+            viewer::hang_headgear(&mut BTreeMap::new(), &resolver, &mut models, head, Some(&mask))?;
+        }
         let mut textures = BTreeMap::new();
         if ours {
             crate::our_head::put_on(&crate::our_head::folder(), &mut models, &mut textures)?;
@@ -2117,6 +2125,15 @@ fn view_still() -> bool {
     std::env::var("KJK_VIEW_STILL").is_ok_and(|v| v == "1")
 }
 
+/// The mask model `KJK_VIEW_HEADGEAR` names (`i_mask_010`), hung on the
+/// made character's head, so that a picture can show it on our head.
+fn view_headgear() -> Option<String> {
+    std::env::var("KJK_VIEW_HEADGEAR")
+        .ok()
+        .map(|name| name.trim().to_ascii_lowercase())
+        .filter(|name| !name.is_empty())
+}
+
 /// How much `KJK_VIEW_SPAN` scales each view's frame, so that a picture can
 /// come close on the face (1 when unset).
 fn view_span() -> f32 {
@@ -2341,7 +2358,7 @@ fn design_views(
     scenes: Res<GuiScenes>,
     mut parts: Query<crate::our_head::Parts>,
     mut models: Query<(
-        &crate::our_head::OurHeadModel,
+        &mut crate::our_head::OurHeadModel,
         Option<&mut crate::scene::Animator>,
     )>,
     mut transforms: Query<&mut Transform>,

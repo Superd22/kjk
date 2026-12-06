@@ -98,6 +98,7 @@ mod head_look;
 #[cfg(feature = "probes")]
 pub mod head_look_probes;
 pub mod headgear;
+mod headgear_fit;
 mod heat_haze;
 pub mod hilt_stow;
 pub mod hitmarker_view;
