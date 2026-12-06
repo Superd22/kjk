@@ -157,13 +157,34 @@ fn hold_neck(kit: &mut head_live::Kit, ring: &[V3]) {
 
 /// The sliders that move the whole head on the body. With the neck's end held, each of them leans the neck under the head
 /// (`lean_neck`).
-const LEANING: [&str; 5] = [
-    "head.position_back_forward",
-    "head.position_in_out",
-    "head.position_down_up",
-    "chin.neck_height",
-    "chin.neck_neck_height",
-];
+const LEANING: [&str; 4] = ["head.position_back_forward", "head.position_in_out", "head.position_down_up", "chin.neck_height"];
+
+/// Sliders that viewer 2 has twice under two names, each with the twin that stays. The export drops the first, after checking that both
+/// move the head the same way, and adds its value to the twin's so the head keeps its shape.
+const TWINS: [(&str, &str); 1] = [("chin.neck_neck_height", "head.position_down_up")];
+
+fn drop_twins(kit: &mut head_live::Kit) {
+    for (gone, kept) in TWINS {
+        let at = |id: &str| kit.meta.sliders.iter().position(|s| s.id == id).unwrap_or_else(|| panic!("no slider {id}"));
+        let (g, k) = (at(gone), at(kept));
+        let same = |a: &[(u32, f32)], b: &[(u32, f32)]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.0 == y.0 && (x.1 - y.1).abs() < 1e-6);
+        let (mg, mk) = (&kit.movements[g], &kit.movements[k]);
+        let downs_same = match (mg.down.as_deref(), mk.down.as_deref()) {
+            (Some(a), Some(b)) => same(a, b),
+            (None, None) => true,
+            _ => false,
+        };
+        assert!(same(&mg.up, &mk.up) && downs_same, "{gone} no longer moves the head as {kept} does");
+        kit.meta.sliders[k].value += kit.meta.sliders[g].value;
+        kit.meta.sliders.remove(g);
+        kit.movements.remove(g);
+        for start in [&mut kit.meta.lash, &mut kit.meta.cards].into_iter().flatten() {
+            if *start > g {
+                *start -= 1;
+            }
+        }
+    }
+}
 
 /// Makes a movement that moves the whole head lean the neck: the head above the jaw line keeps its movement, and the skin below it takes
 /// the head's mean move times its share of the lean (`head_shape::neck::lean_shares`). A slider that also reshapes the neck below the
@@ -604,6 +625,7 @@ fn main() {
 
     let paint = controls().iter().zip(&values).map(|(c, v)| (c.id.to_string(), *v)).collect();
     let mut kit_out = live_kit(&root, &kit, &name, (&common, &viewer_map, &layout, paint), (eyes_kotor, count / 2), &to, lids);
+    drop_twins(&mut kit_out);
     hold_neck(&mut kit_out, &kotor_ring(&root, kotor.as_deref().unwrap_or(&name)));
     retire_ids(&out, &kit_out.meta);
     (kit_out.meta.version, kit_out.skin_uv, kit_out.eye_uv, kit_out.eye_normals) = (version, skin_uv, eye_uv, eye_normals);
