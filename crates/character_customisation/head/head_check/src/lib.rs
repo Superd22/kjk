@@ -15,6 +15,7 @@
 pub mod eyes;
 pub mod general;
 pub mod geometry;
+pub mod neck;
 pub mod picture;
 pub mod pose;
 pub mod settings;
@@ -181,6 +182,7 @@ pub trait Detection: Sync {
 pub fn detections() -> Vec<Box<dyn Detection>> {
     let mut out = general::detections();
     out.extend(eyes::detections());
+    out.extend(neck::detections());
     out
 }
 
@@ -193,11 +195,14 @@ pub fn faults(all: &[Box<dyn Detection>], base: &Base, head: &Head, against: &He
     out
 }
 
+/// How far under the mouth's corners a fault must be to be on the neck, in mm: below the chin's front.
+const NECK_BELOW_MOUTH: f64 = 40.0;
+
 /// How near a face bone a fault must be to take its name, in mm.
 const NEAR_BONE: f64 = 25.0;
 
 /// Where on the head a fault is: near an eye, the nose or the mouth (by the face bones the head's rig places), on an ear (more than
-/// 62 mm to the side of the head's middle), or elsewhere. A fault in a pose that moves the head is placed where its triangles are at
+/// 62 mm to the side of the head's middle), on the neck (more than `NECK_BELOW_MOUTH` under the mouth's corners), or elsewhere. A fault in a pose that moves the head is placed where its triangles are at
 /// rest.
 pub fn place(base: &Base, head: &Head, f: &Fault) -> &'static str {
     let skin: Vec<u32> = f.marks.iter().filter(|m| m.0 == Part::Skin).flat_map(|m| m.1.iter().copied()).collect();
@@ -222,6 +227,7 @@ pub fn place(base: &Base, head: &Head, f: &Fault) -> &'static str {
         Some((name, d)) if d < NEAR_BONE => name,
         _ if at[0] > 62.0 => "right ear",
         _ if at[0] < -62.0 => "left ear",
+        _ if crate::neck::mouth_height(base, head).is_some_and(|m| at[2] < m - NECK_BELOW_MOUTH) => "neck",
         _ => "elsewhere",
     }
 }

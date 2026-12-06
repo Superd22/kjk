@@ -377,6 +377,9 @@ pub struct Kit {
     pub eye_uv: Vec<f32>,
     /// The eyeballs' normals at the head's own values, in the KOTOR head model's space.
     pub eye_normals: Vec<f32>,
+    /// The drawn skin's vertices on the neck's bottom edge, which sits on the body. They keep the kit's own weights whatever the face
+    /// rig gives them, so that the edge moves with the body in every pose.
+    pub seam: Vec<u32>,
 }
 
 /// A mesh the game draws for the head (`Kit::meshes`), in the KOTOR head model's space. Each vertex hangs from four bones, by their
@@ -463,6 +466,7 @@ impl Kit {
         a.put_f32("skin_uv", &self.skin_uv);
         a.put_f32("eye_uv", &self.eye_uv);
         a.put_f32("eye_normals", &self.eye_normals);
+        a.put_u32("seam", &self.seam);
         a.write(&folder.join("kit.bin"))
     }
 
@@ -519,6 +523,7 @@ impl Kit {
             skin_uv: a.f32s("skin_uv").unwrap_or_default(),
             eye_uv: a.f32s("eye_uv").unwrap_or_default(),
             eye_normals: a.f32s("eye_normals").unwrap_or_default(),
+            seam: a.u32s("seam").unwrap_or_default(),
         };
         let own = kit.world(&kit.meta.values());
         kit.own_eyes = [kit.eye(&own, 0), kit.eye(&own, 1)];
@@ -654,7 +659,8 @@ impl Kit {
             for &(v, d) in &rigged.lift {
                 fit[v][1] += d;
             }
-            for &(v, bones, shares) in &rigged.skin {
+            let seam: std::collections::BTreeSet<usize> = self.seam.iter().map(|&d| d as usize).collect();
+            for &(v, bones, shares) in rigged.skin.iter().filter(|(v, ..)| !seam.contains(v)) {
                 base[v] = (bones.map(u16::from), shares);
             }
         }

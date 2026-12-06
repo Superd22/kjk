@@ -132,6 +132,8 @@ fn hold_neck(kit: &mut head_live::Kit, ring: &[V3]) {
     let placed = head_shape::neck::place_rim(&start, &start, &rim, &below, ring, RIM_REACH);
     let moved = placed.iter().zip(&start).map(|(p, s)| (0..3).map(|k| (p[k] - s[k]).powi(2)).sum::<f64>().sqrt()).fold(0.0, f64::max);
     kit.start = placed.iter().flatten().map(|&x| x as f32).collect();
+    let on_rim: std::collections::HashSet<u32> = rim.iter().copied().collect();
+    kit.seam = (0..n as u32).filter(|&d| on_rim.contains(&kit.viewer_map[d as usize])).collect();
     let shown: Vec<bool> = (0..vertex_count).map(|v| shown.contains(&v)).collect();
     let lean = head_shape::neck::lean_shares(&placed, &rim, &shown, &below);
     for (m, slider) in kit.movements.iter_mut().zip(&kit.meta.sliders) {
@@ -473,6 +475,7 @@ fn live_kit(
         skin_uv: Vec::new(),
         eye_uv: Vec::new(),
         eye_normals: Vec::new(),
+        seam: Vec::new(),
     }
 }
 
