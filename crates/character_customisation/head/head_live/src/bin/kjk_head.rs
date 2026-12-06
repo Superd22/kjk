@@ -100,7 +100,8 @@ fn mean_height(vertices: &[u32], places: &[V3]) -> f64 {
 /// Holds the neck's end on KOTOR's `ring`, so that the head joins KOTOR's bodies without a gap at every slider setting: the base's rim
 /// (the open edge at the bottom of the drawn skin) goes onto the ring, and every slider's movement fades to nothing at the rim, over the
 /// neck's height up to the jaw line (`head_shape::neck::lean_shares`). A slider that moves the whole head leans the neck (`lean_neck`).
-fn hold_neck(kit: &mut head_live::Kit, ring: &[V3]) {
+/// Each slider's movement is then smoothed over the neck (`head_shape::neck::smooth_moves`). `mesh` is the whole head's triangles.
+fn hold_neck(kit: &mut head_live::Kit, mesh: &[u32], ring: &[V3]) {
     let n = kit.viewer_map.len();
     // the drawn skin's triangles on the head's vertices: a midpoint is its own vertex, after the head's, by its two ends
     let mut midpoints: HashMap<[u32; 2], u32> = HashMap::new();
@@ -148,6 +149,32 @@ fn hold_neck(kit: &mut head_live::Kit, ring: &[V3]) {
             pairs.retain(|(_, d)| *d != 0.0);
         }
     }
+    let edges: Vec<[u32; 2]> = mesh.as_chunks::<3>().0.iter().flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]).collect();
+    // the vertices the mesh splits at one place, along its seams
+    let mut at_place: HashMap<[i64; 3], Vec<u32>> = HashMap::new();
+    for (v, p) in placed.iter().enumerate() {
+        at_place.entry(p.map(|x| (x * 1e5).round() as i64)).or_default().push(v as u32);
+    }
+    let same: Vec<Vec<u32>> = at_place.into_values().filter(|g| g.len() > 1).collect();
+    let strength: Vec<f64> = (0..vertex_count as usize)
+        .map(|v| if below[v] || on_rim.contains(&(v as u32)) { 0.0 } else { NECK_SMOOTH_STRENGTH * (1.0 - lean[v]) })
+        .collect();
+    for m in &mut kit.movements {
+        for pairs in std::iter::once(&mut m.up).chain(m.down.as_mut()) {
+            if !pairs.iter().any(|&(i, _)| strength[i as usize / 3] > 0.0) {
+                continue;
+            }
+            let mut moves = vec![[0.0f64; 3]; vertex_count as usize];
+            for &(i, d) in pairs.iter() {
+                moves[i as usize / 3][i as usize % 3] = f64::from(d);
+            }
+            head_shape::neck::smooth_moves(&mut moves, &edges, &same, &strength, NECK_SMOOTH_ROUNDS);
+            *pairs = (moves.iter().enumerate())
+                .flat_map(|(v, d)| (0..3).map(move |k| (3 * v as u32 + k as u32, d[k] as f32)))
+                .filter(|(_, d)| *d != 0.0)
+                .collect();
+        }
+    }
     println!(
         "neck: the rim's {} vertices put on KOTOR's ring of {}, the base moved by up to {:.1} mm, {} vertices under the rim",
         rim.len(),
@@ -156,6 +183,11 @@ fn hold_neck(kit: &mut head_live::Kit, ring: &[V3]) {
         below.iter().filter(|b| **b).count()
     );
 }
+
+/// How many times each slider's push is smoothed over the neck (`head_shape::neck::smooth_moves`), and how much at the collar each
+/// time. The strength falls to nothing at the jaw line, with the lean's share.
+const NECK_SMOOTH_ROUNDS: usize = 20;
+const NECK_SMOOTH_STRENGTH: f64 = 0.5;
 
 /// The sliders that move the whole head on the body. With the neck's end held, each of them leans the neck under the head
 /// (`lean_neck`).
@@ -629,7 +661,7 @@ fn main() {
     let paint = controls().iter().zip(&values).map(|(c, v)| (c.id.to_string(), *v)).collect();
     let mut kit_out = live_kit(&root, &kit, &name, (&common, &viewer_map, &layout, paint), (eyes_kotor, count / 2), &to, lids);
     drop_twins(&mut kit_out);
-    hold_neck(&mut kit_out, &kotor_ring(&root, kotor.as_deref().unwrap_or(&name)));
+    hold_neck(&mut kit_out, &kit.tris, &kotor_ring(&root, kotor.as_deref().unwrap_or(&name)));
     retire_ids(&out, &kit_out.meta);
     (kit_out.meta.version, kit_out.skin_uv, kit_out.eye_uv, kit_out.eye_normals) = (version, skin_uv, eye_uv, eye_normals);
     kit_out.write(&out).expect("the kit");

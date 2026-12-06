@@ -204,6 +204,44 @@ pub fn lean_shares(positions: &[[f64; 3]], rim: &[u32], shown: &[bool], below: &
     shares
 }
 
+/// Smooths a movement over the neck: each vertex moves `rounds` times toward the mean move of its neighbours along `edges`, by
+/// `strength` of the way (0 leaves it as it is). The sliders' pushes carry fine ridges that are too small to see alone, but several neck
+/// sliders stretching the neck at once add them up into cords. Smoothing is the same for a sum as for its parts, so smoothing each
+/// slider's push smooths every mix of them. Each of `same` is a set of vertices at one place, which the mesh splits along a seam: they
+/// take their mean after every round, so that the seam stays closed, or the move of one of them that `strength` holds.
+pub fn smooth_moves(moves: &mut [[f64; 3]], edges: &[[u32; 2]], same: &[Vec<u32>], strength: &[f64], rounds: usize) {
+    let mut next: Vec<Vec<usize>> = vec![Vec::new(); moves.len()];
+    for &[a, b] in edges {
+        next[a as usize].push(b as usize);
+        next[b as usize].push(a as usize);
+    }
+    let moving: Vec<usize> = (0..moves.len()).filter(|&v| strength[v] > 0.0 && !next[v].is_empty()).collect();
+    for _ in 0..rounds {
+        let mean: Vec<[f64; 3]> = moving
+            .iter()
+            .map(|&v| {
+                let n = next[v].len() as f64;
+                [0, 1, 2].map(|k| next[v].iter().map(|&w| moves[w][k]).sum::<f64>() / n)
+            })
+            .collect();
+        for (&v, m) in moving.iter().zip(&mean) {
+            for k in 0..3 {
+                moves[v][k] += strength[v] * (m[k] - moves[v][k]);
+            }
+        }
+        for group in same {
+            // a held vertex holds its copies too
+            let m = match group.iter().find(|&&v| strength[v as usize] == 0.0) {
+                Some(&held) => moves[held as usize],
+                None => [0, 1, 2].map(|k| group.iter().map(|&v| moves[v as usize][k]).sum::<f64>() / group.len() as f64),
+            };
+            for &v in group {
+                moves[v as usize] = m;
+            }
+        }
+    }
+}
+
 /// How many slices of angle round the neck `lean_shares` finds the jaw line in.
 const LEAN_BINS: usize = 36;
 /// How much further out from the neck's middle than the neck the skin must stand to be the jaw line, in metres.
@@ -377,6 +415,31 @@ mod tests {
         }
         for k in 0..20 {
             assert!((1..24).all(|i| (s[24 * k + i] - ring_share(k)).abs() < 1e-9), "ring {k} is not even round the neck");
+        }
+    }
+
+    #[test]
+    fn smoothing_flattens_ridges_and_keeps_seams_closed() {
+        // a line of vertices whose moves zigzag, both ends held still, and vertex 6 split into a copy 12 joined to 7 only
+        let mut moves: Vec<[f64; 3]> = (0..13).map(|i| [0.0, 0.0, if i % 2 == 0 { 0.001 } else { -0.001 }]).collect();
+        moves[0] = [0.0; 3];
+        moves[11] = [0.0; 3];
+        moves[12] = moves[6];
+        let mut edges: Vec<[u32; 2]> = (0..11).filter(|&i| i != 6).map(|i| [i, i + 1]).collect();
+        edges.push([12, 7]);
+        let mut strength = vec![0.5; 13];
+        strength[0] = 0.0;
+        strength[11] = 0.0;
+        moves.push([0.0, 0.0, 0.002]);
+        strength.push(0.5);
+        smooth_moves(&mut moves, &edges, &[vec![6, 12], vec![0, 13]], &strength, 200);
+        assert_eq!(moves[13], [0.0; 3], "a copy of a held vertex moved");
+        moves.pop();
+        assert_eq!(moves[0], [0.0; 3]);
+        assert_eq!(moves[11], [0.0; 3]);
+        assert_eq!(moves[6], moves[12]);
+        for (i, m) in moves.iter().enumerate() {
+            assert!(m[2].abs() < 0.0001, "vertex {i} still zigzags: {m:?}");
         }
     }
 
