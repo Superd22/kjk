@@ -797,7 +797,9 @@ fn paint_thread(asks: &Receiver<(u64, Vec<f32>, Hair)>, answer: &Sender<Painted>
 /// that the skin keeps. The face bones move to where the rig places them,
 /// in the model and in its clip, whose offsets take the rig's scale, and
 /// the meshes' binds follow them. The paint's thread is asked to paint the
-/// new shape.
+/// new shape. A head the view has just put on wears the kit's pictures, so
+/// it is painted again even at the values last painted, whose paint may
+/// have come while the view was still loading.
 pub fn follow(
     wanted: Option<&[f32]>,
     hair: &Hair,
@@ -819,6 +821,7 @@ pub fn follow(
         repaint.follow(wanted, hair);
         return;
     }
+    let new = (parts.iter()).any(|(_, _, part, _)| !part.baked && part.shown.is_none());
     let started = Instant::now();
     let head = match face_rig() {
         Some(rig) => kit.build_rigged(wanted, rig),
@@ -956,7 +959,11 @@ pub fn follow(
         let _ = mesh.generate_skinned_mesh_bounds();
         part.shown = Some(wanted.to_vec());
     }
-    repaint.follow(wanted, hair);
+    if new {
+        repaint.send(wanted, hair);
+    } else {
+        repaint.follow(wanted, hair);
+    }
 }
 
 /// How far each eye's lid bone has turned toward closing, as a share of
