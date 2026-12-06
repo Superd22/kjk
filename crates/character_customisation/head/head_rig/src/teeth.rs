@@ -106,14 +106,15 @@ pub fn to_lip_edge(tops: &mut [V3], bottoms: &mut [V3], row: Row, lip_edge: f64,
     }
 }
 
-/// The teeth texture, after KOTOR's: a thin, muted pink gum band at the top, then wide teeth with rounded tops and thin dark gaps,
-/// darker toward the back of the mouth, where little light reaches. RGB, `w` by `h`, the gum in the first rows.
+/// The teeth texture, after KOTOR's: a thin, muted pink gum band at the top, then wide ivory teeth with rounded tops and faint gaps,
+/// a little darker toward the back of the mouth, where less light reaches. In the game KOTOR's teeth look warm ivory, with red above
+/// green and green above blue, and the lines between them are barely darker than the teeth. RGB, `w` by `h`, the gum in the first rows.
 pub fn texture(w: usize, h: usize) -> Vec<u8> {
     const GUM: f64 = 0.17;
     const TEETH: usize = 10;
     let gum: V3 = [0.66, 0.46, 0.43];
     let gum_line: V3 = [0.42, 0.26, 0.25];
-    let tooth: V3 = [0.92, 0.90, 0.84];
+    let tooth: V3 = [1.0, 0.86, 0.70];
     let mut px = vec![0u8; w * h * 3];
     for y in 0..h {
         let v = (y as f64 + 0.5) / h as f64;
@@ -124,17 +125,17 @@ pub fn texture(w: usize, h: usize) -> Vec<u8> {
             let pos = (a * 0.5 + 0.5) * TEETH as f64;
             let f = pos - pos.floor();
             let top = GUM + 0.09 * (1.0 - (std::f64::consts::PI * f).sin().powf(0.5));
-            let gap = 1.0 - smoothstep(0.0, 0.07, f.min(1.0 - f));
+            let gap = 1.0 - smoothstep(0.0, 0.04, f.min(1.0 - f));
             let depth = 1.0 - (2.0 * u - 1.0).abs();
-            let light = 0.30 + 0.70 * depth.powf(0.6);
+            let light = 0.60 + 0.40 * depth.powf(0.6);
             let colour: V3 = if v < top {
                 let line = smoothstep(top - 0.05, top, v);
                 [0, 1, 2].map(|k| gum[k] + (gum_line[k] - gum[k]) * line)
             } else {
                 let shade = 1.0
-                    - 0.6 * gap
-                    - 0.12 * smoothstep(0.75, 1.0, v)
-                    - 0.15 * (1.0 - smoothstep(top, top + 0.12, v));
+                    - 0.2 * gap
+                    - 0.05 * smoothstep(0.75, 1.0, v)
+                    - 0.08 * (1.0 - smoothstep(top, top + 0.12, v));
                 scale(tooth, shade)
             };
             let c = scale(colour, light);
