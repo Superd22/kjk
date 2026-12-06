@@ -24,7 +24,7 @@ steps = ["press BTN_TAB3", "press BTN_SIDE1", "hover SLI_ROW1", "key Left", "key
 [[story]]
 name = "Skin and hair"
 screen = "designer_modern"
-steps = ["press BTN_TAB10", "hover BTN_ROW1"]
+steps = ["press BTN_TAB8", "hover BTN_ROW1"]
 
 [[story]]
 name = "A search"
@@ -60,3 +60,18 @@ steps = ["press BTN_PRESET2", "press BTN_TAB4", "hover SLI_ROW1"]
 name = "A woman, talking"
 screen = "designer_modern:female"
 steps = ["press BTN_PRESET2", "press BTN_FACE"]
+
+[[story]]
+name = "The portrait"
+screen = "designer_modern"
+steps = ["press BTN_TAB9", "hover BTN_ROW0"]
+
+[[story]]
+name = "A woman, the portrait laughing with a salute"
+screen = "designer_modern:female"
+steps = ["press BTN_PRESET2", "press BTN_TAB9", "press BTN_ROW0", "press BTN_ROW0", "press BTN_ROW1", "press BTN_ROW1", "press BTN_ROW1", "press BTN_ROW1", "press BTN_TURN_R", "press BTN_TURN_R"]
+
+[[story]]
+name = "A woman, the portrait's picture taken"
+screen = "designer_modern:female"
+steps = ["press BTN_PRESET2", "press BTN_TAB9", "press BTN_ROW0", "press BTN_ROW0", "press BTN_ROW3", "hover BTN_ROW3"]

@@ -282,6 +282,8 @@ pub enum SceneView {
     /// KOTOR head (`kjk_game::our_head`), when one has been written. With
     /// `clip`, the head plays that clip of its model's chain in place of
     /// the body's idle (the designer's expressions: `talk` moves the mouth).
+    /// With `posed`, the figure holds the portrait's pose, expression and
+    /// head turn in place of `clip` and the idle.
     Made {
         portrait: String,
         class: u8,
@@ -289,7 +291,12 @@ pub enum SceneView {
         centred: bool,
         ours: bool,
         clip: Option<String>,
+        posed: Option<Posed>,
     },
+    /// A still picture of the 3D view `of`, taken once as it is drawn when
+    /// this is first asked for (the designer's portrait, as the picture is
+    /// taken). Each `shot` is a picture of its own.
+    Still { of: Box<SceneView>, shot: u32 },
     /// A model by name, looping its `default` clip (the galaxy map's
     /// planet, and its galaxy behind the planets).
     Model(String),
@@ -302,6 +309,18 @@ pub enum SceneView {
         armour: Option<String>,
         good_evil: Option<u8>,
     },
+}
+
+/// The portrait's pose, expression and head turn
+/// (`head_live::portrait`), as the made character's view holds them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Posed {
+    /// An index into `head_live::portrait::EXPRESSIONS`.
+    pub expression: u8,
+    /// An index into `head_live::portrait::POSES`.
+    pub pose: u8,
+    /// The head's turn in degrees, positive to the character's left.
+    pub turn: i8,
 }
 
 /// How a 3D view of the character being made is turned and zoomed
