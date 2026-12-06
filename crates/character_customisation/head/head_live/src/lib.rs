@@ -25,6 +25,7 @@ pub mod expressions;
 pub mod hair_colour;
 pub mod lash;
 pub mod lids;
+pub mod mouth;
 #[cfg(feature = "rig")]
 pub mod makehuman;
 pub mod portrait;
@@ -278,6 +279,8 @@ pub struct Rigged {
     pub skin: Vec<(usize, [u8; 4], [f32; 4])>,
     /// The lip line opened: a vertex of the drawn mesh and how far it moves up, in metres.
     pub lift: Vec<(usize, f64)>,
+    /// The teeth and the tongue.
+    pub mouth: mouth::Rigged,
 }
 
 /// The head built from a kit's values (`Kit::build`), in the KOTOR head model's space.
@@ -305,6 +308,8 @@ pub struct Built {
     pub lash: Option<Lashed>,
     /// The strips on the lids' skin above the bands' roots, likewise.
     pub skirt: Option<Lashed>,
+    /// The teeth and the tongue, when the head has a rig.
+    pub mouth: Option<mouth::Mouth>,
 }
 
 /// The lash bands with each vertex's four bones and their weights.
@@ -785,6 +790,10 @@ impl Kit {
                 })
                 .collect()
         });
+        let mouth = rigged.as_ref().and_then(|rigged| {
+            let bone = |name: &str| self.meta.bones.iter().position(|b| b == name).map(|b| b as u16);
+            mouth::mouth(&rigged.mouth, |p| self.point(p), |n| self.normal(n), bone)
+        });
         Built {
             world,
             skin,
@@ -798,6 +807,7 @@ impl Kit {
             lids: None,
             lash: None,
             skirt: None,
+            mouth,
         }
     }
 
@@ -838,7 +848,8 @@ impl Kit {
     }
 
     /// The meshes the game draws at the head's own values, built without a rig: the skin, the eyeballs, and the lash bands and their
-    /// skirts when the kit has a lash. The eyeballs hang from the eyes' bones, `eyela` and `eyera`.
+    /// skirts when the kit has a lash. The eyeballs hang from the eyes' bones, `eyela` and `eyera`. A head built with a rig also has
+    /// its teeth and tongue (`meshes_of`).
     pub fn meshes(&self) -> Result<Vec<HeadMesh>, String> {
         self.meshes_of(self.build(&self.meta.values()))
     }
@@ -877,6 +888,14 @@ impl Kit {
         for (name, picture, lashed) in [("lash", LASH_PICTURE, built.lash), ("lash_skirt", SKIRT_PICTURE, built.skirt)] {
             if let Some((band, joints, weights)) = lashed {
                 meshes.push(HeadMesh { name, picture, positions: band.positions, normals: band.normals, uv: band.uv, triangles: band.triangles, joints, weights });
+            }
+        }
+        if let Some(mouth) = built.mouth {
+            let parts = [("teeth", mouth::TEETH_PICTURE, Some(mouth.teeth)), ("tongue", mouth::TONGUE_PICTURE, mouth.tongue)];
+            for (name, picture, part) in parts {
+                if let Some(p) = part {
+                    meshes.push(HeadMesh { name, picture, positions: p.positions, normals: p.normals, uv: p.uv, triangles: p.triangles, joints: p.joints, weights: p.weights });
+                }
             }
         }
         Ok(meshes)

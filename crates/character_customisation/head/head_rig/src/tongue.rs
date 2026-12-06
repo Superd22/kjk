@@ -24,6 +24,13 @@ pub struct Tongue {
     pub weight: Vec<f32>,
     /// Each corner's colour, darker deeper behind the lips.
     pub colour: Vec<f32>,
+    /// How far each corner's colour has gone from the tongue's pink to the mouth's darkness, from 0 to 1.
+    pub dark: Vec<f32>,
+}
+
+/// The colour a corner of the tongue takes when its darkness is `dark`, from 0 (the tongue's pink) to 1 (the mouth's darkness).
+pub fn colour(dark: f64) -> V3 {
+    [0, 1, 2].map(|k| PINK[k] * (1.0 + (DEEP[k] / PINK[k] - 1.0) * dark))
 }
 
 fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
@@ -54,6 +61,7 @@ pub fn tongue(bone: V3, lower_teeth_tops: &[V3], lip_front_z: f64) -> Tongue {
         positions: Vec::new(),
         weight: Vec::new(),
         colour: Vec::new(),
+        dark: Vec::new(),
     };
     for j in 0..ALONG - 1 {
         for i in 0..ACROSS - 1 {
@@ -68,9 +76,8 @@ pub fn tongue(bone: V3, lower_teeth_tops: &[V3], lip_front_z: f64) -> Tongue {
                 out.weight
                     .push(smoothstep(back, back + 0.6 * (front - back), p[2]) as f32);
                 let dark = smoothstep(0.002, 0.03, lip_front_z - p[2]);
-                out.colour.extend(
-                    (0..3).map(|k| (PINK[k] * (1.0 + (DEEP[k] / PINK[k] - 1.0) * dark)) as f32),
-                );
+                out.colour.extend(colour(dark).map(|c| c as f32));
+                out.dark.push(dark as f32);
             }
         }
     }
