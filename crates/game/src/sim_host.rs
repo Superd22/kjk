@@ -1121,32 +1121,28 @@ fn script_music(mut authority: ResMut<Authority>, volumes: Option<ResMut<crate::
 }
 
 /// The world's shared save sections that changed, sent to every player
-/// (`Solo::share`), and its head records given to `Heads`, which finds or
-/// builds each seat's head. A head built with newer head data goes back
-/// into the world as its seat's record, so the next save names that data.
+/// (`Solo::share`) and given to their owners on this machine
+/// (`save_sections::deliver`). A section its owner revised goes back into
+/// the world first (`save_sections::Revised`), so the next save holds it.
 /// The sections are read and written only while the world is home: they
-/// change only here and when a session starts. The cache's answers are
-/// taken every frame (`Heads::poll`), so that a head built while the world
-/// steps away on its thread is worn, and its portrait taken, at once; a
-/// record renamed by an answer waits for the world to come home.
-fn share_sections(mut authority: ResMut<Authority>, heads: Option<ResMut<crate::head_record::Heads>>) {
-    let Some(mut heads) = heads else {
-        return;
-    };
-    heads.poll();
-    if !authority.world.home() {
+/// change only here and when a session starts, and a revision waits for the
+/// world to come home.
+fn share_sections(world: &mut World) {
+    if !world.resource::<Authority>().world.home() {
         return;
     }
-    for (seat, record) in heads.answers() {
-        authority
-            .world
-            .set_section(crate::head_record::section(seat, &record));
+    let revised = (world.get_resource_mut::<crate::save_sections::Revised>())
+        .map_or_else(Vec::new, |mut revised| revised.take());
+    let mut authority = world.resource_mut::<Authority>();
+    for section in revised {
+        authority.world.set_section(section);
     }
-    for section in authority.world.take_changed_sections() {
-        if let Some((seat, record)) = crate::head_record::of(&section) {
-            heads.set(seat, record);
-        }
-        authority.solo.share(section);
+    let changed = authority.world.take_changed_sections();
+    for section in &changed {
+        authority.solo.share(section.clone());
+    }
+    for section in &changed {
+        crate::save_sections::deliver(world, section);
     }
 }
 
@@ -3084,6 +3080,8 @@ fn advance(
                     if let Some(hints) = shown {
                         world.set_hints(hints);
                     }
+                    let sections: Vec<sim::sections::Section> = world.sections().shared().cloned().collect();
+                    commands.queue(move |world: &mut World| crate::save_sections::replace(world, &sections));
                     authority.world = WorldSlot::new(world);
                     info!(target: "saves", tick, "reloaded");
                     first

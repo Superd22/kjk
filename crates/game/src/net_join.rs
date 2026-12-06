@@ -677,7 +677,7 @@ pub(crate) fn advance(
         Option<Res<crate::bar_view::BarUse>>,
         Option<Res<crate::lifecycle_view::Picture>>,
     ),
-    (mut outgoing, mut told, mut shown, (mut heard, mut exploded), (mut copies, mut heads)): (
+    (mut outgoing, mut told, mut shown, (mut heard, mut exploded), mut copies): (
         Option<ResMut<crate::loot::Outgoing>>,
         Option<ResMut<crate::loot::Told>>,
         Option<ResMut<crate::script_screens::Shown>>,
@@ -685,10 +685,7 @@ pub(crate) fn advance(
             Option<ResMut<crate::ambience::Heard>>,
             Option<ResMut<crate::made::Exploded>>,
         ),
-        (
-            Option<ResMut<crate::save_view::Received>>,
-            Option<ResMut<crate::head_record::Heads>>,
-        ),
+        Option<ResMut<crate::save_view::Received>>,
     ),
     (time, waited, frozen, mut talk_again): (
         Res<Time<Real>>,
@@ -726,12 +723,6 @@ pub(crate) fn advance(
     };
     if woke {
         joined.joining.wake();
-    }
-    // The host takes its cache's answers as it shares its sections
-    // (`sim_host::share_sections`); a joined player has no world to share
-    // from, and takes them here.
-    if let Some(heads) = heads.as_deref_mut() {
-        heads.poll();
     }
     for event in events {
         match event {
@@ -796,7 +787,7 @@ pub(crate) fn advance(
             // A section the host shares, such as a seat's head record,
             // whose head this machine finds in its own cache or builds.
             ClientEvent::Section(section) => {
-                crate::save_sections::deliver(&section, heads.as_deref_mut());
+                commands.queue(move |world: &mut World| crate::save_sections::deliver(world, &section));
             }
             ClientEvent::Installed { epoch, agreed } => {
                 info!(target: "net", epoch, agreed, "installed");
