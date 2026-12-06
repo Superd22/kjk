@@ -723,17 +723,12 @@ pub fn view(lobby: &Lobby, own_slot: usize) -> LobbyView {
     }
 }
 
-/// Whether the main character of the save the lobby is about to play has a custom head: the lobby delivered its head record
-/// (`save_sections::lobby_phase`), on the host and on each guest alike.
-pub(crate) fn has_head(world: &World) -> bool {
-    (world.get_resource::<crate::head_record::Heads>())
-        .is_some_and(|heads| heads.records.contains_key(&sim::Seat(0)))
-}
-
-/// `view` with the main character's portrait as the picture of their custom head (`ui::pictures`), for a lobby whose save's main
-/// character has one (`has_head`).
-pub(crate) fn pictured_hero(view: &mut LobbyView) {
-    let picture = ui::pictures::portrait(0);
+/// `view` with the story's character's portrait as the HUD draws the first seat's (`GuiAssets::seat_portrait`): the game's picture
+/// of a custom head when the seat has one, on the host and on each guest alike.
+pub(crate) fn seat_portraits(view: &mut LobbyView, assets: Option<&ui::assets::GuiAssets>) {
+    let Some(picture) = assets.and_then(|assets| assets.picture(0)) else {
+        return;
+    };
     if let Some(hero) = view.hero.as_mut() {
         hero.portrait = Some(picture.clone());
         if let Some(Some(slot)) = view.slots.get_mut(hero.slot) {
@@ -834,10 +829,8 @@ pub(crate) fn frame(world: &mut World) {
         Some(_) => leave(world, host),
         None => {
             let mut view = host.view();
-            if has_head(world) {
-                pictured_hero(&mut view);
-            }
             let mut ui = world.resource_mut::<Ui>();
+            seat_portraits(&mut view, ui.assets.as_ref());
             ui.vm.lobby = Some(view);
             if let Some(why) = host.notice.take() {
                 ui.vm.feedback.push(why);
@@ -857,6 +850,11 @@ fn change_save(
     character: Option<CharacterDesc>,
     campaign: Option<Install>,
 ) {
+    // The designer's head made for a new game is the lobby's until another save is chosen. The new game's own head record comes
+    // through the lobby's sections.
+    if let Some(mut portraits) = world.get_resource_mut::<crate::portrait::SeatPortraits>() {
+        portraits.forget_before_play();
+    }
     let mut ui = world.resource_mut::<Ui>();
     for screen in CHANGE_SAVE_SCREENS {
         ui.stack.close(screen);

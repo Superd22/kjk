@@ -268,7 +268,6 @@ pub(crate) fn frame(world: &mut World) {
         }
     }
     world.resource_mut::<UiIntents>().0 = rest;
-    let pictured = crate::lobby_host::has_head(world);
     let leaving = chosen.contains(&LobbyIntent::Leave);
     if let Some(shared) = bridge().as_mut() {
         shared.outbox.extend(chosen);
@@ -286,9 +285,7 @@ pub(crate) fn frame(world: &mut World) {
         return;
     };
     let mut view = crate::lobby_host::view(&lobby, usize::from(slot));
-    if pictured {
-        crate::lobby_host::pictured_hero(&mut view);
-    }
+    crate::lobby_host::seat_portraits(&mut view, ui.assets.as_ref());
     ui.vm.lobby = Some(view);
     if !ui.stack.has("lobby") {
         ui.stack.open("lobby", &ui.vm);

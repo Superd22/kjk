@@ -1038,10 +1038,12 @@ impl GuiAssets {
     /// `row`'s at dark step `step`. The custom portrait stays the same at every alignment until the dark side changes a custom head
     /// (Superd22/kjk issue 95).
     pub fn seat_portrait(&mut self, seat: u8, row: usize, step: u8) -> Option<String> {
-        if self.pictured.contains(&seat) {
-            return Some(crate::pictures::portrait(seat));
-        }
-        self.portrait(row, step)
+        self.picture(seat).or_else(|| self.portrait(row, step))
+    }
+
+    /// The game's picture of seat `seat`'s custom head, when it has one (`set_pictured`).
+    pub fn picture(&self, seat: u8) -> Option<String> {
+        self.pictured.contains(&seat).then(|| crate::pictures::portrait(seat))
     }
 
     /// The seats whose portrait is the game's picture of their custom head from now on. Whether that changed anything.
