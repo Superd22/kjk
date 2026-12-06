@@ -241,6 +241,9 @@ pub fn put_on(
     }
     let kit = kit().ok_or("our head's kit is not read")?;
     let values = kit.meta.values();
+    if let Some(worn) = models.iter().find(|model| model.hook.is_some()) {
+        crate::headgear_fit::note_kotor(&worn.ir);
+    }
     dress(models, kit.meshes()?, (None, &values, None), textures, |name| {
         picture(&folder.join(name))
     })
@@ -269,6 +272,7 @@ pub fn put_on_baked(
     let worn = (models.iter_mut())
         .find(|model| model.hook.is_some())
         .ok_or("the body wears no head")?;
+    crate::headgear_fit::note_kotor(&worn.ir);
     if let Some(bones) = &bake.built.bones {
         let places: Vec<(String, Vec3)> = (kit.meta.bones.iter().zip(bones))
             .map(|(name, place)| (name.to_ascii_lowercase(), Vec3::from_array(*place)))
@@ -614,6 +618,8 @@ pub struct OurHeadModel {
     scale: f32,
     /// Whether it wears a cached head (`OurHeadPart::baked`).
     baked: bool,
+    /// How the headgear on its hook fits its shape (`headgear_fit`).
+    pub gear: Option<crate::headgear_fit::Gear>,
 }
 
 /// `placed`'s nodes as our head's model, when its meshes are ours.
@@ -621,7 +627,14 @@ pub fn model_of(placed: &Placed, nodes: &[Entity]) -> Option<OurHeadModel> {
     let parts: Vec<OurHeadPart> = (placed.ir.meshes.iter())
         .filter_map(|mesh| part_of(mesh, None))
         .collect();
+    let skin = (placed.ir.meshes.iter())
+        .find(|mesh| part_of(mesh, None).is_some_and(|part| part.kind == Kind::Skin))
+        .map(|mesh| {
+            let points = |list: &[[f32; 3]]| list.iter().map(|p| Vec3::from_array(*p)).collect();
+            (points(&mesh.positions), points(&mesh.normals))
+        });
     (!parts.is_empty()).then(|| OurHeadModel {
+        gear: crate::headgear_fit::gear_of(&placed.ir, skin),
         baked: parts.iter().any(|part| part.baked),
         nodes: nodes.to_vec(),
         names: placed
@@ -644,6 +657,11 @@ pub fn model_of(placed: &Placed, nodes: &[Entity]) -> Option<OurHeadModel> {
 }
 
 impl OurHeadModel {
+    /// The entity of its node `node`.
+    pub fn node(&self, node: Option<usize>) -> Option<Entity> {
+        self.nodes.get(node?).copied()
+    }
+
     /// Each node's rest place, with the bones the rig places (`places`,
     /// by name, in the head model's space) moved there, and each node's
     /// rest world. The nodes come after their parents.
@@ -805,7 +823,7 @@ pub fn follow(
     hair: &Hair,
     (parts, models, transforms): (
         &mut Query<Parts>,
-        &mut Query<(&OurHeadModel, Option<&mut Animator>)>,
+        &mut Query<(&mut OurHeadModel, Option<&mut Animator>)>,
         &mut Query<&mut Transform>,
     ),
     (meshes, binds): (&mut Assets<Mesh>, &mut Assets<SkinnedMeshInverseBindposes>),
@@ -833,8 +851,18 @@ pub fn follow(
         let places: Vec<(String, Vec3)> = (kit.meta.bones.iter().zip(bones))
             .map(|(name, place)| (name.to_ascii_lowercase(), Vec3::from_array(*place)))
             .collect();
-        for (model, mut animator) in models.iter_mut().filter(|(model, _)| !model.baked) {
+        for (mut model, mut animator) in models.iter_mut().filter(|(model, _)| !model.baked) {
             let (locals, model_worlds) = model.placed(&places);
+            let brow = places.iter().find(|(name, _)| name == "f_mdbrw_g").map(|(_, place)| *place);
+            if let (Some(gear), Some(brow)) = (model.gear.as_mut(), brow) {
+                gear.shape = Some(crate::headgear_fit::Shape {
+                    skin: head.skin.iter().map(|p| Vec3::from_array(*p)).collect(),
+                    normals: head.skin_normals.iter().map(|n| Vec3::from_array(*n)).collect(),
+                    brow,
+                    parent: gear.parent.and_then(|p| model_worlds.get(p).copied()).unwrap_or(Mat4::IDENTITY),
+                });
+                gear.fitted = false;
+            }
             for (i, local) in locals.iter().enumerate() {
                 if !places.iter().any(|(name, _)| *name == model.names[i]) {
                     continue;

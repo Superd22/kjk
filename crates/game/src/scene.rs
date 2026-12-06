@@ -394,6 +394,7 @@ impl Plugin for ScenePlugin {
             ))
             .add_systems(Startup, spawn_camera)
             .add_systems(Update, crate::walk::step)
+            .add_systems(Update, crate::headgear_fit::fit.after(spawn_scene))
             .add_systems(
                 Update,
                 // The warm-up reads the new meshes before their data goes
