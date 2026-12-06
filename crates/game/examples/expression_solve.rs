@@ -28,25 +28,34 @@ use serde_json::json;
 use vfs::resolver::{Resolver, TextureQuality};
 use vfs::{DirIndex, Game};
 
-/// The 16 slots of the designer's expressions, in order, each with the name the designer shows and the MakeHuman preset it plays.
-/// Each slot plays the part that KOTOR 2's unused `emotions` clip gives its key of the same number.
-const SLOTS: [(&str, &str); 16] = [
-    ("Expression 1", "attention01"),
-    ("Expression 2", "boring01"),
-    ("Expression 3", "disgust01"),
-    ("Expression 4", "smile05"),
-    ("Expression 5", "fear01"),
-    ("Expression 6", "determination01"),
-    ("Expression 7", "surprise01"),
-    ("Expression 8", "smile03"),
-    ("Expression 9", "smile01"),
-    ("Expression 10", "determination02"),
-    ("Expression 11", "sceptical01"),
-    ("Expression 12", "sad01"),
-    ("Expression 13", "sad02"),
-    ("Expression 14", "doubt01"),
-    ("Expression 15", "threaten01"),
-    ("Expression 16", "anger01"),
+/// How a slot's face is made: a MakeHuman preset as it is, a preset scaled, or a mix of MakeHuman's units written from a plain
+/// description of the face.
+enum Made {
+    Preset(&'static str),
+    Scaled(&'static str, f32),
+    Described(&'static str, &'static [(&'static str, f32)]),
+}
+
+/// The 16 slots of the designer's expressions, in order, each with the name the designer shows and how its face is made. Each slot
+/// plays the part that KOTOR 2's unused `emotions` clip gives its key of the same number.
+const SLOTS: [(&str, Made); 16] = [
+    ("Expression 1", Made::Preset("attention01")),
+    ("Expression 2", Made::Preset("boring01")),
+    ("Expression 3", Made::Preset("disgust01")),
+    // smile05 scaled until its largest feature move is the mean largest move of KOTOR's keys (`options`, option B)
+    ("Expression 4", Made::Scaled("smile05", 0.65)),
+    ("Expression 5", Made::Preset("fear01")),
+    ("Expression 6", Made::Preset("determination01")),
+    ("Expression 7", Made::Described(DESCRIBED[1].0, DESCRIBED[1].1)),
+    ("Expression 8", Made::Preset("smile03")),
+    ("Expression 9", Made::Preset("smile01")),
+    ("Expression 10", Made::Preset("determination02")),
+    ("Expression 11", Made::Preset("sceptical01")),
+    ("Expression 12", Made::Described(DESCRIBED[2].0, DESCRIBED[2].1)),
+    ("Expression 13", Made::Preset("sad02")),
+    ("Expression 14", Made::Preset("doubt01")),
+    ("Expression 15", Made::Preset("threaten01")),
+    ("Expression 16", Made::Described(DESCRIBED[3].0, DESCRIBED[3].1)),
 ];
 
 /// The heads the bones are solved on: KOTOR 1's and KOTOR 2's, women and men, and the game each is read from.
@@ -69,6 +78,10 @@ const MOVED: [&str; 12] = [
 /// The moved bones that also turn: the brows, whose turn tilts them between their inner and outer ends. The lips, the lower lids
 /// and the nostrils have too few features each to fix a turn, so they only move.
 const TURNED: [&str; 3] = ["f_mdbrw_g", "f_lbrw_g", "f_rbrw_g"];
+/// The bones of the lips' middles, which sit in front of KOTOR's teeth. KOTOR's teeth are rigid pieces on the jaw and the head, so
+/// these bones move back no further than `LIP_BACK` (along the head's forward axis, +Y), or the teeth show through the lips.
+const FRONT_OF_TEETH: [&str; 3] = ["f_um_g", "f_llm_g", "f_rlm_g"];
+const LIP_BACK: f64 = 0.0015;
 const JAW: &str = "f_jaw_g";
 const LIDS: [&str; 2] = ["eyellid", "eyerlid"];
 const EYES: [&str; 2] = ["eyela", "eyera"];
@@ -488,6 +501,9 @@ fn solve(heads: &[&Head], targets: &[Vec<V3>], rests: &[Vec<V3>], depth_axis: V3
             if !TURNED.contains(&MOVED[k]) {
                 x[6 * k + 3..6 * k + 6].fill(0.0);
             }
+            if FRONT_OF_TEETH.contains(&MOVED[k]) {
+                x[6 * k + 1] = x[6 * k + 1].max(-LIP_BACK);
+            }
         }
         let at = 6 * MOVED.len();
         clamp(&mut x[at..at + 3], MOST_TURN.to_radians());
@@ -757,11 +773,17 @@ fn main() {
     let expressions: Vec<Expression> = SLOTS
         .iter()
         .enumerate()
-        .map(|(id, (name, preset))| Expression {
-            id: id as u8,
-            name: (*name).into(),
-            source: (*preset).into(),
-            units: mh.presets[*preset].iter().map(|(u, w)| (u.clone(), *w as f32)).collect(),
+        .map(|(id, (name, made))| {
+            let (source, description, units): (String, String, Vec<(String, f32)>) = match made {
+                Made::Preset(p) => ((*p).into(), format!("MakeHuman's preset {p}."), mh.presets[*p].iter().map(|(u, w)| (u.clone(), *w as f32)).collect()),
+                Made::Scaled(p, by) => (
+                    (*p).into(),
+                    format!("MakeHuman's preset {p}, its weights times {by}."),
+                    mh.presets[*p].iter().map(|(u, w)| (u.clone(), ((*w as f32 * by) * 1000.0).round() / 1000.0)).collect(),
+                ),
+                Made::Described(text, mix) => ("described".into(), (*text).into(), mix.iter().map(|(u, w)| ((*u).into(), *w)).collect()),
+            };
+            Expression { id: id as u8, name: (*name).into(), source, description, units }
         })
         .collect();
     let shipped = Expressions {

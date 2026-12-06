@@ -44,8 +44,11 @@ pub struct Expression {
     pub id: u8,
     /// The name the designer shows.
     pub name: String,
-    /// The MakeHuman preset the weights come from.
+    /// Where the weights come from: a MakeHuman preset, or a mix written from `description`.
     pub source: String,
+    /// What the face is meant to be, in plain words: the moves of the brows, lids, cheeks, mouth and jaw the mix is written from.
+    #[serde(default)]
+    pub description: String,
     /// Each unit by name, and its weight.
     pub units: Vec<(String, f32)>,
 }
