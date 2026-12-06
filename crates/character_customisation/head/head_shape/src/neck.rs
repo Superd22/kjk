@@ -138,16 +138,21 @@ pub fn lean_shares(positions: &[[f64; 3]], rim: &[u32], shown: &[bool], below: &
     let angle = |p: &[f64; 3]| (p[0] - middle[0]).atan2(p[2] - middle[1]);
     let radius = |p: &[f64; 3]| (p[0] - middle[0]).hypot(p[2] - middle[1]);
     let bin = |a: f64| ((a + std::f64::consts::PI) / std::f64::consts::TAU * LEAN_BINS as f64).floor() as usize % LEAN_BINS;
-    // the rim's height in each bin, from its vertices in that bin and, where none is, from the nearest bin that has one
-    let mut rim_height = vec![None; LEAN_BINS];
-    for p in &ring {
-        let b = bin(angle(p));
-        rim_height[b] = Some(rim_height[b].map_or(p[1], |h: f64| h.min(p[1])));
-    }
-    let rim_height: Vec<f64> = (0..LEAN_BINS)
-        .map(|b| (0..LEAN_BINS).find_map(|k| rim_height[(b + k) % LEAN_BINS].or(rim_height[(b + LEAN_BINS - k) % LEAN_BINS])).unwrap_or(0.0))
-        .collect();
-    let height = |p: &[f64; 3]| p[1] - rim_height[bin(angle(p))];
+    // The rim's height at any angle, read along a straight line between the two rim vertices on either side. A step from one slice of
+    // angle to the next would show as stripes up the neck on every slider the shares scale, where the rim drops steeply at the front.
+    let mut around: Vec<(f64, f64)> = ring.iter().map(|p| (angle(p), p[1])).collect();
+    around.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let rim_height = |a: f64| {
+        let after = around.iter().position(|q| q.0 >= a).unwrap_or(around.len());
+        let (lo, hi) = (around[(after + around.len() - 1) % around.len()], around[after % around.len()]);
+        let span = (hi.0 - lo.0).rem_euclid(std::f64::consts::TAU);
+        if span < 1e-12 {
+            return lo.1;
+        }
+        let f = (a - lo.0).rem_euclid(std::f64::consts::TAU) / span;
+        lo.1 + (hi.1 - lo.1) * f
+    };
+    let height = |p: &[f64; 3]| p[1] - rim_height(angle(p));
     // the jaw line's height in each bin
     let mut jaw = vec![f64::INFINITY; LEAN_BINS];
     let mut neck: Vec<Vec<f64>> = vec![Vec::new(); LEAN_BINS];

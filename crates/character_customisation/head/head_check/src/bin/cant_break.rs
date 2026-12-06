@@ -15,7 +15,8 @@
 //!   KOTOR head) and draws the worst of what it finds (`own_<base>_<detection>.png`), for information: those fits were never passed
 //!   as fine, and pmhc04's has a crumpled outer eye corner.
 //! - `cant_break try <base number> "<tab>: <slider>=<value>" ... [options]`: every fault of one setting, with a close-up of each
-//!   (`try_<n>.png`), and the whole head with every fault tinted (`try_whole.png`).
+//!   (`try_<n>.png`), and the whole head with every fault tinted (`try_whole.png`). A word `@<setting>`, such as
+//!   `"@random mix 8 of the mh_chin sliders"`, starts from that setting of the run, by its name in the report, and prints its values.
 //!
 //! Options:
 //! - `--kits <dir>,<dir>`: the bases' kits, written by `kjk_head` from a female and a male head, by default
@@ -387,6 +388,17 @@ fn try_one(o: &Options, words: &[String]) {
     let base = bases.swap_remove(words[0].parse::<usize>().expect("a base number"));
     let mut values = base.neutral.values.clone();
     for w in &words[1..] {
+        if let Some(label) = w.strip_prefix('@') {
+            let plan = Plan { features: Vec::new(), ends: false, pairs: false, mixes: o.plan.mixes };
+            let found = settings(&base.kit, &plan).into_iter().find(|s| s.label == label).unwrap_or_else(|| panic!("no setting {label}"));
+            values = found.values;
+            for (s, (v, n)) in base.kit.meta.sliders.iter().zip(values.iter().zip(&base.neutral.values)) {
+                if v != n {
+                    println!("  {}: {}={v:.2}", s.tab, s.name);
+                }
+            }
+            continue;
+        }
         let (name, v) = w.rsplit_once('=').expect("<slider>=<value>");
         let k = (base.kit.meta.sliders.iter()).position(|s| format!("{}: {}", s.tab, s.name) == name).unwrap_or_else(|| panic!("no slider {name}"));
         values[k] = v.parse().expect("a value");
