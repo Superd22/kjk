@@ -281,17 +281,17 @@ component = "swatch"
 tag = "LBL_SHOT"
 kind = "label"
 left = 450
-top = 322
-width = 150
-height = 112
+top = 380
+width = 82
+height = 62
 
 [[control]]
 tag = "LBL_SHOT_WORDS"
 part = "optsound:LBL_MUSIC"
-left = 610
-top = 320
-width = 120
-height = 116
+left = 546
+top = 378
+width = 182
+height = 68
 align = "left top"
 font = "font.sentences"
 

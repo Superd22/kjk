@@ -992,8 +992,11 @@ impl Chargen {
         self.chosen = None;
         self.step = step;
         let designing = vm.settings.get(DESIGNER).is_some_and(|on| on == "modern");
-        self.designer = (step == Step::Portrait && designing)
-            .then(|| DesignerModern::starting(self.female, self.choices.portrait));
+        self.designer = (step == Step::Portrait && designing).then(|| {
+            let mut designer = DesignerModern::starting(self.female, self.choices.portrait);
+            designer.follow_start(vm);
+            designer
+        });
     }
 
     /// The class's recommended skills, each as high as the points go in

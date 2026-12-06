@@ -43,7 +43,7 @@ use crate::screen::{Pointer, Screen, ScreenId};
 use crate::screens::tab::{enabled, hidden, image, shown, text};
 use crate::skin::Source;
 use crate::vm::{Pose, Posed, SceneView, ViewModel};
-use head_live::portrait::{EXPRESSIONS, POSES};
+use head_live::portrait::{BACKGROUND_COLOURS, Background, EXPRESSIONS, POSES};
 use sliders::{
     CHOICES, COLOURING, PORTRAIT_TURN, Portrait, RANDOM_REACH, SKIN_ABOUT, SKIN_SLIDERS, Tab, Values,
     splitmix,
@@ -67,6 +67,8 @@ const TABS: Numbered = Numbered::new("BTN_TAB#", 12);
 /// turn's slider turn the portrait's head at each step (degrees).
 const PORTRAIT: &str = "Portrait";
 const PORTRAIT_STEP: f32 = 5.0;
+/// How far the background's direction moves at each step of its slider (degrees).
+const DIRECTION_STEP: f32 = 15.0;
 /// The zoom the portrait group shows (`ZOOMS`).
 const PORTRAIT_ZOOM: usize = 1;
 /// How long the view flashes when a picture is taken (seconds).
@@ -196,6 +198,10 @@ enum Line {
     Pose,
     /// The portrait's head turn.
     Turn,
+    /// One colour of the portrait's background: its end when true, else its start.
+    BackgroundColour(bool),
+    /// The direction of the portrait's background.
+    BackgroundDirection,
     /// The button that takes the portrait's picture.
     Take,
 }
@@ -256,6 +262,9 @@ pub struct DesignerModern {
     shots: u32,
     /// When the last picture was taken, for the view's flash.
     flash: Option<std::time::Instant>,
+    /// The background of the KOTOR portrait the design starts from, which the portrait keeps until the player chooses another
+    /// (`cursor_to` follows the chosen head).
+    kotor_background: Background,
 }
 
 impl DesignerModern {
@@ -300,6 +309,7 @@ impl DesignerModern {
             kotor2: true,
             shots: 0,
             flash: None,
+            kotor_background: head_live::portrait::DEFAULT_BACKGROUND,
         }
     }
 
@@ -388,6 +398,52 @@ impl DesignerModern {
         self.flash = Some(std::time::Instant::now());
     }
 
+    /// The KOTOR portrait's background follows the KOTOR head the design starts from. Character creation, which holds the designer,
+    /// calls this as it opens it, and each press, key and pointer calls it too.
+    pub(crate) fn follow_start(&mut self, vm: &ViewModel) {
+        if let Some(start) = self.portraits(vm).get(self.head) {
+            self.kotor_background = Background::of_kotor(start);
+        }
+    }
+
+    /// The portrait's background as the view shows it.
+    fn background(&self) -> Background {
+        self.values.portrait.background.unwrap_or(self.kotor_background)
+    }
+
+    /// The colours a background colour row offers: the KOTOR portrait's own first, then the `BACKGROUND_COLOURS` other than it.
+    fn background_colours(&self, end: bool) -> impl Iterator<Item = ([u8; 3], &'static str)> + use<> {
+        let own = if end { self.kotor_background.end } else { self.kotor_background.start };
+        let others = (BACKGROUND_COLOURS.iter()).filter(move |(_, colour)| *colour != own);
+        std::iter::once((own, "KOTOR's")).chain(others.map(|(name, colour)| (*colour, *name)))
+    }
+
+    /// The place of the background's start or end colour among `background_colours`, if it is one of them.
+    fn background_colour_at(&self, end: bool) -> Option<usize> {
+        let background = self.background();
+        let now = if end { background.end } else { background.start };
+        self.background_colours(end).position(|(colour, _)| colour == now)
+    }
+
+    fn step_background_colour(&mut self, end: bool, by: isize) {
+        let count = self.background_colours(end).count() as isize;
+        let to = (self.background_colour_at(end).unwrap_or(0) as isize + by).rem_euclid(count) as usize;
+        let Some((colour, _)) = self.background_colours(end).nth(to) else {
+            return;
+        };
+        self.remember();
+        let mut background = self.background();
+        *(if end { &mut background.end } else { &mut background.start }) = colour;
+        self.values.portrait.background = Some(background);
+    }
+
+    /// The name of the background's start or end colour, or "Custom" for one the rows do not offer.
+    fn background_colour_words(&self, end: bool) -> &'static str {
+        self.background_colour_at(end)
+            .and_then(|at| self.background_colours(end).nth(at))
+            .map_or("Custom", |(_, name)| name)
+    }
+
     /// The portrait's head turn in words.
     fn turn_words(turn: f32) -> String {
         match turn.round() as i32 {
@@ -402,7 +458,15 @@ impl DesignerModern {
         let colouring = (0..CHOICES.len())
             .map(Line::Choice)
             .chain((0..SKIN_SLIDERS.len()).map(Line::Skin));
-        let portrait = [Line::Expression, Line::Pose, Line::Turn, Line::Take];
+        let portrait = [
+            Line::Expression,
+            Line::Pose,
+            Line::Turn,
+            Line::BackgroundColour(false),
+            Line::BackgroundColour(true),
+            Line::BackgroundDirection,
+            Line::Take,
+        ];
         if !self.searching() {
             if self.on_brow_tab() {
                 return self.brow_part_lines();
@@ -595,6 +659,7 @@ impl DesignerModern {
             Line::Skin(at) => SKIN_SLIDERS.get(at).map(|s| (s.low, s.high)),
             Line::Brow(_) => Some((0.0, 100.0)),
             Line::Turn => Some((-PORTRAIT_TURN, PORTRAIT_TURN)),
+            Line::BackgroundDirection => Some((-180.0, 180.0)),
             _ => None,
         }
     }
@@ -614,6 +679,7 @@ impl DesignerModern {
             Line::Skin(at) => Some(self.values.skin[at]),
             Line::Brow(at) => Some(self.brow()?.brow_panel().values()[at] as f32),
             Line::Turn => Some(self.values.portrait.turn),
+            Line::BackgroundDirection => Some((self.background().direction + 180.0).rem_euclid(360.0) - 180.0),
             _ => None,
         }
     }
@@ -653,6 +719,11 @@ impl DesignerModern {
             Line::Skin(at) => self.values.skin[at] = value,
             // Each turn shown is a view of its own, so the turn moves in steps.
             Line::Turn => self.values.portrait.turn = (value / PORTRAIT_STEP).round() * PORTRAIT_STEP,
+            Line::BackgroundDirection => {
+                let mut background = self.background();
+                background.direction = (value / DIRECTION_STEP).round() * DIRECTION_STEP;
+                self.values.portrait.background = Some(background);
+            }
             Line::Brow(at) => {
                 if let Some(brow) = self.brow_mut() {
                     let mut values = brow.brow_panel().values();
@@ -713,6 +784,9 @@ impl DesignerModern {
                 Line::Expression => self.values.portrait.expression = self.start.portrait.expression,
                 Line::Pose => self.values.portrait.pose = self.start.portrait.pose,
                 Line::Turn => self.values.portrait.turn = self.start.portrait.turn,
+                Line::BackgroundColour(_) | Line::BackgroundDirection => {
+                    self.values.portrait.background = self.start.portrait.background;
+                }
                 Line::Heading(_) | Line::Advanced | Line::Take => {}
             }
         }
@@ -805,6 +879,12 @@ impl DesignerModern {
             Line::Pose => "Pose".into(),
             Line::Turn if self.searching() => "Portrait head turn".into(),
             Line::Turn => "Head turn".into(),
+            Line::BackgroundColour(false) if self.searching() => "Portrait background start colour".into(),
+            Line::BackgroundColour(false) => "Background start".into(),
+            Line::BackgroundColour(true) if self.searching() => "Portrait background end colour".into(),
+            Line::BackgroundColour(true) => "Background end".into(),
+            Line::BackgroundDirection if self.searching() => "Portrait background direction".into(),
+            Line::BackgroundDirection => "Background direction".into(),
             Line::Take if self.searching() => "Portrait picture".into(),
             Line::Take => "Picture".into(),
         }
@@ -817,6 +897,7 @@ impl DesignerModern {
             Line::Brow(BROW_GREY) => format!("{:.0}%", self.value(line).unwrap_or(0.0)),
             Line::Brow(_) => format!("{:.0}", self.value(line).unwrap_or(0.0)),
             Line::Turn => format!("{:+.0}°", self.values.portrait.turn).replace("+0°", "0°"),
+            Line::BackgroundDirection => format!("{:.0}°", self.value(line).unwrap_or(0.0)),
             _ => format!("{:+.2}", self.value(line).unwrap_or(0.0)),
         }
     }
@@ -904,8 +985,22 @@ impl DesignerModern {
                      too.",
                     DesignerModern::turn_words(self.values.portrait.turn)
                 ),
-                Line::Take => "Takes the portrait's picture with the expression, the pose and the head \
-                               turn shown. The main character's portrait is made from it when the \
+                Line::BackgroundColour(end) => format!(
+                    "{}: {}. The portrait's background is a gradient from its start colour to its end \
+                     colour. KOTOR's is the colour of the KOTOR portrait the design starts from. Left \
+                     and right step through {} colours.",
+                    if end { "Background end" } else { "Background start" },
+                    self.background_colour_words(end),
+                    self.background_colours(end).count()
+                ),
+                Line::BackgroundDirection => format!(
+                    "Background direction: {}. The way the background's gradient runs across the portrait. At 0° \
+                     it runs from the left edge to the right edge, and at 90° from the top edge to the \
+                     bottom edge. The slider moves it in steps of {DIRECTION_STEP:.0}°.",
+                    self.value_words(Line::BackgroundDirection)
+                ),
+                Line::Take => "Takes the portrait's picture with the expression, the pose, the head \
+                               turn and the background shown. The main character's portrait is made from it when the \
                                design is accepted. Undo takes the picture back."
                     .into(),
                 Line::Advanced if self.advanced => format!(
@@ -1028,7 +1123,10 @@ impl DesignerModern {
                 ..text(self.label_of(line))
             };
         }
-        let slider = matches!(line, Line::Slider { .. } | Line::Skin(_) | Line::Brow(_) | Line::Turn);
+        let slider = matches!(
+            line,
+            Line::Slider { .. } | Line::Skin(_) | Line::Brow(_) | Line::Turn | Line::BackgroundDirection
+        );
         if is(&SLIDES) {
             return match self.share(line) {
                 Some(share) => ControlState {
@@ -1052,6 +1150,11 @@ impl DesignerModern {
             let shown = match line {
                 Line::Choice(at) => SWATCHES[at].get(self.values.choices[at]).copied(),
                 Line::BrowColour => self.brow_swatch(),
+                Line::BackgroundColour(end) => {
+                    let background = self.background();
+                    let colour = if end { background.end } else { background.start };
+                    Some(colour.map(|c| f32::from(c) / 255.0))
+                }
                 _ => None,
             };
             return match shown {
@@ -1079,6 +1182,7 @@ impl DesignerModern {
             Line::Advanced => text(format!("Show {} more", BROW_ADVANCED.len())),
             Line::Expression => text(format!("< {} >", EXPRESSIONS[self.values.portrait.expression].name)),
             Line::Pose => text(format!("< {} >", POSES[self.values.portrait.pose].name)),
+            Line::BackgroundColour(end) => text(format!("< {} >", self.background_colour_words(end))),
             Line::Take => text("Take picture"),
             _ => hidden(),
         }
@@ -1099,10 +1203,14 @@ impl DesignerModern {
             centred: true,
             ours: true,
             clip: FACES[self.face].1.filter(|_| portrait.is_none()).map(String::from),
-            posed: portrait.map(|portrait| Posed {
-                expression: portrait.expression as u8,
-                pose: portrait.pose as u8,
-                turn: portrait.turn.round() as i8,
+            posed: portrait.map(|portrait| {
+                let background = portrait.background.unwrap_or(self.kotor_background);
+                Posed {
+                    expression: portrait.expression as u8,
+                    pose: portrait.pose as u8,
+                    turn: portrait.turn.round() as i8,
+                    background: (background.start, background.end, background.direction.round() as i16),
+                }
             }),
         })
     }
@@ -1276,6 +1384,7 @@ impl Screen for DesignerModern {
     }
 
     fn press(&mut self, tag: &str, vm: &ViewModel, _: &mut Vec<Intent>) {
+        self.follow_start(vm);
         if let Some(row) = DesignerModern::row_of(tag) {
             match self.line(row) {
                 Some(Line::Choice(at)) => self.step_choice(at, 1),
@@ -1283,6 +1392,7 @@ impl Screen for DesignerModern {
                 Some(Line::BrowColour) => self.step_brow_colour(1),
                 Some(Line::Expression) => self.step_expression(1),
                 Some(Line::Pose) => self.step_pose(1),
+                Some(Line::BackgroundColour(end)) => self.step_background_colour(end, 1),
                 Some(Line::Take) => self.take(),
                 Some(Line::Advanced) => {
                     self.advanced = !self.advanced;
@@ -1305,6 +1415,7 @@ impl Screen for DesignerModern {
         let count = self.portraits(vm).len().max(1);
         if let Some(at) = PRESETS.copy(tag) {
             self.choose_head(self.first_preset + at, count);
+            self.follow_start(vm);
             return;
         }
         if let Some(at) = SIDES.iter().position(|side| *side == tag) {
@@ -1338,7 +1449,8 @@ impl Screen for DesignerModern {
         }
     }
 
-    fn key(&mut self, key: Key, _: &ViewModel, _: &mut Vec<Intent>) -> bool {
+    fn key(&mut self, key: Key, vm: &ViewModel, _: &mut Vec<Intent>) -> bool {
+        self.follow_start(vm);
         let row = self.focus.as_deref().and_then(DesignerModern::row_of);
         match key {
             Key::NextPage if self.on_portrait() => self.turn_portrait(PORTRAIT_STEP),
@@ -1374,6 +1486,7 @@ impl Screen for DesignerModern {
                     Some(Line::BrowColour) => self.step_brow_colour(by),
                     Some(Line::Expression) => self.step_expression(by),
                     Some(Line::Pose) => self.step_pose(by),
+                    Some(Line::BackgroundColour(end)) => self.step_background_colour(end, by),
                     _ => return false,
                 }
             }
@@ -1382,7 +1495,8 @@ impl Screen for DesignerModern {
         true
     }
 
-    fn pointer(&mut self, pointer: Pointer<'_>, _: &ViewModel, _: &mut Vec<Intent>) {
+    fn pointer(&mut self, pointer: Pointer<'_>, vm: &ViewModel, _: &mut Vec<Intent>) {
+        self.follow_start(vm);
         let Some(at) = pointer.at else {
             return;
         };
@@ -1488,6 +1602,11 @@ impl Screen for DesignerModern {
         Some("EDIT_SEARCH")
     }
 
+    fn cursor_to(&mut self, vm: &ViewModel) -> Option<(&'static str, usize)> {
+        self.follow_start(vm);
+        None
+    }
+
     fn focused(&mut self, tag: &str, _: &ViewModel) {
         self.focus = Some(tag.to_string());
     }
@@ -1498,7 +1617,7 @@ impl Screen for DesignerModern {
         let focus = self.focus.as_deref()?;
         let row = DesignerModern::row_of(focus)?;
         let tag = match self.line(row)? {
-            Line::Slider { .. } | Line::Skin(_) | Line::Brow(_) | Line::Turn => SLIDES.tag(row),
+            Line::Slider { .. } | Line::Skin(_) | Line::Brow(_) | Line::Turn | Line::BackgroundDirection => SLIDES.tag(row),
             Line::Heading(_) => return None,
             _ => CHOOSES.tag(row),
         };

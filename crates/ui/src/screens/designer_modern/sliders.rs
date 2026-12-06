@@ -268,6 +268,8 @@ pub struct Portrait {
     pub expression: usize,
     pub pose: usize,
     pub turn: f32,
+    /// The background the player chose. None keeps the KOTOR portrait's the design starts from.
+    pub background: Option<head_live::portrait::Background>,
 }
 
 /// How far the portrait's head turns at most, each way (degrees).
@@ -287,6 +289,7 @@ impl Values {
                 (POSE, taken.pose as f64),
                 (TURN, f64::from(taken.turn)),
             ]);
+            look.extend(taken.background.iter().flat_map(head_live::portrait::Background::settings));
         }
         look
     }

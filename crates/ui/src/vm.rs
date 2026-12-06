@@ -311,7 +311,7 @@ pub enum SceneView {
     },
 }
 
-/// The portrait's pose, expression and head turn
+/// The portrait's pose, expression, head turn and background
 /// (`head_live::portrait`), as the made character's view holds them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Posed {
@@ -321,6 +321,9 @@ pub struct Posed {
     pub pose: u8,
     /// The head's turn in degrees, positive to the character's left.
     pub turn: i8,
+    /// The background's start and end colours, in sRGB, and its direction in degrees
+    /// (`head_live::portrait::Background`).
+    pub background: ([u8; 3], [u8; 3], i16),
 }
 
 /// How a 3D view of the character being made is turned and zoomed

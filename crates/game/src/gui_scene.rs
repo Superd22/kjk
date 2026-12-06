@@ -130,7 +130,8 @@ impl Plugin for StagedViewsPlugin {
                     .in_set(StagedViews),
             )
             .add_systems(PostUpdate, (lighting_views, light_views))
-            .add_systems(PostUpdate, blink_views.before(bevy::transform::TransformSystems::Propagate));
+            .add_systems(PostUpdate, blink_views.before(bevy::transform::TransformSystems::Propagate))
+            .add_systems(PostUpdate, backdrops.after(bevy::camera::CameraUpdateSystems).before(bevy::transform::TransformSystems::Propagate));
     }
 }
 
@@ -154,7 +155,8 @@ impl Plugin for GuiScenePlugin {
                     .after(crate::ui_view::Stepped),
             )
             .add_systems(PostUpdate, (lighting_views, light_views))
-            .add_systems(PostUpdate, blink_views.before(bevy::transform::TransformSystems::Propagate));
+            .add_systems(PostUpdate, blink_views.before(bevy::transform::TransformSystems::Propagate))
+            .add_systems(PostUpdate, backdrops.after(bevy::camera::CameraUpdateSystems).before(bevy::transform::TransformSystems::Propagate));
     }
 }
 
@@ -213,6 +215,8 @@ struct Stage {
     lights: Vec<GpuLight>,
     /// The light the view's moving meshes take from every side.
     ambient: [f32; 3],
+    /// The gradient behind the figure, filling the view (`Backdrop`).
+    backdrop: Option<head_live::portrait::Background>,
 }
 
 impl Stage {
@@ -224,7 +228,13 @@ impl Stage {
             textures: BTreeMap::new(),
             lights,
             ambient: [0.0; 3],
+            backdrop: None,
         })
+    }
+
+    /// The stage with `backdrop` behind its figure.
+    fn behind(self, backdrop: Option<head_live::portrait::Background>) -> Stage {
+        Stage { backdrop, ..self }
     }
 }
 
@@ -967,15 +977,17 @@ fn made_figure(
         }
         let asked = std::env::var("KJK_VIEW_CLIP").ok();
         let name = asked.as_deref().or(clip.as_deref()).unwrap_or(IDLE);
-        let face = match posed {
-            Some(posed) => {
-                let chosen = head_live::portrait::Portrait::chosen(
-                    usize::from(posed.expression),
-                    usize::from(posed.pose),
-                    f32::from(posed.turn),
-                );
-                held_portrait((&resolver, game), &mut models, &chosen)?
-            }
+        let chosen = posed.map(|posed| {
+            let (start, end, direction) = posed.background;
+            head_live::portrait::Portrait::chosen(
+                usize::from(posed.expression),
+                usize::from(posed.pose),
+                f32::from(posed.turn),
+                head_live::portrait::Background { start, end, direction: f32::from(direction) },
+            )
+        });
+        let face = match &chosen {
+            Some(chosen) => held_portrait((&resolver, game), &mut models, chosen)?,
             None => match models.iter().find(|model| model.hook.is_some()) {
                 Some(worn) => viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, name)?,
                 None => None,
@@ -1007,7 +1019,7 @@ fn made_figure(
                 half,
                 lens: None,
             },
-            stage: Stage::lit(lights),
+            stage: Stage::lit(lights).map(|stage| stage.behind(chosen.map(|chosen| chosen.background))),
             pivot,
         })
     })
@@ -1212,7 +1224,7 @@ pub(crate) fn portrait_figure(
                 models,
                 textures,
                 frame: Frame { eye, half: 0.2, lens: None },
-                stage: Stage::lit(lights),
+                stage: Stage::lit(lights).map(|stage| stage.behind(Some(portrait.background))),
                 pivot: None,
             },
             bounds,
@@ -1333,6 +1345,7 @@ fn stage_of(
         textures,
         lights,
         ambient: [0.0; 3],
+        backdrop: None,
     }
 }
 
@@ -2004,6 +2017,7 @@ pub(crate) fn spawn(
     // the sheet: reone's GUI scenes have no ambient light); the other views
     // flat.
     let ambient = stage.as_ref().map_or([1.0; 3], |stage| stage.ambient);
+    let backdrop = stage.as_ref().and_then(|stage| stage.backdrop);
     let aspect = images.get(image).map_or(1.0, |image| {
         image.width() as f32 / image.height().max(1) as f32
     });
@@ -2087,10 +2101,76 @@ pub(crate) fn spawn(
             ViewCamera,
         ))
         .id();
+    if let Some(backdrop) = backdrop {
+        commands
+            .entity(camera)
+            .insert(Visibility::Inherited)
+            .with_child((Backdrop(backdrop), Transform::IDENTITY, Visibility::Inherited, RenderLayers::layer(layer)));
+    }
     State::Shown {
         camera,
         root,
         layer,
+    }
+}
+
+/// A view's background (`Stage::backdrop`): an unlit picture of the gradient, hung from the view's camera, as far back as the camera
+/// sees and as wide and tall as its view there (`backdrops`).
+#[derive(Component)]
+pub(crate) struct Backdrop(head_live::portrait::Background);
+
+/// The gradient's picture's width and height in pixels.
+const BACKDROP_SIDE: u32 = 256;
+
+/// Each new backdrop given its picture, and each backdrop fitted to its camera's view, after the cameras' lenses are updated.
+fn backdrops(
+    mut commands: Commands,
+    new: Query<(Entity, &Backdrop), Without<Mesh3d>>,
+    mut placed: Query<(&ChildOf, &mut Transform), With<Backdrop>>,
+    lenses: Query<&Projection>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    for (entity, Backdrop(background)) in &new {
+        let picture = images.add(Image::new(
+            Extent3d { width: BACKDROP_SIDE, height: BACKDROP_SIDE, depth_or_array_layers: 1 },
+            TextureDimension::D2,
+            background.rgba(BACKDROP_SIDE),
+            // The view's target stores what the shader writes as it is, so the picture's sRGB values go in unconverted.
+            TextureFormat::Rgba8Unorm,
+            bevy::asset::RenderAssetUsages::RENDER_WORLD,
+        ));
+        let material = materials.add(StandardMaterial {
+            base_color_texture: Some(picture),
+            unlit: true,
+            cull_mode: None,
+            ..default()
+        });
+        commands.entity(entity).insert((
+            Mesh3d(meshes.add(Rectangle::new(1.0, 1.0))),
+            MeshMaterial3d(material),
+            bevy::light::NotShadowCaster,
+            bevy::light::NotShadowReceiver,
+        ));
+    }
+    for (camera, mut transform) in &mut placed {
+        let Ok(lens) = lenses.get(camera.parent()) else {
+            continue;
+        };
+        let (middle, size, back) = match lens {
+            Projection::Orthographic(lens) => (lens.area.center(), lens.area.size(), lens.far * 0.98),
+            Projection::Perspective(lens) => {
+                let back = lens.far * 0.9;
+                let tall = 2.0 * back * (lens.fov / 2.0).tan();
+                (Vec2::ZERO, Vec2::new(tall * lens.aspect_ratio, tall), back)
+            }
+            _ => continue,
+        };
+        let fitted = Transform::from_translation(middle.extend(-back)).with_scale(size.extend(1.0));
+        if *transform != fitted {
+            *transform = fitted;
+        }
     }
 }
 

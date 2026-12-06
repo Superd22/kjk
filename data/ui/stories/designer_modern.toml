@@ -74,4 +74,9 @@ steps = ["press BTN_PRESET2", "press BTN_TAB9", "press BTN_ROW0", "press BTN_ROW
 [[story]]
 name = "A woman, the portrait's picture taken"
 screen = "designer_modern:female"
-steps = ["press BTN_PRESET2", "press BTN_TAB9", "press BTN_ROW0", "press BTN_ROW0", "press BTN_ROW3", "hover BTN_ROW3"]
+steps = ["press BTN_PRESET2", "press BTN_TAB9", "press BTN_ROW0", "press BTN_ROW0", "press BTN_ROW6", "hover BTN_ROW6"]
+
+[[story]]
+name = "A woman, the portrait's background chosen"
+screen = "designer_modern:female"
+steps = ["press BTN_PRESET2", "press BTN_TAB9", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW3", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "press BTN_ROW4", "hover SLI_ROW5", "key Right", "key Right", "key Right"]
