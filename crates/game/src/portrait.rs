@@ -3,8 +3,8 @@
 //! A seat with a head record has a portrait picture of its own (`ui::pictures::portrait`), which the screens draw wherever they draw
 //! the seat's portrait (`ui::assets::GuiAssets::seat_portrait`). The picture is a 512 by 512 PNG in the head's bake folder, named for
 //! the portrait's settings (`head_live::portrait::Portrait::file_name`). When the file is there, it is read on the task pool. When it
-//! is missing, it is rendered once the bake is whole in the cache. The body wearing the head, in the record's pose and with its face
-//! held, is drawn offscreen by a camera of its own (`gui_scene::portrait_figure`), framed on the posed head as KOTOR frames its own
+//! is missing, it is rendered once the head cache has the bake. The body wearing the head, posed as the designer's preview poses it,
+//! is drawn offscreen by a camera of its own (`gui_scene::portrait_figure`), framed on the posed head as KOTOR frames its own
 //! portraits. Its picture is taken once every pipeline it needs is compiled, then written and made ready for the screens on the task
 //! pool. Until the picture is ready, its slot shows a dark outline of a head and shoulders that fills in slowly (`outline`).
 //!
@@ -26,7 +26,7 @@ use bevy::render::render_resource::TextureUsages;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use head_live::bake::Bake;
-use head_live::portrait::{Face, Portrait, SIZE};
+use head_live::portrait::{Portrait, SIZE};
 use head_live::record::Record;
 use vfs::Game;
 use vfs::resolver::Resolver;
@@ -102,74 +102,6 @@ pub(crate) fn emotions(resolver: &Resolver, game: Game, head: &ModelIr) -> Found
 /// A clip looked for by name, when it is found.
 type Found = Result<Option<Arc<AnimationIr>>, String>;
 
-/// `clip` held still at `time` seconds: each track keeps its value at that time, between its keys, for as long as it loops.
-pub(crate) fn held_at(clip: &AnimationIr, time: f32) -> AnimationIr {
-    fn at<T: Copy>(keys: &[(f32, T)], time: f32, mix: impl Fn(T, T, f32) -> T) -> Vec<(f32, T)> {
-        let value = match keys.iter().position(|(t, _)| *t > time) {
-            None => keys.last().map(|(_, v)| *v),
-            Some(0) => keys.first().map(|(_, v)| *v),
-            Some(after) => {
-                let ((t0, a), (t1, b)) = (keys[after - 1], keys[after]);
-                Some(mix(a, b, ((time - t0) / (t1 - t0).max(1e-6)).clamp(0.0, 1.0)))
-            }
-        };
-        value.map_or(Vec::new(), |value| vec![(0.0, value), (1.0, value)])
-    }
-    let mut out = clip.clone();
-    for track in &mut out.tracks {
-        track.positions = at(&track.positions, time, |a, b, s| Vec3::from(a).lerp(Vec3::from(b), s).to_array());
-        track.orientations = at(&track.orientations, time, |a, b, s| {
-            Quat::from_array(a).slerp(Quat::from_array(b), s).to_array()
-        });
-    }
-    out.length = 1.0;
-    out.events.clear();
-    out
-}
-
-/// The clips the portrait holds: the body's pose, and the head's face, which our head's lids follow (`our_head::closing_lids`).
-/// A pose the body lacks falls back to standing, and an expression the head lacks to the pose's face, each with a warning.
-pub(crate) fn clips(
-    (resolver, game): (&Resolver, Game),
-    (body, head): (&ModelIr, &ModelIr),
-    portrait: &Portrait,
-) -> Result<(Option<AnimationIr>, Option<AnimationIr>), String> {
-    let mut cache = BTreeMap::new();
-    let mut clip = |model: &ModelIr, name: &str| -> Found {
-        crate::viewer::clip(&mut cache, resolver, game, model, name)
-    };
-    let pose = portrait.pose;
-    let (mut posed, mut at) = (clip(body, pose.clip)?, pose.at);
-    if posed.is_none() {
-        warn!(target: "heads", clip = pose.clip, "the body has no clip for the portrait's pose: it stands");
-        (posed, at) = (clip(body, "pause1")?, 0.0);
-    }
-    let body_clip = posed.map(|posed| held_at(&posed, at * posed.length));
-    let posed_face = |clip: &mut dyn FnMut(&ModelIr, &str) -> Found| {
-        Ok::<_, String>(clip(head, pose.clip)?.map(|found| (found.length * at, found)))
-    };
-    let expression = portrait.expression;
-    let face = match expression.face {
-        Face::Pose => posed_face(&mut clip)?,
-        Face::Talk(name) => match clip(head, name)? {
-            Some(found) => Some((found.length * expression.at, found)),
-            None => {
-                warn!(target: "heads", clip = name, "the head has no clip for the portrait's expression: the pose sets its face");
-                posed_face(&mut clip)?
-            }
-        },
-        Face::Emotion(key) => match emotions(resolver, game, head)? {
-            Some(found) => Some((f32::from(key) / 30.0, found)),
-            None => {
-                warn!(target: "heads", key, "no emotions clip for the portrait's expression: the pose sets its face");
-                posed_face(&mut clip)?
-            }
-        },
-    };
-    let head_clip = face.map(|(time, found)| held_at(&crate::our_head::closing_lids(&found, head), time));
-    Ok((body_clip, head_clip))
-}
-
 /// A picture taken: the number of the picture it is for, and its image.
 type Captured = (u64, Image);
 
@@ -177,8 +109,7 @@ type Captured = (u64, Image);
 #[derive(Resource)]
 pub struct SeatPortraits {
     seats: BTreeMap<u8, Picture>,
-    /// The records known before the session holds them, by seat: the head the designer accepted for the main character, and the
-    /// co-op lobby's (`show`).
+    /// The records known before the session holds them, by seat: the head the designer accepted for the main character.
     before_play: BTreeMap<u8, Record>,
     /// The number the next picture takes, so that a capture of a picture started again is known as stale.
     next: u64,
@@ -193,9 +124,8 @@ impl Default for SeatPortraits {
 }
 
 impl SeatPortraits {
-    /// Seat `seat`'s portrait shows `record`'s head until the session holds a record for the seat: the co-op lobby shows the
-    /// portrait of the save it is about to play. The lobby's view then names it (`lobby_host::pictured_hero`).
-    pub(crate) fn show(&mut self, seat: u8, record: Record) {
+    /// Seat `seat`'s portrait shows `record`'s head until the session holds a record for the seat.
+    fn show(&mut self, seat: u8, record: Record) {
         self.before_play.insert(seat, record);
     }
 }
@@ -310,10 +240,9 @@ fn step(
     let mut free = !rendering;
     let game = ui.assets.as_ref().map(|assets| (assets.resolver().clone(), assets.game));
     for (&seat, picture) in &mut portraits.seats {
-        // A seat's bake is ready when the head cache says so (`Heads::baked`). Until the cache has answered for the seat, and for the
-        // designer's head, which is no seat's until play, the bake is ready once it is whole (`Bake::record_in`).
-        let answered = cache.records.get(&sim::Seat(seat)) == Some(&picture.record)
-            && cache.outcomes.contains_key(&sim::Seat(seat));
+        // A seat's bake is ready when the head cache says so (`Heads::baked`). The designer's head is no seat's until play, and its
+        // bake is ready once it is whole (`Bake::record_in`).
+        let seated = cache.records.get(&sim::Seat(seat)) == Some(&picture.record);
         let id = ui::pictures::id_of(&ui::pictures::portrait(seat)).expect("a portrait's name names a picture");
         let Some(file) = picture.file.clone() else {
             picture.step = Step::Failed;
@@ -327,7 +256,7 @@ fn step(
                     let file = file.clone();
                     picture.step = Step::Reading(AsyncComputeTaskPool::get().spawn(async move { read(&file) }));
                 } else if free
-                    && (if answered { cache.baked(sim::Seat(seat)).is_some() } else { Bake::record_in(&folder).is_ok() })
+                    && (if seated { cache.baked(sim::Seat(seat)).is_some() } else { Bake::record_in(&folder).is_ok() })
                     && let Some((resolver, game)) = game.clone()
                 {
                     free = false;
@@ -529,28 +458,6 @@ impl Plugin for PortraitPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use asset_odyssey::anim::NodeTrack;
-
-    #[test]
-    fn a_held_clip_keeps_its_value_between_keys() {
-        let clip = AnimationIr {
-            name: "talk".into(),
-            length: 1.0,
-            transition: 0.0,
-            root: None,
-            tracks: vec![NodeTrack {
-                node: "jaw".into(),
-                positions: vec![(0.0, [0.0; 3]), (1.0, [2.0, 0.0, 0.0])],
-                orientations: vec![(0.0, [0.0, 0.0, 0.0, 1.0])],
-            }],
-            settings: Vec::new(),
-            events: vec![(0.5, "snd".into())],
-        };
-        let held = held_at(&clip, 0.25);
-        assert_eq!(held.tracks[0].positions, vec![(0.0, [0.5, 0.0, 0.0]), (1.0, [0.5, 0.0, 0.0])]);
-        assert_eq!(held.tracks[0].orientations.len(), 2);
-        assert!(held.events.is_empty());
-    }
 
     #[test]
     fn the_outline_fills_from_the_bottom() {

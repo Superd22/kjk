@@ -951,10 +951,23 @@ fn made_figure(
         // in play, where the body's clip poses its face (`face::Face`). Our
         // head closes its lids with the turn its skin is hung for.
         let ours = ours && std::env::var_os("KJK_VIEW_KOTOR").is_none();
+        // Our head goes on first, so that the clips are looked for on the head it is, as the portrait's picture looks for them
+        // (`portrait_figure`).
+        let mut textures = BTreeMap::new();
+        if ours {
+            crate::our_head::put_on(&crate::our_head::folder(), &mut models, &mut textures)?;
+        }
         let asked = std::env::var("KJK_VIEW_CLIP").ok();
         let name = asked.as_deref().or(clip.as_deref()).unwrap_or(IDLE);
         let face = match posed {
-            Some(posed) => held_portrait((&resolver, game), &mut models, posed)?,
+            Some(posed) => {
+                let chosen = head_live::portrait::Portrait::chosen(
+                    usize::from(posed.expression),
+                    usize::from(posed.pose),
+                    f32::from(posed.turn),
+                );
+                held_portrait((&resolver, game), &mut models, &chosen)?
+            }
             None => match models.iter().find(|model| model.hook.is_some()) {
                 Some(worn) => viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, name)?,
                 None => None,
@@ -976,10 +989,6 @@ fn made_figure(
         if view_still() {
             models.iter_mut().for_each(|model| model.clip = None);
         }
-        let mut textures = BTreeMap::new();
-        if ours {
-            crate::our_head::put_on(&crate::our_head::folder(), &mut models, &mut textures)?;
-        }
         textures.extend(viewer::textures(&resolver, &models).0);
         debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, ?posed, "the made character's view is read");
         Ok(Ready {
@@ -996,25 +1005,22 @@ fn made_figure(
     })
 }
 
-/// KOTOR 2's unused clip of 16 facial expressions, one key every 1/30 s.
-const EMOTIONS: &str = "emotions";
-
 /// The portrait's pose, expression and head turn (`head_live::portrait`)
-/// on the made figure, `models` (its body first). The body holds its pose's
-/// clip at the pose's moment, with its `headhook`, which holds the head,
-/// turned. The head's clip, which this gives back, holds the expression:
-/// a talking clip at its moment, a key of `EMOTIONS`, or the pose's clip at
-/// the pose's moment.
+/// on a figure, `models` (its body first), as both the designer's preview
+/// and the picture show it. The body holds its pose's clip at the pose's
+/// moment, with its `headhook`, which holds the head, turned; the body
+/// itself does not turn. A pose that bows or kneels moves the body so that
+/// the head stays where it stands at rest. The head's clip, which this
+/// gives back, holds the expression: a talking clip at its moment, a key of
+/// KOTOR 2's emotions clip (`portrait::emotions`), or the pose's clip at
+/// the pose's moment, which also stands in for an expression the head lacks.
 fn held_portrait(
     (resolver, game): (&Resolver, Game),
     models: &mut [Placed],
-    posed: ui::vm::Posed,
+    portrait: &head_live::portrait::Portrait,
 ) -> Result<Option<std::sync::Arc<asset_odyssey::anim::AnimationIr>>, String> {
-    use head_live::portrait::{EXPRESSIONS, Face, POSES};
-    let pose = POSES.get(usize::from(posed.pose)).copied().unwrap_or(POSES[0]);
-    let expression = (EXPRESSIONS.get(usize::from(posed.expression)))
-        .copied()
-        .unwrap_or(EXPRESSIONS[0]);
+    use head_live::portrait::Face;
+    let (pose, expression) = (portrait.pose, portrait.expression);
     let mut cache = BTreeMap::new();
     let Some(body) = models.first_mut() else {
         return Ok(None);
@@ -1035,7 +1041,7 @@ fn held_portrait(
             events: Vec::new(),
         },
     };
-    head_turned(&mut stands, &body.ir, f32::from(posed.turn));
+    head_turned(&mut stands, &body.ir, portrait.turn);
     // A pose that bows or kneels keeps the head where the view looks.
     if let (Some(rest), Some(now)) = (
         posed_place(&body.ir, None, hooks::HEAD_HOOK),
@@ -1050,19 +1056,25 @@ fn held_portrait(
     let Some(worn) = models.iter().find(|model| model.hook.is_some()) else {
         return Ok(None);
     };
-    let (found, at) = match expression.face {
-        Face::Pose => (viewer::clip(&mut cache, resolver, game, &worn.ir, pose.clip)?, None),
-        Face::Talk(name) => (viewer::clip(&mut cache, resolver, game, &worn.ir, name)?, None),
-        Face::Emotion(key) => (emotions((resolver, game), &worn.ir)?, Some(f32::from(key) / 30.0)),
+    let posed_face = |cache: &mut BTreeMap<_, _>| {
+        let found = viewer::human_clip(cache, resolver, game, &worn.ir, pose.clip)?;
+        Ok::<_, String>(found.map(|clip| (pose.at * clip.length, clip)))
     };
-    let share = match expression.face {
-        Face::Pose => pose.at,
-        _ => expression.at,
+    let face = match expression.face {
+        Face::Pose => None,
+        Face::Talk(name) => viewer::human_clip(&mut cache, resolver, game, &worn.ir, name)?
+            .map(|clip| (expression.at * clip.length, clip)),
+        Face::Emotion(key) => crate::portrait::emotions(resolver, game, &worn.ir)?
+            .map(|clip| (f32::from(key) / 30.0, clip)),
     };
-    if found.is_none() {
-        warn!(target: "ui", expression = expression.name, "the portrait's expression is not found, so the face is still");
+    if face.is_none() && expression.face != Face::Pose {
+        warn!(target: "ui", expression = expression.name, "the portrait's expression is not found, so the pose sets the face");
     }
-    Ok(found.map(|clip| std::sync::Arc::new(frozen(&clip, at.unwrap_or(share * clip.length)))))
+    let face = match face {
+        Some(face) => Some(face),
+        None => posed_face(&mut cache)?,
+    };
+    Ok(face.map(|(time, clip)| std::sync::Arc::new(frozen(&clip, time))))
 }
 
 /// Where node `name` of `model` is, in the model's space, at rest or as
@@ -1090,34 +1102,6 @@ fn posed_place(
         );
     }
     (!chain.is_empty()).then(|| world.w_axis.truncate())
-}
-
-/// KOTOR 2's `EMOTIONS` clip for `head`, found along its chain. KOTOR 1's
-/// heads lack it, so a KOTOR 1 head takes it from KOTOR 2's install: from
-/// KOTOR 2's head of the same name, or its first player heads.
-fn emotions(
-    (resolver, game): (&Resolver, Game),
-    head: &asset_odyssey::model::ModelIr,
-) -> Result<Option<std::sync::Arc<asset_odyssey::anim::AnimationIr>>, String> {
-    let mut cache = BTreeMap::new();
-    if game == Game::Kotor2 {
-        return viewer::clip(&mut cache, resolver, game, head, EMOTIONS);
-    }
-    let kotor2 = match crate::installs::open(&crate::discover(), Game::Kotor2).and_then(|install| install.resolver(None)) {
-        Ok(kotor2) => kotor2,
-        Err(why) => {
-            warn!(target: "ui", %why, "KOTOR 2 is not installed, so a KOTOR 1 portrait has no KOTOR 2 expression");
-            return Ok(None);
-        }
-    };
-    for name in [head.name.as_str(), "pmha01", "pfha01"] {
-        if let Some(model) = viewer::model(&kotor2, name)?
-            && let Some(clip) = viewer::clip(&mut cache, &kotor2, Game::Kotor2, &model, EMOTIONS)?
-        {
-            return Ok(Some(clip));
-        }
-    }
-    Ok(None)
 }
 
 /// `clip` held still at `time`: each of its tracks keeps its value then.
@@ -1165,9 +1149,9 @@ pub(crate) type Figure = (Ready, (Vec3, Vec3));
 
 /// The main character's portrait (`crate::portrait`), read on the task pool: the body that `record`'s start portrait gives a
 /// soldier, in plain clothes, wearing the bake in `bake`, on the head stage of character creation (`cghead_light`), lowered and
-/// turned to its camera hook as `made_figure` stands a head, then turned `turn` degrees more, and lit by the stage's lights. The
-/// body holds the portrait's pose and the head its face (`portrait::clips`). With the figure, the box our head's skin fills in its
-/// head model's space, by which `portrait` frames the posed head.
+/// turned to its camera hook as `made_figure` stands a head, and lit by the stage's lights. It holds the portrait's pose, head turn
+/// and expression as the designer's preview does (`held_portrait`). With the figure, the box our head's skin fills in its head
+/// model's space, by which `portrait` frames the posed head.
 pub(crate) fn portrait_figure(
     resolver: Resolver,
     game: Game,
@@ -1184,7 +1168,7 @@ pub(crate) fn portrait_figure(
         clothed(
             (&resolver, game),
             persona.appearance,
-            ([0.0; 3], facing(eye) + portrait.turn.to_radians()),
+            ([0.0; 3], facing(eye)),
             &mut models,
         )?;
         let height = node(&models, hooks::CAMERA_HOOK).map_or(0.0, |hook| hook.w_axis.z);
@@ -1197,13 +1181,9 @@ pub(crate) fn portrait_figure(
         let head = (models.iter())
             .position(|model| model.hook.is_some())
             .ok_or("the body wears no head")?;
-        let (body_clip, head_clip) = crate::portrait::clips(
-            (&resolver, game),
-            (&models[0].ir, &models[head].ir),
-            &portrait,
-        )?;
-        models[0].clip = body_clip.map(std::sync::Arc::new);
-        models[head].clip = head_clip.map(std::sync::Arc::new);
+        let face = held_portrait((&resolver, game), &mut models, &portrait)?;
+        models[head].clip =
+            face.map(|face| std::sync::Arc::new(crate::our_head::closing_lids(&face, &models[head].ir)));
         let worn = &models[head].ir;
         let skin = (worn.meshes.iter())
             .filter(|mesh| mesh.texture.as_deref().is_some_and(crate::our_head::is_skin))

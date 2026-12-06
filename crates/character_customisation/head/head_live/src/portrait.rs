@@ -114,10 +114,16 @@ pub struct Portrait {
 impl Portrait {
     pub fn of(record: &Record) -> Portrait {
         let index = |id: &str| record.settings.get(id).map_or(0, |v| v.max(0.0) as usize);
+        Portrait::chosen(index(EXPRESSION), index(POSE), record.settings.get(TURN).copied().unwrap_or(0.0) as f32)
+    }
+
+    /// The portrait of expression `expression` and pose `pose`, by their places in `EXPRESSIONS` and `POSES`, the head turned `turn`
+    /// degrees, as the designer shows a choice before it is kept in the record.
+    pub fn chosen(expression: usize, pose: usize, turn: f32) -> Portrait {
         Portrait {
-            expression: EXPRESSIONS.get(index(EXPRESSION)).copied().unwrap_or(EXPRESSIONS[0]),
-            pose: POSES.get(index(POSE)).copied().unwrap_or(POSES[0]),
-            turn: record.settings.get(TURN).copied().unwrap_or(0.0) as f32,
+            expression: EXPRESSIONS.get(expression).copied().unwrap_or(EXPRESSIONS[0]),
+            pose: POSES.get(pose).copied().unwrap_or(POSES[0]),
+            turn,
         }
     }
 

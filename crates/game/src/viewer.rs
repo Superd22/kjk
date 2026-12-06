@@ -4197,7 +4197,20 @@ pub fn clip(
     name: &str,
 ) -> Result<Option<Arc<AnimationIr>>, String> {
     let mut lookup = ModelCache::Owned(cache);
-    clip_in(&mut lookup, resolver, game, model, name)
+    clip_in(&mut lookup, resolver, game, model, name, true)
+}
+
+/// A clip by name as `clip` finds it, but a talking clip of a supermodel is taken even when `model` does not rest as the supermodel
+/// does (`shares_rest_pose`): for our head, which is always a human's, and whose face bones rest where its fit put them.
+pub fn human_clip(
+    cache: &mut BTreeMap<String, Option<ModelIr>>,
+    resolver: &Resolver,
+    game: Game,
+    model: &ModelIr,
+    name: &str,
+) -> Result<Option<Arc<AnimationIr>>, String> {
+    let mut lookup = ModelCache::Owned(cache);
+    clip_in(&mut lookup, resolver, game, model, name, false)
 }
 
 fn clips_for(game: Game, model: &ModelIr) -> Arc<HashMap<String, Arc<AnimationIr>>> {
@@ -4230,12 +4243,13 @@ fn clip_in(
     game: Game,
     model: &ModelIr,
     name: &str,
+    rest_checked: bool,
 ) -> Result<Option<Arc<AnimationIr>>, String> {
     let find = |model: &ModelIr| clips_for(game, model).get(name).cloned();
     if let Some(found) = find(model) {
         return Ok(Some(found));
     }
-    let talking = name.starts_with("tlk");
+    let talking = rest_checked && name.starts_with("tlk");
     let mut seen = vec![model.name.to_ascii_lowercase()];
     let mut next = next_supermodel(model, &mut seen);
     while let Some(super_name) = next {
@@ -4339,7 +4353,7 @@ fn scripted_clips_in(
                 .flatten(),
         );
     for (animation, name) in engine {
-        if let Some(found) = clip_in(cache, resolver, game, body, &name)? {
+        if let Some(found) = clip_in(cache, resolver, game, body, &name, true)? {
             acted.push((animation, found));
         }
     }
@@ -4392,10 +4406,10 @@ fn creature_clip_in(
     creature: &str,
     shared: &str,
 ) -> Result<Option<Arc<AnimationIr>>, String> {
-    if creature_type && let Some(found) = clip_in(cache, resolver, game, model, creature)? {
+    if creature_type && let Some(found) = clip_in(cache, resolver, game, model, creature, true)? {
         return Ok(Some(found));
     }
-    clip_in(cache, resolver, game, model, shared)
+    clip_in(cache, resolver, game, model, shared, true)
 }
 
 /// The first supermodel in a model's chain that does not load, if any.
