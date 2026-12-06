@@ -945,6 +945,10 @@ pub struct Started {
     pub net: OpenNet,
 }
 
+/// How long a lobby with no player shows each save it changes to
+/// (`KJK_LOBBY_SAVES`).
+const SHOWN_FOR: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// How long a lobby with no player waits for its guests.
 const GATHER_WAIT: std::time::Duration = std::time::Duration::from_secs(180);
 
@@ -963,14 +967,34 @@ pub fn headless(
     let mut host = open(discovery, chosen, port, status)?;
     outln!("lobby open on {}", host.address);
     let started = std::time::Instant::now();
+    // `KJK_LOBBY_SAVES`, for tests: the saves the lobby changes to in turn
+    // once its guests are in, as the host's Change Save does, each shown
+    // for `SHOWN_FOR`.
+    let mut changes: Vec<String> = std::env::var("KJK_LOBBY_SAVES").map_or_else(
+        |_| Vec::new(),
+        |ids| ids.split(',').rev().map(str::to_string).collect(),
+    );
+    let mut shown_at = None;
     loop {
         host.take_network();
         host.send();
         let joined: Vec<bool> = (host.lobby.slots[1..].iter().flatten())
             .map(|slot| slot.ready)
             .collect();
-        if joined.len() >= guests && joined.iter().all(|ready| *ready) {
-            break;
+        let settled = shown_at.is_none_or(|at: std::time::Instant| at.elapsed() > SHOWN_FOR);
+        if joined.len() >= guests && settled {
+            if let Some(id) = changes.pop() {
+                let (sender, receiver) = channel();
+                let _ = sender.send(choose(discovery, Some(id.clone()), None, None));
+                host.lobby.summary = None;
+                host.changing = Some(Mutex::new(receiver));
+                shown_at = Some(std::time::Instant::now());
+                outln!("lobby changes to save {id}");
+                continue;
+            }
+            if joined.iter().all(|ready| *ready) {
+                break;
+            }
         }
         if started.elapsed() > GATHER_WAIT {
             return Err(format!(
