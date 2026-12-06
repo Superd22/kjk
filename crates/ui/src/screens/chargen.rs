@@ -585,12 +585,19 @@ impl Chargen {
         order.get(nth % count.max(1)).copied()
     }
 
-    /// The sheet's portrait: the one levelling up has, the picture of the head made in the designer, else the portrait chosen.
+    /// The character's portrait: the one levelling up has, else the portrait chosen (`portraits.2da`), which gives the body.
     fn portrait(&self, vm: &ViewModel) -> Option<String> {
         self.portrait_fixed
             .clone()
-            .or_else(|| self.head.is_some().then(|| crate::pictures::portrait(0)))
             .or_else(|| self.portraits(vm).get(self.choices.portrait).cloned())
+    }
+
+    /// The portrait the sheet shows: the picture of the head made in the designer (`crate::pictures`), else `portrait`.
+    fn shown_portrait(&self, vm: &ViewModel) -> Option<String> {
+        match (&self.portrait_fixed, &self.head) {
+            (None, Some(_)) => Some(crate::pictures::portrait(0)),
+            _ => self.portrait(vm),
+        }
     }
 
     /// The character being made as the 3D views show it: whole, or its
@@ -1111,7 +1118,7 @@ impl Chargen {
         }
         let saves = [2, 1, 4].map(|ability| modifier(scores[ability]));
         let state = match tag {
-            "PORTRAIT_LBL" => image(self.portrait(vm)),
+            "PORTRAIT_LBL" => image(self.shown_portrait(vm)),
             "MODEL_LBL" => ControlState {
                 scene: self.figure(vm, false),
                 ..ControlState::default()
