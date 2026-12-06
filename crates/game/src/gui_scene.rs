@@ -906,9 +906,15 @@ fn made_figure(
         // clip. The idle keys the lid bones, so the head blinks as it does
         // in play, where the body's clip poses its face (`face::Face`). Our
         // head closes its lids with the turn its skin is hung for.
-        let name = clip.as_deref().unwrap_or(IDLE);
+        let ours = ours && std::env::var_os("KJK_VIEW_KOTOR").is_none();
+        let asked = std::env::var("KJK_VIEW_CLIP").ok();
+        let name = asked.as_deref().or(clip.as_deref()).unwrap_or(IDLE);
         if let Some(worn) = models.iter_mut().find(|model| model.hook.is_some()) {
             let found = viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, name)?;
+            let found = found.map(|found| match view_hold() {
+                Some(hold) => std::sync::Arc::new(held(&found, hold)),
+                None => found,
+            });
             if let Some(found) = found {
                 worn.clip = Some(if ours {
                     std::sync::Arc::new(crate::our_head::closing_lids(&found, &worn.ir))
@@ -1857,6 +1863,49 @@ fn view_shift() -> (f32, f32) {
 /// the made character's stage, in metres from the figure's pivot along the
 /// camera's right, its up and its line of sight, so that a picture can light
 /// a head from behind (none when unset).
+/// `KJK_VIEW_HOLD=<seconds>`: how long the 3D view's clip holds each of
+/// its keys (`held`), for pictures of a clip's poses one by one.
+fn view_hold() -> Option<f32> {
+    std::env::var("KJK_VIEW_HOLD")
+        .ok()?
+        .parse()
+        .ok()
+        .filter(|s: &f32| *s > 0.0)
+}
+
+/// `clip` with each of its key times held still for `hold` seconds, one
+/// after the other. A track without a key at a time keeps its last key.
+fn held(clip: &asset_odyssey::anim::AnimationIr, hold: f32) -> asset_odyssey::anim::AnimationIr {
+    fn at<T: Copy>(keys: &[(f32, T)], time: f32) -> Option<T> {
+        let last = keys.iter().rev().find(|(t, _)| *t <= time + 1e-4);
+        last.or(keys.first()).map(|(_, v)| *v)
+    }
+    fn hold_keys<T: Copy>(keys: &[(f32, T)], times: &[f32], hold: f32) -> Vec<(f32, T)> {
+        let mut out = Vec::new();
+        for (i, &time) in times.iter().enumerate() {
+            if let Some(v) = at(keys, time) {
+                out.push((i as f32 * hold, v));
+                out.push(((i + 1) as f32 * hold - 0.01, v));
+            }
+        }
+        out
+    }
+    let mut times: Vec<f32> = (clip.tracks.iter())
+        .flat_map(|t| t.positions.iter().map(|k| k.0).chain(t.orientations.iter().map(|k| k.0)))
+        .collect();
+    times.sort_by(f32::total_cmp);
+    times.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
+    info!(target: "ui", clip = %clip.name, ?times, "the view holds each key of its clip");
+    let mut out = clip.clone();
+    for track in &mut out.tracks {
+        track.positions = hold_keys(&track.positions, &times, hold);
+        track.orientations = hold_keys(&track.orientations, &times, hold);
+    }
+    out.length = times.len() as f32 * hold;
+    out.events.clear();
+    out
+}
+
 fn view_lamp() -> Option<Vec3> {
     static LAMP: std::sync::OnceLock<Option<Vec3>> = std::sync::OnceLock::new();
     *LAMP.get_or_init(|| {
