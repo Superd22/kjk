@@ -520,15 +520,6 @@ impl LobbyHost {
         }
     }
 
-    /// The head record of the save's main character, or of the character just made, when it has one.
-    fn main_head(&self) -> Option<head_live::record::Record> {
-        let saved = (self.chosen.save.as_ref())
-            .and_then(|save| save.sections.get(head_live::record::SECTION, Some(sim::Seat(0))))
-            .and_then(crate::head_record::of)
-            .map(|(_, record)| record);
-        saved.or_else(|| self.chosen.character.as_ref()?.head.clone())
-    }
-
     /// The lobby as this host's screen shows it.
     pub fn view(&self) -> LobbyView {
         LobbyView {
@@ -723,9 +714,15 @@ pub fn view(lobby: &Lobby, own_slot: usize) -> LobbyView {
     }
 }
 
-/// `view` with the main character's portrait as the picture of their custom head (`ui::pictures`), for a lobby that knows the head
-/// record of the save it is about to play: the session's head records hold it (`head_record::Heads`), or the host has shown it
-/// (`portrait::SeatPortraits::show`).
+/// Whether the main character of the save the lobby is about to play has a custom head: the lobby delivered its head record
+/// (`save_sections::sync`), on the host and on each guest alike.
+pub(crate) fn has_head(world: &World) -> bool {
+    (world.get_resource::<crate::head_record::Heads>())
+        .is_some_and(|heads| heads.records.contains_key(&sim::Seat(0)))
+}
+
+/// `view` with the main character's portrait as the picture of their custom head (`ui::pictures`), for a lobby whose save's main
+/// character has one (`has_head`).
 pub(crate) fn pictured_hero(view: &mut LobbyView) {
     let picture = ui::pictures::portrait(0);
     if let Some(hero) = view.hero.as_mut() {
@@ -828,10 +825,7 @@ pub(crate) fn frame(world: &mut World) {
         Some(_) => leave(world, host),
         None => {
             let mut view = host.view();
-            if let Some(record) = host.main_head() {
-                if let Some(mut portraits) = world.get_resource_mut::<crate::portrait::SeatPortraits>() {
-                    portraits.show(0, record);
-                }
+            if has_head(world) {
                 pictured_hero(&mut view);
             }
             let mut ui = world.resource_mut::<Ui>();

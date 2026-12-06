@@ -254,8 +254,7 @@ pub(crate) fn frame(world: &mut World) {
         }
     }
     world.resource_mut::<UiIntents>().0 = rest;
-    let pictured = (world.get_resource::<crate::head_record::Heads>())
-        .is_some_and(|heads| heads.records.contains_key(&sim::Seat(0)));
+    let pictured = crate::lobby_host::has_head(world);
     let leaving = chosen.contains(&LobbyIntent::Leave);
     if let Some(shared) = bridge().as_mut() {
         shared.outbox.extend(chosen);
