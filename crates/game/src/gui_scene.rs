@@ -1018,7 +1018,11 @@ fn hold(
 ) -> Result<(), String> {
     let face = held_portrait((resolver, game), models, portrait)?;
     if let (Some(face), Some(worn)) = (face, models.iter_mut().find(|model| model.hook.is_some())) {
-        worn.clip = Some(std::sync::Arc::new(crate::our_head::closing_lids(&face, &worn.ir)));
+        // our expressions turn the lids as our skin is hung for already
+        worn.clip = Some(match portrait.expression.face {
+            head_live::portrait::Face::Expression(_) => face,
+            _ => std::sync::Arc::new(crate::our_head::closing_lids(&face, &worn.ir)),
+        });
     }
     Ok(())
 }
@@ -1045,14 +1049,20 @@ fn made_figure(
         )?;
         match &chosen {
             Some(chosen) => hold((&resolver, game), &mut models, chosen)?,
+            None if let (Some((id, strength)), Some(worn)) = (view_expression(), models.iter_mut().find(|model| model.hook.is_some())) => {
+                let idle = (viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, IDLE)?)
+                    .map(|clip| crate::our_head::closing_lids(&frozen(&clip, 0.0), &worn.ir));
+                worn.clip = crate::expressions::held(&worn.ir, idle.as_ref(), id, strength).map(std::sync::Arc::new);
+            }
             None => {
                 let name = view_clip().or(clip.as_deref()).unwrap_or(IDLE);
                 if let Some(worn) = models.iter_mut().find(|model| model.hook.is_some())
                     && let Some(found) = viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, name)?
                 {
-                    let found = match view_hold() {
-                        Some(hold) => std::sync::Arc::new(held(&found, hold)),
-                        None => found,
+                    let found = match (view_hold(), view_at()) {
+                        (_, Some(at)) => std::sync::Arc::new(frozen(&found, at.of(found.length))),
+                        (Some(hold), None) => std::sync::Arc::new(held(&found, hold)),
+                        (None, None) => found,
                     };
                     worn.clip = Some(if ours { std::sync::Arc::new(crate::our_head::closing_lids(&found, &worn.ir)) } else { found });
                 }
@@ -1079,9 +1089,9 @@ fn made_figure(
 /// moment, with its `headhook`, which holds the head, turned; the body
 /// itself does not turn. A pose that bows or kneels moves the body so that
 /// the head stays where it stands at rest. The head's clip, which this
-/// gives back, holds the expression: a talking clip at its moment, a key of
-/// KOTOR 2's emotions clip (`portrait::emotions`), or the pose's clip at
-/// the pose's moment, which also stands in for an expression the head lacks.
+/// gives back, holds the expression: a talking clip at its moment, one of
+/// our own expressions (`expressions::held`), or the pose's clip at the
+/// pose's moment, which also stands in for an expression the head lacks.
 fn held_portrait(
     (resolver, game): (&Resolver, Game),
     models: &mut [Placed],
@@ -1132,11 +1142,13 @@ fn held_portrait(
         Face::Pose => None,
         Face::Talk(name) => viewer::human_clip(&mut cache, resolver, game, &worn.ir, name)?
             .map(|clip| (expression.at * clip.length, clip)),
-        Face::Emotion(key) => crate::portrait::emotions(resolver, game, &worn.ir)?
-            .map(|clip| (f32::from(key) / 30.0, clip)),
+        Face::Expression(id) => {
+            let posed = posed_face(&mut cache)?.map(|(time, clip)| crate::our_head::closing_lids(&frozen(&clip, time), &worn.ir));
+            crate::expressions::held(&worn.ir, posed.as_ref(), id, 1.0).map(|clip| (0.0, std::sync::Arc::new(clip)))
+        }
     };
     if face.is_none() && expression.face != Face::Pose {
-        warn!(target: "ui", expression = expression.name, "the portrait's expression is not found, so the pose sets the face");
+        warn!(target: "ui", expression = expression.name(), "the portrait's expression is not found, so the pose sets the face");
     }
     let face = match face {
         Some(face) => Some(face),
@@ -2264,6 +2276,17 @@ fn view_clip() -> Option<&'static str> {
     CLIP.get_or_init(|| std::env::var("KJK_VIEW_CLIP").ok()).as_deref()
 }
 
+/// The expression `KJK_VIEW_EXPRESSION` names by its id (`head_live::expressions`), with its strength after an `@` (1 when left
+/// out), which the made character's head holds in place of the clip its view asks for, so that a picture can show it.
+fn view_expression() -> Option<(u8, f32)> {
+    static EXPRESSION: std::sync::OnceLock<Option<(u8, f32)>> = std::sync::OnceLock::new();
+    *EXPRESSION.get_or_init(|| {
+        let asked = std::env::var("KJK_VIEW_EXPRESSION").ok()?;
+        let (id, strength) = asked.trim().split_once('@').unwrap_or((asked.trim(), "1"));
+        Some((id.parse().ok()?, strength.parse().ok()?))
+    })
+}
+
 /// The mask model `KJK_VIEW_HEADGEAR` names (`i_mask_010`), hung on the
 /// made character's head, so that a picture can show it on our head.
 fn view_headgear() -> Option<&'static str> {
@@ -2355,6 +2378,35 @@ fn still(
 fn view_hold() -> Option<f32> {
     static HOLD: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *HOLD.get_or_init(|| std::env::var("KJK_VIEW_HOLD").ok()?.parse().ok().filter(|s: &f32| *s > 0.0))
+}
+
+/// A moment of the view's clip, in seconds or as a share of its length.
+#[derive(Clone, Copy)]
+enum At {
+    Seconds(f32),
+    Share(f32),
+}
+
+impl At {
+    fn of(self, length: f32) -> f32 {
+        match self {
+            At::Seconds(seconds) => seconds,
+            At::Share(share) => share * length,
+        }
+    }
+}
+
+/// `KJK_VIEW_AT=<seconds>` or `KJK_VIEW_AT=<percent>%`: the moment at which the 3D view's clip holds still, so that two pictures
+/// of one clip on two heads show the same key.
+fn view_at() -> Option<At> {
+    static AT: std::sync::OnceLock<Option<At>> = std::sync::OnceLock::new();
+    *AT.get_or_init(|| {
+        let v = std::env::var("KJK_VIEW_AT").ok()?;
+        match v.trim().strip_suffix('%') {
+            Some(percent) => percent.trim().parse().ok().map(|p: f32| At::Share(p / 100.0)),
+            None => v.trim().parse().ok().map(At::Seconds),
+        }
+    })
 }
 
 /// `clip` with each of its key times held still for `hold` seconds, one

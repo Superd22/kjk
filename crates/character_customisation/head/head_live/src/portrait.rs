@@ -29,15 +29,14 @@ pub enum Face {
     Pose,
     /// One of the talking clips both games have, held at `Expression::at` of its length.
     Talk(&'static str),
-    /// One of the 16 keys of KOTOR 2's unused `emotions` clip, counted from 0. Both games offer them: KOTOR 1 has no such clip, so
-    /// it takes KOTOR 2's.
-    Emotion(u8),
+    /// One of our own facial expressions, by its id (`crate::expressions`). Both games play them the same.
+    Expression(u8),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Expression {
-    /// The name the designer shows.
-    pub name: &'static str,
+    /// The name the designer shows, unless the expressions' data names it (`Expression::name`).
+    pub label: &'static str,
     pub face: Face,
     /// Where the clip is held, as a share of its length.
     pub at: f32,
@@ -45,29 +44,39 @@ pub struct Expression {
 
 /// The expressions, in the designer's order. The index is the value `EXPRESSION` keeps, so new ones go at the end.
 pub const EXPRESSIONS: [Expression; 22] = [
-    Expression { name: "Still", face: Face::Pose, at: 0.0 },
-    Expression { name: "Talking", face: Face::Talk("tlknorm"), at: 0.5 },
-    Expression { name: "Laughing", face: Face::Talk("tlklaugh"), at: 0.5 },
-    Expression { name: "Sad", face: Face::Talk("tlksad"), at: 0.5 },
-    Expression { name: "Pleading", face: Face::Talk("tlkplead"), at: 0.5 },
-    Expression { name: "Forceful", face: Face::Talk("tlkforce"), at: 0.5 },
-    Expression { name: "Expression 1", face: Face::Emotion(0), at: 0.0 },
-    Expression { name: "Expression 2", face: Face::Emotion(1), at: 0.0 },
-    Expression { name: "Expression 3", face: Face::Emotion(2), at: 0.0 },
-    Expression { name: "Expression 4", face: Face::Emotion(3), at: 0.0 },
-    Expression { name: "Expression 5", face: Face::Emotion(4), at: 0.0 },
-    Expression { name: "Expression 6", face: Face::Emotion(5), at: 0.0 },
-    Expression { name: "Expression 7", face: Face::Emotion(6), at: 0.0 },
-    Expression { name: "Expression 8", face: Face::Emotion(7), at: 0.0 },
-    Expression { name: "Expression 9", face: Face::Emotion(8), at: 0.0 },
-    Expression { name: "Expression 10", face: Face::Emotion(9), at: 0.0 },
-    Expression { name: "Expression 11", face: Face::Emotion(10), at: 0.0 },
-    Expression { name: "Expression 12", face: Face::Emotion(11), at: 0.0 },
-    Expression { name: "Expression 13", face: Face::Emotion(12), at: 0.0 },
-    Expression { name: "Expression 14", face: Face::Emotion(13), at: 0.0 },
-    Expression { name: "Expression 15", face: Face::Emotion(14), at: 0.0 },
-    Expression { name: "Expression 16", face: Face::Emotion(15), at: 0.0 },
+    Expression { label: "Still", face: Face::Pose, at: 0.0 },
+    Expression { label: "Talking", face: Face::Talk("tlknorm"), at: 0.5 },
+    Expression { label: "Laughing", face: Face::Talk("tlklaugh"), at: 0.5 },
+    Expression { label: "Sad", face: Face::Talk("tlksad"), at: 0.5 },
+    Expression { label: "Pleading", face: Face::Talk("tlkplead"), at: 0.5 },
+    Expression { label: "Forceful", face: Face::Talk("tlkforce"), at: 0.5 },
+    Expression { label: "Expression 1", face: Face::Expression(0), at: 0.0 },
+    Expression { label: "Expression 2", face: Face::Expression(1), at: 0.0 },
+    Expression { label: "Expression 3", face: Face::Expression(2), at: 0.0 },
+    Expression { label: "Expression 4", face: Face::Expression(3), at: 0.0 },
+    Expression { label: "Expression 5", face: Face::Expression(4), at: 0.0 },
+    Expression { label: "Expression 6", face: Face::Expression(5), at: 0.0 },
+    Expression { label: "Expression 7", face: Face::Expression(6), at: 0.0 },
+    Expression { label: "Expression 8", face: Face::Expression(7), at: 0.0 },
+    Expression { label: "Expression 9", face: Face::Expression(8), at: 0.0 },
+    Expression { label: "Expression 10", face: Face::Expression(9), at: 0.0 },
+    Expression { label: "Expression 11", face: Face::Expression(10), at: 0.0 },
+    Expression { label: "Expression 12", face: Face::Expression(11), at: 0.0 },
+    Expression { label: "Expression 13", face: Face::Expression(12), at: 0.0 },
+    Expression { label: "Expression 14", face: Face::Expression(13), at: 0.0 },
+    Expression { label: "Expression 15", face: Face::Expression(14), at: 0.0 },
+    Expression { label: "Expression 16", face: Face::Expression(15), at: 0.0 },
 ];
+
+impl Expression {
+    /// The name the designer shows: our own expressions take the name their data gives them.
+    pub fn name(&self) -> &'static str {
+        match self.face {
+            Face::Expression(id) => crate::expressions::Expressions::shipped().get(id).map_or(self.label, |e| e.name.as_str()),
+            _ => self.label,
+        }
+    }
+}
 
 /// A body pose: a clip of the body's, held at `at` of its length.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -324,10 +333,12 @@ pub struct Portrait {
     pub background: Background,
 }
 
-/// The picture's file name in the head's bake folder: it names the portrait's settings, so that a new portrait is a new file.
+/// The picture's file name in the head's bake folder: it names the portrait's settings and the shipped expressions, so that a new
+/// portrait is a new file.
 pub fn file_name(record: &Record) -> String {
     let mut hasher = blake3::Hasher::new();
     hasher.update(&SIZE.to_le_bytes());
+    hasher.update(crate::expressions::TEXT.as_bytes());
     for (id, value) in record.settings.iter().filter(|(id, _)| id.starts_with(PREFIX)) {
         hasher.update(id.as_bytes());
         hasher.update(&value.to_bits().to_le_bytes());

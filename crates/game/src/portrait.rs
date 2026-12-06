@@ -14,29 +14,21 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 use std::time::Instant;
 
-use asset_odyssey::anim::AnimationIr;
-use asset_odyssey::model::ModelIr;
 use bevy::camera::{ClearColorConfig, PerspectiveProjection, Projection};
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use head_live::bake::Bake;
 use head_live::portrait::SIZE;
 use head_live::record::Record;
-use vfs::Game;
-use vfs::resolver::Resolver;
 
 use crate::gui_scene::{Figure, GuiScenes, State};
 use crate::head_record::{Heads, cache_folder, cached_at};
 use crate::scene::ModelAssets;
 use crate::warmup::Compiled;
 
-/// KOTOR 2's unused clip of 16 facial expressions, one key every 1/30 s.
-const EMOTIONS: &str = "emotions";
-/// The supermodels of KOTOR 2 that hold `EMOTIONS`.
-const EMOTION_MODELS: [&str; 2] = ["s_male02", "s_female03"];
 /// The render layer the portrait's figure is drawn on, below the main menus' (`gui_scene`).
 const LAYER: usize = 13;
 /// The outline's width and height in pixels, and how often it is drawn again, a second.
@@ -57,54 +49,6 @@ const FRAME_TALL: f32 = 1.02;
 const CROWN_BELOW_TOP: f32 = 0.05;
 /// How far the camera stands from the head, in metres. KOTOR's portraits are seen through a long lens.
 const DISTANCE: f32 = 1.6;
-
-/// KOTOR 2's resolver, when KOTOR 2 is installed: KOTOR 1 takes its `emotions` clip.
-fn kotor2() -> Option<&'static Resolver> {
-    static KOTOR2: OnceLock<Option<Resolver>> = OnceLock::new();
-    KOTOR2
-        .get_or_init(|| {
-            let install = crate::installs::open(&crate::discover(), Game::Kotor2)
-                .inspect_err(|why| warn!(target: "heads", %why, "KOTOR 2 is not installed: KOTOR 1's portraits have no expressions"))
-                .ok()?;
-            install.base().ok().cloned()
-        })
-        .as_ref()
-}
-
-/// KOTOR 2's `emotions` clip, as it plays on `head`, a head model of `game`: 16 facial expressions that KOTOR 2 ships and never plays,
-/// key N at N/30 s. KOTOR 1 has no such clip, so a KOTOR 1 head takes KOTOR 2's from KOTOR 2's install, as the clip keys the face
-/// bones by the names both games' heads share. None when KOTOR 2 is not installed. The designer's preview and the portrait's render
-/// both take the clip here.
-pub(crate) fn emotions(resolver: &Resolver, game: Game, head: &ModelIr) -> Found {
-    let resolver = match game {
-        Game::Kotor2 => resolver,
-        _ => match kotor2() {
-            Some(kotor2) => kotor2,
-            None => return Ok(None),
-        },
-    };
-    let mut cache = BTreeMap::new();
-    if let Some(found) = crate::viewer::clip(&mut cache, resolver, Game::Kotor2, head, EMOTIONS)? {
-        return Ok(Some(found));
-    }
-    static SUPERMODELS: OnceLock<Option<Arc<AnimationIr>>> = OnceLock::new();
-    if let Some(found) = SUPERMODELS.get() {
-        return Ok(found.clone());
-    }
-    let mut found = None;
-    for name in EMOTION_MODELS {
-        if let Some(clip) = crate::viewer::model(resolver, name)?
-            .and_then(|model| model.animations.into_iter().find(|clip| clip.name == EMOTIONS))
-        {
-            found = Some(Arc::new(clip));
-            break;
-        }
-    }
-    Ok(SUPERMODELS.get_or_init(|| found).clone())
-}
-
-/// A clip looked for by name, when it is found.
-type Found = Result<Option<Arc<AnimationIr>>, String>;
 
 /// The seats' portraits, by seat.
 #[derive(Resource, Default)]
