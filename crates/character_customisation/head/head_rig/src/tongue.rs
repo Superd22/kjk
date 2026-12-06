@@ -13,7 +13,9 @@ const BEHIND_TEETH: f64 = 0.004;
 const DOME: f64 = 0.003;
 const BELOW_TEETH: f64 = 0.002;
 /// The tongue's own colour before the mouth's darkness: a muted pink.
-const PINK: V3 = [0.62, 0.32, 0.32];
+const PINK: V3 = [0.78, 0.45, 0.43];
+/// How far the back of the tongue goes toward the mouth's darkness, so that the whole tongue still reads as pink when the mouth opens.
+const SHADOW: f64 = 0.45;
 const ACROSS: usize = 9;
 const ALONG: usize = 8;
 
@@ -24,6 +26,13 @@ pub struct Tongue {
     pub weight: Vec<f32>,
     /// Each corner's colour, darker deeper behind the lips.
     pub colour: Vec<f32>,
+    /// How far each corner's colour has gone from the tongue's pink to the mouth's darkness, from 0 to 1.
+    pub dark: Vec<f32>,
+}
+
+/// The colour a corner of the tongue takes when its darkness is `dark`, from 0 (the tongue's pink) to 1 (the mouth's darkness).
+pub fn colour(dark: f64) -> V3 {
+    [0, 1, 2].map(|k| PINK[k] * (1.0 + (DEEP[k] / PINK[k] - 1.0) * dark))
 }
 
 fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
@@ -54,6 +63,7 @@ pub fn tongue(bone: V3, lower_teeth_tops: &[V3], lip_front_z: f64) -> Tongue {
         positions: Vec::new(),
         weight: Vec::new(),
         colour: Vec::new(),
+        dark: Vec::new(),
     };
     for j in 0..ALONG - 1 {
         for i in 0..ACROSS - 1 {
@@ -67,10 +77,9 @@ pub fn tongue(bone: V3, lower_teeth_tops: &[V3], lip_front_z: f64) -> Tongue {
                 out.positions.extend(p.map(|x| x as f32));
                 out.weight
                     .push(smoothstep(back, back + 0.6 * (front - back), p[2]) as f32);
-                let dark = smoothstep(0.002, 0.03, lip_front_z - p[2]);
-                out.colour.extend(
-                    (0..3).map(|k| (PINK[k] * (1.0 + (DEEP[k] / PINK[k] - 1.0) * dark)) as f32),
-                );
+                let dark = SHADOW * smoothstep(0.01, 0.045, lip_front_z - p[2]);
+                out.colour.extend(colour(dark).map(|c| c as f32));
+                out.dark.push(dark as f32);
             }
         }
     }

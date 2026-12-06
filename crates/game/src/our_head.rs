@@ -50,6 +50,11 @@ const PREFIX: &str = "kjkhead_";
 const LASH: &str = "lash";
 const SKIRT: &str = "lashskirt";
 
+/// The names of the teeth's picture and the tongue's
+/// (`head_live::mouth::picture`).
+const TEETH: &str = "teeth";
+const TONGUE: &str = "tongue";
+
 /// The skirt's mesh alpha: under 1, so that the skirt blends by its
 /// picture's alpha (`material::surface`).
 const SKIRT_ALPHA: f32 = 0.999;
@@ -389,9 +394,17 @@ fn dress(
     for mesh in meshes {
         let name = mesh.picture;
         let kind = name.trim_end_matches(".png");
-        let texture = name_of(kind, key);
-        if !textures.contains_key(&texture) {
-            let mut picture = read(name)?;
+        let named = name_of(kind, key);
+        if !textures.contains_key(&named) {
+            let mut picture = match head_live::mouth::picture(name) {
+                Some((width, height, rgba)) => {
+                    let mut made = texture(width, height, rgba);
+                    made.mips = mips(width, height, std::mem::take(&mut made.mips[0]));
+                    made.facts.two_sided = true;
+                    made
+                }
+                None => read(name)?,
+            };
             if kind == LASH && style.is_some() {
                 picture = hair_picture(&picture, style, hair);
             }
@@ -406,7 +419,7 @@ fn dress(
                 SKIRT => picture.facts.alpha = true,
                 _ => {}
             }
-            textures.insert(texture.clone(), picture);
+            textures.insert(named.clone(), picture);
         }
         let uv: Vec<[f32; 2]> = mesh.uv.iter().map(|c| [c[0], 1.0 - c[1]]).collect();
         let skin = skin(&mesh, &joints, &worn.ir);
@@ -421,7 +434,7 @@ fn dress(
             uv2: Vec::new(),
             uv1: uv,
             indices,
-            texture: Some(texture),
+            texture: Some(named),
             lightmap: None,
             skinned: true,
             skin: Some(skin),
@@ -624,6 +637,12 @@ enum Kind {
     /// The strips on the lids' skin above the bands' roots, which blend
     /// the bands into the skin.
     Skirt,
+    /// The upper and lower teeth, which hang from `head_g` and `f_jaw_g`
+    /// and keep their own picture.
+    Teeth,
+    /// The tongue, which hangs from `f_tonguetip_g` and `f_jaw_g` and
+    /// keeps its own picture.
+    Tongue,
 }
 
 /// A mesh of our head, as `put_on` makes it: which one, and the slider
@@ -668,6 +687,8 @@ pub fn part_of(part: &MeshIr, model: Option<Entity>) -> Option<OurHeadPart> {
         "lids" => Kind::Lids,
         LASH => Kind::Lash,
         SKIRT => Kind::Skirt,
+        TEETH => Kind::Teeth,
+        TONGUE => Kind::Tongue,
         _ => return None,
     };
     Some(OurHeadPart {
@@ -692,12 +713,24 @@ pub(crate) fn kit() -> Option<&'static head_live::Kit> {
     .as_ref()
 }
 
-/// The kit's meshes at its own values (`head_live::Kit::meshes`), built
-/// once: each view the designer asks for puts them on.
+/// The kit's meshes at its own values (`head_live::Kit::meshes`), and the
+/// teeth and the tongue of the head built at those values with its face
+/// rig, built once: each view the designer asks for puts them on.
 fn kit_meshes() -> Result<Vec<head_live::HeadMesh>, String> {
     static MESHES: OnceLock<Result<Vec<head_live::HeadMesh>, String>> = OnceLock::new();
     MESHES
-        .get_or_init(|| kit().ok_or("our head's kit is not read".to_string())?.meshes())
+        .get_or_init(|| {
+            let kit = kit().ok_or("our head's kit is not read".to_string())?;
+            let mut meshes = kit.meshes()?;
+            if face_rig().is_some() {
+                let rigged = kit.meshes_of(built(kit, &kit.meta.values()))?;
+                meshes.extend(
+                    (rigged.into_iter())
+                        .filter(|mesh| matches!(mesh.name, "teeth" | "tongue")),
+                );
+            }
+            Ok(meshes)
+        })
         .clone()
 }
 
@@ -1106,6 +1139,9 @@ pub fn follow(
                 .skirt
                 .as_ref()
                 .map_or(Vec::new(), |(skirt, _, _)| skirt.positions.clone()),
+            Kind::Teeth | Kind::Tongue => {
+                mouth_part(&head, part.kind).map_or(Vec::new(), |p| p.positions.clone())
+            }
         };
         let lashed = match part.kind {
             Kind::Lash => head.lash.as_ref(),
@@ -1155,6 +1191,13 @@ pub fn follow(
             part.band = Some(band.clone());
             part.closed = [0.0; 2];
         }
+        if let Some(p) = mouth_part(&head, part.kind) {
+            mesh.insert_attribute(
+                Mesh::ATTRIBUTE_NORMAL,
+                VertexAttributeValues::Float32x3(p.normals.clone()),
+            );
+            mesh.insert_attribute(Mesh::ATTRIBUTE_JOINT_WEIGHT, p.weights.clone());
+        }
         if part.kind == Kind::Skin {
             mesh.insert_attribute(
                 Mesh::ATTRIBUTE_NORMAL,
@@ -1175,6 +1218,17 @@ pub fn follow(
         repaint.dress_new(wanted, hair);
     } else {
         repaint.follow(wanted, hair);
+    }
+}
+
+/// The teeth or the tongue of `head`, when `kind` is one of them and the
+/// head has them.
+fn mouth_part(head: &head_live::Built, kind: Kind) -> Option<&head_live::mouth::MouthPart> {
+    let mouth = head.mouth.as_ref()?;
+    match kind {
+        Kind::Teeth => Some(&mouth.teeth),
+        Kind::Tongue => mouth.tongue.as_ref(),
+        _ => None,
     }
 }
 
@@ -1412,7 +1466,7 @@ fn put_paint(
         let picture = match part.kind {
             Kind::Eyes => eyes.clone(),
             Kind::Skin | Kind::Lids => skin.clone(),
-            Kind::Lash | Kind::Skirt => continue,
+            Kind::Lash | Kind::Skirt | Kind::Teeth | Kind::Tongue => continue,
         };
         let _ = images.insert(&base, picture);
         if part.kind == Kind::Skin {

@@ -1,6 +1,6 @@
 //! The face rig of the head, computed from its shape as viewer 2's live rig computes it (`head_rig::rig`): the regressor places the face
-//! bones on the head, the weights rule gives the face's skin weights, and the lip line is opened. Each new shape gets a new rig, so the
-//! brows, the mouth and the jaw move where this head has them when KOTOR's clips play.
+//! bones on the head, the weights rule gives the face's skin weights, the lip line is opened, and the teeth and the tongue are built.
+//! Each new shape gets a new rig, so the brows, the mouth and the jaw move where this head has them when KOTOR's clips play.
 //!
 //! The rig reads the animation calibration's three files, which the kit holds, and each bone's place before the regressor moves it.
 
@@ -56,6 +56,11 @@ impl FaceRig {
                 .collect()
         });
         let lift = rig.lift.map_or(Vec::new(), |lift| lift.vertices.iter().zip(&lift.up).map(|(&v, &d)| (usize::from(v), f64::from(d))).collect());
-        Some(Rigged { places, key_scale: rig.key_scale, skin, lift })
+        let f64s = |v: &[f32]| v.as_chunks::<3>().0.iter().map(|p| p.map(f64::from)).collect::<Vec<V3>>();
+        let mouth = crate::mouth::Rigged {
+            teeth: (rig.teeth.iter()).map(|t| (t.bone, f64s(&t.positions), t.uv.as_chunks::<2>().0.to_vec())).collect(),
+            tongue: rig.tongue.map(|t| (f64s(&t.positions), t.weight, t.dark)),
+        };
+        Some(Rigged { places, key_scale: rig.key_scale, skin, lift, mouth })
     }
 }

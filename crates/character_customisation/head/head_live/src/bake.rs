@@ -18,10 +18,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::paint::{Painted, Painter, SIZE, ZONE_SIZE};
 use crate::record::Record;
+use crate::mouth::{Mouth, MouthPart};
 use crate::{Arrays, Built, Kit, Lashed, lash::Band, lids::Lids};
 
-/// The bake's format version.
-pub const FORMAT: u32 = 1;
+/// The bake's format version. Version 2 added the teeth and the tongue.
+pub const FORMAT: u32 = 2;
 
 const ABOUT: &str = "bake.json";
 const MESH: &str = "mesh.bin";
@@ -185,6 +186,29 @@ fn get_band(a: &Arrays, name: &str) -> Result<Option<Lashed>, String> {
     Ok(Some((band, joints, weights)))
 }
 
+fn put_part(a: &mut Arrays, name: &str, part: &MouthPart) {
+    a.put_f32(&format!("{name}.positions"), &flat3(&part.positions));
+    a.put_f32(&format!("{name}.normals"), &flat3(&part.normals));
+    a.put_f32(&format!("{name}.uv"), &part.uv.iter().flatten().copied().collect::<Vec<_>>());
+    a.put_u32(&format!("{name}.triangles"), &part.triangles);
+    put_bones(a, name, &part.joints, &part.weights);
+}
+
+fn get_part(a: &Arrays, name: &str) -> Result<Option<MouthPart>, String> {
+    if !a.has(&format!("{name}.positions")) {
+        return Ok(None);
+    }
+    let (joints, weights) = get_bones(a, name)?;
+    Ok(Some(MouthPart {
+        positions: triples(a.f32s(&format!("{name}.positions"))?),
+        normals: triples(a.f32s(&format!("{name}.normals"))?),
+        uv: a.f32s(&format!("{name}.uv"))?.as_chunks::<2>().0.to_vec(),
+        triangles: a.u32s(&format!("{name}.triangles"))?,
+        joints,
+        weights,
+    }))
+}
+
 fn put_built(a: &mut Arrays, built: &Built) {
     a.put_f64("world", &built.world.iter().flatten().copied().collect::<Vec<_>>());
     a.put_f32("skin", &flat3(&built.skin));
@@ -211,6 +235,12 @@ fn put_built(a: &mut Arrays, built: &Built) {
     }
     if let Some(skirt) = &built.skirt {
         put_band(a, "skirt", skirt);
+    }
+    if let Some(mouth) = &built.mouth {
+        put_part(a, "teeth", &mouth.teeth);
+        if let Some(tongue) = &mouth.tongue {
+            put_part(a, "tongue", tongue);
+        }
     }
 }
 
@@ -245,6 +275,7 @@ fn get_built(a: &Arrays) -> Result<Built, String> {
         lids,
         lash: get_band(a, "lash")?,
         skirt: get_band(a, "skirt")?,
+        mouth: get_part(a, "teeth")?.map(|teeth| -> Result<Mouth, String> { Ok(Mouth { teeth, tongue: get_part(a, "tongue")? }) }).transpose()?,
     })
 }
 
@@ -276,6 +307,17 @@ mod tests {
             lids: Some(Lids { positions: vec![[1.0; 3]], normals: vec![[0.0, 1.0, 0.0]], triangles: vec![0, 0, 0], first: 1, pivots: [[1.0; 3], [2.0; 3]] }),
             lash: Some((band, vec![[4, 0, 0, 0]], vec![[1.0, 0.0, 0.0, 0.0]])),
             skirt: None,
+            mouth: Some(Mouth {
+                teeth: MouthPart {
+                    positions: vec![[1.0, 2.0, 3.0]; 3],
+                    normals: vec![[0.0, 0.0, 1.0]; 3],
+                    uv: vec![[0.5, 1.0]; 3],
+                    triangles: vec![0, 1, 2],
+                    joints: vec![[3, 0, 0, 0]; 3],
+                    weights: vec![[1.0, 0.0, 0.0, 0.0]; 3],
+                },
+                tongue: None,
+            }),
         }
     }
 
@@ -288,6 +330,8 @@ mod tests {
         put_built(&mut second, &read);
         assert_eq!(first.0, second.0);
         assert!(read.skirt.is_none());
+        assert_eq!(read.mouth.as_ref().map(|m| m.teeth.joints[0]), Some([3, 0, 0, 0]));
+        assert!(read.mouth.as_ref().is_some_and(|m| m.tongue.is_none()));
         assert_eq!(read.lash.as_ref().map(|l| l.0.skin_at.clone()), Some(vec![12]));
         assert_eq!(read.key_scale, 1.25);
     }
