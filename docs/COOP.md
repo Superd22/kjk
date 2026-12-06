@@ -143,7 +143,7 @@ a new character (`game::lobby_host`, the screen `ui::screens::lobby`). The
 world is not loaded yet. Guests join it as they would join a game: the
 handshake and the data check are the same, and a guest on another build is
 refused as before. After the handshake a guest gets the lobby's state
-instead of a welcome (`net::session::lobby`, messages 16 to 20).
+instead of a welcome (`net::session::lobby`, messages 16 to 21).
 
 - The host plays the save's main character when the lobby opens. Each
   guest is given the first free companion, the party's own first, and can
@@ -176,6 +176,20 @@ instead of a welcome (`net::session::lobby`, messages 16 to 20).
   party for the Jedi Council's scene, whatever the lobby chose. The guest
   who chose such a companion then has none to drive until the story gives
   one back.
+- The host sends each guest the save's lobby-level sections with the
+  lobby (`sim::sections::Net::Lobby`, `game::save_sections`). A save
+  section's kind declares how far it travels: kept by the host only,
+  shared with every player once they are in the game, or lobby-level,
+  which is shared in the game too. The lobby's summary lists each
+  lobby-level section by its id, its seat and a digest of its bytes. The
+  bytes go to each guest once, in a `Section` message before the lobby
+  state that lists them (`Server::share_lobby`), so the lobby's state,
+  sent again on every change, stays small. A guest hands each listed
+  section to its owner as it would in play. The first lobby-level section
+  is the main character's head record (`kjk:head`): the host and every
+  guest look for or build the main character's head while the lobby
+  gathers. When the game starts, the host shares the same sections again,
+  and their owners keep what they already have.
 - The command line's `kjk host`, `cargo xtask duo` and the chain open no
   lobby. `kjk host --load ID --lobby N` opens one with no player and
   starts once N guests are Ready (`kjk join --lobby-script
