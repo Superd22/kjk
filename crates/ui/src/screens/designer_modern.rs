@@ -19,6 +19,10 @@
 //!   and a bar beside them shows where they are.
 //! - In a group with a left and a right side, three buttons choose whether
 //!   a slider moves both sides or one of them.
+//! - The last group, Portrait, chooses the expression, the pose and the
+//!   head's turn of the main character's portrait. While it is open, the
+//!   head shows them, held still, and Take picture keeps them in the head
+//!   record (`head_live::portrait`), with a small picture of the view.
 //!
 //! The design is shown as our own head, when the tool `kjk_head` has
 //! written one (`kjk_game::our_head`). With the head's kit, the panel lists
@@ -38,8 +42,12 @@ use crate::paint::{ControlState, Painter};
 use crate::screen::{Pointer, Screen, ScreenId};
 use crate::screens::tab::{enabled, hidden, image, shown, text};
 use crate::skin::Source;
-use crate::vm::{Pose, SceneView, ViewModel};
-use sliders::{CHOICES, COLOURING, RANDOM_REACH, SKIN_ABOUT, SKIN_SLIDERS, Tab, Values, splitmix};
+use crate::vm::{Pose, Posed, SceneView, ViewModel};
+use head_live::portrait::{EXPRESSIONS, POSES};
+use sliders::{
+    CHOICES, COLOURING, PORTRAIT_TURN, Portrait, RANDOM_REACH, SKIN_ABOUT, SKIN_SLIDERS, Tab, Values,
+    splitmix,
+};
 
 /// The rows the page shows at once.
 const ROWS: usize = 10;
@@ -50,9 +58,19 @@ const CHOOSES: Numbered = Numbered::new("BTN_ROW#", ROWS);
 /// The swatch of a colour choice's colour, over its button's left end.
 const SWATCH_ROWS: Numbered = Numbered::new("SWATCH_ROW#", ROWS);
 
-/// The group tabs, in the panel's order, the colouring group's last. Each
-/// shows its tab's icon. The tabs past the colouring group's are hidden.
-const TABS: Numbered = Numbered::new("BTN_TAB#", 11);
+/// The group tabs, in the panel's order, then the colouring group's and
+/// the portrait group's. Each shows its tab's icon. The tabs past the
+/// portrait group's are hidden.
+const TABS: Numbered = Numbered::new("BTN_TAB#", 12);
+
+/// The portrait group's name, and how far the arrows, the triggers and the
+/// turn's slider turn the portrait's head at each step (degrees).
+const PORTRAIT: &str = "Portrait";
+const PORTRAIT_STEP: f32 = 5.0;
+/// The zoom the portrait group shows (`ZOOMS`).
+const PORTRAIT_ZOOM: usize = 1;
+/// How long the view flashes when a picture is taken (seconds).
+const FLASH: f32 = 0.4;
 
 /// The KOTOR heads shown at once as presets.
 const PRESETS: Numbered = Numbered::new("BTN_PRESET#", 6);
@@ -172,6 +190,14 @@ enum Line {
     Heading(&'static str),
     /// The button that shows or hides the eyebrows' advanced sliders.
     Advanced,
+    /// The portrait's expression (`head_live::portrait::EXPRESSIONS`).
+    Expression,
+    /// The portrait's pose (`head_live::portrait::POSES`).
+    Pose,
+    /// The portrait's head turn.
+    Turn,
+    /// The button that takes the portrait's picture.
+    Take,
 }
 
 /// Which side of a paired group's sliders a slider moves.
@@ -224,6 +250,12 @@ pub struct DesignerModern {
     rows_rect: [f32; 4],
     focus: Option<String>,
     draws: u64,
+    /// Whether the campaign is KOTOR 2's, whose bodies have more poses.
+    kotor2: bool,
+    /// The number of pictures taken, the last one's.
+    shots: u32,
+    /// When the last picture was taken, for the view's flash.
+    flash: Option<std::time::Instant>,
 }
 
 impl DesignerModern {
@@ -265,6 +297,9 @@ impl DesignerModern {
             rows_rect: [0.0; 4],
             focus: None,
             draws: 0,
+            kotor2: true,
+            shots: 0,
+            flash: None,
         }
     }
 
@@ -303,9 +338,63 @@ impl DesignerModern {
     }
 
     fn group_name(&self, group: usize) -> &str {
-        self.tabs
-            .get(group)
-            .map_or(COLOURING, |tab| tab.name.as_str())
+        match self.tabs.get(group) {
+            Some(tab) => tab.name.as_str(),
+            None if group == self.tabs.len() => COLOURING,
+            None => PORTRAIT,
+        }
+    }
+
+    /// The portrait group's place, after the colouring group's.
+    fn portrait_group(&self) -> usize {
+        self.tabs.len() + 1
+    }
+
+    fn on_portrait(&self) -> bool {
+        !self.searching() && self.group == self.portrait_group()
+    }
+
+    /// The poses the campaign's bodies have, by their places in `POSES`.
+    fn poses(&self) -> Vec<usize> {
+        (0..POSES.len()).filter(|&at| POSES[at].in_game(self.kotor2)).collect()
+    }
+
+    fn step_expression(&mut self, by: isize) {
+        self.remember();
+        let count = EXPRESSIONS.len() as isize;
+        let portrait = &mut self.values.portrait;
+        portrait.expression = (portrait.expression as isize + by).rem_euclid(count) as usize;
+    }
+
+    fn step_pose(&mut self, by: isize) {
+        let poses = self.poses();
+        let at = poses.iter().position(|&pose| pose == self.values.portrait.pose).unwrap_or(0);
+        self.remember();
+        self.values.portrait.pose = poses[(at as isize + by).rem_euclid(poses.len() as isize) as usize];
+    }
+
+    fn turn_portrait(&mut self, by: f32) {
+        self.remember();
+        let turn = &mut self.values.portrait.turn;
+        *turn = (*turn + by).clamp(-PORTRAIT_TURN, PORTRAIT_TURN);
+    }
+
+    /// Takes the portrait's picture: the head record keeps the choice shown,
+    /// and the view flashes.
+    fn take(&mut self) {
+        self.remember();
+        self.shots += 1;
+        self.values.taken = Some((self.values.portrait, self.shots));
+        self.flash = Some(std::time::Instant::now());
+    }
+
+    /// The portrait's head turn in words.
+    fn turn_words(turn: f32) -> String {
+        match turn.round() as i32 {
+            0 => "straight ahead".into(),
+            left if left > 0 => format!("turned {left}° to the left"),
+            right => format!("turned {}° to the right", -right),
+        }
     }
 
     /// Every line of the chosen group, or every line the search finds.
@@ -313,9 +402,13 @@ impl DesignerModern {
         let colouring = (0..CHOICES.len())
             .map(Line::Choice)
             .chain((0..SKIN_SLIDERS.len()).map(Line::Skin));
+        let portrait = [Line::Expression, Line::Pose, Line::Turn, Line::Take];
         if !self.searching() {
             if self.on_brow_tab() {
                 return self.brow_part_lines();
+            }
+            if self.on_portrait() {
+                return portrait.into();
             }
             return match self.tabs.get(self.group) {
                 Some(tab) => (0..tab.rows.len())
@@ -341,6 +434,7 @@ impl DesignerModern {
                     .chain((0..head_paint::brows::PANEL_CONTROLS).map(Line::Brow))
                     .collect()
             }))
+            .chain(portrait)
             .filter(|line| found(&self.label_of(*line)))
             .collect()
     }
@@ -500,6 +594,7 @@ impl DesignerModern {
             }
             Line::Skin(at) => SKIN_SLIDERS.get(at).map(|s| (s.low, s.high)),
             Line::Brow(_) => Some((0.0, 100.0)),
+            Line::Turn => Some((-PORTRAIT_TURN, PORTRAIT_TURN)),
             _ => None,
         }
     }
@@ -518,6 +613,7 @@ impl DesignerModern {
             }
             Line::Skin(at) => Some(self.values.skin[at]),
             Line::Brow(at) => Some(self.brow()?.brow_panel().values()[at] as f32),
+            Line::Turn => Some(self.values.portrait.turn),
             _ => None,
         }
     }
@@ -555,6 +651,8 @@ impl DesignerModern {
                 }
             }
             Line::Skin(at) => self.values.skin[at] = value,
+            // Each turn shown is a view of its own, so the turn moves in steps.
+            Line::Turn => self.values.portrait.turn = (value / PORTRAIT_STEP).round() * PORTRAIT_STEP,
             Line::Brow(at) => {
                 if let Some(brow) = self.brow_mut() {
                     let mut values = brow.brow_panel().values();
@@ -612,7 +710,10 @@ impl DesignerModern {
                         }
                     }
                 }
-                Line::Heading(_) | Line::Advanced => {}
+                Line::Expression => self.values.portrait.expression = self.start.portrait.expression,
+                Line::Pose => self.values.portrait.pose = self.start.portrait.pose,
+                Line::Turn => self.values.portrait.turn = self.start.portrait.turn,
+                Line::Heading(_) | Line::Advanced | Line::Take => {}
             }
         }
     }
@@ -637,6 +738,7 @@ impl DesignerModern {
     }
 
     fn choose_group(&mut self, group: usize) {
+        let group = group.min(self.portrait_group());
         self.search.clear();
         if group != self.group {
             self.group = group;
@@ -697,6 +799,14 @@ impl DesignerModern {
             Line::Brow(at) => DesignerModern::brow_slider(at).label.into(),
             Line::Heading(words) => words.into(),
             Line::Advanced => "Advanced".into(),
+            Line::Expression if self.searching() => "Portrait expression".into(),
+            Line::Expression => "Expression".into(),
+            Line::Pose if self.searching() => "Portrait pose".into(),
+            Line::Pose => "Pose".into(),
+            Line::Turn if self.searching() => "Portrait head turn".into(),
+            Line::Turn => "Head turn".into(),
+            Line::Take if self.searching() => "Portrait picture".into(),
+            Line::Take => "Picture".into(),
         }
     }
 
@@ -706,6 +816,7 @@ impl DesignerModern {
             Line::Skin(at) => format!("{:.0}%", self.values.skin[at] * 100.0),
             Line::Brow(BROW_GREY) => format!("{:.0}%", self.value(line).unwrap_or(0.0)),
             Line::Brow(_) => format!("{:.0}", self.value(line).unwrap_or(0.0)),
+            Line::Turn => format!("{:+.0}°", self.values.portrait.turn).replace("+0°", "0°"),
             _ => format!("{:+.2}", self.value(line).unwrap_or(0.0)),
         }
     }
@@ -775,6 +886,28 @@ impl DesignerModern {
                     )
                 }
                 Line::Heading(_) => String::new(),
+                Line::Expression => format!(
+                    "Expression: {}. The face the portrait shows. Still keeps the face as the pose \
+                     holds it. Left and right step through the {} expressions.",
+                    EXPRESSIONS[self.values.portrait.expression].name,
+                    EXPRESSIONS.len()
+                ),
+                Line::Pose => format!(
+                    "Pose: {}. How the body stands in the portrait. Left and right step through \
+                     the {} poses.",
+                    POSES[self.values.portrait.pose].name,
+                    self.poses().len()
+                ),
+                Line::Turn => format!(
+                    "Head turn: the head is {}. The head turns up to {PORTRAIT_TURN:.0}° to the left \
+                     or to the right of the body. The arrows under the head and the triggers turn it \
+                     too.",
+                    DesignerModern::turn_words(self.values.portrait.turn)
+                ),
+                Line::Take => "Takes the portrait's picture with the expression, the pose and the head \
+                               turn shown. The main character's portrait is made from it when the \
+                               design is accepted. Undo takes the picture back."
+                    .into(),
                 Line::Advanced if self.advanced => format!(
                     "Hides the {} advanced sliders.",
                     BROW_ADVANCED.len()
@@ -815,9 +948,12 @@ impl DesignerModern {
                     tab.about,
                     tab.rows.len()
                 ),
-                None => {
+                None if group == self.tabs.len() => {
                     "The colours of the skin, the eyes and the hair, and the skin's surface.".into()
                 }
+                None => "The main character's portrait: its expression, its pose, the head's turn, \
+                         and the button that takes its picture."
+                    .into(),
             };
         }
         if let Some(at) = PRESETS.copy(focus) {
@@ -846,6 +982,9 @@ impl DesignerModern {
             "BTN_SIDE2" => "Each slider moves the right side only. The value shown is the \
                             right side's."
                 .into(),
+            "BTN_TURN_L" | "BTN_TURN_R" if self.on_portrait() => format!(
+                "Turns the portrait's head {PORTRAIT_STEP:.0}° from the body. The triggers turn it too."
+            ),
             "BTN_TURN_L" | "BTN_TURN_R" => "Turns the head. Dragging the head with the mouse \
                                             turns it too, and so do the triggers."
                 .into(),
@@ -861,6 +1000,10 @@ impl DesignerModern {
             "BTN_RESET" if self.searching() => {
                 "Puts the sliders found back to the KOTOR head's shape.".into()
             }
+            "BTN_RESET" if self.on_portrait() => "Puts the expression, the pose and the head's turn \
+                                                  back to Still, Standing and straight ahead. The \
+                                                  picture taken stays."
+                .into(),
             "BTN_RESET" => "Puts this group's sliders back to the KOTOR head's shape.".into(),
             "BTN_RANDOM" => "Makes a new face near the KOTOR head's.".into(),
             "BTN_ACCEPT" => "Keeps this face and goes on to the next step.".into(),
@@ -884,7 +1027,7 @@ impl DesignerModern {
                 ..text(self.label_of(line))
             };
         }
-        let slider = matches!(line, Line::Slider { .. } | Line::Skin(_) | Line::Brow(_));
+        let slider = matches!(line, Line::Slider { .. } | Line::Skin(_) | Line::Brow(_) | Line::Turn);
         if is(&SLIDES) {
             return match self.share(line) {
                 Some(share) => ControlState {
@@ -933,31 +1076,54 @@ impl DesignerModern {
             )),
             Line::Advanced if self.advanced => text("Hide"),
             Line::Advanced => text(format!("Show {} more", BROW_ADVANCED.len())),
+            Line::Expression => text(format!("< {} >", EXPRESSIONS[self.values.portrait.expression].name)),
+            Line::Pose => text(format!("< {} >", POSES[self.values.portrait.pose].name)),
+            Line::Take => text("Take picture"),
             _ => hidden(),
         }
     }
 
     /// The head's 3D view: our head, on the body of the KOTOR head the
-    /// design started from.
+    /// design started from. The portrait group shows the portrait's choice.
     fn view(&self, vm: &ViewModel) -> Option<SceneView> {
-        let portrait = self.portraits(vm).get(self.head).cloned()?;
+        self.view_of(vm, self.on_portrait().then_some(self.values.portrait))
+    }
+
+    /// The head's 3D view, holding `portrait` when there is one.
+    fn view_of(&self, vm: &ViewModel, portrait: Option<Portrait>) -> Option<SceneView> {
         Some(SceneView::Made {
-            portrait,
+            portrait: self.portraits(vm).get(self.head).cloned()?,
             class: 0,
-            head: ZOOMS[self.zoom].1,
+            head: portrait.is_some() || ZOOMS[self.zoom].1,
             centred: true,
             ours: true,
-            clip: FACES[self.face].1.map(String::from),
+            clip: FACES[self.face].1.filter(|_| portrait.is_none()).map(String::from),
+            posed: portrait.map(|portrait| Posed {
+                expression: portrait.expression as u8,
+                pose: portrait.pose as u8,
+                turn: portrait.turn.round() as i8,
+            }),
         })
     }
 
+    /// The still picture of the portrait last taken (`SceneView::Still`).
+    fn taken_view(&self, vm: &ViewModel) -> Option<SceneView> {
+        let (portrait, shot) = self.values.taken?;
+        Some(SceneView::Still {
+            of: Box::new(self.view_of(vm, Some(portrait))?),
+            shot,
+        })
+    }
+
+    /// The view's turn and zoom. The portrait group shows the figure from
+    /// the front, its head and shoulders.
     fn pose(&self) -> Pose {
-        let (_, _, span, lower) = ZOOMS[self.zoom];
-        Pose {
-            turn: self.turn,
-            span,
-            lower,
-        }
+        let (zoom, turn) = match self.on_portrait() {
+            true => (PORTRAIT_ZOOM, 0.0),
+            false => (self.zoom, self.turn),
+        };
+        let (_, _, span, lower) = ZOOMS[zoom];
+        Pose { turn, span, lower }
     }
 
     fn head_view(&self, vm: &ViewModel) -> ControlState {
@@ -1006,6 +1172,7 @@ impl Screen for DesignerModern {
             let icon = match self.tabs.get(at) {
                 Some(tab) => tab.icon.as_str(),
                 None if at == self.tabs.len() => "colouring",
+                None if at == self.portrait_group() => "portrait",
                 None => return hidden(),
             };
             let chosen = !self.searching() && at == self.group;
@@ -1034,7 +1201,7 @@ impl Screen for DesignerModern {
         }
         if let Some(at) = SIDES.iter().position(|side| *side == tag) {
             let side = [Side::Both, Side::Left, Side::Right][at];
-            if self.on_brow_tab() {
+            if self.on_brow_tab() || self.on_portrait() {
                 return hidden();
             }
             return ControlState {
@@ -1046,8 +1213,28 @@ impl Screen for DesignerModern {
         let count = self.portraits(vm).len().max(1);
         match tag {
             "LBL_HEAD" => self.head_view(vm),
+            "BTN_ZOOM" | "BTN_FACE" if self.on_portrait() => hidden(),
             "BTN_ZOOM" => text(format!("Zoom: {}", ZOOMS[self.zoom].0)),
             "BTN_FACE" => text(format!("Face: {}", FACES[self.face].0)),
+            "LBL_SHOT" => match self.taken_view(vm).filter(|_| self.on_portrait()) {
+                Some(still) => ControlState {
+                    scene: Some(still),
+                    ..ControlState::default()
+                },
+                None => hidden(),
+            },
+            "LBL_SHOT_WORDS" if !self.on_portrait() => hidden(),
+            "LBL_SHOT_WORDS" => text(match self.values.taken {
+                Some((taken, _)) => format!(
+                    "The picture taken: {}, {}, the head {}.",
+                    EXPRESSIONS[taken.expression].name,
+                    POSES[taken.pose].name.to_lowercase(),
+                    DesignerModern::turn_words(taken.turn)
+                ),
+                None => "No picture is taken yet. Until one is, the portrait shows the face still, \
+                         standing, with the head straight ahead."
+                    .into(),
+            }),
             "LBL_PRESETS" => text(format!(
                 "Start from a KOTOR head ({} of {count})",
                 self.head + 1
@@ -1056,6 +1243,7 @@ impl Screen for DesignerModern {
             "BTN_PRE_R" => enabled(self.first_preset + PRESETS.count < count),
             "LBL_GROUP" if self.searching() => text("Search"),
             "LBL_GROUP" => text(self.group_name(self.group)),
+            "LBL_COUNT" if self.on_portrait() => hidden(),
             "LBL_COUNT" => {
                 let count = self.lines().len();
                 if count == 0 {
@@ -1092,6 +1280,9 @@ impl Screen for DesignerModern {
                 Some(Line::Choice(at)) => self.step_choice(at, 1),
                 Some(Line::BrowStyle) => self.step_brow_style(1),
                 Some(Line::BrowColour) => self.step_brow_colour(1),
+                Some(Line::Expression) => self.step_expression(1),
+                Some(Line::Pose) => self.step_pose(1),
+                Some(Line::Take) => self.take(),
                 Some(Line::Advanced) => {
                     self.advanced = !self.advanced;
                     self.scroll(0);
@@ -1121,6 +1312,8 @@ impl Screen for DesignerModern {
             return;
         }
         match tag {
+            "BTN_TURN_L" if self.on_portrait() => self.turn_portrait(-PORTRAIT_STEP),
+            "BTN_TURN_R" if self.on_portrait() => self.turn_portrait(PORTRAIT_STEP),
             "BTN_TURN_L" => self.turn_by(-TURN_STEP),
             "BTN_TURN_R" => self.turn_by(TURN_STEP),
             "BTN_ZOOM" => self.zoom = (self.zoom + 1) % ZOOMS.len(),
@@ -1147,6 +1340,9 @@ impl Screen for DesignerModern {
     fn key(&mut self, key: Key, _: &ViewModel, _: &mut Vec<Intent>) -> bool {
         let row = self.focus.as_deref().and_then(DesignerModern::row_of);
         match key {
+            Key::NextPage if self.on_portrait() => self.turn_portrait(PORTRAIT_STEP),
+            Key::PrevPage if self.on_portrait() => self.turn_portrait(-PORTRAIT_STEP),
+            Key::Primary if self.on_portrait() => self.take(),
             Key::NextPage => self.turn_by(TURN_STEP),
             Key::PrevPage => self.turn_by(-TURN_STEP),
             Key::Primary => self.zoom = (self.zoom + 1) % ZOOMS.len(),
@@ -1175,6 +1371,8 @@ impl Screen for DesignerModern {
                     Some(Line::Choice(at)) => self.step_choice(at, by),
                     Some(Line::BrowStyle) => self.step_brow_style(by),
                     Some(Line::BrowColour) => self.step_brow_colour(by),
+                    Some(Line::Expression) => self.step_expression(by),
+                    Some(Line::Pose) => self.step_pose(by),
                     _ => return false,
                 }
             }
@@ -1190,7 +1388,8 @@ impl Screen for DesignerModern {
         if !pointer.held {
             self.drag = None;
         }
-        let on_head = inside(self.head_rect, at) && pointer.under.is_none();
+        // The portrait's figure faces the front, at its own zoom.
+        let on_head = inside(self.head_rect, at) && pointer.under.is_none() && !self.on_portrait();
         if pointer.press && on_head {
             self.drag = Some((at[0], self.turn));
         }
@@ -1199,7 +1398,7 @@ impl Screen for DesignerModern {
             self.turn_by((at[0] - from) * TURN_PER_PIXEL);
         }
         if pointer.wheel != 0.0 {
-            if inside(self.head_rect, at) {
+            if on_head {
                 self.step_zoom(-pointer.wheel.signum() as isize);
             } else if inside(self.rows_rect, at) {
                 self.scroll(-pointer.wheel as isize);
@@ -1207,7 +1406,9 @@ impl Screen for DesignerModern {
         }
     }
 
-    fn fit_drawn(&mut self, gui: &mut Gui, _: &mut dyn Textures, _: Source) {
+    fn fit_drawn(&mut self, gui: &mut Gui, textures: &mut dyn Textures, source: Source) {
+        // KOTOR 2's art is recoloured for a KOTOR 1 campaign.
+        self.kotor2 = !textures.recoloured(source);
         if let Some(head) = gui.find("LBL_HEAD") {
             self.head_rect = rect_of(head);
         }
@@ -1238,6 +1439,25 @@ impl Screen for DesignerModern {
                 [r, g, b, 1.0],
             ));
         }
+        // The picture taken, framed, and the view's flash as it is taken.
+        if let Some(shot) = gui.find("LBL_SHOT").filter(|_| self.on_portrait() && self.values.taken.is_some()) {
+            let [left, top, width, height] = rect_of(shot);
+            let [r, g, b] = painter.interface_colour();
+            for edge in [
+                [left - 2.0, top - 2.0, width + 4.0, 2.0],
+                [left - 2.0, top + height, width + 4.0, 2.0],
+                [left - 2.0, top, 2.0, height],
+                [left + width, top, 2.0, height],
+            ] {
+                out.quads.push(Quad::solid(edge, [r, g, b, 1.0]));
+            }
+        }
+        if let Some(taken) = self.flash {
+            let fade = 1.0 - taken.elapsed().as_secs_f32() / FLASH;
+            if fade > 0.0 {
+                out.quads.push(Quad::solid(self.head_rect, [1.0, 1.0, 1.0, 0.8 * fade]));
+            }
+        }
         out.quads
     }
 
@@ -1246,6 +1466,12 @@ impl Screen for DesignerModern {
     }
 
     fn more_hints(&self) -> Vec<(&'static [&'static str], &'static str)> {
+        if self.on_portrait() {
+            return vec![
+                (&["LeftTrigger2", "RightTrigger2"], "Turn the head"),
+                (&["West"], "Take picture"),
+            ];
+        }
         vec![
             (&["LeftTrigger2", "RightTrigger2"], "Turn"),
             (&["West"], "Zoom"),
@@ -1271,7 +1497,7 @@ impl Screen for DesignerModern {
         let focus = self.focus.as_deref()?;
         let row = DesignerModern::row_of(focus)?;
         let tag = match self.line(row)? {
-            Line::Slider { .. } | Line::Skin(_) | Line::Brow(_) => SLIDES.tag(row),
+            Line::Slider { .. } | Line::Skin(_) | Line::Brow(_) | Line::Turn => SLIDES.tag(row),
             Line::Heading(_) => return None,
             _ => CHOOSES.tag(row),
         };

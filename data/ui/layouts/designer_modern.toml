@@ -5,7 +5,7 @@
 # colours. The head takes most of the left side, with its zoom, its turn
 # and the KOTOR heads under it. The right side has a row of group icons, a
 # search box, the side buttons and ten compact rows, each a name, a slider
-# and its value. docs/UI-LAYOUTS.md, "Layout files", describes the format.
+# and its value. The portrait group shows its picture taken under its rows. docs/UI-LAYOUTS.md, "Layout files", describes the format.
 layout = "designer_modern"
 frame = [800, 600]
 
@@ -111,15 +111,15 @@ height = 50
 
 # The group tabs, each an icon.
 [[repeat]]
-count = 11
-step = [26, 0]
+count = 12
+step = [24, 0]
 
 [[repeat.control]]
 tag = "BTN_TAB#"
 part = "optionsmain:BTN_GAMEPLAY"
 left = 448
 top = 104
-width = 24
+width = 22
 height = 30
 text = ""
 frames = { dimension = 6 }
@@ -274,6 +274,26 @@ top = 225
 width = 14
 height = 14
 component = "swatch"
+
+# The portrait group's picture taken, under its four rows, the shape of
+# the head's view. The screen draws its frame. Beside it, what it shows.
+[[control]]
+tag = "LBL_SHOT"
+kind = "label"
+left = 450
+top = 322
+width = 150
+height = 112
+
+[[control]]
+tag = "LBL_SHOT_WORDS"
+part = "optsound:LBL_MUSIC"
+left = 610
+top = 320
+width = 120
+height = 116
+align = "left top"
+font = "font.sentences"
 
 # The track of the rows' scroll bar. The screen draws its thumb.
 [[control]]

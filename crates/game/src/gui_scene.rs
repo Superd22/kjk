@@ -50,7 +50,7 @@ use bevy::camera::{
 };
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureFormat};
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use bevy::render::storage::ShaderBuffer;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on, poll_once};
 use fmt_odyssey::mdl;
@@ -248,7 +248,16 @@ enum State {
     },
     /// Could not be read; not tried again.
     Failed,
+    /// A still picture of another view (`SceneView::Still`), read back
+    /// from that view's image.
+    Reading(Copied),
+    /// The still picture is in the view's image. It is kept as it is.
+    Still,
 }
+
+/// The rows of a view's image the GPU copies back, once it has: the
+/// image's width, its height and its bytes.
+type Copied = std::sync::Arc<std::sync::Mutex<Option<(u32, u32, Vec<u8>)>>>;
 
 /// A view: its image and what it is up to.
 struct Live {
@@ -322,7 +331,7 @@ impl GuiScenes {
     /// catalogue").
     pub(crate) fn all_read(&self, layers: &[DrawList], gui: &GuiAssets) -> bool {
         let read =
-            |state: Option<&State>| matches!(state, Some(State::Shown { .. } | State::Failed));
+            |state: Option<&State>| matches!(state, Some(State::Shown { .. } | State::Failed | State::Still));
         (layers.iter().flat_map(|layer| &layer.quads))
             .filter(|quad| quad.texture.0 >= TextureId::SCENES)
             .all(|quad| match gui.scene_of(quad.texture) {
@@ -368,7 +377,10 @@ fn menu_layer(game: Game) -> usize {
 /// values, as the screens' image does: the screens read it as they read
 /// any texture.
 fn target(width: u32, height: u32) -> Image {
-    Image::new_target_texture(width, height, TextureFormat::Rgba8Unorm, None)
+    let mut image = Image::new_target_texture(width, height, TextureFormat::Rgba8Unorm, None);
+    // A still picture is copied from it (`SceneView::Still`).
+    image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+    image
 }
 
 /// A node's rest transform in its model (game space), by name.
@@ -847,13 +859,16 @@ fn placed_body(
 /// `cgbody_light` seen from its `camerahook` 1.1 high each way; or its head
 /// on `cghead_light` from `camerahookm` (`camerahookf` for a woman) 0.2
 /// high, the body lowered by its own `camerahook`'s height. Lit by the
-/// stage's lights.
+/// stage's lights. With `posed`, the figure holds the portrait's pose,
+/// expression and head turn (`held_portrait`).
 fn made_figure(
     resolver: Resolver,
     game: Game,
     (portrait, class, head, centred, ours, clip): (String, u8, bool, bool, bool, Option<String>),
+    posed: Option<ui::vm::Posed>,
 ) -> Task<Result<Ready, String>> {
     AsyncComputeTaskPool::get().spawn(async move {
+        let started = std::time::Instant::now();
         let persona = persona_of(&resolver, &portrait, class)?;
         let (stage, hook, half) = match (head, persona.female()) {
             (false, _) => (CLASS_STAGE, hooks::CAMERA_HOOK, 1.1),
@@ -909,9 +924,15 @@ fn made_figure(
         let ours = ours && std::env::var_os("KJK_VIEW_KOTOR").is_none();
         let asked = std::env::var("KJK_VIEW_CLIP").ok();
         let name = asked.as_deref().or(clip.as_deref()).unwrap_or(IDLE);
+        let face = match posed {
+            Some(posed) => held_portrait((&resolver, game), &mut models, posed)?,
+            None => match models.iter().find(|model| model.hook.is_some()) {
+                Some(worn) => viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, name)?,
+                None => None,
+            },
+        };
         if let Some(worn) = models.iter_mut().find(|model| model.hook.is_some()) {
-            let found = viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, name)?;
-            let found = found.map(|found| match view_hold() {
+            let found = face.map(|found| match view_hold() {
                 Some(hold) => std::sync::Arc::new(held(&found, hold)),
                 None => found,
             });
@@ -931,6 +952,7 @@ fn made_figure(
             crate::our_head::put_on(&crate::our_head::folder(), &mut models, &mut textures)?;
         }
         textures.extend(viewer::textures(&resolver, &models).0);
+        debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, ?posed, "the made character's view is read");
         Ok(Ready {
             models,
             textures,
@@ -943,6 +965,170 @@ fn made_figure(
             pivot,
         })
     })
+}
+
+/// KOTOR 2's unused clip of 16 facial expressions, one key every 1/30 s.
+const EMOTIONS: &str = "emotions";
+
+/// The portrait's pose, expression and head turn (`head_live::portrait`)
+/// on the made figure, `models` (its body first). The body holds its pose's
+/// clip at the pose's moment, with its `headhook`, which holds the head,
+/// turned. The head's clip, which this gives back, holds the expression:
+/// a talking clip at its moment, a key of `EMOTIONS`, or the pose's clip at
+/// the pose's moment.
+fn held_portrait(
+    (resolver, game): (&Resolver, Game),
+    models: &mut [Placed],
+    posed: ui::vm::Posed,
+) -> Result<Option<std::sync::Arc<asset_odyssey::anim::AnimationIr>>, String> {
+    use head_live::portrait::{EXPRESSIONS, Face, POSES};
+    let pose = POSES.get(usize::from(posed.pose)).copied().unwrap_or(POSES[0]);
+    let expression = (EXPRESSIONS.get(usize::from(posed.expression)))
+        .copied()
+        .unwrap_or(EXPRESSIONS[0]);
+    let mut cache = BTreeMap::new();
+    let Some(body) = models.first_mut() else {
+        return Ok(None);
+    };
+    let found = viewer::clip(&mut cache, resolver, game, &body.ir, pose.clip)?;
+    if found.is_none() {
+        warn!(target: "ui", clip = pose.clip, "the portrait's pose is not found, so the body stands still");
+    }
+    let mut stands = match found.as_deref().or(body.clip.as_deref()) {
+        Some(clip) => frozen(clip, pose.at * clip.length),
+        None => asset_odyssey::anim::AnimationIr {
+            name: pose.clip.into(),
+            length: 1.0,
+            transition: 0.0,
+            root: None,
+            tracks: Vec::new(),
+            settings: Vec::new(),
+            events: Vec::new(),
+        },
+    };
+    head_turned(&mut stands, &body.ir, f32::from(posed.turn));
+    // A pose that bows or kneels keeps the head where the view looks.
+    if let (Some(rest), Some(now)) = (
+        posed_place(&body.ir, None, hooks::HEAD_HOOK),
+        posed_place(&body.ir, Some(&stands), hooks::HEAD_HOOK),
+    ) {
+        let by = Quat::from_rotation_z(body.facing) * (rest - now);
+        for (offset, by) in body.offset.iter_mut().zip(by.to_array()) {
+            *offset += by;
+        }
+    }
+    body.clip = Some(std::sync::Arc::new(stands));
+    let Some(worn) = models.iter().find(|model| model.hook.is_some()) else {
+        return Ok(None);
+    };
+    let (found, at) = match expression.face {
+        Face::Pose => (viewer::clip(&mut cache, resolver, game, &worn.ir, pose.clip)?, None),
+        Face::Talk(name) => (viewer::clip(&mut cache, resolver, game, &worn.ir, name)?, None),
+        Face::Emotion(key) => (emotions((resolver, game), &worn.ir)?, Some(f32::from(key) / 30.0)),
+    };
+    let share = match expression.face {
+        Face::Pose => pose.at,
+        _ => expression.at,
+    };
+    if found.is_none() {
+        warn!(target: "ui", expression = expression.name, "the portrait's expression is not found, so the face is still");
+    }
+    Ok(found.map(|clip| std::sync::Arc::new(frozen(&clip, at.unwrap_or(share * clip.length)))))
+}
+
+/// Where node `name` of `model` is, in the model's space, at rest or as
+/// the first keys of `clip` place its chain.
+fn posed_place(
+    model: &asset_odyssey::model::ModelIr,
+    clip: Option<&asset_odyssey::anim::AnimationIr>,
+    name: &str,
+) -> Option<Vec3> {
+    let mut at = model.node_index(name);
+    let mut chain = Vec::new();
+    while let Some(index) = at {
+        chain.push(index);
+        at = model.nodes[index].parent;
+    }
+    let mut world = Mat4::IDENTITY;
+    for &index in chain.iter().rev() {
+        let node = &model.nodes[index];
+        let track = clip.and_then(|clip| clip.tracks.iter().find(|track| track.node.eq_ignore_ascii_case(&node.name)));
+        let offset = (track.and_then(|track| track.positions.first())).map_or(Vec3::ZERO, |key| Vec3::from(key.1));
+        let turn = (track.and_then(|track| track.orientations.first())).map_or(node.rotation, |key| key.1);
+        world *= Mat4::from_rotation_translation(
+            Quat::from_array(turn).normalize(),
+            Vec3::from(node.translation) + offset,
+        );
+    }
+    (!chain.is_empty()).then(|| world.w_axis.truncate())
+}
+
+/// KOTOR 2's `EMOTIONS` clip for `head`, found along its chain. KOTOR 1's
+/// heads lack it, so a KOTOR 1 head takes it from KOTOR 2's install: from
+/// KOTOR 2's head of the same name, or its first player heads.
+fn emotions(
+    (resolver, game): (&Resolver, Game),
+    head: &asset_odyssey::model::ModelIr,
+) -> Result<Option<std::sync::Arc<asset_odyssey::anim::AnimationIr>>, String> {
+    let mut cache = BTreeMap::new();
+    if game == Game::Kotor2 {
+        return viewer::clip(&mut cache, resolver, game, head, EMOTIONS);
+    }
+    let kotor2 = match crate::installs::open(&crate::discover(), Game::Kotor2).and_then(|install| install.resolver(None)) {
+        Ok(kotor2) => kotor2,
+        Err(why) => {
+            warn!(target: "ui", %why, "KOTOR 2 is not installed, so a KOTOR 1 portrait has no KOTOR 2 expression");
+            return Ok(None);
+        }
+    };
+    for name in [head.name.as_str(), "pmha01", "pfha01"] {
+        if let Some(model) = viewer::model(&kotor2, name)?
+            && let Some(clip) = viewer::clip(&mut cache, &kotor2, Game::Kotor2, &model, EMOTIONS)?
+        {
+            return Ok(Some(clip));
+        }
+    }
+    Ok(None)
+}
+
+/// `clip` held still at `time`: each of its tracks keeps its value then.
+fn frozen(clip: &asset_odyssey::anim::AnimationIr, time: f32) -> asset_odyssey::anim::AnimationIr {
+    use asset_odyssey::anim::{sample_orientation, sample_position};
+    let mut out = clip.clone();
+    for track in &mut out.tracks {
+        track.positions = sample_position(&track.positions, time).map_or_else(Vec::new, |at| vec![(0.0, at)]);
+        track.orientations = sample_orientation(&track.orientations, time).map_or_else(Vec::new, |turn| vec![(0.0, turn)]);
+    }
+    out.length = 1.0;
+    out.events.clear();
+    out
+}
+
+/// `clip` with the body's `headhook`, which holds the head, turned
+/// `degrees` about the up of the bone it hangs from, positive to the
+/// body's left.
+fn head_turned(clip: &mut asset_odyssey::anim::AnimationIr, body: &asset_odyssey::model::ModelIr, degrees: f32) {
+    let Some(hook) = body.node(hooks::HEAD_HOOK).filter(|_| degrees != 0.0) else {
+        return;
+    };
+    let parent = (hook.parent.and_then(|parent| body.nodes.get(parent)))
+        .map_or(Quat::IDENTITY, |parent| to_mat4(&parent.world).to_scale_rotation_translation().1);
+    let turn = parent.inverse() * Quat::from_rotation_z(degrees.to_radians()) * parent;
+    let turned = |key: [f32; 4]| (turn * Quat::from_array(key)).normalize().to_array();
+    let rest = turned(hook.rotation);
+    match (clip.tracks.iter_mut()).find(|track| track.node.eq_ignore_ascii_case(&hook.name)) {
+        Some(track) if !track.orientations.is_empty() => {
+            for key in &mut track.orientations {
+                key.1 = turned(key.1);
+            }
+        }
+        Some(track) => track.orientations = vec![(0.0, rest)],
+        None => clip.tracks.push(asset_odyssey::anim::NodeTrack {
+            node: hook.name.clone(),
+            positions: Vec::new(),
+            orientations: vec![(0.0, rest)],
+        }),
+    }
 }
 
 /// The stage's pose for an alignment (0 dark to 100 light): `evil` below
@@ -1428,8 +1614,13 @@ fn want_views(
         })
         .collect();
     // A view put away gives its layer back. It is drawn again from its
-    // models when next wanted.
+    // models when next wanted. A view no longer wanted while it loads stops
+    // loading, as the designer's portrait asks for a view at each choice.
     let put_away = |commands: &mut Commands, state: &mut State, taken: &mut BTreeSet<usize>| {
+        if let State::Loading(_) = state {
+            *state = State::Idle;
+            return;
+        }
         if let State::Shown {
             camera,
             root,
@@ -1454,7 +1645,15 @@ fn want_views(
         .map(|(_, values)| values.clone())
         .next();
     let mut main_menu_live: Option<(Handle<Image>, bool)> = None;
+    let shown: Vec<(SceneView, Handle<Image>)> = (scenes.views.iter())
+        .filter(|(_, live)| matches!(live.state, State::Shown { .. }))
+        .filter_map(|(id, live)| Some((gui.scene_of(TextureId(*id))?.clone(), live.image.clone())))
+        .collect();
     for (id, live) in &mut scenes.views {
+        if let Some(SceneView::Still { of, .. }) = gui.scene_of(TextureId(*id)) {
+            still(commands, live, (&shown, of), assets);
+            continue;
+        }
         let Some(size) = wanted.get(id) else {
             put_away(commands, &mut live.state, &mut taken);
             continue;
@@ -1483,7 +1682,7 @@ fn want_views(
         }
         if let State::Idle = live.state {
             live.state = match view {
-                SceneView::MainMenu => unreachable!(),
+                SceneView::MainMenu | SceneView::Still { .. } => unreachable!(),
                 SceneView::Model(name) => State::Loading(model(
                     gui.resolver().clone(),
                     gui.game,
@@ -1515,6 +1714,7 @@ fn want_views(
                     centred,
                     ours,
                     clip,
+                    posed,
                 } => State::Loading(made_figure(
                     gui.resolver().clone(),
                     gui.game,
@@ -1526,6 +1726,7 @@ fn want_views(
                         *ours,
                         clip.clone(),
                     ),
+                    *posed,
                 )),
                 SceneView::Member { nth, alignment } => member(*nth, *alignment),
             };
@@ -1859,10 +2060,70 @@ fn view_shift() -> (f32, f32) {
     })
 }
 
-/// Where `KJK_VIEW_LAMP` ("right,up,beyond") puts one more white lamp on
-/// the made character's stage, in metres from the figure's pivot along the
-/// camera's right, its up and its line of sight, so that a picture can light
-/// a head from behind (none when unset).
+/// A still picture of view `of` in `live`'s image (`SceneView::Still`):
+/// the first time it is asked for, once `of` is shown, the GPU copies `of`'s
+/// image back once, and its rows become this view's image. It is never
+/// taken again.
+fn still(
+    commands: &mut Commands,
+    live: &mut Live,
+    (shown, of): (&[(SceneView, Handle<Image>)], &SceneView),
+    assets: &mut ModelAssets,
+) {
+    use bevy::render::gpu_readback::{Readback, ReadbackComplete};
+    match &live.state {
+        State::Idle => {
+            let Some((_, source)) = shown.iter().find(|(view, _)| view == of) else {
+                return;
+            };
+            let Some((width, height)) = (assets.split().0.get(source)).map(|image| (image.width(), image.height())) else {
+                return;
+            };
+            let slot: Copied = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let filled = slot.clone();
+            commands.spawn(Readback::texture(source.clone())).observe(
+                move |read: On<ReadbackComplete>, mut commands: Commands| {
+                    if let Ok(mut filled) = filled.lock()
+                        && filled.is_none()
+                    {
+                        *filled = Some((width, height, read.data.clone()));
+                    }
+                    commands.entity(read.entity).despawn();
+                },
+            );
+            live.state = State::Reading(slot);
+        }
+        State::Reading(slot) => {
+            let Some((width, height, rows)) = slot.lock().ok().and_then(|mut slot| slot.take()) else {
+                return;
+            };
+            // The GPU pads each row it copies to a multiple of 256 bytes.
+            let row = width as usize * 4;
+            let padded = rows.len() / height.max(1) as usize;
+            if padded < row {
+                warn!(target: "ui", width, height, bytes = rows.len(), "a still picture of a 3D view is not taken");
+                live.state = State::Failed;
+                return;
+            }
+            let pixels: Vec<u8> = rows.chunks_exact(padded).flat_map(|line| &line[..row]).copied().collect();
+            let picture = Image::new(
+                Extent3d {
+                    width,
+                    height,
+                    depth_or_array_layers: 1,
+                },
+                TextureDimension::D2,
+                pixels,
+                TextureFormat::Rgba8Unorm,
+                bevy::asset::RenderAssetUsages::default(),
+            );
+            let _ = assets.split().0.insert(&live.image, picture);
+            live.state = State::Still;
+        }
+        _ => {}
+    }
+}
+
 /// `KJK_VIEW_HOLD=<seconds>`: how long the 3D view's clip holds each of
 /// its keys (`held`), for pictures of a clip's poses one by one.
 fn view_hold() -> Option<f32> {
@@ -1906,6 +2167,10 @@ fn held(clip: &asset_odyssey::anim::AnimationIr, hold: f32) -> asset_odyssey::an
     out
 }
 
+/// Where `KJK_VIEW_LAMP` ("right,up,beyond") puts one more white lamp on
+/// the made character's stage, in metres from the figure's pivot along the
+/// camera's right, its up and its line of sight, so that a picture can light
+/// a head from behind (none when unset).
 fn view_lamp() -> Option<Vec3> {
     static LAMP: std::sync::OnceLock<Option<Vec3>> = std::sync::OnceLock::new();
     *LAMP.get_or_init(|| {

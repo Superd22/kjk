@@ -381,6 +381,7 @@ pub struct Kit {
 
 /// A mesh the game draws for the head (`Kit::meshes`), in the KOTOR head model's space. Each vertex hangs from four bones, by their
 /// place in `Meta::bones`, with their weights.
+#[derive(Clone)]
 pub struct HeadMesh {
     pub name: &'static str,
     /// Its picture's file in the kit's folder.

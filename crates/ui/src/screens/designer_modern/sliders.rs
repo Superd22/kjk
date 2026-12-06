@@ -253,7 +253,25 @@ pub struct Values {
     pub choices: [usize; 4],
     /// The head's hair groups, with its brow.
     pub hair: HairGroups,
+    /// The portrait's choice the 3D view shows.
+    pub portrait: Portrait,
+    /// The portrait's choice when its picture was last taken, and the
+    /// picture's number. The head record keeps this one.
+    pub taken: Option<(Portrait, u32)>,
 }
+
+/// A choice of the portrait (`head_live::portrait`): the expression and
+/// the pose by their places in `EXPRESSIONS` and `POSES`, and the head's
+/// turn in degrees, positive to the character's left.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Portrait {
+    pub expression: usize,
+    pub pose: usize,
+    pub turn: f32,
+}
+
+/// How far the portrait's head turns at most, each way (degrees).
+pub const PORTRAIT_TURN: f32 = 30.0;
 
 impl Values {
     /// The colouring group's choices and sliders by their ids, for a head
@@ -261,7 +279,16 @@ impl Values {
     pub fn look(&self) -> Vec<(&'static str, f64)> {
         let choices = (CHOICE_IDS.iter()).zip(self.choices.map(|choice| choice as f64));
         let skin = (SKIN_IDS.iter()).zip(self.skin.map(f64::from));
-        choices.chain(skin).map(|(id, value)| (*id, value)).collect()
+        let mut look: Vec<(&'static str, f64)> = choices.chain(skin).map(|(id, value)| (*id, value)).collect();
+        if let Some((taken, _)) = self.taken {
+            use head_live::portrait::{EXPRESSION, POSE, TURN};
+            look.extend([
+                (EXPRESSION, taken.expression as f64),
+                (POSE, taken.pose as f64),
+                (TURN, f64::from(taken.turn)),
+            ]);
+        }
+        look
     }
 
     /// The values of `tabs` from the kit's `start`, or 0 without a kit.
@@ -281,6 +308,8 @@ impl Values {
             skin: [0.5, 0.5, 0.0],
             choices: [2, 0, 0, 1],
             hair: HairGroups::default(),
+            portrait: Portrait::default(),
+            taken: None,
         }
     }
 

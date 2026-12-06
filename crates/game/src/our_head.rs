@@ -241,8 +241,18 @@ pub fn put_on(
     }
     let kit = kit().ok_or("our head's kit is not read")?;
     let values = kit.meta.values();
-    dress(models, kit.meshes()?, (None, &values, None), textures, |name| {
-        picture(&folder.join(name))
+    // Each view the designer asks for wears the kit's pictures, read once.
+    static PICTURES: Mutex<BTreeMap<std::path::PathBuf, TextureIr>> = Mutex::new(BTreeMap::new());
+    dress(models, kit_meshes()?, (None, &values, None), textures, |name| {
+        let path = folder.join(name);
+        if let Some(known) = PICTURES.lock().ok().and_then(|known| known.get(&path).cloned()) {
+            return Ok(known);
+        }
+        let read = picture(&path)?;
+        if let Ok(mut known) = PICTURES.lock() {
+            known.insert(path, read.clone());
+        }
+        Ok(read)
     })
 }
 
@@ -582,6 +592,15 @@ pub(crate) fn kit() -> Option<&'static head_live::Kit> {
     .as_ref()
 }
 
+/// The kit's meshes at its own values (`head_live::Kit::meshes`), built
+/// once: each view the designer asks for puts them on.
+fn kit_meshes() -> Result<Vec<head_live::HeadMesh>, String> {
+    static MESHES: OnceLock<Result<Vec<head_live::HeadMesh>, String>> = OnceLock::new();
+    MESHES
+        .get_or_init(|| kit().ok_or("our head's kit is not read".to_string())?.meshes())
+        .clone()
+}
+
 /// The kit's face rig, read once.
 pub(crate) fn face_rig() -> Option<&'static head_live::rig::FaceRig> {
     static RIG: OnceLock<Option<head_live::rig::FaceRig>> = OnceLock::new();
@@ -688,6 +707,12 @@ pub struct Repaint {
     /// render frames had been drawn (`warmup::Compiled::frames`) when its
     /// pictures were last put on.
     put_on: Option<(u64, u64)>,
+    /// Whether a head the view has just put on waits for the last paint's
+    /// pictures (`follow`).
+    dress: bool,
+    /// The head last built and the slider values it was built at, which a
+    /// head the view puts on again at those values takes without a build.
+    built: Option<(Vec<f32>, std::sync::Arc<head_live::Built>)>,
 }
 
 /// The designer's hair colour (`head_live::hair_colour::HAIR_COLOURS`) and
@@ -695,12 +720,18 @@ pub struct Repaint {
 /// kit's own.
 pub type Hair = (usize, String);
 
-/// The last skin put on our head, and its Classic lighting version when the
-/// paint made one, so the skin can follow a change of the lighting option.
+/// The last paint put on our head: the skin, and its Classic lighting
+/// version when the paint made one, so the skin can follow a change of the
+/// lighting option, the eyeballs and the skin's maps, so a head the view
+/// puts on again can wear them at once, and the ask it answered.
 struct ShownSkin {
     skin: Image,
     classic: Option<Image>,
     classic_on: bool,
+    eyes: Image,
+    zones: Handle<Image>,
+    thin: Handle<Image>,
+    ask: u64,
 }
 
 impl Default for Repaint {
@@ -718,6 +749,8 @@ impl Default for Repaint {
             asks: 0,
             shown: Mutex::new(None),
             put_on: None,
+            dress: false,
+            built: None,
         }
     }
 }
@@ -728,6 +761,21 @@ impl Repaint {
         self.asks += 1;
         self.asked = Some((values.to_vec(), hair.clone()));
         let _ = self.ask.send((self.asks, values.to_vec(), hair.clone()));
+    }
+
+    /// Paints a head the view has just put on, which wears the kit's
+    /// pictures. When the last ask was of `values` and `hair`, the head
+    /// wears its paint, at once when it has come (`repainted`), else when it
+    /// comes. Otherwise this asks for a paint.
+    fn dress_new(&mut self, values: &[f32], hair: &Hair) {
+        if self.asked.as_ref().is_none_or(|(v, h)| v.as_slice() != values || h != hair) {
+            self.send(values, hair);
+            return;
+        }
+        let asks = self.asks;
+        self.dress = (self.shown.get_mut().ok())
+            .and_then(|shown| shown.as_ref())
+            .is_some_and(|shown| shown.ask == asks);
     }
 
     /// Asks for a paint when `values` or `hair` differ from the last ask.
@@ -798,8 +846,7 @@ fn paint_thread(asks: &Receiver<(u64, Vec<f32>, Hair)>, answer: &Sender<Painted>
 /// in the model and in its clip, whose offsets take the rig's scale, and
 /// the meshes' binds follow them. The paint's thread is asked to paint the
 /// new shape. A head the view has just put on wears the kit's pictures, so
-/// it is painted again even at the values last painted, whose paint may
-/// have come while the view was still loading.
+/// it takes the paint of the values last painted again (`dress_new`).
 pub fn follow(
     wanted: Option<&[f32]>,
     hair: &Hair,
@@ -822,12 +869,19 @@ pub fn follow(
         return;
     }
     let new = (parts.iter()).any(|(_, _, part, _)| !part.baked && part.shown.is_none());
-    let started = Instant::now();
-    let head = match face_rig() {
-        Some(rig) => kit.build_rigged(wanted, rig),
-        None => kit.build(wanted),
+    let head = match repaint.built.as_ref().filter(|(values, _)| values.as_slice() == wanted) {
+        Some((_, head)) => head.clone(),
+        None => {
+            let started = Instant::now();
+            let head = std::sync::Arc::new(match face_rig() {
+                Some(rig) => kit.build_rigged(wanted, rig),
+                None => kit.build(wanted),
+            });
+            debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head built again");
+            repaint.built = Some((wanted.to_vec(), head.clone()));
+            head
+        }
     };
-    debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head built again");
     let mut worlds: Vec<(Entity, Mat4)> = Vec::new();
     if let Some(bones) = &head.bones {
         let places: Vec<(String, Vec3)> = (kit.meta.bones.iter().zip(bones))
@@ -960,7 +1014,7 @@ pub fn follow(
         part.shown = Some(wanted.to_vec());
     }
     if new {
-        repaint.send(wanted, hair);
+        repaint.dress_new(wanted, hair);
     } else {
         repaint.follow(wanted, hair);
     }
@@ -1111,6 +1165,18 @@ pub fn repainted(
     };
     let classic_now = !crate::rolloff::enhanced_in_shaders();
     let Some(painted) = answers.try_iter().last() else {
+        if repaint.dress
+            && let Some(shown) = shown.as_ref()
+        {
+            repaint.dress = false;
+            let skin = match &shown.classic {
+                Some(classic) if shown.classic_on => classic,
+                _ => &shown.skin,
+            };
+            put_paint(parts, (materials, images), (skin, &shown.eyes), (&shown.zones, &shown.thin));
+            repaint.put_on = Some((shown.ask, frames));
+            return;
+        }
         // Classic lighting takes the skin baked for it (`head_paint::classic`),
         // so a change of the lighting option puts the other skin on.
         if let Some(shown) = shown.as_mut()
@@ -1142,7 +1208,6 @@ pub fn repainted(
         Some(classic) if classic_now => classic.clone(),
         _ => skin_plain.clone(),
     };
-    *shown = Some(ShownSkin { skin: skin_plain, classic: skin_classic, classic_on: classic_now });
     let eyes = crate::scene::upload(&texture(2 * n, n, painted.pictures.eyes));
     let side = head_live::paint::ZONE_SIZE;
     let zones = images.add(crate::scene::upload(&texture(
@@ -1156,6 +1221,28 @@ pub fn repainted(
         painted.pictures.thin,
     )));
     repaint.put_on = Some((ask, frames));
+    repaint.dress = false;
+    put_paint(parts, (materials, images), (&skin, &eyes), (&zones, &thin));
+    *shown = Some(ShownSkin {
+        skin: skin_plain,
+        classic: skin_classic,
+        classic_on: classic_now,
+        eyes,
+        zones,
+        thin,
+        ask,
+    });
+}
+
+/// A paint's pictures put on our head's meshes: each mesh's picture
+/// replaced by the skin or the eyeballs, and the skin's material given the
+/// zone map and thin skin's map.
+fn put_paint(
+    parts: &Query<Parts>,
+    (materials, images): (&mut Assets<crate::material::OdysseyMaterial>, &mut Assets<Image>),
+    (skin, eyes): (&Image, &Image),
+    (zones, thin): (&Handle<Image>, &Handle<Image>),
+) {
     for (_, material, part, _) in parts.iter().filter(|(_, _, part, _)| !part.baked) {
         let Some(mut material) = materials.get_mut(&material.0) else {
             continue;

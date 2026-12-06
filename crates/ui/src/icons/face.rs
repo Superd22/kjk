@@ -14,7 +14,7 @@ const WIDTH: f32 = 3.0;
 
 /// The parts drawn, in the order of the designer's groups, the search's
 /// glass last.
-pub const FACE_PARTS: [&str; 12] = [
+pub const FACE_PARTS: [&str; 13] = [
     "head",
     "forehead",
     "eyebrows",
@@ -26,6 +26,7 @@ pub const FACE_PARTS: [&str; 12] = [
     "chin",
     "neck",
     "colouring",
+    "portrait",
     "search",
 ];
 
@@ -138,6 +139,13 @@ pub fn face_icon(name: &str, recoloured: bool) -> Option<(u32, u32, Vec<u8>)> {
             };
             canvas.fill(faint, drop);
             canvas.fill(ink, move |p| drop(p).abs() - WIDTH / 2.0);
+        }
+        "portrait" => {
+            // A picture's frame, and a head and shoulders in it.
+            let corners = [[8.0, 6.0], [40.0, 6.0], [40.0, 42.0], [8.0, 42.0], [8.0, 6.0]];
+            polyline(&mut canvas, &corners, ink);
+            oval(&mut canvas, [24.0, 20.0], [6.0, 7.5], ink);
+            arc(&mut canvas, [24.0, 42.0], 12.0, (180.0, 360.0), ink);
         }
         "search" => {
             canvas.fill(ink, |p| {
