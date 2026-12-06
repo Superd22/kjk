@@ -12,7 +12,10 @@
 //! lobby lists to their owners, so this machine looks for or builds the
 //! main character's head while the lobby gathers. A section the lobby no
 //! longer lists, or every section when the lobby ends without a game, is
-//! withdrawn. When the game starts, what was delivered stays.
+//! withdrawn. When the game starts, what was delivered stays, and every
+//! section the join thread still holds is delivered: a guest who joins a
+//! game already running gets the host's shared sections during the join,
+//! with no lobby to list them.
 //!
 //! When the host starts the game, the lobby screen closes and the loading
 //! screen says "The host is loading the game." The join goes on as before:
@@ -42,8 +45,8 @@ struct Bridge {
     starting: bool,
     /// What this player chose, for the join thread to send.
     outbox: Vec<LobbyIntent>,
-    /// The lobby-level sections the host sent, delivered once the lobby
-    /// lists them.
+    /// The sections the host sent during the join, delivered once the
+    /// lobby lists them or the game begins.
     sections: Vec<sim::sections::Section>,
     /// How the last join through a lobby ended, until the screens' frame
     /// takes it: true when the game began.
@@ -150,9 +153,11 @@ pub(crate) fn starting() {
 /// ended. The lobby is gone, and the screens' frame learns how it ended.
 pub(crate) fn ended(began: bool) {
     let mut shared = bridge();
-    if shared.is_some() {
+    if let Some(held) = shared.as_mut() {
+        let sections = if began { std::mem::take(&mut held.sections) } else { Vec::new() };
         *shared = Some(Bridge {
             ended: Some(began),
+            sections,
             ..Bridge::default()
         });
     }
@@ -230,25 +235,34 @@ pub(crate) fn frame(world: &mut World) {
     if world.contains_resource::<crate::lobby_host::LobbyHost>() {
         return;
     }
-    use crate::save_sections::{Phase, lobby_phase};
-    let (state, starting, sections, ended, over) = {
+    use crate::save_sections::{Phase, deliver, lobby_phase};
+    let (state, starting, sections, ended, began, over) = {
         let mut shared = bridge();
         let Some(bridge) = shared.as_mut() else {
             return;
         };
         let ended = bridge.ended.take();
+        let began = match ended {
+            Some(true) => std::mem::take(&mut bridge.sections),
+            _ => Vec::new(),
+        };
         let sections = (bridge.lobby.as_ref())
             .map_or_else(Vec::new, |(_, lobby)| listed(lobby, &bridge.sections));
         // Only how the join ended is left: no other join has begun since.
         let over = ended.is_some() && bridge.lobby.is_none() && bridge.sections.is_empty();
-        let state = (bridge.lobby.clone(), bridge.starting, sections, ended, over);
+        let state = (bridge.lobby.clone(), bridge.starting, sections, ended, began, over);
         if over {
             *shared = None;
         }
         state
     };
     match ended {
-        Some(true) => lobby_phase(world, Phase::Began),
+        Some(true) => {
+            lobby_phase(world, Phase::Began);
+            for section in &began {
+                deliver(world, section);
+            }
+        }
         Some(false) => lobby_phase(world, Phase::Ended),
         None => {}
     }
