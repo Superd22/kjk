@@ -1059,9 +1059,10 @@ fn made_figure(
                 if let Some(worn) = models.iter_mut().find(|model| model.hook.is_some())
                     && let Some(found) = viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, name)?
                 {
-                    let found = match view_hold() {
-                        Some(hold) => std::sync::Arc::new(held(&found, hold)),
-                        None => found,
+                    let found = match (view_hold(), view_at()) {
+                        (_, Some(at)) => std::sync::Arc::new(frozen(&found, at.of(found.length))),
+                        (Some(hold), None) => std::sync::Arc::new(held(&found, hold)),
+                        (None, None) => found,
                     };
                     worn.clip = Some(if ours { std::sync::Arc::new(crate::our_head::closing_lids(&found, &worn.ir)) } else { found });
                 }
@@ -2373,6 +2374,35 @@ fn still(
 fn view_hold() -> Option<f32> {
     static HOLD: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
     *HOLD.get_or_init(|| std::env::var("KJK_VIEW_HOLD").ok()?.parse().ok().filter(|s: &f32| *s > 0.0))
+}
+
+/// A moment of the view's clip, in seconds or as a share of its length.
+#[derive(Clone, Copy)]
+enum At {
+    Seconds(f32),
+    Share(f32),
+}
+
+impl At {
+    fn of(self, length: f32) -> f32 {
+        match self {
+            At::Seconds(seconds) => seconds,
+            At::Share(share) => share * length,
+        }
+    }
+}
+
+/// `KJK_VIEW_AT=<seconds>` or `KJK_VIEW_AT=<percent>%`: the moment at which the 3D view's clip holds still, so that two pictures
+/// of one clip on two heads show the same key.
+fn view_at() -> Option<At> {
+    static AT: std::sync::OnceLock<Option<At>> = std::sync::OnceLock::new();
+    *AT.get_or_init(|| {
+        let v = std::env::var("KJK_VIEW_AT").ok()?;
+        match v.trim().strip_suffix('%') {
+            Some(percent) => percent.trim().parse().ok().map(|p: f32| At::Share(p / 100.0)),
+            None => v.trim().parse().ok().map(At::Seconds),
+        }
+    })
 }
 
 /// `clip` with each of its key times held still for `hold` seconds, one
