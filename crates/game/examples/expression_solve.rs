@@ -731,11 +731,10 @@ fn reach(now: &[V3], rest: &[V3], target: &[V3]) -> BTreeMap<&'static str, f64> 
 }
 
 /// KOTOR's face bones whose shares of our face's skin are taken from KOTOR's heads (`weights`). The lids and eyes are left to our
-/// own lids, which KOTOR draws as pieces of their own.
-const FACE: [&str; 13] = [
-    "f_um_g", "f_lmc_g", "f_rmc_g", "f_jaw_g", "f_llm_g", "f_rlm_g", "f_mdbrw_g", "f_lbrw_g", "f_rbrw_g", "f_llweye_g", "f_rlweye_g",
-    "f_lns_g", "f_rns_g",
-];
+/// own lids, which KOTOR draws as pieces of their own. The mouth and the jaw keep the rig's own weights: KOTOR's few large lip
+/// triangles take their shares without showing a fold, but on our finer, rounder lips the same shares fold the skin in the smiles and
+/// the smirk.
+const FACE: [&str; 7] = ["f_mdbrw_g", "f_lbrw_g", "f_rbrw_g", "f_llweye_g", "f_rlweye_g", "f_lns_g", "f_rns_g"];
 
 /// Our face's shares of KOTOR's face bones, as KOTOR's heads give them: for each vertex of our head, the mean over every KOTOR head
 /// that has a free fit of the shares its skin vertices nearest the same vertex of the fit give each face bone, on the same side of the
