@@ -494,6 +494,15 @@ impl LobbyHost {
         self.sent = Some(self.lobby.clone());
     }
 
+    /// The head record of the save's main character, or of the character just made, when it has one.
+    fn main_head(&self) -> Option<head_live::record::Record> {
+        let saved = (self.chosen.save.as_ref())
+            .and_then(|save| save.sections.get(head_live::record::SECTION, Some(sim::Seat(0))))
+            .and_then(crate::head_record::of)
+            .map(|(_, record)| record);
+        saved.or_else(|| self.chosen.character.as_ref()?.head.clone())
+    }
+
     /// The lobby as this host's screen shows it.
     pub fn view(&self) -> LobbyView {
         LobbyView {
@@ -688,6 +697,19 @@ pub fn view(lobby: &Lobby, own_slot: usize) -> LobbyView {
     }
 }
 
+/// `view` with the main character's portrait as the picture of their custom head (`ui::pictures`), for a lobby that knows the head
+/// record of the save it is about to play: the session's head records hold it (`head_record::Heads`), or the host has shown it
+/// (`portrait::SeatPortraits::show`).
+pub(crate) fn pictured_hero(view: &mut LobbyView) {
+    let picture = ui::pictures::portrait(0);
+    if let Some(hero) = view.hero.as_mut() {
+        hero.portrait = Some(picture.clone());
+        if let Some(Some(slot)) = view.slots.get_mut(hero.slot) {
+            slot.portrait = Some(picture);
+        }
+    }
+}
+
 /// What the host's lobby does with its player's intent. `Start` and
 /// `Leave` end the lobby and are handled by `frame`.
 fn apply(host: &mut LobbyHost, intent: &LobbyIntent, intents: &mut Vec<Intent>) {
@@ -776,8 +798,15 @@ pub(crate) fn frame(world: &mut World) {
         Some(LobbyIntent::Start) => start(world, host),
         Some(_) => leave(world, host),
         None => {
+            let mut view = host.view();
+            if let Some(record) = host.main_head() {
+                if let Some(mut portraits) = world.get_resource_mut::<crate::portrait::SeatPortraits>() {
+                    portraits.show(0, record);
+                }
+                pictured_hero(&mut view);
+            }
             let mut ui = world.resource_mut::<Ui>();
-            ui.vm.lobby = Some(host.view());
+            ui.vm.lobby = Some(view);
             if let Some(why) = host.notice.take() {
                 ui.vm.feedback.push(why);
             }

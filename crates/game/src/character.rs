@@ -56,7 +56,7 @@ pub struct CharacterPlugin;
 
 impl Plugin for CharacterPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(crate::head_record::HeadRecordPlugin)
+        app.add_plugins((crate::head_record::HeadRecordPlugin, crate::portrait::PortraitPlugin))
             .init_resource::<Made>()
             .init_resource::<crate::workbench_view::OpenBench>()
             .add_systems(
@@ -828,7 +828,7 @@ fn members(
             (None, Some(persona), _) => (
                 fmt_odyssey::code_page_bytes(&persona.name),
                 named_class(assets, class_row),
-                assets.portrait(usize::from(persona.portrait), step),
+                assets.seat_portrait(persona.seat.0, usize::from(persona.portrait), step),
             ),
             (None, None, Some(made)) => (
                 fmt_odyssey::code_page_bytes(&made.name),

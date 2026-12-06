@@ -585,9 +585,11 @@ impl Chargen {
         order.get(nth % count.max(1)).copied()
     }
 
+    /// The sheet's portrait: the one levelling up has, the picture of the head made in the designer, else the portrait chosen.
     fn portrait(&self, vm: &ViewModel) -> Option<String> {
         self.portrait_fixed
             .clone()
+            .or_else(|| self.head.is_some().then(|| crate::pictures::portrait(0)))
             .or_else(|| self.portraits(vm).get(self.choices.portrait).cloned())
     }
 
@@ -1477,6 +1479,9 @@ impl Screen for Chargen {
             if tag == "BTN_ACCEPT" {
                 self.choices.portrait = designer.head();
                 self.head = designer.record(vm);
+                if let Some(head) = &self.head {
+                    out.push(Intent::HeadMade(head.clone()));
+                }
                 self.designer = None;
                 self.accept();
             } else {

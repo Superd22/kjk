@@ -16,6 +16,7 @@ pub mod intent;
 pub mod layout_files;
 pub mod over_play;
 pub mod paint;
+pub mod pictures;
 #[cfg(feature = "probes")]
 pub mod probes;
 pub mod raster;

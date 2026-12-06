@@ -227,7 +227,7 @@ impl Stage {
 }
 
 /// A view's models and their textures, and how to see them.
-struct Ready {
+pub(crate) struct Ready {
     models: Vec<Placed>,
     textures: BTreeMap<String, TextureIr>,
     frame: Frame,
@@ -237,7 +237,7 @@ struct Ready {
     pivot: Option<Vec3>,
 }
 
-enum State {
+pub(crate) enum State {
     /// Not drawn now.
     Idle,
     Loading(Task<Result<Ready, String>>),
@@ -296,6 +296,9 @@ pub struct GuiScenes {
     /// Our head as a screen asks its view to show it this frame
     /// (`ui::paint::ControlState::design`).
     design: Option<head_live::Design>,
+    /// The pictures the game makes while it runs (`ui::pictures`), by texture id, and how many times one changed.
+    pictures: BTreeMap<u32, Handle<Image>>,
+    pictures_changed: u64,
 }
 
 /// The main menu's first showing (`hold_menu`): since its view was first
@@ -345,6 +348,32 @@ impl GuiScenes {
             })
             .image
             .clone()
+    }
+
+    /// Picture `id`'s image (`ui::pictures`), made blank the first time it is asked for.
+    pub fn picture(&mut self, id: TextureId, images: &mut Assets<Image>) -> Handle<Image> {
+        self.pictures
+            .entry(id.0)
+            .or_insert_with(|| images.add(crate::ui_view::screen_image(1, 1, &[0; 4])))
+            .clone()
+    }
+
+    /// Picture `id` shows `image` from now on.
+    pub(crate) fn set_picture(&mut self, id: TextureId, image: Image, images: &mut Assets<Image>) {
+        let handle = self.picture(id, images);
+        let _ = images.insert(&handle, image);
+        self.pictures_changed += 1;
+    }
+
+    /// The size of picture `id`'s image, when it is a picture's.
+    pub(crate) fn picture_size(&self, id: TextureId, images: &Assets<Image>) -> Option<Vec2> {
+        let image = images.get(self.pictures.get(&id.0)?)?;
+        Some(Vec2::new(image.width() as f32, image.height() as f32))
+    }
+
+    /// How many times a picture changed (`set_picture`).
+    pub(crate) fn pictures_changed(&self) -> u64 {
+        self.pictures_changed
     }
 
     /// Whether `game`'s main menu 3D scene is already spawned (or failed to
@@ -942,6 +971,78 @@ fn made_figure(
             stage: Stage::lit(lights),
             pivot,
         })
+    })
+}
+
+/// A portrait's figure, and the box our head's skin fills in its head model's space (`portrait_figure`).
+pub(crate) type Figure = (Ready, (Vec3, Vec3));
+
+/// The main character's portrait (`crate::portrait`), read on the task pool: the body that `record`'s start portrait gives a
+/// soldier, in plain clothes, wearing the bake in `bake`, on the head stage of character creation (`cghead_light`), lowered and
+/// turned to its camera hook as `made_figure` stands a head, then turned `turn` degrees more, and lit by the stage's lights. The
+/// body holds the portrait's pose and the head its face (`portrait::clips`). With the figure, the box our head's skin fills in its
+/// head model's space, by which `portrait` frames the posed head.
+pub(crate) fn portrait_figure(
+    resolver: Resolver,
+    game: Game,
+    record: head_live::record::Record,
+    bake: std::path::PathBuf,
+) -> Task<Result<Figure, String>> {
+    AsyncComputeTaskPool::get().spawn(async move {
+        let started = std::time::Instant::now();
+        let persona = persona_of(&resolver, &record.start, 0)?;
+        let hook = if record.female { "camerahookf" } else { "camerahookm" };
+        let (stage, eye) = hooked_stage(&resolver, "cghead_light", hook)?;
+        let portrait = head_live::portrait::Portrait::of(&record);
+        let mut models = Vec::new();
+        clothed(
+            (&resolver, game),
+            persona.appearance,
+            ([0.0; 3], facing(eye) + portrait.turn.to_radians()),
+            &mut models,
+        )?;
+        let height = node(&models, hooks::CAMERA_HOOK).map_or(0.0, |hook| hook.w_axis.z);
+        models[0].offset[2] -= height;
+        let lights: Vec<GpuLight> = (stage.lights.iter())
+            .map(|light| posed_light(&stage, light, None))
+            .collect();
+        let mut textures = BTreeMap::new();
+        crate::our_head::put_on_baked(&bake, &mut models, &mut textures)?;
+        let head = (models.iter())
+            .position(|model| model.hook.is_some())
+            .ok_or("the body wears no head")?;
+        let (body_clip, head_clip) = crate::portrait::clips(
+            (&resolver, game),
+            (&models[0].ir, &models[head].ir),
+            &portrait,
+        )?;
+        models[0].clip = body_clip.map(std::sync::Arc::new);
+        models[head].clip = head_clip.map(std::sync::Arc::new);
+        let worn = &models[head].ir;
+        let skin = (worn.meshes.iter())
+            .filter(|mesh| mesh.texture.as_deref().is_some_and(crate::our_head::is_skin))
+            .flat_map(|mesh| {
+                let at = to_mat4(&worn.nodes[mesh.node].world);
+                mesh.positions.iter().map(move |p| at.transform_point3(Vec3::from_array(*p)))
+            });
+        let bounds = skin.fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(min, max), p| {
+            (min.min(p), max.max(p))
+        });
+        if bounds.0.x > bounds.1.x {
+            return Err("our head has no skin".into());
+        }
+        textures.extend(viewer::textures(&resolver, &models).0);
+        debug!(target: "heads", ms = started.elapsed().as_secs_f64() * 1000.0, "the portrait's figure read");
+        Ok((
+            Ready {
+                models,
+                textures,
+                frame: Frame { eye, half: 0.2, lens: None },
+                stage: Stage::lit(lights),
+                pivot: None,
+            },
+            bounds,
+        ))
     })
 }
 
@@ -1683,7 +1784,7 @@ fn hold_menu(
 
 /// `ready`'s models under a root of their own on `layer`, and a camera
 /// drawing them into `image`.
-fn spawn(
+pub(crate) fn spawn(
     commands: &mut Commands,
     image: &Handle<Image>,
     layer: usize,

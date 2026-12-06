@@ -392,6 +392,9 @@ pub enum Intent {
     ReloadLatest,
     /// The catalogue's list picked a story: its screen module and its name.
     OpenStory(String, String),
+    /// The character designer's head accepted for the main character: the game bakes it into the head cache and renders its
+    /// portrait there, so that the first play finds both.
+    HeadMade(head_live::record::Record),
     /// Leave the program.
     Quit,
 }

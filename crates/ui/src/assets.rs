@@ -2,7 +2,7 @@
 //! upright RGBA), bitmap fonts and the talk table. The same assets feed
 //! `kjk gui`'s pictures, the sweep and the game's screens.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::draw::{Sizing, TextureId, Textures};
@@ -314,6 +314,8 @@ pub struct GuiAssets {
     portraits: BTreeMap<String, Option<usize>>,
     /// The 3D views screens asked for, by id from `TextureId::SCENES`.
     scenes: Vec<SceneView>,
+    /// The seats whose portrait is the game's picture of their custom head (`pictures`).
+    pictured: BTreeSet<u8>,
     /// 2DAs read so far, by name.
     tables: asset_odyssey::tables::Tables,
     resolver: Resolver,
@@ -414,6 +416,7 @@ impl GuiAssets {
             searched: BTreeMap::new(),
             portraits: BTreeMap::new(),
             scenes: Vec::new(),
+            pictured: BTreeSet::new(),
             tables: asset_odyssey::tables::Tables::default(),
             resolver: base.clone(),
             tlk: base.talk.get(),
@@ -1029,6 +1032,23 @@ impl GuiAssets {
             }
         };
         self.portrait(row?, step)
+    }
+
+    /// Seat `seat`'s portrait: the game's picture of its custom head when it has one (`set_pictured`), else `portraits.2da` row
+    /// `row`'s at dark step `step`. The custom portrait stays the same at every alignment until the dark side changes a custom head
+    /// (Superd22/kjk issue 95).
+    pub fn seat_portrait(&mut self, seat: u8, row: usize, step: u8) -> Option<String> {
+        if self.pictured.contains(&seat) {
+            return Some(crate::pictures::portrait(seat));
+        }
+        self.portrait(row, step)
+    }
+
+    /// The seats whose portrait is the game's picture of their custom head from now on. Whether that changed anything.
+    pub fn set_pictured(&mut self, seats: BTreeSet<u8>) -> bool {
+        let changed = self.pictured != seats;
+        self.pictured = seats;
+        changed
     }
 
     /// `portraits.2da` row `row`'s portrait at dark step `step`
@@ -1751,6 +1771,9 @@ impl Textures for GuiAssets {
     }
 
     fn texture(&mut self, source: Source, name: &str) -> Option<TextureId> {
+        if let Some(id) = crate::pictures::id_of(name) {
+            return Some(id);
+        }
         let side = self.side(source);
         let key = (
             side,

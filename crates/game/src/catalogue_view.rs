@@ -1021,6 +1021,9 @@ fn paint(
         painting.drawn.forget_all();
     }
     let released = painting.drawn.forget_released(assets);
+    if painting.drawn.follow_pictures(&scenes, &images, &mut materials) {
+        painting.fresh = REDRAWN;
+    }
     if painting.drawn.remake(&composed, virtual_window) || released {
         painting.fresh = REDRAWN;
         painting.drawn.paint_runs(

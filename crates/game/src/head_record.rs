@@ -169,13 +169,20 @@ pub struct Heads {
     pub records: BTreeMap<Seat, Record>,
     /// What the cache did for each seat's record, once it is done.
     pub outcomes: BTreeMap<Seat, Outcome>,
-    asks: Sender<(Seat, Record)>,
+    asks: Sender<Ask>,
     answers: Mutex<Receiver<(Seat, Outcome)>>,
+}
+
+/// What the cache's thread is asked: a seat's record, which it answers with an `Outcome`, or the head the designer accepted, which it
+/// bakes and does not answer.
+enum Ask {
+    Seat(Seat, Record),
+    Accepted(Record, Option<head_live::paint::Painted>),
 }
 
 impl Default for Heads {
     fn default() -> Heads {
-        let (asks, asked) = channel::<(Seat, Record)>();
+        let (asks, asked) = channel::<Ask>();
         let (answer, answers) = channel();
         std::thread::Builder::new()
             .name("head cache".into())
@@ -208,7 +215,16 @@ impl Heads {
         );
         self.outcomes.remove(&seat);
         self.records.insert(seat, record.clone());
-        let _ = self.asks.send((seat, record));
+        let _ = self.asks.send(Ask::Seat(seat, record));
+    }
+
+    /// Bakes the head the designer accepted, `record`, into the cache, with the designer's paint when it was painted for the record
+    /// (`our_head::designer_paint`), so that the first play finds it. The cache's thread takes asks in turn, so a seat's ask for
+    /// the same record sent later finds the bake whole.
+    pub fn bake_accepted(&self, record: Record) {
+        let painted = crate::our_head::designer_paint(&record);
+        info!(target: "heads", key = %record.key(), designer_paint = painted.is_some(), "the designer's head is baked");
+        let _ = self.asks.send(Ask::Accepted(record, painted));
     }
 
     /// The folder of seat `seat`'s head in the cache, once the cache found
@@ -266,21 +282,44 @@ impl Heads {
 
 /// Looks for or builds each record asked for, one at a time, until kjk
 /// ends. The painter is made at the first head that needs building.
-fn cache_thread(asks: &Receiver<(Seat, Record)>, answer: &Sender<(Seat, Outcome)>) {
+fn cache_thread(asks: &Receiver<Ask>, answer: &Sender<(Seat, Outcome)>) {
     let mut painter = None;
-    while let Ok((seat, record)) = asks.recv() {
+    while let Ok(ask) = asks.recv() {
+        let (seat, record, mut designer) = match ask {
+            Ask::Seat(seat, record) => (Some(seat), record, None),
+            Ask::Accepted(record, painted) => (None, record, painted),
+        };
         let Some(cache) = cache_folder() else {
-            let _ = answer.send((seat, Outcome::Failed("no folder for the head cache here".into())));
+            if let Some(seat) = seat {
+                let _ = answer.send((seat, Outcome::Failed("no folder for the head cache here".into())));
+            }
             continue;
         };
+        let started = std::time::Instant::now();
         let outcome = cached_or_built(&cache, &record, |record| {
             let kit = crate::our_head::kit().ok_or("the head data is not read")?;
+            if let Some(painted) = designer.take() {
+                let values = record.values(&kit.meta);
+                let built = match crate::our_head::face_rig() {
+                    Some(rig) => kit.build_rigged(&values, rig),
+                    None => kit.build(&values),
+                };
+                let record = Record { data: kit.meta.version, ..record.clone() };
+                return Ok(Bake { record, built, painted });
+            }
             if painter.is_none() {
                 painter = Some(head_live::paint::Painter::new(kit, &crate::our_head::folder())?);
             }
             let painter = painter.as_mut().ok_or("no painter")?;
             Ok(Bake::build(record, kit, crate::our_head::face_rig(), painter))
         });
+        let Some(seat) = seat else {
+            match outcome {
+                Outcome::Failed(why) => warn!(target: "heads", %why, "the designer's head is not baked"),
+                _ => info!(target: "heads", ms = started.elapsed().as_secs_f64() * 1000.0, "the designer's head is in the cache"),
+            }
+            continue;
+        };
         if answer.send((seat, outcome)).is_err() {
             return;
         }
