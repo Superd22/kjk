@@ -806,6 +806,35 @@ impl Repaint {
     }
 }
 
+/// The designer's last paint, with the slider values and the hair it was painted for, so that its Accept bakes the head it shows
+/// (`designer_paint`).
+static LAST_PAINT: Mutex<Option<(Vec<f32>, Hair, head_live::paint::Painted)>> = Mutex::new(None);
+
+fn copied(painted: &head_live::paint::Painted) -> head_live::paint::Painted {
+    head_live::paint::Painted {
+        skin: painted.skin.clone(),
+        eyes: painted.eyes.clone(),
+        eye_size: painted.eye_size,
+        zones: painted.zones.clone(),
+        thin: painted.thin.clone(),
+        skin_classic: painted.skin_classic.clone(),
+    }
+}
+
+/// The designer's last paint, when it was painted for `record`'s head: its sliders, its hair colour and its hair groups, and the
+/// paint controls at the head data's own values, as the designer's paint sets none.
+pub(crate) fn designer_paint(record: &head_live::record::Record) -> Option<head_live::paint::Painted> {
+    let kit = kit()?;
+    let last = LAST_PAINT.lock().ok()?;
+    let (values, (colour, groups), painted) = last.as_ref()?;
+    let hair = serde_json::from_str::<serde_json::Value>(groups).unwrap_or(serde_json::Value::Null);
+    let same = *values == record.values(&kit.meta)
+        && record.hair_colour() == Some(*colour)
+        && (groups.is_empty() || hair == record.hair)
+        && record.paint().all(|(id, value)| kit.meta.paint.iter().any(|(own, v)| own == id && *v == value));
+    same.then(|| copied(painted))
+}
+
 /// Paints each shape asked for, the last of those waiting, until kjk ends.
 /// The painter is made at the first ask.
 fn paint_thread(asks: &Receiver<(u64, Vec<f32>, Hair)>, answer: &Sender<Painted>) {
@@ -829,10 +858,13 @@ fn paint_thread(asks: &Receiver<(u64, Vec<f32>, Hair)>, answer: &Sender<Painted>
         let started = Instant::now();
         painter.set_hair_colour(Some(hair.0));
         if !hair.1.is_empty() && hair.1 != groups && painter.set_hair_groups_json(&hair.1) {
-            groups = hair.1;
+            groups = hair.1.clone();
         }
         let pictures = painter.paint(kit, kit.world(&values));
         let ms = started.elapsed().as_secs_f64() * 1000.0;
+        if let Ok(mut last) = LAST_PAINT.lock() {
+            *last = Some((values, hair, copied(&pictures)));
+        }
         if answer.send(Painted { pictures, ms, ask }).is_err() {
             return;
         }

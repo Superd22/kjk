@@ -16,6 +16,8 @@ impl TextureId {
     pub const WHITE: TextureId = TextureId(0);
     /// The first of the 3D views' ids (`Textures::scene`).
     pub const SCENES: u32 = 1 << 31;
+    /// The first of the pictures the game makes while it runs (`pictures`).
+    pub const PICTURES: u32 = 1 << 30;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

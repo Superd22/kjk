@@ -760,7 +760,7 @@ fn kotor_view(
             portrait = assets.portrait_of(template, step);
         } else if let Some(persona) = persona {
             portrait = assets
-                .portrait(usize::from(persona.portrait), step)
+                .seat_portrait(persona.seat.0, usize::from(persona.portrait), step)
                 .or(portrait);
         }
     }

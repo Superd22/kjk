@@ -367,6 +367,8 @@ pub(crate) struct Drawn {
     fresh: u8,
     /// A shown run shows a 3D view (`gui_scene`), which moves of itself.
     live: bool,
+    /// The count of the game's pictures' changes these runs were drawn at (`GuiScenes::pictures_changed`).
+    pictures_seen: u64,
 }
 
 impl Drawn {
@@ -1529,8 +1531,13 @@ fn corners(quad: &Quad, layer: &DrawList, size: Vec2) -> Option<[([f32; 2], [f32
 /// (`scene::fit_to_gpu`).
 fn upload(assets: &GuiAssets, id: TextureId, images: &mut Assets<Image>) -> Option<Handle<Image>> {
     let pixels = assets.pixels(id)?;
-    let mut mips = mipmaps(pixels.width, pixels.height, &pixels.rgba);
-    let (mut width, mut height) = (pixels.width.max(1), pixels.height.max(1));
+    Some(images.add(screen_image(pixels.width, pixels.height, &pixels.rgba)))
+}
+
+/// `rgba` (`width` × `height`) as the screens draw a texture: with its mipmaps, as large as the GPU takes (`upload`).
+pub(crate) fn screen_image(width: u32, height: u32, rgba: &[u8]) -> Image {
+    let mut mips = mipmaps(width, height, rgba);
+    let (mut width, mut height) = (width.max(1), height.max(1));
     let side = crate::scene::texture_side();
     if width.max(height) > side {
         let mut level = 0;
@@ -1562,7 +1569,7 @@ fn upload(assets: &GuiAssets, id: TextureId, images: &mut Assets<Image>) -> Opti
         address_mode_v: ImageAddressMode::ClampToEdge,
         ..ImageSamplerDescriptor::linear()
     });
-    Some(images.add(image))
+    image
 }
 
 /// `rgba` (`width` × `height`) and each level below it down to one texel
@@ -1773,6 +1780,9 @@ fn draw(
     {
         drawn.fresh = REDRAWN;
     }
+    if drawn.follow_pictures(&scenes, &images, &mut materials) {
+        drawn.fresh = REDRAWN;
+    }
     // A minimized window keeps the screens' meshes made for the last size
     // it had, rather than laying them out 0 points wide.
     if minimized(pixels) || !drawn.remake(&ui.layers, size) {
@@ -1805,6 +1815,29 @@ impl Drawn {
         for run in &mut self.runs {
             run.key = None;
         }
+    }
+
+    /// Whether the game's pictures (`ui::pictures`) changed since the runs were drawn. A picture's material is told its picture's
+    /// size again, as the shader picks the picture's mipmap from it.
+    pub(crate) fn follow_pictures(
+        &mut self,
+        scenes: &crate::gui_scene::GuiScenes,
+        images: &Assets<Image>,
+        materials: &mut Assets<UiMaterial>,
+    ) -> bool {
+        if scenes.pictures_changed() == self.pictures_seen {
+            return false;
+        }
+        self.pictures_seen = scenes.pictures_changed();
+        for ((id, ..), material) in &self.materials {
+            let Some(size) = scenes.picture_size(*id, images) else {
+                continue;
+            };
+            if let Some(mut material) = materials.get_mut(material) {
+                material.params.size = size;
+            }
+        }
+        true
     }
 
     /// The images and materials of the textures `assets` let go, let go
@@ -1892,6 +1925,7 @@ impl Drawn {
         }
         let count = runs.len();
         drawn.live = runs.iter().any(|run| assets.scene_of(run.key.0).is_some());
+        drawn.pictures_seen = scenes.as_deref().map_or(0, crate::gui_scene::GuiScenes::pictures_changed);
         for (at, run) in runs.into_iter().enumerate() {
             let Run {
                 key,
@@ -1904,12 +1938,17 @@ impl Drawn {
                 material.clone()
             } else {
                 let scene = assets.scene_of(key.0).is_some();
+                let picture = ui::pictures::seat_of(key.0).is_some();
                 let texture = if key.0 == TextureId::WHITE {
                     None
                 } else if scene {
                     scenes
                         .as_deref_mut()
                         .map(|scenes| scenes.image(key.0, images))
+                } else if picture {
+                    scenes
+                        .as_deref_mut()
+                        .map(|scenes| scenes.picture(key.0, images))
                 } else {
                     if !drawn.images.contains_key(&key.0)
                         && let Some(image) = upload(assets, key.0, images)
@@ -1924,11 +1963,15 @@ impl Drawn {
                 let pixels = (key.0 != TextureId::WHITE)
                     .then(|| assets.pixels(key.0))
                     .flatten();
+                let picture_size = scenes
+                    .as_deref()
+                    .filter(|_| picture)
+                    .and_then(|scenes| scenes.picture_size(key.0, images));
                 let material = materials.add(UiMaterial {
                     params: UiParams {
-                        size: pixels.map_or(Vec2::ONE, |pixels| {
+                        size: picture_size.or(pixels.map(|pixels| {
                             Vec2::new(pixels.width as f32, pixels.height as f32)
-                        }),
+                        })).unwrap_or(Vec2::ONE),
                         shape: u32::from(pixels.is_some_and(|pixels| pixels.shape)),
                         view: u32::from(scene),
                         grey: u32::from(key.2),
