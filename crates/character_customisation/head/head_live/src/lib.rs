@@ -380,6 +380,47 @@ pub struct Kit {
     pub eye_uv: Vec<f32>,
     /// The eyeballs' normals at the head's own values, in the KOTOR head model's space.
     pub eye_normals: Vec<f32>,
+    /// The shares of some face bones that replace the rig's (`face_weights.json`, `FaceWeights`), when the kit's folder has them.
+    pub face_weights: Option<FaceWeights>,
+}
+
+/// Shares of KOTOR's face bones for drawn vertices before their midpoints, which replace the shares the face rig gives those bones,
+/// so that our face moves as KOTOR's heads move under the same bone moves (`game/examples/expression_solve.rs --weights` takes them
+/// from KOTOR's own heads). A listed vertex keeps its other bones in proportion, scaled
+/// to what the listed bones leave.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FaceWeights {
+    pub about: String,
+    /// How many drawn vertices the kit has before their midpoints, which the file was solved for.
+    pub drawn: usize,
+    pub bones: Vec<String>,
+    /// Each listed drawn vertex and its share of each of `bones`.
+    pub shares: Vec<(u32, Vec<f32>)>,
+}
+
+impl FaceWeights {
+    pub const FILE: &str = "face_weights.json";
+
+    /// `own` with the shares of `bones` (by their places in `Meta::bones`) set to `shares`: the vertex's other bones keep their
+    /// proportions in what is left, and the four largest are kept.
+    pub fn apply(own: ([u16; 4], [f32; 4]), bones: &[u16], shares: &[f32]) -> ([u16; 4], [f32; 4]) {
+        let listed: f32 = shares.iter().sum::<f32>().min(1.0);
+        let others: Vec<(u16, f32)> = (0..4).filter(|&k| own.1[k] > 0.0 && !bones.contains(&own.0[k])).map(|k| (own.0[k], own.1[k])).collect();
+        let rest: f32 = others.iter().map(|o| o.1).sum();
+        let mut all: Vec<(u16, f32)> = bones.iter().copied().zip(shares.iter().copied()).filter(|b| b.1 > 0.0).collect();
+        if rest > 0.0 {
+            all.extend(others.iter().map(|&(b, w)| (b, w / rest * (1.0 - listed))));
+        }
+        all.sort_by(|a, b| b.1.total_cmp(&a.1));
+        all.truncate(4);
+        let total: f32 = all.iter().map(|a| a.1).sum::<f32>().max(1e-6);
+        let mut out = ([0u16; 4], [0.0f32; 4]);
+        for (k, (b, w)) in all.into_iter().enumerate() {
+            out.0[k] = b;
+            out.1[k] = w / total;
+        }
+        out
+    }
 }
 
 /// A mesh the game draws for the head (`Kit::meshes`), in the KOTOR head model's space. Each vertex hangs from four bones, by their
@@ -522,7 +563,17 @@ impl Kit {
             skin_uv: a.f32s("skin_uv").unwrap_or_default(),
             eye_uv: a.f32s("eye_uv").unwrap_or_default(),
             eye_normals: a.f32s("eye_normals").unwrap_or_default(),
+            face_weights: None,
         };
+        let weights = folder.join(FaceWeights::FILE);
+        if weights.exists() {
+            let text = std::fs::read(&weights).map_err(|e| format!("{}: {e}", weights.display()))?;
+            let read: FaceWeights = serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", weights.display()))?;
+            if read.drawn != kit.viewer_map.len() {
+                return Err(format!("{} was solved for {} drawn vertices, the kit has {}", weights.display(), read.drawn, kit.viewer_map.len()));
+            }
+            kit.face_weights = Some(read);
+        }
         let own = kit.world(&kit.meta.values());
         kit.own_eyes = [kit.eye(&own, 0), kit.eye(&own, 1)];
         Ok(kit)
@@ -659,6 +710,14 @@ impl Kit {
             }
             for &(v, bones, shares) in &rigged.skin {
                 base[v] = (bones.map(u16::from), shares);
+            }
+            if let Some(face) = &self.face_weights {
+                let bones: Vec<u16> = (face.bones.iter()).filter_map(|b| self.meta.bones.iter().position(|m| m == b)).map(|b| b as u16).collect();
+                if bones.len() == face.bones.len() {
+                    for (v, shares) in &face.shares {
+                        base[*v as usize] = FaceWeights::apply(base[*v as usize], &bones, shares);
+                    }
+                }
             }
         }
         let mut eyes = self.eyes.clone();

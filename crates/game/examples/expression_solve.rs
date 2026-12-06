@@ -2,6 +2,7 @@
 //! KOTOR's own face bones on KOTOR's own heads, so that one expression reads on every head that has KOTOR's face skeleton.
 //!
 //! `expression_solve <MakeHuman data folder> <out.json> [<report.json>]`
+//! `expression_solve --weights <face_weights.json> <MakeHuman data folder>`
 //!
 //! The MakeHuman data folder is the `data` folder of MakeHuman Community 1.2.0 (`head_live::makehuman`). The KOTOR heads are read
 //! from the installed games. Where each head's features are comes from its free fit, our MakeHuman mesh fitted onto it
@@ -128,6 +129,8 @@ struct Head {
     lid_sign: f64,
     /// The factor this head plays the bones' moves at: 1 for KOTOR's heads, the rig's key scale for ours.
     key_scale: f64,
+    /// Its free fit, moved onto its skin, for KOTOR's heads.
+    fit: Vec<V3>,
 }
 
 impl Head {
@@ -326,7 +329,7 @@ fn kotor_head(resolver: &Resolver, name: &str, features: &[usize], carried: &[bo
         Some(if low(5.0) < low(-5.0) { 1.0 } else { -1.0 })
     })()
     .unwrap_or(1.0);
-    Ok(Head { name: name.into(), bones, parents, places, skin, joints, weights, features, eyes, lid_sign, key_scale: 1.0 })
+    Ok(Head { name: name.into(), bones, parents, places, skin, joints, weights, features, eyes, lid_sign, key_scale: 1.0, fit })
 }
 
 fn our_head(features: &[usize], carried: &[bool]) -> Head {
@@ -359,6 +362,7 @@ fn our_head(features: &[usize], carried: &[bool]) -> Head {
         eyes,
         lid_sign: 1.0,
         key_scale: f64::from(built.key_scale),
+        fit: Vec::new(),
     }
 }
 
@@ -493,10 +497,67 @@ fn reach(now: &[V3], rest: &[V3], target: &[V3]) -> BTreeMap<&'static str, f64> 
     sums.into_iter().map(|(g, (a, w))| (g, (a / w * 100.0).round() / 100.0)).collect()
 }
 
+/// KOTOR's face bones whose shares of our face's skin are taken from KOTOR's heads (`weights`). The lids and eyes are left to our
+/// own lids, which KOTOR draws as pieces of their own.
+const FACE: [&str; 13] = [
+    "f_um_g", "f_lmc_g", "f_rmc_g", "f_jaw_g", "f_llm_g", "f_rlm_g", "f_mdbrw_g", "f_lbrw_g", "f_rbrw_g", "f_llweye_g", "f_rlweye_g",
+    "f_lns_g", "f_rns_g",
+];
+
+/// Our face's shares of KOTOR's face bones, as KOTOR's heads give them: for each vertex of our head, the mean over every KOTOR head
+/// that has a free fit of the shares its skin vertices nearest the same vertex of the fit give each face bone, on the same side of the
+/// lips as our vertex. Each of our drawn vertices before the midpoints whose mean share of the face bones is at least 1% is listed.
+fn weights(heads: &[(Head, Vec<V3>)]) -> head_live::FaceWeights {
+    let folder = ui::catalogue::designer_head();
+    let mut kit = head_live::Kit::read(&folder).unwrap_or_else(|e| panic!("{e}"));
+    kit.face_weights = None;
+    let rig = head_live::rig::FaceRig::read(&folder, &kit).unwrap_or_else(|e| panic!("{e}"));
+    let built = kit.build_rigged(&kit.meta.values(), &rig);
+    let joints: Vec<[usize; 4]> = built.joints.iter().map(|j| j.map(usize::from)).collect();
+    let weights: Vec<[f64; 4]> = built.weights.iter().map(|w| w.map(f64::from)).collect();
+    let parents: Vec<Option<usize>> = kit.meta.bone_parents.iter().map(|&p| usize::try_from(p).ok()).collect();
+    let ours_jaw = jaw_shares(&joints, &weights, &kit.meta.bones, &parents);
+    let jaws: Vec<Vec<f64>> = heads.iter().map(|(h, _)| jaw_shares(&h.joints, &h.weights, &h.bones, &h.parents)).collect();
+    let mut shares = Vec::new();
+    for (d, &v) in kit.viewer_map.iter().enumerate() {
+        let side = ours_jaw[d] > 0.5;
+        let mut mean = [0.0; FACE.len()];
+        for ((head, fit), jaw) in heads.iter().zip(&jaws) {
+            for (k, w) in nearest_of(&head.skin, fit[v as usize], |i| (jaw[i] > 0.5) == side).0 {
+                for slot in 0..4 {
+                    if let Some(f) = FACE.iter().position(|n| head.bones[head.joints[k][slot]].eq_ignore_ascii_case(n)) {
+                        mean[f] += w * head.weights[k][slot] / heads.len() as f64;
+                    }
+                }
+            }
+        }
+        if mean.iter().sum::<f64>() >= 0.01 {
+            shares.push((d as u32, mean.map(|x| ((x * 1e4).round() / 1e4) as f32).to_vec()));
+        }
+    }
+    head_live::FaceWeights {
+        about: format!(
+            "Our face's shares of KOTOR's face bones, the mean of what {} KOTOR heads give the same places, made by \
+             crates/game/examples/expression_solve.rs --weights.",
+            heads.len()
+        ),
+        drawn: kit.viewer_map.len(),
+        bones: FACE.iter().map(|b| (*b).to_string()).collect(),
+        shares,
+    }
+}
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let weights_out = match args.first().map(String::as_str) {
+        Some("--weights") => {
+            args.remove(0);
+            Some(PathBuf::from(args.remove(0)))
+        }
+        _ => None,
+    };
     let mh = MakeHuman::read(Path::new(&args[0]));
-    let out = PathBuf::from(&args[1]);
+    let out = args.get(1).map(PathBuf::from);
     let report = args.get(2).map(PathBuf::from);
     let folder = ui::catalogue::designer_head();
     let kit = head_live::Kit::read(&folder).unwrap_or_else(|e| panic!("{e}"));
@@ -554,6 +615,24 @@ fn main() {
         });
         kotor_head(resolver, name, &features, &carried, &kit.to_kotor).inspect_err(|e| eprintln!("{e}")).ok()
     };
+    if let Some(path) = weights_out {
+        let names: Vec<String> = std::fs::read_dir(data().join("mhonly/kfit/mh0"))
+            .expect("free fits")
+            .filter_map(|e| e.ok()?.path().file_stem()?.to_str().map(String::from))
+            .filter(|n| n != "report" && !n.starts_with("mod_"))
+            .collect();
+        let heads: Vec<(Head, Vec<V3>)> = names
+            .iter()
+            .filter_map(|n| load(n, Game::Kotor2).or_else(|| load(n, Game::Kotor1)))
+            .map(|h| {
+                let fit = h.fit.clone();
+                (h, fit)
+            })
+            .collect();
+        eprintln!("taking the weights from {} heads", heads.len());
+        std::fs::write(&path, serde_json::to_string(&weights(&heads)).unwrap() + "\n").expect("face weights");
+        return;
+    }
     let solved: Vec<Head> = SOLVED.iter().filter_map(|&(n, g)| load(n, g)).collect();
     let checked: Vec<Head> = CHECKED.iter().filter_map(|&(n, g)| load(n, g)).collect();
     let ours = our_head(&features, &carried);
@@ -642,7 +721,9 @@ fn main() {
         units,
         expressions,
     };
-    std::fs::write(&out, serde_json::to_string_pretty(&shipped).unwrap() + "\n").expect("out.json");
+    if let Some(out) = out {
+        std::fs::write(&out, serde_json::to_string_pretty(&shipped).unwrap() + "\n").expect("out.json");
+    }
 
     if let Some(report) = report {
         let mut rows = serde_json::Map::new();
