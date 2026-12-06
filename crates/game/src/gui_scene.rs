@@ -967,7 +967,10 @@ fn dressed(
     (head, centred): (bool, bool),
     ours: Option<HeadSource>,
 ) -> Result<Dressed, String> {
-    let persona = persona_of(resolver, start, class)?;
+    let mut persona = persona_of(resolver, start, class)?;
+    if let Some(row) = view_appearance() {
+        persona.appearance = row;
+    }
     let (stage, hook, half) = match (head, persona.female()) {
         (false, _) => (CLASS_STAGE, hooks::CAMERA_HOOK, 1.1),
         (true, false) => ("cghead_light", "camerahookm", 0.2),
@@ -1067,6 +1070,10 @@ fn made_figure(
                     worn.clip = Some(if ours { std::sync::Arc::new(crate::our_head::closing_lids(&found, &worn.ir)) } else { found });
                 }
             }
+        }
+        // `KJK_VIEW_STILL=body` holds the body alone in its rest pose, so that a close film of a moving face stays on the face.
+        if std::env::var("KJK_VIEW_STILL").is_ok_and(|v| v == "body") {
+            models.iter_mut().filter(|model| model.hook.is_none()).for_each(|model| model.clip = None);
         }
         if view_still() {
             models.iter_mut().for_each(|model| model.clip = None);
@@ -2268,6 +2275,13 @@ fn view_still() -> bool {
 fn view_kotor() -> bool {
     static KOTOR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *KOTOR.get_or_init(|| std::env::var_os("KJK_VIEW_KOTOR").is_some())
+}
+
+/// The `appearance.2da` row `KJK_VIEW_APPEARANCE` names, which the made character takes in place of its portrait's, so that a
+/// picture can show a head no player portrait has.
+fn view_appearance() -> Option<u16> {
+    static ROW: std::sync::OnceLock<Option<u16>> = std::sync::OnceLock::new();
+    *ROW.get_or_init(|| std::env::var("KJK_VIEW_APPEARANCE").ok()?.parse().ok())
 }
 
 /// The clip `KJK_VIEW_CLIP` names, which the made character's head plays in place of the one its view asks for.

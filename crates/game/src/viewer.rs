@@ -921,7 +921,7 @@ pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync)
         .collect()
 }
 
-pub(crate) fn texture(resolver: &Resolver, name: &str) -> Option<TextureIr> {
+pub fn texture(resolver: &Resolver, name: &str) -> Option<TextureIr> {
     let key = resolver.texture_cache_key(name);
     if let Some(key) = key.as_ref()
         && let Ok(mut cache) = TEXTURES.lock()
@@ -2355,6 +2355,42 @@ pub fn model(resolver: &Resolver, name: &str) -> Result<Option<ModelIr>, String>
     Ok(model_arc(resolver, name)?.map(|ir| (*ir).clone()))
 }
 
+/// A test's patch of a head model (`KJK_LIP_PART=<model>=<file>`, written by the `lip_part` example): the model's skin with a hole
+/// where its lips were, and a lip part built from numbers in their place, as one more mesh like the skin.
+fn lip_part(name: &str, ir: &mut ModelIr) {
+    static PATCH: std::sync::OnceLock<Option<(String, serde_json::Value)>> = std::sync::OnceLock::new();
+    let patch = PATCH.get_or_init(|| {
+        let asked = std::env::var("KJK_LIP_PART").ok()?;
+        let (model, file) = asked.split_once('=')?;
+        let read = std::fs::read(file).unwrap_or_else(|e| panic!("{file}: {e}"));
+        Some((model.to_ascii_lowercase(), serde_json::from_slice(&read).unwrap_or_else(|e| panic!("{file}: {e}"))))
+    });
+    let Some((model, patch)) = patch else { return };
+    if !name.eq_ignore_ascii_case(model) {
+        return;
+    }
+    let put = |mesh: &mut asset_odyssey::model::MeshIr, from: &serde_json::Value| {
+        let read = |key: &str| from[key].clone();
+        mesh.positions = serde_json::from_value(read("positions")).expect("positions");
+        mesh.normals = serde_json::from_value(read("normals")).expect("normals");
+        mesh.uv1 = serde_json::from_value(read("uv1")).expect("uv1");
+        mesh.indices = serde_json::from_value(read("indices")).expect("indices");
+        if !mesh.uv2.is_empty() {
+            mesh.uv2.resize(mesh.positions.len(), [0.0; 2]);
+        }
+        let skin = mesh.skin.as_mut().expect("a skinned mesh");
+        skin.vertex_joints = serde_json::from_value(read("joints")).expect("joints");
+        skin.vertex_weights = serde_json::from_value(read("weights")).expect("weights");
+    };
+    let node = patch["node"].as_str().expect("the mesh's node");
+    let at = ir.meshes.iter().position(|m| m.skin.is_some() && ir.nodes[m.node].name.eq_ignore_ascii_case(node)).unwrap_or_else(|| panic!("{name} has no skinned mesh on {node}"));
+    assert_eq!(patch["vertices"].as_u64(), Some(ir.meshes[at].positions.len() as u64), "{name}'s {node} is the mesh the patch was made from");
+    put(&mut ir.meshes[at], patch);
+    let mut part = ir.meshes[at].clone();
+    put(&mut part, &patch["part"]);
+    ir.meshes.push(part);
+}
+
 pub(crate) fn model_arc(resolver: &Resolver, name: &str) -> Result<Option<Arc<ModelIr>>, String> {
     let key = model_cache_key(resolver, name);
     if let Some(key) = key.as_ref()
@@ -2367,7 +2403,9 @@ pub(crate) fn model_arc(resolver: &Resolver, name: &str) -> Result<Option<Arc<Mo
         return Ok(None);
     };
     if !has_references(&base.root) {
-        let ir = Arc::new(ModelIr::from_model(&base));
+        let mut ir = ModelIr::from_model(&base);
+        lip_part(name, &mut ir);
+        let ir = Arc::new(ir);
         if let Some(key) = key
             && let Ok(mut cache) = MODEL_IRS.lock()
         {

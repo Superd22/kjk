@@ -1,0 +1,1561 @@
+//! The 57-mouth check of a lip part built from numbers (https://github.com/Superd22/kjk/issues/59). Nothing here ships.
+//!
+//! `lip_part look <out folder> [head…]` draws the mouth of each of KOTOR's heads as its mesh has it, from the front, from three
+//! quarters and from the side, with the mesh's edges and each vertex in the colour of the bone it follows.
+//!
+//! `lip_part fit <out folder> [head…]` finds, for each head, the numbers (`NAMES`) whose lip part lies nearest the head's own mouth,
+//! and draws the head's mouth next to the same head wearing the part built from those numbers alone. It writes `numbers.json`.
+//!
+//! `lip_part bake <out.json> <head>` fits the same way, then writes the head's skin with a hole where its lips were and the part in
+//! their place, in the head model's own arrays, with the head's own texture places and skin weights taken from the nearest point of
+//! its own lips. The game shows it with `KJK_LIP_PART=<head>=<out.json>`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use vfs::resolver::{Resolver, TextureQuality};
+use vfs::{DirIndex, Game};
+
+type V3 = [f64; 3];
+
+fn add(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn scale(a: V3, s: f64) -> V3 {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+
+fn dot(a: V3, b: V3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn cross(a: V3, b: V3) -> V3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+fn unit(a: V3) -> V3 {
+    scale(a, 1.0 / dot(a, a).sqrt().max(1e-12))
+}
+
+fn data() -> PathBuf {
+    std::env::var("LIKENESS_DATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").expect("HOME")).join(".claude/tools/likeness-fit-data"))
+}
+
+/// The bones KOTOR hangs a mouth on, and the colour a picture gives the vertices that follow each.
+const BONES: [(&str, [u8; 3]); 6] = [
+    ("f_um_g", [220, 40, 40]),
+    ("f_llm_g", [40, 80, 230]),
+    ("f_rlm_g", [40, 170, 230]),
+    ("f_lmc_g", [30, 170, 60]),
+    ("f_rmc_g", [130, 200, 40]),
+    ("f_jaw_g", [230, 190, 30]),
+];
+
+/// A head's skin round its mouth, in the mouth's own frame and in millimetres: across (to the right of a picture from the front),
+/// up, and forward out of the face, from the middle of the two mouth corner bones.
+struct Mouth {
+    name: String,
+    points: Vec<V3>,
+    /// The model's own normal at each vertex.
+    normals: Vec<V3>,
+    triangles: Vec<[usize; 3]>,
+    /// The bone each vertex follows most.
+    bone: Vec<String>,
+    /// The mesh of the model each vertex came from, and its place in that mesh.
+    source: Vec<(usize, usize)>,
+    /// The frame in the model's space: its origin, then across, up and forward.
+    frame: [V3; 4],
+    model: asset_odyssey::model::ModelIr,
+    /// The paint of the model's largest skinned mesh.
+    paint: Option<image::RgbaImage>,
+}
+
+impl Mouth {
+    fn read(resolver: &Resolver, name: &str) -> Result<Mouth, String> {
+        let model = kjk_game::viewer::model(resolver, name)?.ok_or(format!("no model {name}"))?;
+        let place = |bone: &str| -> Result<V3, String> {
+            let node = model.nodes.iter().find(|n| n.name.eq_ignore_ascii_case(bone)).ok_or(format!("{name} has no {bone}"))?;
+            Ok([0, 1, 2].map(|r| f64::from(node.world[r][3])))
+        };
+        let (left, right) = (place("f_lmc_g")?, place("f_rmc_g")?);
+        let (mut skin, mut slants, mut triangles, mut bone, mut source) = (Vec::<V3>::new(), Vec::<V3>::new(), Vec::new(), Vec::new(), Vec::new());
+        for (at, mesh) in model.meshes.iter().enumerate().filter(|(_, m)| m.skin.is_some() && m.positions.len() > 200) {
+            let s = mesh.skin.as_ref().unwrap();
+            let m = &model.nodes[mesh.node].world;
+            let first = skin.len();
+            for (i, p) in mesh.positions.iter().enumerate() {
+                skin.push([0, 1, 2].map(|r| (0..3).map(|c| f64::from(m[r][c]) * f64::from(p[c])).sum::<f64>() + f64::from(m[r][3])));
+                let normal = mesh.normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0]);
+                slants.push([0, 1, 2].map(|r| (0..3).map(|c| f64::from(m[r][c]) * f64::from(normal[c])).sum::<f64>()));
+                let strongest = (0..4).max_by(|&a, &b| s.vertex_weights[i][a].total_cmp(&s.vertex_weights[i][b])).unwrap();
+                let joint = s.joints.get(usize::from(s.vertex_joints[i][strongest])).copied().unwrap_or(0);
+                bone.push(model.nodes[joint].name.to_ascii_lowercase());
+                source.push((at, i));
+            }
+            triangles.extend(mesh.indices.as_chunks::<3>().0.iter().map(|t| t.map(|i| first + i as usize)));
+        }
+        if skin.is_empty() {
+            return Err(format!("{name} has no skin"));
+        }
+        let origin = scale(add(left, right), 0.5);
+        let centre = scale(skin.iter().fold([0.0; 3], |c, p| add(c, *p)), 1.0 / skin.len() as f64);
+        let up = [0.0, 0.0, 1.0];
+        let out = sub(origin, centre);
+        let forward = unit(sub(out, scale(up, dot(out, up))));
+        let across = cross(up, forward);
+        let points = skin.iter().map(|p| scale([dot(sub(*p, origin), across), dot(sub(*p, origin), up), dot(sub(*p, origin), forward)], 1000.0)).collect();
+        let normals = slants.iter().map(|n| unit([dot(*n, across), dot(*n, up), dot(*n, forward)])).collect();
+        let largest = model.meshes.iter().filter(|m| m.skin.is_some()).max_by_key(|m| m.positions.len()).unwrap();
+        let paint = largest.texture.as_ref().and_then(|t| kjk_game::viewer::texture(resolver, t)).and_then(|t| {
+            let t = t.decoded();
+            image::RgbaImage::from_raw(t.width, t.height, t.mips.first()?.clone())
+        });
+        Ok(Mouth { name: name.into(), points, normals, triangles, bone, source, frame: [origin, across, up, forward], model, paint })
+    }
+}
+
+/// A picture's camera: where the right of the picture, its top and the viewer are, in the mouth's frame.
+#[derive(Clone, Copy)]
+struct View {
+    right: V3,
+    up: V3,
+    toward: V3,
+}
+
+impl View {
+    /// The camera turned `degrees` about the up axis from the front, toward the head's left side.
+    fn turned(degrees: f64) -> View {
+        let (s, c) = degrees.to_radians().sin_cos();
+        View { right: [c, 0.0, -s], up: [0.0, 1.0, 0.0], toward: [s, 0.0, c] }
+    }
+}
+
+const PIXELS_PER_MM: f64 = 10.0;
+/// Half the width and half the height of what a picture shows, in millimetres.
+const SHOWN: [f64; 2] = [38.0, 30.0];
+const LIGHT: V3 = [-0.35, 0.55, 0.76];
+const CLAY: [f64; 3] = [205.0, 198.0, 190.0];
+
+struct Canvas {
+    picture: image::RgbImage,
+    depth: Vec<f64>,
+    view: View,
+}
+
+impl Canvas {
+    fn new(view: View) -> Canvas {
+        let (w, h) = ((2.0 * SHOWN[0] * PIXELS_PER_MM) as u32, (2.0 * SHOWN[1] * PIXELS_PER_MM) as u32);
+        Canvas { picture: image::RgbImage::from_pixel(w, h, image::Rgb([32, 34, 40])), depth: vec![f64::MIN; (w * h) as usize], view }
+    }
+
+    /// Where `p` falls in the picture, in pixels, and how near the viewer it is.
+    fn place(&self, p: V3) -> V3 {
+        [(dot(p, self.view.right) + SHOWN[0]) * PIXELS_PER_MM, (SHOWN[1] - dot(p, self.view.up)) * PIXELS_PER_MM, dot(p, self.view.toward)]
+    }
+
+    fn set(&mut self, x: i64, y: i64, depth: f64, colour: [u8; 3]) {
+        let (w, h) = (i64::from(self.picture.width()), i64::from(self.picture.height()));
+        if x < 0 || y < 0 || x >= w || y >= h {
+            return;
+        }
+        let at = (y * w + x) as usize;
+        if depth >= self.depth[at] {
+            self.depth[at] = depth;
+            self.picture.put_pixel(x as u32, y as u32, image::Rgb(colour));
+        }
+    }
+
+    /// A triangle in clay, lit from the upper left: smooth from its corners' `normals`, or flat without them.
+    fn fill(&mut self, t: [V3; 3], normals: Option<[V3; 3]>, tint: [f64; 3], keep: impl Fn(V3) -> bool) {
+        let mut flat = unit(cross(sub(t[1], t[0]), sub(t[2], t[0])));
+        if dot(flat, self.view.toward) < 0.0 {
+            flat = scale(flat, -1.0);
+        }
+        let shade = |normal: V3| tint.map(|c| (c * (0.3 + 0.7 * dot(normal, unit(LIGHT)).max(0.0))).round().clamp(0.0, 255.0) as u8);
+        let [a, b, c] = t.map(|p| self.place(p));
+        let den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+        if den.abs() < 1e-9 {
+            return;
+        }
+        let (lo_x, hi_x) = (a[0].min(b[0]).min(c[0]).floor() as i64, a[0].max(b[0]).max(c[0]).ceil() as i64);
+        let (lo_y, hi_y) = (a[1].min(b[1]).min(c[1]).floor() as i64, a[1].max(b[1]).max(c[1]).ceil() as i64);
+        for y in lo_y.max(0)..=hi_y.min(i64::from(self.picture.height()) - 1) {
+            for x in lo_x.max(0)..=hi_x.min(i64::from(self.picture.width()) - 1) {
+                let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                let w0 = ((b[1] - c[1]) * (px - c[0]) + (c[0] - b[0]) * (py - c[1])) / den;
+                let w1 = ((c[1] - a[1]) * (px - c[0]) + (a[0] - c[0]) * (py - c[1])) / den;
+                let w2 = 1.0 - w0 - w1;
+                if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 {
+                    continue;
+                }
+                if keep(add(add(scale(t[0], w0), scale(t[1], w1)), scale(t[2], w2))) {
+                    let normal = normals.map_or(flat, |n| unit(add(add(scale(n[0], w0), scale(n[1], w1)), scale(n[2], w2))));
+                    self.set(x, y, w0 * a[2] + w1 * b[2] + w2 * c[2], shade(normal));
+                }
+            }
+        }
+    }
+
+    /// A line over the surface, a little nearer the viewer than the surface it lies on.
+    fn line(&mut self, a: V3, b: V3, colour: [u8; 3]) {
+        let (a, b) = (self.place(a), self.place(b));
+        let steps = (b[0] - a[0]).abs().max((b[1] - a[1]).abs()).ceil().max(1.0) as usize;
+        for i in 0..=steps {
+            let t = i as f64 / steps as f64;
+            self.set((a[0] + t * (b[0] - a[0])) as i64, (a[1] + t * (b[1] - a[1])) as i64, a[2] + t * (b[2] - a[2]) + 0.15, colour);
+        }
+    }
+
+    fn dot(&mut self, p: V3, colour: [u8; 3]) {
+        let p = self.place(p);
+        for dy in -2..=2 {
+            for dx in -2..=2 {
+                self.set(p[0] as i64 + dx, p[1] as i64 + dy, p[2] + 0.3, colour);
+            }
+        }
+    }
+}
+
+/// The three cameras every sheet uses: the front, three quarters, and the side.
+fn views() -> [View; 3] {
+    [View::turned(0.0), View::turned(40.0), View::turned(90.0)]
+}
+
+/// `pictures` side by side.
+fn row(pictures: &[image::RgbImage]) -> image::RgbImage {
+    let (w, h) = (pictures.iter().map(|p| p.width() + 6).sum::<u32>() - 6, pictures.iter().map(image::RgbImage::height).max().unwrap());
+    let mut sheet = image::RgbImage::from_pixel(w, h, image::Rgb([0, 0, 0]));
+    let mut x = 0;
+    for p in pictures {
+        image::imageops::replace(&mut sheet, p, i64::from(x), 0);
+        x += p.width() + 6;
+    }
+    sheet
+}
+
+fn look(out: &Path, mouth: &Mouth) {
+    let near = |p: &V3| p[0].abs() < 45.0 && p[1].abs() < 40.0 && p[2] > -40.0;
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for (p, b) in mouth.points.iter().zip(&mouth.bone) {
+        if near(p) {
+            *counts.entry(b).or_default() += 1;
+        }
+    }
+    eprintln!("{}: {counts:?}", mouth.name);
+    let pictures: Vec<image::RgbImage> = views()
+        .iter()
+        .map(|&view| {
+            let mut canvas = Canvas::new(view);
+            for t in mouth.triangles.iter().filter(|t| t.iter().any(|&i| near(&mouth.points[i]))) {
+                let corners = t.map(|i| mouth.points[i]);
+                canvas.fill(corners, None, CLAY, |_| true);
+            }
+            for t in mouth.triangles.iter().filter(|t| t.iter().any(|&i| near(&mouth.points[i]))) {
+                for k in 0..3 {
+                    canvas.line(mouth.points[t[k]], mouth.points[t[(k + 1) % 3]], [70, 66, 62]);
+                }
+            }
+            for (p, b) in mouth.points.iter().zip(&mouth.bone).filter(|(p, _)| near(p)) {
+                if let Some((_, colour)) = BONES.iter().find(|(n, _)| n == b) {
+                    canvas.dot(*p, *colour);
+                }
+            }
+            canvas.picture
+        })
+        .collect();
+    let path = out.join(format!("look_{}.png", mouth.name));
+    row(&pictures).save(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+}
+
+/// The side of a square of a mouth's height map, in millimetres, and half the map's width and height.
+const CELL: f64 = 0.5;
+const MAPPED: [f64; 2] = [40.0, 26.0];
+
+/// How far forward a mouth's skin stands at each place of a picture from the front.
+struct Field {
+    w: usize,
+    h: usize,
+    z: Vec<f64>,
+    /// The skin's normal at each place, when the field was made with normals.
+    normal: Vec<V3>,
+}
+
+impl Field {
+    fn of(points: &[V3], triangles: &[[usize; 3]], normals: Option<&[V3]>) -> Field {
+        let (w, h) = ((2.0 * MAPPED[0] / CELL) as usize, (2.0 * MAPPED[1] / CELL) as usize);
+        let mut field = Field { w, h, z: vec![f64::MIN; w * h], normal: if normals.is_some() { vec![[0.0, 0.0, 1.0]; w * h] } else { Vec::new() } };
+        for t in triangles {
+            let [a, b, c] = t.map(|i| [(points[i][0] + MAPPED[0]) / CELL, (points[i][1] + MAPPED[1]) / CELL, points[i][2]]);
+            if a[2].max(b[2]).max(c[2]) < -45.0 {
+                continue;
+            }
+            let den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+            if den.abs() < 1e-9 {
+                continue;
+            }
+            let (lo_x, hi_x) = (a[0].min(b[0]).min(c[0]).floor().max(0.0) as usize, (a[0].max(b[0]).max(c[0]).ceil().max(0.0) as usize).min(w));
+            let (lo_y, hi_y) = (a[1].min(b[1]).min(c[1]).floor().max(0.0) as usize, (a[1].max(b[1]).max(c[1]).ceil().max(0.0) as usize).min(h));
+            for y in lo_y..hi_y {
+                for x in lo_x..hi_x {
+                    let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+                    let w0 = ((b[1] - c[1]) * (px - c[0]) + (c[0] - b[0]) * (py - c[1])) / den;
+                    let w1 = ((c[1] - a[1]) * (px - c[0]) + (a[0] - c[0]) * (py - c[1])) / den;
+                    let w2 = 1.0 - w0 - w1;
+                    if w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9 {
+                        continue;
+                    }
+                    let z = w0 * a[2] + w1 * b[2] + w2 * c[2];
+                    if z > field.z[y * w + x] {
+                        field.z[y * w + x] = z;
+                        if let Some(n) = normals {
+                            field.normal[y * w + x] = unit(add(add(scale(n[t[0]], w0), scale(n[t[1]], w1)), scale(n[t[2]], w2)));
+                        }
+                    }
+                }
+            }
+        }
+        field
+    }
+
+    /// Where the square `(x, y)`'s middle is.
+    fn middle(x: usize, y: usize) -> [f64; 2] {
+        [(x as f64 + 0.5) * CELL - MAPPED[0], (y as f64 + 0.5) * CELL - MAPPED[1]]
+    }
+
+    /// How far forward the skin stands at `p`, from the squares round it that have skin.
+    fn at(&self, p: [f64; 2]) -> f64 {
+        let (fx, fy) = ((p[0] + MAPPED[0]) / CELL - 0.5, (p[1] + MAPPED[1]) / CELL - 0.5);
+        let (x0, y0) = (fx.floor(), fy.floor());
+        let (mut sum, mut weight) = (0.0, 0.0);
+        for (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+            let (x, y) = (x0 + dx, y0 + dy);
+            if x < 0.0 || y < 0.0 || x >= self.w as f64 || y >= self.h as f64 {
+                continue;
+            }
+            let z = self.z[y as usize * self.w + x as usize];
+            let share = (1.0 - (fx - x).abs()) * (1.0 - (fy - y).abs());
+            if z > f64::MIN && share > 0.0 {
+                sum += share * z;
+                weight += share;
+            }
+        }
+        if weight > 0.0 { sum / weight } else { 0.0 }
+    }
+
+    /// The skin's normal at `p`.
+    fn normal_at(&self, p: [f64; 2]) -> V3 {
+        let x = (((p[0] + MAPPED[0]) / CELL) as usize).min(self.w - 1);
+        let y = (((p[1] + MAPPED[1]) / CELL) as usize).min(self.h - 1);
+        self.normal[y * self.w + x]
+    }
+}
+
+/// The numbers a lip part is built from. All are millimetres, but "Cupid's bow width" (a share of half the mouth's width) and
+/// the two "ends" (how late a lip thins toward the corners) and "Lower lip roll" (how far forward the lower lip's lower border
+/// stands, as a share of the lower lip's fullness) and "Upper lip overhang" (how far forward the upper lip's lower edge stands, as
+/// a share of the upper lip's fullness).
+const NAMES: [&str; 14] = [
+    "Mouth width",
+    "Mouth curve",
+    "Upper lip height",
+    "Lower lip height",
+    "Upper lip fullness",
+    "Lower lip fullness",
+    "Cupid's bow",
+    "Cupid's bow width",
+    "Mouth corners",
+    "Upper lip ends",
+    "Mouth line",
+    "Lower lip ends",
+    "Lower lip roll",
+    "Upper lip overhang",
+];
+/// What every part shares, whatever its numbers, follows the numbers: the style of the lips.
+const STYLE: [&str; 2] = ["crest", "curve power"];
+/// What the head round the part gives: where the mouth is on the face, and the fold between the lower lip and the chin.
+const ROUND: [&str; 4] = ["height", "depth", "chin fold depth", "chin fold drop"];
+const N: usize = 20;
+const START: [f64; N] = [25.0, 8.0, 6.0, 8.0, 5.0, 5.0, 1.0, 0.25, 0.0, 2.5, 0.5, 2.5, 0.82, 0.34, 0.31, 1.66, 0.0, 0.0, 1.0, 3.5];
+const LEAST: [f64; N] = [14.0, 0.0, 1.0, 2.0, 0.0, 0.0, 0.0, 0.12, -6.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.05, 1.2, -8.0, -30.0, -8.0, 1.5];
+const MOST: [f64; N] = [36.0, 24.0, 11.0, 15.0, 14.0, 14.0, 4.0, 0.5, 6.0, 6.0, 5.0, 6.0, 1.2, 1.2, 0.8, 4.0, 8.0, 30.0, 12.0, 8.0];
+/// The style's places among the numbers. A fit leaves them as they start, at the middle of what KOTOR's heads have, unless asked.
+const FIXED: std::ops::Range<usize> = 14..16;
+const HEIGHT: usize = 16;
+const DEPTH: usize = 17;
+
+fn names() -> impl Iterator<Item = &'static str> {
+    NAMES.into_iter().chain(STYLE).chain(ROUND)
+}
+
+/// Where a part's outer rows lie.
+#[derive(Clone, Copy)]
+enum Edge {
+    /// On a zone that does not depend on the numbers, of this half width: what a fit compares. Between the zone's upper edge and
+    /// the upper lip's ridge, one more row lies on the head's skin at a place that does not depend on the numbers either.
+    Zone(f64),
+    /// A little above the upper lip's ridge and under the lower lip's border: what a picture shows.
+    Tight,
+}
+
+/// A lip part: rows of points across the mouth (the skin above the upper lip, its ridge, its lower edge, the line between the lips,
+/// the lower lip's furthest forward row, its lower border, the fold under it), which meet in one point at each corner.
+struct Part {
+    points: Vec<V3>,
+    /// The normal at each corner of each triangle: the head's own where the corner lies on the head's skin, and elsewhere the mean
+    /// of the faces round the point that lie on the same side of the upper lip's lower edge and of the line between the lips. Those
+    /// two rows are hard edges, as KOTOR's heads have them.
+    normals: Vec<[V3; 3]>,
+    /// The triangles, each wound so that `cross(c - a, b - a)` points out of the face.
+    triangles: Vec<[usize; 3]>,
+    /// The part's outline as a picture from the front has it.
+    outline: Vec<[f64; 2]>,
+    /// The points of each row, from one corner to the other.
+    rows: Vec<Vec<usize>>,
+    /// The upper of the two rows each triangle lies between.
+    strips: Vec<usize>,
+}
+
+impl Part {
+    /// How high and how far forward row `r` is at `x` across the mouth.
+    fn row_at(&self, r: usize, x: f64) -> [f64; 2] {
+        let row = &self.rows[r];
+        let at = row.windows(2).find(|w| self.points[w[1]][0] >= x).unwrap_or(&row[row.len() - 2..]);
+        let (a, b) = (self.points[at[0]], self.points[at[1]]);
+        let t = ((x - a[0]) / (b[0] - a[0]).max(1e-9)).clamp(0.0, 1.0);
+        [a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])]
+    }
+}
+
+/// Where a head's own model keeps hard edges round its lips: the points at which it holds two normals. KOTOR's heads have such an
+/// edge along the line between the lips and along the lower lip's lower border, and some have one along the upper lip's ridge.
+#[derive(Default)]
+struct Marks {
+    /// Half the distance between the two corners of the mouth, and their height and how far forward they stand.
+    corners: Option<V3>,
+    /// The line's points that follow the upper lip's bone: the upper lip's lower edge.
+    edge: Vec<V3>,
+    /// The line's other points: where the lower lip begins.
+    line: Vec<V3>,
+    border: Vec<V3>,
+    ridge: Vec<V3>,
+}
+
+impl Marks {
+    fn read(mouth: &Mouth) -> Marks {
+        let near: Vec<usize> = (0..mouth.points.len()).filter(|&i| mouth.points[i][0].abs() < 40.0 && mouth.points[i][1].abs() < 22.0 && mouth.points[i][2] > -30.0).collect();
+        let same = |a: V3, b: V3| dot(sub(a, b), sub(a, b)) < 1e-4;
+        let mut hard: Vec<(V3, bool, bool)> = Vec::new();
+        for &i in &near {
+            let p = mouth.points[i];
+            if near.iter().any(|&j| j != i && same(p, mouth.points[j]) && dot(mouth.normals[i], mouth.normals[j]) < 0.94) && !hard.iter().any(|(q, ..)| same(*q, p)) {
+                hard.push((p, mouth.bone[i].ends_with("mc_g"), mouth.bone[i] == "f_um_g"));
+            }
+        }
+        let mut marks = Marks::default();
+        let side = |sign: f64| hard.iter().filter(|(p, corner, _)| *corner && p[0] * sign > 0.0).max_by(|a, b| a.0[0].abs().total_cmp(&b.0[0].abs())).map(|(p, ..)| *p);
+        let (Some(left), Some(right)) = (side(-1.0), side(1.0)) else { return marks };
+        let corner = [(right[0] - left[0]) / 2.0, (left[1] + right[1]) / 2.0, (left[2] + right[2]) / 2.0];
+        marks.corners = Some(corner);
+        // in the middle, the line between the lips lies between the lowest point that follows the upper lip's bone and the highest
+        // that follows a lower lip's bone
+        let middle = |bones: &[&str]| -> Vec<f64> {
+            near.iter().filter(|&&i| mouth.points[i][0].abs() < 5.0 && mouth.points[i][2] > corner[2] && bones.contains(&mouth.bone[i].as_str())).map(|&i| mouth.points[i][1]).collect()
+        };
+        let (above, below) = (middle(&["f_um_g"]).into_iter().fold(f64::MAX, f64::min), middle(&["f_llm_g", "f_rlm_g"]).into_iter().fold(f64::MIN, f64::max));
+        let deepest = if above < f64::MAX && below > f64::MIN { (above + below) / 2.0 } else { corner[1] };
+        let line_at = |x: f64| corner[1] + (deepest - corner[1]) * (1.0 - (x / corner[0]).powi(2));
+        let within = |p: &V3| p[0].abs() < corner[0] - 0.5;
+        let on_line = |upper: bool| hard.iter().filter(|(p, _, up)| within(p) && *up == upper && (p[1] - line_at(p[0])).abs() < 2.2).map(|(p, ..)| *p).collect();
+        (marks.edge, marks.line) = (on_line(true), on_line(false));
+        let inner: Vec<V3> = hard.iter().map(|(p, ..)| *p).filter(within).collect();
+        // of the hard points under the line, the border's are those with no other within 3 mm across that lies higher, and the same
+        // upside down for the ridge's
+        let first = |below: bool| -> Vec<V3> {
+            let sign = if below { -1.0 } else { 1.0 };
+            let off = |p: &V3| sign * (p[1] - line_at(p[0]));
+            let reach = if below { 15.0 } else { 12.0 };
+            let all: Vec<V3> = inner.iter().copied().filter(|p| off(p) >= 2.2 && off(p) < reach).collect();
+            all.iter().copied().filter(|p| !all.iter().any(|q| (q[0] - p[0]).abs() < 3.0 && off(q) < off(p) - 1.5 * (1.0 + (q[0] - p[0]).abs()))).collect()
+        };
+        marks.border = first(true);
+        marks.ridge = first(false);
+        marks
+    }
+
+    /// Whether the head has a hard edge along its upper lip's ridge, along the line between its lips, and along its lower lip's
+    /// lower border.
+    fn sharp(&self) -> [bool; 3] {
+        [self.ridge.len() >= 3, self.line.len() + self.edge.len() >= 3, self.border.len() >= 3]
+    }
+
+    /// The same for a part: the line's hard edge lies along the upper lip's lower edge, or (`deep`) behind it, where the lower lip
+    /// begins.
+    fn sharp_on_part(&self, deep: bool) -> [bool; 4] {
+        let [ridge, line, border] = self.sharp();
+        [ridge, line && !deep, line, border]
+    }
+}
+
+/// The places across the mouth that have a column of points, from -1 at one corner to 1 at the other: the middle, the two peaks of
+/// the Cupid's bow, and three more between each peak and its corner.
+fn stations(bow_width: f64) -> Vec<f64> {
+    let mut half = vec![bow_width];
+    half.extend((1..=3).map(|k| bow_width + (1.0 - bow_width) * f64::from(k) / 4.0));
+    half.push(1.0);
+    half.iter().rev().map(|s| -s).chain([0.0]).chain(half.iter().copied()).collect()
+}
+
+const ROWS: usize = 9;
+const FLAT: f64 = 0.25;
+
+fn part(n: &[f64; N], skin: &Field, edge: Edge, sharp: [bool; 4]) -> Part {
+    let [width, curve, upper, lower, upper_full, lower_full, bow, bow_width, corners, ends, line, lower_ends, style_border, style_edge, style_crest, style_curve, height, depth, fold_depth, fold_drop] = *n;
+    let us = stations(bow_width);
+    let columns = us.len();
+    let mut points: Vec<V3> = Vec::new();
+    let mut rows = vec![vec![0usize; columns]; ROWS];
+    let zone = stations(0.25);
+    for (i, &u) in us.iter().enumerate() {
+        let s = u.abs();
+        let x = width * u;
+        let base = depth - curve * s.powf(style_curve);
+        let lip_line = height - corners * (1.0 - s * s);
+        // the lower lip keeps its full height over the middle quarter of the mouth
+        let (upper_thin, thin) = (1.0 - s.powf(ends), 1.0 - ((s - FLAT) / (1.0 - FLAT)).max(0.0).powf(lower_ends));
+        let past_peak = ((s - bow_width) / (1.0 - bow_width)).max(0.0);
+        let ridge = lip_line + upper * (1.0 - past_peak.powf(ends)) - bow * (1.0 - s / bow_width).max(0.0);
+        let border = lip_line - lower * thin;
+        let inner = [
+            [x, ridge, base + upper_full * upper_thin],
+            [x, lip_line + 0.01 + line * (1.0 - s * s), base + style_edge * upper_full * upper_thin],
+            [x, lip_line, base],
+            [x, lip_line - style_crest * lower * thin, base + lower_full * thin],
+            [x, border, base + style_border * lower_full * thin],
+            [x, border - fold_drop * thin, base + fold_depth * thin],
+        ];
+        let on_skin = |p: [f64; 2]| [p[0], p[1], skin.at(p)];
+        let mut outer: Vec<V3> = match edge {
+            Edge::Zone(half) => {
+                let (x, s) = (half * zone[i], zone[i].abs());
+                vec![on_skin([x, 3.0 + 14.5 * (1.0 - s.powi(3))]), on_skin([x, 1.5 + 10.5 * (1.0 - s.powi(4))]), on_skin([x, -3.0 - 16.5 * (1.0 - s.powi(3))])]
+            }
+            Edge::Tight => {
+                let off = if s < 1.0 { 3.0 } else { 1.8 };
+                vec![on_skin([x, ridge + off]), on_skin([x, border - off])]
+            }
+        };
+        let bottom = outer.pop().unwrap();
+        rows[0][i] = points.len();
+        rows[1][i] = points.len() + outer.len() - 1;
+        points.extend(outer);
+        if s < 1.0 {
+            let kept = if matches!(edge, Edge::Tight) { 5 } else { 6 };
+            for (r, p) in inner.iter().enumerate() {
+                rows[r + 2][i] = points.len() - usize::from(r >= kept);
+                if r < kept {
+                    points.push(*p);
+                }
+            }
+        } else {
+            for row in &mut rows[2..=7] {
+                row[i] = points.len();
+            }
+            points.push(inner[2]);
+        }
+        rows[8][i] = points.len();
+        points.push(bottom);
+    }
+    let mut triangles = Vec::new();
+    // the side of the hard edges each triangle lies on: the skin above the ridge, the upper lip, under the upper lip, the lower lip,
+    // and the skin under its border. Each hard edge the head has starts a new side.
+    let mut sides: Vec<usize> = Vec::new();
+    let mut strips: Vec<usize> = Vec::new();
+    let [sharp_ridge, ..] = sharp;
+    let side_of = |r: usize| match r {
+        0..=1 => 0,
+        2 => sharp[..1].iter().filter(|s| **s).count(),
+        3 => sharp[..2].iter().filter(|s| **s).count(),
+        4..=5 => sharp[..3].iter().filter(|s| **s).count(),
+        _ => sharp.iter().filter(|s| **s).count(),
+    };
+    for r in 0..ROWS - 1 {
+        for i in 0..columns - 1 {
+            let (a, b, c, d) = (rows[r][i], rows[r][i + 1], rows[r + 1][i], rows[r + 1][i + 1]);
+            let pair = if i < columns / 2 { [[a, b, c], [b, d, c]] } else { [[a, b, d], [a, d, c]] };
+            for t in pair.into_iter().filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2]) {
+                triangles.push(t);
+                sides.push(side_of(r));
+                strips.push(r);
+            }
+        }
+    }
+    // past each corner, one more point on the skin closes the part
+    let mut outline: Vec<[f64; 2]> = Vec::new();
+    let past = match edge {
+        Edge::Zone(_) => 4.0,
+        Edge::Tight => 2.5,
+    };
+    let ends_at = |i: usize, side: f64| [points[rows[0][i]][0] + side * past, (points[rows[0][i]][1] + points[rows[8][i]][1]) / 2.0];
+    let (left, right) = (ends_at(0, -1.0), ends_at(columns - 1, 1.0));
+    // a tight part's rim bulges nowhere inward, so that a head's skin can be cut along it
+    if matches!(edge, Edge::Tight) {
+        for (row, sign) in [(0, 1.0), (8, -1.0)] {
+            let along: Vec<[f64; 2]> = [left].into_iter().chain(rows[row].iter().map(|&p| [points[p][0], points[p][1]])).chain([right]).collect();
+            let mut chain: Vec<[f64; 2]> = Vec::new();
+            for p in &along {
+                while chain.len() >= 2 {
+                    let (o, a) = (chain[chain.len() - 2], chain[chain.len() - 1]);
+                    if sign * ((a[0] - o[0]) * (p[1] - o[1]) - (a[1] - o[1]) * (p[0] - o[0])) < 0.0 {
+                        break;
+                    }
+                    chain.pop();
+                }
+                chain.push(*p);
+            }
+            for &at in &rows[row] {
+                let x = points[at][0];
+                let span = chain.windows(2).find(|w| w[1][0] >= x).expect("the rim spans the row");
+                let y = span[0][1] + (span[1][1] - span[0][1]) * (x - span[0][0]) / (span[1][0] - span[0][0]).max(1e-9);
+                points[at] = [x, y, skin.at([x, y])];
+            }
+        }
+    }
+    let mut on_skin: Vec<usize> = rows[0].iter().chain(&rows[1]).chain(&rows[8]).copied().collect();
+    for (i, end) in [(0, left), (columns - 1, right)] {
+        let at = points.len();
+        on_skin.push(at);
+        points.push([end[0], end[1], skin.at(end)]);
+        for r in 0..ROWS - 1 {
+            if rows[r][i] != rows[r + 1][i] {
+                triangles.push(if i == 0 { [at, rows[r][i], rows[r + 1][i]] } else { [at, rows[r + 1][i], rows[r][i]] });
+                sides.push(side_of(r));
+                strips.push(r);
+            }
+        }
+    }
+    let mut normals = Vec::new();
+    if !skin.normal.is_empty() {
+        let mut sums = vec![[[0.0; 3]; 5]; points.len()];
+        for (t, &side) in triangles.iter().zip(&sides) {
+            let face = cross(sub(points[t[2]], points[t[0]]), sub(points[t[1]], points[t[0]]));
+            for &i in t {
+                sums[i][side] = add(sums[i][side], face);
+            }
+        }
+        // KOTOR's ridge is a mild hard edge: the lip's normal there leans half way to the smooth one
+        if sharp_ridge {
+            for &i in &rows[2] {
+                sums[i][1] = add(unit(sums[i][1]), unit(add(sums[i][0], sums[i][1])));
+            }
+        }
+        for &i in &on_skin {
+            sums[i] = [skin.normal_at([points[i][0], points[i][1]]); 5];
+        }
+        normals = triangles.iter().zip(&sides).map(|(t, &side)| t.map(|i| unit(sums[i][side]))).collect();
+    }
+    outline.push(left);
+    outline.extend(rows[0].iter().map(|&p| [points[p][0], points[p][1]]));
+    outline.push(right);
+    outline.extend(rows[8].iter().rev().map(|&p| [points[p][0], points[p][1]]));
+    Part { points, normals, triangles, outline, rows, strips }
+}
+
+fn inside(outline: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let mut odd = false;
+    for (i, a) in outline.iter().enumerate() {
+        let b = outline[(i + 1) % outline.len()];
+        if (a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]) {
+            odd = !odd;
+        }
+    }
+    odd
+}
+
+/// The squares of a height map that lie inside `outline`.
+fn squares(skin: &Field, outline: &[[f64; 2]]) -> Vec<usize> {
+    (0..skin.w * skin.h).filter(|&at| skin.z[at] > f64::MIN && inside(outline, Field::middle(at % skin.w, at / skin.w))).collect()
+}
+
+/// How much a millimetre per millimetre of difference in the skin's slope counts for in a fit, in millimetres.
+const SLOPE: f64 = 3.0;
+
+/// How far forward of the head's own skin the part of numbers `n` stands at each of `squares`, in millimetres, and then how much
+/// steeper it climbs there, up the face and across it.
+fn gaps(n: &[f64; N], skin: &Field, edge: Edge, squares: &[usize], marks: &Marks) -> (Vec<f64>, Vec<f64>) {
+    let built = part(n, skin, edge, [false; 4]);
+    let field = Field::of(&built.points, &built.triangles, None);
+    let stands = squares.iter().map(|&at| if field.z[at] > f64::MIN { (field.z[at] - skin.z[at]).clamp(-8.0, 8.0) } else { 0.0 }).collect();
+    let mut slopes = Vec::with_capacity(2 * squares.len());
+    for step in [skin.w, 1] {
+        for &at in squares {
+            let slope = |f: &Field| {
+                if at < step || at + step >= f.z.len() || f.z[at - step] == f64::MIN || f.z[at + step] == f64::MIN {
+                    return None;
+                }
+                Some(((f.z[at + step] - f.z[at - step]) / (2.0 * CELL)).clamp(-2.5, 2.5))
+            };
+            slopes.push(match (slope(&field), slope(skin)) {
+                (Some(a), Some(b)) => SLOPE * (a - b) * if step == 1 { 0.5 } else { 1.0 },
+                _ => 0.0,
+            });
+        }
+    }
+    // each hard edge of the head's own lips should lie on the part's row of the same name
+    if let Some(corner) = marks.corners {
+        let own = built.points[built.rows[4][built.rows[4].len() - 1]];
+        slopes.extend([0, 1, 2].map(|k| MARK * (own[k] - corner[k])));
+    }
+    for (row, points) in [(2, &marks.ridge), (3, &marks.edge), (4, &marks.line), (6, &marks.border)] {
+        for p in points {
+            let at = built.row_at(row, p[0]);
+            slopes.extend([MARK * (at[0] - p[1]), MARK * (at[1] - p[2])]);
+        }
+    }
+    (stands, slopes)
+}
+
+/// How much a millimetre between one of the head's hard edge points and the part's row counts for in a fit, in millimetres.
+const MARK: f64 = 20.0;
+
+fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Vec<f64> {
+    let n = b.len();
+    for i in 0..n {
+        let pivot = (i..n).max_by(|&x, &y| a[x][i].abs().total_cmp(&a[y][i].abs())).unwrap();
+        a.swap(i, pivot);
+        b.swap(i, pivot);
+        for r in i + 1..n {
+            let f = a[r][i] / a[i][i];
+            for c in i..n {
+                a[r][c] -= f * a[i][c];
+            }
+            b[r] -= f * b[i];
+        }
+    }
+    let mut x = vec![0.0; n];
+    for i in (0..n).rev() {
+        x[i] = (b[i] - (i + 1..n).map(|c| a[i][c] * x[c]).sum::<f64>()) / a[i][i];
+    }
+    x
+}
+
+/// The numbers whose part lies nearest the head's skin over the zone, and the root mean square of what is left, in millimetres.
+fn fit(skin: &Field, half: f64, free: &[usize], marks: &Marks) -> ([f64; N], f64, bool) {
+    let edge = Edge::Zone(half);
+    let mut first = START;
+    first[0] = half - 5.0;
+    first[DEPTH] = skin.at([0.0, 0.0]) - 4.0;
+    if let Some(corner) = marks.corners {
+        (first[0], first[HEIGHT]) = (corner[0], corner[1]);
+    }
+    let squares = squares(skin, &part(&first, skin, edge, [false; 4]).outline);
+    // a fit can settle with the part's rows on the wrong folds of the skin, so it starts from several mouths and keeps the nearest
+    // On some heads the hard edge of the line lies at the upper lip's lower edge, and on others deep in the mouth, behind an upper
+    // lip that hangs in front of it. A fit tries both and keeps the nearer.
+    let deep = Marks { corners: marks.corners, edge: Vec::new(), line: marks.line.iter().chain(&marks.edge).copied().collect(), border: marks.border.clone(), ridge: marks.ridge.clone() };
+    let mut best: Option<([f64; N], f64, f64, bool)> = None;
+    for marks in [marks, &deep] {
+        for (upper, line, lower) in [(6.0, 0.5, 8.0), (8.0, 3.0, 8.0), (4.0, 0.3, 6.0), (9.0, 1.0, 11.0), (5.0, 2.0, 5.0), (3.0, 0.2, 9.0)] {
+            let mut start = first;
+            (start[2], start[10], start[3]) = (upper, line, lower);
+            let (n, cost, left) = fit_from(skin, edge, &squares, free, start, marks);
+            if std::env::var_os("LIP_TRACE").is_some() {
+                eprintln!("   {} from upper {upper} line {line} lower {lower}: cost {cost:.0}, upper lip height {:.1}, mouth line {:.1}, overhang {:.2}", if marks.edge.is_empty() { "deep" } else { "edge" }, n[2], n[10], n[13]);
+            }
+            if best.is_none_or(|b| cost < b.1) {
+                best = Some((n, cost, left, marks.edge.is_empty()));
+            }
+        }
+        if marks.edge.is_empty() {
+            break;
+        }
+    }
+    let (n, _, left, deep) = best.unwrap();
+    (n, left, deep)
+}
+
+fn fit_from(skin: &Field, edge: Edge, squares: &[usize], free: &[usize], mut n: [f64; N], marks: &Marks) -> ([f64; N], f64, f64) {
+    let all = |n: &[f64; N]| {
+        let (mut stands, slopes) = gaps(n, skin, edge, squares, marks);
+        stands.extend(slopes);
+        stands
+    };
+    let cost = |n: &[f64; N]| all(n).iter().map(|g| g * g).sum::<f64>();
+    let (mut now, mut damping) = (cost(&n), 1.0);
+    for _ in 0..60 {
+        let here = all(&n);
+        let slopes: Vec<Vec<f64>> = free
+            .iter()
+            .map(|&k| {
+                let step = if k == 7 || (12..16).contains(&k) { 0.03 } else { 0.3 };
+                let (mut up, mut down) = (n, n);
+                up[k] = (n[k] + step).min(MOST[k]);
+                down[k] = (n[k] - step).max(LEAST[k]);
+                let (a, b) = (all(&up), all(&down));
+                a.iter().zip(&b).map(|(a, b)| (a - b) / (up[k] - down[k])).collect()
+            })
+            .collect();
+        let mut moved = false;
+        for _ in 0..8 {
+            let a: Vec<Vec<f64>> = (0..free.len())
+                .map(|i| (0..free.len()).map(|j| slopes[i].iter().zip(&slopes[j]).map(|(x, y)| x * y).sum::<f64>() * if i == j { 1.0 + damping } else { 1.0 } + if i == j { 1e-6 } else { 0.0 }).collect())
+                .collect();
+            let b: Vec<f64> = (0..free.len()).map(|i| -slopes[i].iter().zip(&here).map(|(x, y)| x * y).sum::<f64>()).collect();
+            let step = solve(a, b);
+            let mut tried = n;
+            for (i, &k) in free.iter().enumerate() {
+                tried[k] = (n[k] + step[i]).clamp(LEAST[k], MOST[k]);
+            }
+            let then = cost(&tried);
+            if then < now {
+                (n, now, damping, moved) = (tried, then, (damping / 3.0).max(1e-4), true);
+                break;
+            }
+            damping *= 4.0;
+        }
+        if !moved {
+            break;
+        }
+    }
+    let stands = gaps(&n, skin, edge, squares, &Marks::default()).0;
+    (n, now, (stands.iter().map(|g| g * g).sum::<f64>() / squares.len() as f64).sqrt())
+}
+
+/// A head's mouth as it is, or wearing `worn`, from the three cameras: smooth as the game shades it, or with flat faces and the
+/// mesh's edges drawn (`wires`).
+fn sheet(mouth: &Mouth, worn: Option<&Part>, wires: bool) -> image::RgbImage {
+    let near = |p: &V3| p[0].abs() < 60.0 && p[1].abs() < 50.0 && p[2] > -60.0;
+    // a hole a little smaller than the part, so that the head's skin laps under the part's rim
+    let hole: Option<Vec<[f64; 2]>> = worn.map(|part| {
+        let n = part.outline.len() as f64;
+        let middle = part.outline.iter().fold([0.0, 0.0], |c, p| [c[0] + p[0] / n, c[1] + p[1] / n]);
+        part.outline.iter().map(|p| [middle[0] + (p[0] - middle[0]) * 0.98, middle[1] + (p[1] - middle[1]) * 0.96]).collect()
+    });
+    let pictures: Vec<image::RgbImage> = views()
+        .iter()
+        .map(|&view| {
+            let mut canvas = Canvas::new(view);
+            let own: Vec<[usize; 3]> = mouth.triangles.iter().copied().filter(|t| t.iter().any(|&i| near(&mouth.points[i]))).collect();
+            for t in &own {
+                let normals = (!wires).then(|| t.map(|i| mouth.normals[i]));
+                canvas.fill(t.map(|i| mouth.points[i]), normals, CLAY, |p| hole.as_ref().is_none_or(|hole| p[2] < -30.0 || !inside(hole, [p[0], p[1]])));
+            }
+            if let Some(part) = worn {
+                for (k, t) in part.triangles.iter().enumerate() {
+                    canvas.fill(t.map(|i| part.points[i]), (!wires).then(|| part.normals[k]), CLAY, |_| true);
+                }
+            }
+            if wires {
+                let (points, triangles) = worn.map_or((&mouth.points, &own), |part| (&part.points, &part.triangles));
+                for t in triangles {
+                    for k in 0..3 {
+                        canvas.line(points[t[k]], points[t[(k + 1) % 3]], [70, 66, 62]);
+                    }
+                }
+            }
+            canvas.picture
+        })
+        .collect();
+    row(&pictures)
+}
+
+/// The point of triangle `t` nearest `p`, as its shares of the triangle's corners.
+fn closest(p: V3, t: [V3; 3]) -> [f64; 3] {
+    let (ab, ac, ap) = (sub(t[1], t[0]), sub(t[2], t[0]), sub(p, t[0]));
+    let (d1, d2) = (dot(ab, ap), dot(ac, ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return [1.0, 0.0, 0.0];
+    }
+    let bp = sub(p, t[1]);
+    let (d3, d4) = (dot(ab, bp), dot(ac, bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return [0.0, 1.0, 0.0];
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3);
+        return [1.0 - v, v, 0.0];
+    }
+    let cp = sub(p, t[2]);
+    let (d5, d6) = (dot(ab, cp), dot(ac, cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return [0.0, 0.0, 1.0];
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6);
+        return [1.0 - w, 0.0, w];
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && d4 - d3 >= 0.0 && d5 - d6 >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return [0.0, 1.0 - w, w];
+    }
+    let den = 1.0 / (va + vb + vc);
+    [1.0 - vb * den - vc * den, vb * den, vc * den]
+}
+
+/// A corner of a piece of a triangle: where it is in a picture from the front, and its shares of the triangle's three corners.
+type Corner = ([f64; 2], [f64; 3]);
+
+/// `polygon` cut by the line from `a` to `b`: what lies on its left, and what lies on its right.
+fn cut(polygon: &[Corner], a: [f64; 2], b: [f64; 2]) -> (Vec<Corner>, Vec<Corner>) {
+    let side = |p: [f64; 2]| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+    let (mut left, mut right) = (Vec::new(), Vec::new());
+    for (i, p) in polygon.iter().enumerate() {
+        let q = polygon[(i + 1) % polygon.len()];
+        let (dp, dq) = (side(p.0), side(q.0));
+        if dp >= 0.0 {
+            left.push(*p);
+        }
+        if dp <= 0.0 {
+            right.push(*p);
+        }
+        if dp * dq < 0.0 {
+            let t = dp / (dp - dq);
+            let between = ([p.0[0] + t * (q.0[0] - p.0[0]), p.0[1] + t * (q.0[1] - p.0[1])], [0, 1, 2].map(|k| p.1[k] + t * (q.1[k] - p.1[k])));
+            left.push(between);
+            right.push(between);
+        }
+    }
+    (left, right)
+}
+
+fn area(polygon: &[Corner]) -> f64 {
+    (0..polygon.len()).map(|i| polygon[i].0[0] * polygon[(i + 1) % polygon.len()].0[1] - polygon[(i + 1) % polygon.len()].0[0] * polygon[i].0[1]).sum::<f64>().abs() / 2.0
+}
+
+/// A mesh's arrays as a patch of a head model holds them.
+#[derive(Default)]
+struct Arrays {
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    uv1: Vec<[f32; 2]>,
+    indices: Vec<u32>,
+    joints: Vec<[u16; 4]>,
+    weights: Vec<[f32; 4]>,
+}
+
+impl Arrays {
+    fn json(&self) -> serde_json::Value {
+        serde_json::json!({ "positions": self.positions, "normals": self.normals, "uv1": self.uv1, "indices": self.indices, "joints": self.joints, "weights": self.weights })
+    }
+}
+
+/// Writes the head's main skin mesh with a hole where the part goes, and the part, for the game to show (`KJK_LIP_PART`). `worn` is
+/// the part to show and `fitted` the part with the head's own numbers. Each point of `worn` takes the paint and the skin weights
+/// that the same point of `fitted` finds on the head, so that a part with changed numbers carries the head's paint with it.
+fn bake(out: &Path, mouth: &Mouth, worn: &Part, fitted: &Part) {
+    let model = &mouth.model;
+    let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
+    for (mesh, _) in &mouth.source {
+        *counts.entry(*mesh).or_default() += 1;
+    }
+    let main = *counts.iter().max_by_key(|(_, n)| **n).expect("a skin mesh").0;
+    let first = mouth.source.iter().position(|(mesh, _)| *mesh == main).unwrap();
+    let mesh = &model.meshes[main];
+    let skin = mesh.skin.as_ref().unwrap();
+    let count = mesh.positions.len();
+    let at = |local: usize| mouth.points[first + local];
+    let triangles: Vec<[usize; 3]> = mesh.indices.as_chunks::<3>().0.iter().map(|t| t.map(|i| i as usize)).collect();
+
+    // what a point between vertices of the mesh takes from them
+    let mixed = |shares: &[(usize, f64)]| -> ([f32; 3], [f32; 3], [f32; 2], [u16; 4], [f32; 4]) {
+        let sum3 = |of: &dyn Fn(usize) -> [f32; 3]| shares.iter().fold([0.0f64; 3], |s, (v, w)| [0, 1, 2].map(|k| s[k] + w * f64::from(of(*v)[k])));
+        let position = sum3(&|v| mesh.positions[v]).map(|x| x as f32);
+        let normal = unit(sum3(&|v| mesh.normals[v])).map(|x| x as f32);
+        let uv = shares.iter().fold([0.0f64; 2], |s, (v, w)| [0, 1].map(|k| s[k] + w * f64::from(mesh.uv1[*v][k]))).map(|x| x as f32);
+        let mut slots: BTreeMap<u16, f64> = BTreeMap::new();
+        for (v, w) in shares {
+            for k in 0..4 {
+                *slots.entry(skin.vertex_joints[*v][k]).or_default() += w * f64::from(skin.vertex_weights[*v][k]);
+            }
+        }
+        let mut strongest: Vec<(u16, f64)> = slots.into_iter().filter(|(_, w)| *w > 0.0).collect();
+        strongest.sort_by(|a, b| b.1.total_cmp(&a.1));
+        strongest.truncate(4);
+        let total: f64 = strongest.iter().map(|s| s.1).sum();
+        let (mut joints, mut weights) = ([strongest[0].0; 4], [0.0f32; 4]);
+        for (k, (slot, w)) in strongest.iter().enumerate() {
+            (joints[k], weights[k]) = (*slot, (w / total) as f32);
+        }
+        (position, normal, uv, joints, weights)
+    };
+
+    // the hole: the part's rim a little shrunk, so that the head's skin laps under the part, wound to the left
+    let n = worn.outline.len() as f64;
+    let middle = worn.outline.iter().fold([0.0, 0.0], |c, p| [c[0] + p[0] / n, c[1] + p[1] / n]);
+    let mut hole: Vec<[f64; 2]> = worn.outline.iter().map(|p| [middle[0] + (p[0] - middle[0]) * 0.95, middle[1] + (p[1] - middle[1]) * 0.95]).collect();
+    let turn: f64 = (0..hole.len()).map(|i| hole[i][0] * hole[(i + 1) % hole.len()][1] - hole[(i + 1) % hole.len()][0] * hole[i][1]).sum();
+    if turn < 0.0 {
+        hole.reverse();
+    }
+
+    // where the part's line between the lips lies, across the mouth: its height and how far forward it is
+    let line_of = |part: &Part, x: f64| -> [f64; 2] {
+        let line: Vec<V3> = part.rows[4].iter().map(|&i| part.points[i]).collect();
+        let x = x.clamp(line[0][0], line[line.len() - 1][0]);
+        let span = line.windows(2).find(|w| w[1][0] >= x).unwrap();
+        let along = (x - span[0][0]) / (span[1][0] - span[0][0]).max(1e-9);
+        [span[0][1] + (span[1][1] - span[0][1]) * along, span[0][2] + (span[1][2] - span[0][2]) * along]
+    };
+
+    // each of the skin's vertices' share of the jaw and the bones it carries: what the lower lip follows
+    let carried: Vec<bool> = (0..model.nodes.len())
+        .map(|b| {
+            let mut at = Some(b);
+            while let Some(i) = at {
+                if model.nodes[i].name.eq_ignore_ascii_case("f_jaw_g") {
+                    return true;
+                }
+                at = model.nodes[i].parent;
+            }
+            false
+        })
+        .collect();
+    let jaw: Vec<f64> = (0..count).map(|v| (0..4).filter(|&k| skin.joints.get(usize::from(skin.vertex_joints[v][k])).is_some_and(|&j| carried[j])).map(|k| f64::from(skin.vertex_weights[v][k])).sum()).collect();
+    // Which lip a triangle of the skin belongs to. Its vertices' share of the jaw's bones counts for the lower lip, and their share
+    // of the upper lip's bone for the upper lip. Near a corner of the mouth both lips follow the corner's bone alone, so there the
+    // triangle's place decides: under the part's line between the lips, or over it.
+    let upper_share: Vec<f64> = (0..count).map(|v| (0..4).filter(|&k| skin.joints.get(usize::from(skin.vertex_joints[v][k])).is_some_and(|&j| model.nodes[j].name.eq_ignore_ascii_case("f_um_g"))).map(|k| f64::from(skin.vertex_weights[v][k])).sum()).collect();
+    let is_lower = |t: &[usize; 3]| -> bool {
+        let (lower, upper) = (t.iter().map(|&i| jaw[i]).sum::<f64>() / 3.0, t.iter().map(|&i| upper_share[i]).sum::<f64>() / 3.0);
+        if (lower - upper).abs() > 0.05 {
+            return lower > upper;
+        }
+        let centre = scale(t.iter().fold([0.0; 3], |c, &i| add(c, at(i))), 1.0 / 3.0);
+        centre[1] < line_of(fitted, centre[0])[0]
+    };
+    // Two triangles are painted on one patch of the texture if they share a vertex, or two vertices at one place of the skin and
+    // one place of the texture, which is how a model keeps a hard edge. Paint must not be spread from one patch to another.
+    let mut patch_of: Vec<usize> = (0..count).collect();
+    fn root(patch_of: &mut [usize], mut v: usize) -> usize {
+        while patch_of[v] != v {
+            patch_of[v] = patch_of[patch_of[v]];
+            v = patch_of[v];
+        }
+        v
+    }
+    for t in &triangles {
+        let a = root(&mut patch_of, t[0]);
+        for &v in &t[1..] {
+            let b = root(&mut patch_of, v);
+            patch_of[b] = a;
+        }
+    }
+    let mut placed: BTreeMap<([i64; 3], [i64; 2]), usize> = BTreeMap::new();
+    for v in 0..count {
+        let key = (at(v).map(|x| (x * 1000.0).round() as i64), mesh.uv1[v].map(|x| (f64::from(x) * 20000.0).round() as i64));
+        let other = *placed.entry(key).or_insert(v);
+        let (a, b) = (root(&mut patch_of, other), root(&mut patch_of, v));
+        patch_of[b] = a;
+    }
+    /// What a triangle of the head's skin round the mouth is: its vertices, whether it is the lower lip's, its patch of the texture,
+    /// and whether it lies inside the mouth.
+    struct Near {
+        t: [usize; 3],
+        lower: bool,
+        patch: usize,
+        inside: bool,
+    }
+    let mut near: Vec<Near> = triangles
+        .iter()
+        .filter(|t| t.iter().any(|&i| at(i)[0].abs() < 45.0 && at(i)[1].abs() < 35.0 && at(i)[2] > -30.0))
+        .map(|t| Near { t: *t, lower: is_lower(t), patch: root(&mut patch_of, t[0]), inside: false })
+        .collect();
+    let faces_front = |t: &[usize; 3]| t.iter().map(|&i| mouth.normals[first + i][2]).sum::<f64>() > 0.15;
+    // where a ray from the front at `p` meets a triangle: how far forward, and the shares of its three vertices
+    let met = |t: &[usize; 3], p: [f64; 2]| -> Option<(f64, [f64; 3])> {
+        let c = t.map(at);
+        let den = (c[1][1] - c[2][1]) * (c[0][0] - c[2][0]) + (c[2][0] - c[1][0]) * (c[0][1] - c[2][1]);
+        if den.abs() < 1e-9 {
+            return None;
+        }
+        let u = ((c[1][1] - c[2][1]) * (p[0] - c[2][0]) + (c[2][0] - c[1][0]) * (p[1] - c[2][1])) / den;
+        let v = ((c[2][1] - c[0][1]) * (p[0] - c[2][0]) + (c[0][0] - c[2][0]) * (p[1] - c[2][1])) / den;
+        let w = 1.0 - u - v;
+        (u >= -1e-9 && v >= -1e-9 && w >= -1e-9).then(|| (u * c[0][2] + v * c[1][2] + w * c[2][2], [u, v, w]))
+    };
+    // A triangle lies inside the mouth if it faces away from the front, or if skin of its own lip stands more than a millimetre in
+    // front of it: gums, teeth and the walls of the mouth. A triangle is hidden if any skin stands in front of it, which adds the
+    // top of a lower lip under the upper lip.
+    let behind = |k: usize, same_lip: bool| -> bool {
+        let corners = near[k].t.map(at);
+        let centre = scale(corners.iter().fold([0.0; 3], |c, p| add(c, *p)), 1.0 / 3.0);
+        !faces_front(&near[k].t) || near.iter().filter(|o| !same_lip || o.lower == near[k].lower).filter_map(|o| met(&o.t, [centre[0], centre[1]])).any(|(z, _)| z > centre[2] + 1.0)
+    };
+    let inside_mouth: Vec<bool> = (0..near.len()).map(|k| behind(k, true)).collect();
+    let hidden: BTreeMap<[usize; 3], bool> = (0..near.len()).map(|k| (near[k].t, behind(k, false))).collect();
+    for (entry, inside) in near.iter_mut().zip(inside_mouth) {
+        entry.inside = inside;
+    }
+    eprintln!("{}: {} of the {} triangles round the mouth lie inside it", mouth.name, near.iter().filter(|n| n.inside).count(), near.len());
+    let mut patch_size: BTreeMap<usize, usize> = BTreeMap::new();
+    for n in &near {
+        *patch_size.entry(n.patch).or_default() += 1;
+    }
+    // The skin a ray from the front at `p` meets first, on that lip if one is given and on `patch` of the texture if one is given.
+    // Where two patches lie on each other, as under a lip that a model folds with a few triangles of their own, the larger is met.
+    let front = |p: [f64; 2], lower: Option<bool>, patch: Option<usize>| -> Option<(usize, Vec<(usize, f64)>)> {
+        let met: Vec<(f64, usize, Vec<(usize, f64)>)> = near
+            .iter()
+            .filter(|n| !n.inside && lower.is_none_or(|l| l == n.lower) && patch.is_none_or(|p| p == n.patch))
+            .filter_map(|n| met(&n.t, p).map(|(z, share)| (z, n.patch, vec![(n.t[0], share[0]), (n.t[1], share[1]), (n.t[2], share[2])])))
+            .collect();
+        let first = met.iter().map(|m| m.0).fold(f64::MIN, f64::max);
+        met.into_iter().filter(|m| m.0 > first - 0.3).max_by(|a, b| patch_size[&a.1].cmp(&patch_size[&b.1]).then(a.0.total_cmp(&b.0))).map(|(_, patch, shares)| (patch, shares))
+    };
+    // the point of the head's skin nearest `p`, with the same choices
+    let nearest = |p: V3, lower: Option<bool>, patch: Option<usize>| -> (usize, Vec<(usize, f64)>) {
+        let (mut best, mut found, mut shares) = (f64::MAX, 0, Vec::new());
+        for n in near.iter().filter(|n| !n.inside && lower.is_none_or(|l| l == n.lower) && patch.is_none_or(|p| p == n.patch)) {
+            let corners = n.t.map(at);
+            let share = closest(p, corners);
+            let q = (0..3).fold([0.0; 3], |q, j| add(q, scale(corners[j], share[j])));
+            let d = dot(sub(q, p), sub(q, p));
+            if d < best {
+                (best, found, shares) = (d, n.patch, vec![(n.t[0], share[0]), (n.t[1], share[1]), (n.t[2], share[2])]);
+            }
+        }
+        (found, shares)
+    };
+
+    // A vertex added on an edge of a cut triangle must also be added to the triangle on the other side of that edge, or the two
+    // come apart when the bones move. An edge is known by the places of its two ends, since a model doubles its vertices along
+    // hard edges and where patches of the texture meet.
+    type End = [i64; 3];
+    let end = |v: usize| -> End { at(v).map(|x| (x * 1000.0).round() as i64) };
+    let mut added: BTreeMap<(End, End), Vec<f64>> = BTreeMap::new();
+    let mut whole: Vec<[usize; 3]> = Vec::new();
+
+    let mut cut_skin = Arrays { positions: mesh.positions.clone(), normals: mesh.normals.clone(), uv1: mesh.uv1.clone(), indices: Vec::new(), joints: skin.vertex_joints.clone(), weights: skin.vertex_weights.clone() };
+    let (mut dropped, mut split) = (0, 0);
+    for t in &triangles {
+        let corners = t.map(at);
+        if corners.iter().all(|p| p[2] < -30.0) || corners.iter().all(|p| !inside(&hole, [p[0], p[1]]) && (p[0].abs() > 45.0 || p[1].abs() > 35.0)) {
+            whole.push(*t);
+            continue;
+        }
+        // what is hidden behind the lips stays whole behind the part, but for what stands in front of the part's line
+        if hidden.get(t).copied().unwrap_or(false) {
+            let centre = scale(corners.iter().fold([0.0; 3], |c, p| add(c, *p)), 1.0 / 3.0);
+            if inside(&hole, [centre[0], centre[1]]) && centre[2] > line_of(worn, centre[0])[1] {
+                dropped += 1;
+            } else {
+                whole.push(*t);
+            }
+            continue;
+        }
+        let mut rest: Vec<Corner> = (0..3).map(|k| ([corners[k][0], corners[k][1]], [0, 1, 2].map(|j| f64::from(u8::from(j == k))))).collect();
+        let mut pieces: Vec<Vec<Corner>> = Vec::new();
+        for i in 0..hole.len() {
+            let (left, right) = cut(&rest, hole[i], hole[(i + 1) % hole.len()]);
+            if right.len() >= 3 && area(&right) > 1e-6 {
+                pieces.push(right);
+            }
+            rest = left;
+            if rest.len() < 3 || area(&rest) < 1e-6 {
+                rest.clear();
+                break;
+            }
+        }
+        // a triangle the hole does not reach stays whole
+        if rest.is_empty() {
+            whole.push(*t);
+            continue;
+        }
+        if pieces.is_empty() {
+            dropped += 1;
+        } else {
+            split += 1;
+        }
+        for piece in pieces {
+            let added: Vec<u32> = piece
+                .iter()
+                .map(|(_, shares)| {
+                    if let Some(k) = (0..3).find(|&k| shares[k] < 1e-9 && shares[(k + 1) % 3] > 1e-6 && shares[(k + 2) % 3] > 1e-6) {
+                        let (a, b) = (t[(k + 1) % 3], t[(k + 2) % 3]);
+                        let (key, along) = if end(a) < end(b) { ((end(a), end(b)), shares[(k + 2) % 3]) } else { ((end(b), end(a)), shares[(k + 1) % 3]) };
+                        added.entry(key).or_default().push(along);
+                    }
+                    let (position, normal, uv, joints, weights) = mixed(&[(t[0], shares[0]), (t[1], shares[1]), (t[2], shares[2])]);
+                    cut_skin.positions.push(position);
+                    cut_skin.normals.push(normal);
+                    cut_skin.uv1.push(uv);
+                    cut_skin.joints.push(joints);
+                    cut_skin.weights.push(weights);
+                    (cut_skin.positions.len() - 1) as u32
+                })
+                .collect();
+            for v in 1..added.len() - 1 {
+                cut_skin.indices.extend([added[0], added[v], added[v + 1]]);
+            }
+        }
+    }
+    // the triangles left whole take the vertices added on their edges
+    fn shared(corners: [[f64; 3]; 3], on: [Vec<[f64; 3]>; 3], out: &mut Vec<[[f64; 3]; 3]>) {
+        let Some(k) = (0..3).find(|&k| !on[k].is_empty()) else {
+            out.push(corners);
+            return;
+        };
+        let (a, b, c) = (corners[k], corners[(k + 1) % 3], corners[(k + 2) % 3]);
+        let m = on[k][0];
+        shared([a, m, c], [Vec::new(), Vec::new(), on[(k + 2) % 3].clone()], out);
+        shared([m, b, c], [on[k][1..].to_vec(), on[(k + 1) % 3].clone(), Vec::new()], out);
+    }
+    let mut mended = 0;
+    for t in &whole {
+        let on: [Vec<[f64; 3]>; 3] = [0, 1, 2].map(|k| {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let forward = end(a) < end(b);
+            let mut alongs: Vec<f64> = added.get(&if forward { (end(a), end(b)) } else { (end(b), end(a)) }).cloned().unwrap_or_default().into_iter().map(|x| if forward { x } else { 1.0 - x }).collect();
+            alongs.sort_by(f64::total_cmp);
+            alongs.dedup_by(|x, y| (*x - *y).abs() < 1e-7);
+            alongs
+                .into_iter()
+                .map(|x| {
+                    let mut share = [0.0; 3];
+                    (share[k], share[(k + 1) % 3]) = (1.0 - x, x);
+                    share
+                })
+                .collect()
+        });
+        if on.iter().all(Vec::is_empty) {
+            cut_skin.indices.extend(t.map(|i| i as u32));
+            continue;
+        }
+        mended += 1;
+        let mut small = Vec::new();
+        shared([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], on, &mut small);
+        for corners in small {
+            for shares in corners {
+                if let Some(k) = (0..3).find(|&k| shares[k] > 1.0 - 1e-9) {
+                    cut_skin.indices.push(t[k] as u32);
+                    continue;
+                }
+                let (position, normal, uv, joints, weights) = mixed(&[(t[0], shares[0]), (t[1], shares[1]), (t[2], shares[2])]);
+                cut_skin.positions.push(position);
+                cut_skin.normals.push(normal);
+                cut_skin.uv1.push(uv);
+                cut_skin.joints.push(joints);
+                cut_skin.weights.push(weights);
+                cut_skin.indices.push((cut_skin.positions.len() - 1) as u32);
+            }
+        }
+    }
+    eprintln!("{}: the hole drops {dropped} of the skin's {} triangles and cuts {split}; {mended} more take a vertex from a cut one beside them", mouth.name, triangles.len());
+
+    // the part's points go back into the mesh's own space: out of the mouth's frame, then out of the mesh's node
+    let [origin, across, up, forward] = mouth.frame;
+    let world = &model.nodes[mesh.node].world;
+    let (turn, shift) = ([0, 1, 2].map(|r| [0, 1, 2].map(|c| f64::from(world[r][c]))), [0, 1, 2].map(|r| f64::from(world[r][3])));
+    let into_node = |v: V3| [0, 1, 2].map(|c| (0..3).map(|r| turn[r][c] * v[r]).sum::<f64>());
+    let direction = |v: V3| into_node(add(add(scale(across, v[0]), scale(up, v[1])), scale(forward, v[2])));
+    let place = |p: V3| into_node(sub(add(origin, scale(add(add(scale(across, p[0]), scale(up, p[1])), scale(forward, p[2])), 0.001)), shift));
+    let back = place(at(0)).map(|x| x as f32);
+    assert!((0..3).all(|k| (back[k] - mesh.positions[0][k]).abs() < 1e-4), "the mesh's node turns and moves its vertices and no more");
+    // the skin's triangles wind one way round their normals, and the part's must wind the same
+    let winds: f64 = near.iter().map(|n| dot(cross(sub(at(n.t[1]), at(n.t[0])), sub(at(n.t[2]), at(n.t[0]))), mouth.normals[first + n.t[0]])).sum();
+
+    // The part takes the head's paint as a picture from the front shows it. Each of its triangles is cut into small ones. A small
+    // one takes the paint of the skin that a ray from the front meets first at its place: skin of the upper lip for the upper lip
+    // and what lies under it, skin of the lower lip for the lower lip and its top, any skin for the rest. Where no such skin is
+    // met, it takes the paint of the nearest. All three of its corners are painted on one patch of the texture.
+    // The part's points take the head's skin weights, and the small triangles share them out between their corners, so that the
+    // part stays in one piece when the bones move. A point of the ridge or of the upper lip's edge follows the upper lip, and a
+    // point of the crest or of the border the lower lip. A point of the line between the lips follows both: the upper lip in the
+    // triangles over it, the lower lip in the triangles under it, which is where the mouth opens. The corners of the mouth and
+    // the points on the skin follow the skin as it lies there.
+    let lip_of = |point: usize, strip: usize| -> Option<bool> {
+        let on = |row: usize| worn.rows[row].contains(&point);
+        match () {
+            () if on(2) && on(6) => None,
+            () if on(4) => Some(strip >= 4),
+            () if on(2) || on(3) => Some(false),
+            () if on(5) || on(6) => Some(true),
+            () => None,
+        }
+    };
+    let mut held: BTreeMap<(usize, Option<bool>), Vec<(usize, f64)>> = BTreeMap::new();
+    for (t, &strip) in worn.triangles.iter().zip(&worn.strips) {
+        for &point in t {
+            let lip = lip_of(point, strip);
+            let p = fitted.points[point];
+            held.entry((point, lip)).or_insert_with(|| match lip {
+                Some(_) => nearest(p, lip, None).1,
+                None => front([p[0], p[1]], None, None).map_or_else(|| nearest(p, None, None).1, |met| met.1),
+            });
+        }
+    }
+    let mut lips = Arrays::default();
+    let mut painted: Vec<usize> = Vec::new();
+    for (k, t) in worn.triangles.iter().enumerate() {
+        let strip = worn.strips[k];
+        // the lips' own strips keep to their lip; the skin over the ridge and under the border is the head's skin as it lies there
+        let lower = (2..=5).contains(&strip).then_some(strip >= 4);
+        // the two strips between the lips are cut finer, since two patches of the texture meet on them
+        let finer: usize = if strip == 3 || strip == 4 { 16 } else { 8 };
+        let order = if winds > 0.0 { [0, 2, 1] } else { [0, 1, 2] };
+        let step = |i: usize, j: usize| -> (V3, V3, Vec<(usize, f64)>, V3) {
+            let (a, b) = (i as f64 / finer as f64, j as f64 / finer as f64);
+            let share = [1.0 - a - b, a, b];
+            let p = (0..3).fold([0.0; 3], |s, c| add(s, scale(worn.points[t[order[c]]], share[c])));
+            let was = (0..3).fold([0.0; 3], |s, c| add(s, scale(fitted.points[t[order[c]]], share[c])));
+            let normal = (0..3).fold([0.0; 3], |s, c| add(s, scale(worn.normals[k][order[c]], share[c])));
+            let follows = (0..3).flat_map(|c| held[&(t[order[c]], lip_of(t[order[c]], strip))].iter().map(move |(v, w)| (*v, w * share[c]))).filter(|(_, w)| *w > 0.0).collect();
+            (p, unit(normal), follows, was)
+        };
+        for i in 0..finer {
+            for j in 0..finer - i {
+                let mut small = vec![[(i, j), (i + 1, j), (i, j + 1)]];
+                if i + j + 1 < finer {
+                    small.push([(i + 1, j), (i + 1, j + 1), (i, j + 1)]);
+                }
+                for corners in small {
+                    let corners = corners.map(|(i, j)| step(i, j));
+                    let centre = scale(corners.iter().fold([0.0; 3], |c, p| add(c, p.3)), 1.0 / 3.0);
+                    let patch = front([centre[0], centre[1]], lower, None).map_or_else(|| nearest(centre, lower, None).0, |met| met.0);
+                    for (p, normal, follows, was) in corners {
+                        let paint = front([was[0], was[1]], lower, Some(patch)).map_or_else(|| nearest(was, lower, Some(patch)).1, |met| met.1);
+                        let (_, _, uv, ..) = mixed(&paint);
+                        let (_, _, _, joints, weights) = mixed(&follows);
+                        lips.positions.push(place(p).map(|x| x as f32));
+                        lips.normals.push(unit(direction(normal)).map(|x| x as f32));
+                        lips.uv1.push(uv);
+                        lips.joints.push(joints);
+                        lips.weights.push(weights);
+                        lips.indices.push((lips.positions.len() - 1) as u32);
+                    }
+                    painted.push(strip);
+                }
+            }
+        }
+    }
+    // LIP_UV names a picture to draw of the head's paint round the mouth, with the places the part's triangles take on it
+    if let (Ok(path), Some(paint)) = (std::env::var("LIP_UV"), &mouth.paint) {
+        let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for uv in &lips.uv1 {
+            for k in 0..2 {
+                (low[k], high[k]) = (low[k].min(uv[k] - 0.02), high[k].max(uv[k] + 0.02));
+            }
+        }
+        let zoom = 1000.0 / (high[0] - low[0]);
+        let (w, h) = (1000u32, ((high[1] - low[1]) * zoom) as u32);
+        let flipped = std::env::var("LIP_UV_FLIP").is_ok();
+        let mut picture = image::RgbImage::from_fn(w, h, |x, y| {
+            let (u, v) = (low[0] + x as f32 / zoom, low[1] + y as f32 / zoom);
+            let v = if flipped { 1.0 - v } else { v };
+            let p = paint.get_pixel(((u.rem_euclid(1.0)) * paint.width() as f32) as u32 % paint.width(), ((v.rem_euclid(1.0)) * paint.height() as f32) as u32 % paint.height());
+            image::Rgb([p.0[0], p.0[1], p.0[2]])
+        });
+        let mut stroke = |a: [f32; 2], b: [f32; 2], tint: [u8; 3]| {
+            let (a, b) = ([(a[0] - low[0]) * zoom, (a[1] - low[1]) * zoom], [(b[0] - low[0]) * zoom, (b[1] - low[1]) * zoom]);
+            let steps = ((b[0] - a[0]).abs().max((b[1] - a[1]).abs()) as usize).max(1);
+            for s in 0..=steps {
+                let t = s as f32 / steps as f32;
+                let (x, y) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+                if x >= 0.0 && y >= 0.0 && (x as u32) < w && (y as u32) < h {
+                    picture.put_pixel(x as u32, y as u32, image::Rgb(tint));
+                }
+            }
+        };
+        for n in &near {
+            for k in 0..3 {
+                stroke(mesh.uv1[n.t[k]], mesh.uv1[n.t[(k + 1) % 3]], [90, 90, 90]);
+            }
+        }
+        const TINTS: [[u8; 3]; 8] = [[255, 255, 255], [255, 255, 255], [255, 220, 0], [255, 0, 255], [0, 255, 255], [0, 255, 0], [60, 120, 255], [255, 255, 255]];
+        for (k, &strip) in painted.iter().enumerate() {
+            for c in 0..3 {
+                stroke(lips.uv1[3 * k + c], lips.uv1[3 * k + (c + 1) % 3], TINTS[strip]);
+            }
+        }
+        picture.save(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    }
+    let mut patch = cut_skin.json();
+    patch["node"] = serde_json::json!(model.nodes[mesh.node].name);
+    patch["vertices"] = serde_json::json!(count);
+    patch["part"] = lips.json();
+    std::fs::write(out, serde_json::to_string(&patch).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+    eprintln!("{}: the part has {} triangles and {} points, painted as {} small triangles", mouth.name, worn.triangles.len(), worn.points.len(), painted.len());
+}
+
+/// Half the distance between the two mouth corner bones is not kept, so the zone's half width comes from the skin: the vertices
+/// that follow a corner bone lie at the corners.
+fn half_width(mouth: &Mouth) -> f64 {
+    let reach = |bone: &str| {
+        let xs: Vec<f64> = mouth.points.iter().zip(&mouth.bone).filter(|(p, b)| *b == bone && p[1].abs() < 12.0).map(|(p, _)| p[0].abs()).collect();
+        xs.iter().sum::<f64>() / xs.len().max(1) as f64
+    };
+    (reach("f_lmc_g") + reach("f_rmc_g")) / 2.0 + 5.0
+}
+
+/// KOTOR's own heads that have a free fit, the list every head check uses, without the mods' heads.
+fn heads() -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(data().join("mhonly/kfit/mh0"))
+        .expect("free fits")
+        .filter_map(|e| e.ok()?.path().file_stem()?.to_str().map(String::from))
+        .filter(|n| n != "report" && !n.starts_with("mod_"))
+        .collect();
+    names.sort();
+    names
+}
+
+/// Each of `names`' mouths, from KOTOR 2 if it has the head and from KOTOR 1 otherwise, or from KOTOR 1 alone (`LIP_GAME=k1`): the
+/// two games do not keep a head they share in the same meshes.
+fn mouths(names: &[String]) -> Vec<Mouth> {
+    let discovery = vfs::discover(|var| std::env::var(var).ok());
+    let games: &[Game] = if std::env::var("LIP_GAME").is_ok_and(|g| g == "k1") { &[Game::Kotor1] } else { &[Game::Kotor2, Game::Kotor1] };
+    let resolvers: Vec<Resolver> = games
+        .iter()
+        .map(|&game| {
+            let index = DirIndex::of_install(discovery.get(game).expect("install")).expect("index");
+            Resolver::base(game, &index, TextureQuality::Low).expect("resolver")
+        })
+        .collect();
+    names
+        .iter()
+        .filter_map(|name| {
+            resolvers.iter().find_map(|r| Mouth::read(r, name).inspect_err(|e| eprintln!("{e}")).ok())
+        })
+        .collect()
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("look") if args.len() >= 2 => {
+            let out = Path::new(&args[1]);
+            std::fs::create_dir_all(out).expect("out folder");
+            let chosen = if args.len() > 2 { args[2..].to_vec() } else { heads() };
+            for mouth in mouths(&chosen) {
+                look(out, &mouth);
+            }
+        }
+        Some("edges") if args.len() >= 2 => {
+            // each head's mouth as the game shades it, with a red dot on every point where the model keeps two normals
+            let out = Path::new(&args[1]);
+            std::fs::create_dir_all(out).expect("out folder");
+            for mouth in mouths(&args[2..]) {
+                let near = |p: &V3| p[0].abs() < 45.0 && p[1].abs() < 40.0 && p[2] > -40.0;
+                let mut canvas = Canvas::new(View::turned(0.0));
+                for t in mouth.triangles.iter().filter(|t| t.iter().any(|&i| near(&mouth.points[i]))) {
+                    canvas.fill(t.map(|i| mouth.points[i]), Some(t.map(|i| mouth.normals[i])), CLAY, |_| true);
+                }
+                let close: Vec<usize> = (0..mouth.points.len()).filter(|&i| near(&mouth.points[i])).collect();
+                let mut split = 0;
+                for &i in &close {
+                    let hard = close.iter().any(|&j| {
+                        let d = sub(mouth.points[i], mouth.points[j]);
+                        j != i && dot(d, d) < 1e-4 && dot(mouth.normals[i], mouth.normals[j]) < 0.94
+                    });
+                    if hard {
+                        split += 1;
+                        canvas.dot(mouth.points[i], [230, 40, 40]);
+                    }
+                }
+                eprintln!("{}: {split} of the {} points near the mouth keep two normals", mouth.name, close.len());
+                let mut listed: Vec<(V3, String)> = Vec::new();
+                for &i in &close {
+                    let p = mouth.points[i];
+                    let hard = close.iter().any(|&j| {
+                        let d = sub(p, mouth.points[j]);
+                        j != i && dot(d, d) < 1e-4 && dot(mouth.normals[i], mouth.normals[j]) < 0.94
+                    });
+                    if hard && p[1] > -20.0 && p[1] < 16.0 && !listed.iter().any(|(q, b)| dot(sub(*q, p), sub(*q, p)) < 1e-4 && *b == mouth.bone[i]) {
+                        listed.push((p, mouth.bone[i].clone()));
+                    }
+                }
+                listed.sort_by(|a, b| b.0[1].total_cmp(&a.0[1]));
+                for (p, b) in listed {
+                    eprintln!("   x {:6.1}  y {:6.1}  z {:6.1}  {b}", p[0], p[1], p[2]);
+                }
+                let path = out.join(format!("edges_{}.png", mouth.name));
+                canvas.picture.save(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            }
+        }
+        Some("bake") if args.len() == 3 => {
+            let free: Vec<usize> = (0..N).filter(|k| !FIXED.contains(k)).collect();
+            for mouth in mouths(&args[2..]) {
+                let skin = Field::of(&mouth.points, &mouth.triangles, Some(&mouth.normals));
+                let marks = Marks::read(&mouth);
+                let (n, _, deep) = fit(&skin, half_width(&mouth), &free, &marks);
+                eprintln!("{}: {}", mouth.name, names().zip(&n).map(|(name, v)| format!("{name} {v:.2}")).collect::<Vec<_>>().join(", "));
+                let worn = part(&n, &skin, Edge::Tight, marks.sharp_on_part(deep));
+                bake(Path::new(&args[1]), &mouth, &worn, &worn);
+            }
+        }
+        Some("ends") if args.len() == 4 => {
+            // The head with each number in turn at the low end and at the high end of its range, the others its own. The part is
+            // the wide one that reaches a fixed zone round the mouth, so that the head's own lips never show beside changed ones.
+            let out = Path::new(&args[1]);
+            std::fs::create_dir_all(out).expect("out folder");
+            let ranges: BTreeMap<String, [f64; 2]> = serde_json::from_slice(&std::fs::read(&args[2]).expect("ranges")).expect("ranges");
+            let free: Vec<usize> = (0..N).filter(|k| !FIXED.contains(k)).collect();
+            for mouth in mouths(&args[3..]) {
+                let skin = Field::of(&mouth.points, &mouth.triangles, Some(&mouth.normals));
+                let marks = Marks::read(&mouth);
+                let half = half_width(&mouth);
+                let (n, _, deep) = fit(&skin, half, &free, &marks);
+                let own = part(&n, &skin, Edge::Zone(half), marks.sharp_on_part(deep));
+                bake(&out.join(format!("{}_own.json", mouth.name)), &mouth, &own, &own);
+                for (k, name) in NAMES.iter().enumerate() {
+                    for (end, label) in ranges[*name].iter().zip(["low", "high"]) {
+                        let mut changed = n;
+                        changed[k] = *end;
+                        eprintln!("{}: {name} from {:.2} to {end:.2}", mouth.name, n[k]);
+                        bake(&out.join(format!("{}_{k}_{label}.json", mouth.name)), &mouth, &part(&changed, &skin, Edge::Zone(half), marks.sharp_on_part(deep)), &own);
+                    }
+                }
+            }
+        }
+        Some("fit") if args.len() >= 2 => {
+            let out = Path::new(&args[1]);
+            std::fs::create_dir_all(out).expect("out folder");
+            let chosen = if args.len() > 2 { args[2..].to_vec() } else { heads() };
+            let free: Vec<usize> = match std::env::var("LIP_FREE") {
+                Ok(list) => list.split(',').map(|k| k.parse().expect("a number's index")).collect(),
+                Err(_) => (0..N).filter(|k| !FIXED.contains(k)).collect(),
+            };
+            let mut report = serde_json::Map::new();
+            for mouth in mouths(&chosen) {
+                let skin = Field::of(&mouth.points, &mouth.triangles, Some(&mouth.normals));
+                let half = half_width(&mouth);
+                let marks = Marks::read(&mouth);
+                eprintln!("{}: its model keeps hard edges at {} points of the ridge, {} of the line and {} of the border{}", mouth.name, marks.ridge.len(), marks.line.len() + marks.edge.len(), marks.border.len(), if marks.corners.is_none() { ", and none at the corners" } else { "" });
+                let (n, left, deep) = fit(&skin, half, &free, &marks);
+                let worn = part(&n, &skin, Edge::Tight, marks.sharp_on_part(deep));
+                let tight = gaps(&n, &skin, Edge::Tight, &squares(&skin, &worn.outline), &Marks::default()).0;
+                let over_lips = (tight.iter().map(|g| g * g).sum::<f64>() / tight.len().max(1) as f64).sqrt();
+                eprintln!("{}: {left:.2} mm over the zone, {over_lips:.2} mm over the lips, {}", mouth.name, names().zip(&n).map(|(name, v)| format!("{name} {v:.2}")).collect::<Vec<_>>().join(", "));
+                let (own, rebuilt) = (sheet(&mouth, None, false), sheet(&mouth, Some(&worn), false));
+                // how different the two look: the mean difference of brightness, out of 255, over the pixels the part changes at all
+                let changed: Vec<f64> = own.pixels().zip(rebuilt.pixels()).map(|(a, b)| (f64::from(a.0[0]) - f64::from(b.0[0])).abs()).filter(|d| *d > 0.0).collect();
+                let look = changed.iter().sum::<f64>() / changed.len().max(1) as f64;
+                eprintln!("{}: the rebuilt mouth's pictures differ from its own by {look:.1} of 255", mouth.name);
+                for (label, picture) in [("own", own), ("part", rebuilt), ("part_wires", sheet(&mouth, Some(&worn), true)), ("own_wires", sheet(&mouth, None, true))] {
+                    let path = out.join(format!("{}_{label}.png", mouth.name));
+                    picture.save(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                }
+                let mut entry = serde_json::Map::new();
+                for (name, v) in names().zip(&n) {
+                    entry.insert(name.into(), serde_json::json!((v * 100.0).round() / 100.0));
+                }
+                entry.insert("hard edges".into(), serde_json::json!(marks.sharp()));
+                entry.insert("hard edge points".into(), serde_json::json!([marks.ridge.len(), marks.line.len() + marks.edge.len(), marks.border.len()]));
+                entry.insert("look gap".into(), serde_json::json!((look * 10.0).round() / 10.0));
+                entry.insert("gap over the zone".into(), serde_json::json!((left * 100.0).round() / 100.0));
+                entry.insert("gap over the lips".into(), serde_json::json!((over_lips * 100.0).round() / 100.0));
+                report.insert(mouth.name.clone(), entry.into());
+            }
+            std::fs::write(out.join("numbers.json"), serde_json::to_string_pretty(&report).unwrap() + "\n").expect("numbers.json");
+        }
+        _ => eprintln!("lip_part look <out folder> [head…] | lip_part fit <out folder> [head…] | lip_part bake <out.json> <head> | lip_part ends <out folder> <ranges.json> <head>"),
+    }
+}

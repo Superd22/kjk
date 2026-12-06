@@ -286,6 +286,7 @@ pub fn put_on_baked(
     if let Some(bones) = &bake.built.bones {
         let places: Vec<(String, Vec3)> = (kit.meta.bones.iter().zip(bones))
             .map(|(name, place)| (name.to_ascii_lowercase(), Vec3::from_array(*place)))
+            .filter(|(name, _)| placed_by_rig(name))
             .collect();
         moved_bones(&mut worn.ir, &places);
         worn.ir.animation_scale *= bake.built.key_scale;
@@ -376,6 +377,14 @@ fn dress(
     let joints: Vec<usize> = (kit.meta.bones.iter())
         .map(|bone| node(bone).unwrap_or(0))
         .collect();
+    let mut graft = meshes.iter().find(|mesh| mesh.name == "skin").and_then(|skin| graft(&worn.ir, skin));
+    // the graft's skin wears the kit folder's `graft.png` when it has one: the KOTOR head's own texture in our skin's colours
+    if let (Some(graft), Ok(picture)) = (graft.as_mut(), read("graft.png")) {
+        textures.insert(GRAFT_TEXTURE.into(), picture);
+        for mesh in graft.patch.iter_mut().filter(|mesh| mesh.skin.is_some()) {
+            mesh.texture = Some(GRAFT_TEXTURE.into());
+        }
+    }
     let mut dressed = Vec::new();
     for mesh in meshes {
         let name = mesh.picture;
@@ -401,13 +410,17 @@ fn dress(
         }
         let uv: Vec<[f32; 2]> = mesh.uv.iter().map(|c| [c[0], 1.0 - c[1]]).collect();
         let skin = skin(&mesh, &joints, &worn.ir);
+        let indices = match &graft {
+            Some(graft) if mesh.name == "skin" => graft.kept.clone(),
+            _ => mesh.triangles,
+        };
         dressed.push(MeshIr {
             node: 0,
             positions: mesh.positions,
             normals: mesh.normals,
             uv2: Vec::new(),
             uv1: uv,
-            indices: mesh.triangles,
+            indices,
             texture: Some(texture),
             lightmap: None,
             skinned: true,
@@ -427,9 +440,91 @@ fn dress(
             ..template.clone()
         });
     }
+    dressed.extend(graft.into_iter().flat_map(|graft| graft.patch));
     worn.ir.meshes = dressed;
     worn.ir.folded.clear();
     Ok(())
+}
+
+/// The mouth's bones and the bones that carry them, which `KJK_HEAD_KEEP_MOUTH_BONES` leaves where the worn KOTOR head has them, for
+/// a test. A bone left out of the rig's places keeps its place in its parent, so every bone above the mouth's is left too.
+const MOUTH_BONES: [&str; 12] =
+    ["necklwr_g", "neck_g", "hturn_g", "head_g", "talkdummy", "f_um_g", "f_lmc_g", "f_rmc_g", "f_jaw_g", "f_llm_g", "f_rlm_g", "f_tonguetip_g"];
+
+/// Whether bone `name` goes to where our rig places it.
+fn placed_by_rig(name: &str) -> bool {
+    !(MOUTH_BONES.contains(&name) && std::env::var_os("KJK_HEAD_KEEP_MOUTH_BONES").is_some())
+}
+
+/// A test's graft: our skin's triangles without our mouth, and the worn KOTOR head's own mouth to draw there.
+struct Graft {
+    kept: Vec<u32>,
+    patch: Vec<MeshIr>,
+}
+
+/// How far from the line between the mouth corners, seen from the front, our skin is cut away for a graft, and how far the KOTOR
+/// head's own skin is kept, in metres.
+const GRAFT_HOLE: f32 = 0.0095;
+const GRAFT_PATCH: f32 = 0.0135;
+/// How far the graft stands out of the KOTOR head's own skin, so that it shows over our skin where the two overlap, in metres.
+const GRAFT_PROUD: f32 = 0.001;
+const GRAFT_TEXTURE: &str = "graft_mouth";
+
+/// While `KJK_HEAD_GRAFT` is set, as a test: the worn KOTOR head's own mouth in place of ours. Its skin's triangles whose corners all
+/// lie within `GRAFT_PATCH` of the line between our mouth's corners are kept with its teeth, on its own bones and in its own
+/// texture. Our skin loses the triangles whose corners all lie within `GRAFT_HOLE` of that line, and the inside of our mouth.
+fn graft(worn: &ModelIr, skin: &head_live::HeadMesh) -> Option<Graft> {
+    std::env::var_os("KJK_HEAD_GRAFT")?;
+    let lips: serde_json::Value = serde_json::from_slice(&std::fs::read(folder().join("rig_lips.json")).ok()?).ok()?;
+    let at = |list: &str, k: usize| Some(Vec3::from_array(*skin.positions.get(lips[list][k].as_u64()? as usize)?));
+    let (a, b) = (at("corners", 0)?, at("corners", 1)?);
+    let (across, width) = ((b - a).normalize(), (b - a).length());
+    let mut depth = across.cross(Vec3::Z).normalize();
+    if depth.dot(at("upperEdge", 0)? - a) < 0.0 {
+        depth = -depth;
+    }
+    // how far a point is from the line seen from the front, where it is along the line, and how far in front of it
+    let place = |p: Vec3| {
+        let r = p - a;
+        let off = r - across * r.dot(across).clamp(0.0, width);
+        ((off - depth * off.dot(depth)).length(), r.dot(across) / width, off.dot(depth))
+    };
+    let cut = |p: &[f32; 3]| {
+        let (far, along, front) = place(Vec3::from_array(*p));
+        // past the corners the KOTOR head has no triangle small enough to be kept whole, so our skin stays there
+        let hole = if (0.02..0.98).contains(&along) { GRAFT_HOLE } else { 0.004 };
+        if front > -0.006 { far < hole } else { front > -0.07 && far < 0.02 && (0.03..0.97).contains(&along) }
+    };
+    let kept: Vec<u32> = (skin.triangles.as_chunks::<3>().0.iter())
+        .filter(|t| !t.iter().all(|&i| cut(&skin.positions[i as usize])))
+        .flatten()
+        .copied()
+        .collect();
+    let mut patch = Vec::new();
+    for mesh in &worn.meshes {
+        let node = &worn.nodes[mesh.node];
+        if node.name.to_ascii_lowercase().starts_with("teeth") {
+            patch.push(mesh.clone());
+        }
+        if mesh.skin.is_none() || mesh.positions.len() < 200 {
+            continue;
+        }
+        let world = Mat4::from_cols_array_2d(&node.world).transpose();
+        let inside: Vec<bool> = (mesh.positions.iter())
+            .map(|p| {
+                let (far, _, front) = place(world.transform_point3(Vec3::from_array(*p)));
+                far < GRAFT_PATCH && front > -0.07
+            })
+            .collect();
+        let indices: Vec<u32> =
+            (mesh.indices.as_chunks::<3>().0.iter()).filter(|t| t.iter().all(|&i| inside[i as usize])).flatten().copied().collect();
+        info!(target: "ui", ours = (skin.triangles.len() - kept.len()) / 3, theirs = indices.len() / 3, "a KOTOR mouth grafted on our head");
+        let positions = (mesh.positions.iter().zip(&mesh.normals))
+            .map(|(p, n)| (Vec3::from_array(*p) + GRAFT_PROUD * Vec3::from_array(*n)).to_array())
+            .collect();
+        patch.push(MeshIr { indices, positions, ..mesh.clone() });
+    }
+    Some(Graft { kept, patch })
 }
 
 /// The name of the zone map's picture and of the thin skin's map's, for
@@ -938,6 +1033,7 @@ pub fn follow(
     if let Some(bones) = &head.bones {
         let places: Vec<(String, Vec3)> = (kit.meta.bones.iter().zip(bones))
             .map(|(name, place)| (name.to_ascii_lowercase(), Vec3::from_array(*place)))
+            .filter(|(name, _)| placed_by_rig(name))
             .collect();
         for (mut model, mut animator) in models.iter_mut().filter(|(model, _)| !model.baked) {
             let (locals, model_worlds) = model.placed(&places);

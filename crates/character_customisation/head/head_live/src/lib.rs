@@ -310,6 +310,18 @@ pub struct Built {
 /// The lash bands with each vertex's four bones and their weights.
 pub type Lashed = (lash::Band, Vec<[u16; 4]>, Vec<[f32; 4]>);
 
+/// A test's own head vertices and the share of each that the head takes, while `KJK_HEAD_POSITIONS` names "<positions>,<shares>":
+/// two files of little-endian f32, three per head vertex in viewer 2's frame and one per head vertex.
+fn swapped() -> &'static Option<(Vec<[f32; 3]>, Vec<f32>)> {
+    static SWAPPED: std::sync::OnceLock<Option<(Vec<[f32; 3]>, Vec<f32>)>> = std::sync::OnceLock::new();
+    SWAPPED.get_or_init(|| {
+        let named = std::env::var("KJK_HEAD_POSITIONS").ok()?;
+        let (positions, shares) = named.split_once(',')?;
+        let floats = |path: &str| Some(std::fs::read(path).ok()?.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect::<Vec<f32>>());
+        Some((floats(positions)?.as_chunks::<3>().0.to_vec(), floats(shares)?))
+    })
+}
+
 /// The weights of a midpoint: its two ends' weights, half each, the four largest kept and summing to 1.
 fn between(a: ([u16; 4], [f32; 4]), b: ([u16; 4], [f32; 4])) -> ([u16; 4], [f32; 4]) {
     let mut sum: Vec<(u16, f32)> = Vec::new();
@@ -627,6 +639,11 @@ impl Kit {
                 world[v as usize] = [0, 1, 2].map(|k| f64::from((base[3 * v as usize + k] + ear[g][k]) as f32));
             }
         }
+        if let Some((positions, shares)) = swapped().as_ref().filter(|(p, s)| p.len() == world.len() && s.len() == world.len()) {
+            for ((p, to), &share) in world.iter_mut().zip(positions).zip(shares) {
+                *p = [0, 1, 2].map(|k| p[k] + f64::from(share) * (f64::from(to[k]) - p[k]));
+            }
+        }
         world
     }
 
@@ -710,7 +727,8 @@ impl Kit {
             })
             .collect();
         if let Some(rigged) = &rigged {
-            for &(v, d) in &rigged.lift {
+            // `KJK_HEAD_NO_LIFT` leaves the lip line as the shape has it, for a test.
+            for &(v, d) in rigged.lift.iter().filter(|_| std::env::var_os("KJK_HEAD_NO_LIFT").is_none()) {
                 fit[v][1] += d;
             }
             let seam: std::collections::BTreeSet<usize> = self.seam.iter().map(|&d| d as usize).collect();
