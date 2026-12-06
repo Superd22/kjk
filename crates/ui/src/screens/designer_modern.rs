@@ -987,7 +987,7 @@ impl DesignerModern {
                 Line::Expression => format!(
                     "Expression: {}. The face the portrait shows. Still keeps the face as the pose \
                      holds it. Left and right step through the {} expressions.",
-                    EXPRESSIONS[self.values.portrait.expression].name,
+                    EXPRESSIONS[self.values.portrait.expression].name(),
                     EXPRESSIONS.len()
                 ),
                 Line::Pose => format!(
@@ -1197,7 +1197,7 @@ impl DesignerModern {
             )),
             Line::Advanced if self.advanced => text("Hide"),
             Line::Advanced => text(format!("Show {} more", BROW_ADVANCED.len())),
-            Line::Expression => text(format!("< {} >", EXPRESSIONS[self.values.portrait.expression].name)),
+            Line::Expression => text(format!("< {} >", EXPRESSIONS[self.values.portrait.expression].name())),
             Line::Pose => text(format!("< {} >", POSES[self.values.portrait.pose].name)),
             Line::BackgroundColour(end) => text(format!("< {} >", self.background_colour_words(end))),
             Line::Take => text("Take picture"),
@@ -1345,7 +1345,7 @@ impl Screen for DesignerModern {
             "LBL_SHOT_WORDS" => text(match self.values.taken {
                 Some((taken, _)) => format!(
                     "The picture taken: {}, {}, the head {}.",
-                    EXPRESSIONS[taken.expression].name,
+                    EXPRESSIONS[taken.expression].name(),
                     POSES[taken.pose].name.to_lowercase(),
                     DesignerModern::turn_words(taken.turn)
                 ),

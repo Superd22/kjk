@@ -1018,7 +1018,11 @@ fn hold(
 ) -> Result<(), String> {
     let face = held_portrait((resolver, game), models, portrait)?;
     if let (Some(face), Some(worn)) = (face, models.iter_mut().find(|model| model.hook.is_some())) {
-        worn.clip = Some(std::sync::Arc::new(crate::our_head::closing_lids(&face, &worn.ir)));
+        // our expressions turn the lids as our skin is hung for already
+        worn.clip = Some(match portrait.expression.face {
+            head_live::portrait::Face::Expression(_) => face,
+            _ => std::sync::Arc::new(crate::our_head::closing_lids(&face, &worn.ir)),
+        });
     }
     Ok(())
 }
@@ -1045,6 +1049,11 @@ fn made_figure(
         )?;
         match &chosen {
             Some(chosen) => hold((&resolver, game), &mut models, chosen)?,
+            None if let (Some(id), Some(worn)) = (view_expression(), models.iter_mut().find(|model| model.hook.is_some())) => {
+                let idle = (viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, IDLE)?)
+                    .map(|clip| crate::our_head::closing_lids(&frozen(&clip, 0.0), &worn.ir));
+                worn.clip = crate::expressions::held(&worn.ir, idle.as_ref(), id, 1.0).map(std::sync::Arc::new);
+            }
             None => {
                 let name = view_clip().or(clip.as_deref()).unwrap_or(IDLE);
                 if let Some(worn) = models.iter_mut().find(|model| model.hook.is_some())
@@ -1079,9 +1088,9 @@ fn made_figure(
 /// moment, with its `headhook`, which holds the head, turned; the body
 /// itself does not turn. A pose that bows or kneels moves the body so that
 /// the head stays where it stands at rest. The head's clip, which this
-/// gives back, holds the expression: a talking clip at its moment, a key of
-/// KOTOR 2's emotions clip (`portrait::emotions`), or the pose's clip at
-/// the pose's moment, which also stands in for an expression the head lacks.
+/// gives back, holds the expression: a talking clip at its moment, one of
+/// our own expressions (`expressions::held`), or the pose's clip at the
+/// pose's moment, which also stands in for an expression the head lacks.
 fn held_portrait(
     (resolver, game): (&Resolver, Game),
     models: &mut [Placed],
@@ -1132,11 +1141,13 @@ fn held_portrait(
         Face::Pose => None,
         Face::Talk(name) => viewer::human_clip(&mut cache, resolver, game, &worn.ir, name)?
             .map(|clip| (expression.at * clip.length, clip)),
-        Face::Emotion(key) => crate::portrait::emotions(resolver, game, &worn.ir)?
-            .map(|clip| (f32::from(key) / 30.0, clip)),
+        Face::Expression(id) => {
+            let posed = posed_face(&mut cache)?.map(|(time, clip)| crate::our_head::closing_lids(&frozen(&clip, time), &worn.ir));
+            crate::expressions::held(&worn.ir, posed.as_ref(), id, 1.0).map(|clip| (0.0, std::sync::Arc::new(clip)))
+        }
     };
     if face.is_none() && expression.face != Face::Pose {
-        warn!(target: "ui", expression = expression.name, "the portrait's expression is not found, so the pose sets the face");
+        warn!(target: "ui", expression = expression.name(), "the portrait's expression is not found, so the pose sets the face");
     }
     let face = match face {
         Some(face) => Some(face),
@@ -2262,6 +2273,13 @@ fn view_kotor() -> bool {
 fn view_clip() -> Option<&'static str> {
     static CLIP: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
     CLIP.get_or_init(|| std::env::var("KJK_VIEW_CLIP").ok()).as_deref()
+}
+
+/// The expression `KJK_VIEW_EXPRESSION` names by its id (`head_live::expressions`), which the made character's head holds in place
+/// of the clip its view asks for, so that a picture can show it.
+fn view_expression() -> Option<u8> {
+    static EXPRESSION: std::sync::OnceLock<Option<u8>> = std::sync::OnceLock::new();
+    *EXPRESSION.get_or_init(|| std::env::var("KJK_VIEW_EXPRESSION").ok().and_then(|v| v.trim().parse().ok()))
 }
 
 /// The mask model `KJK_VIEW_HEADGEAR` names (`i_mask_010`), hung on the
