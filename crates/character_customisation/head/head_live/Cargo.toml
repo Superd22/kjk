@@ -62,7 +62,3 @@ required-features = ["paint"]
 [[bin]]
 name = "brow_refit"
 required-features = ["paint"]
-
-[[bin]]
-name = "expression_fit"
-required-features = ["rig"]
