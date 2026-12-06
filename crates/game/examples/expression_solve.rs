@@ -93,16 +93,15 @@ const SLOTS: [(&str, Made); 16] = [
     (
         "Smirk",
         Made::Described(
-            "A one-sided smile. Only the left mouth corner is pulled up and back, the mouth shifts a little to that side, the left \
-             cheek rises a little, and the left brow rises slightly.",
+            "A one-sided smile. Only the left mouth corner is pulled up and a little back, the left cheek rises a little, and the left \
+             brow arches: its outer end rises well above its inner end, which is held a little low.",
             &[
                 ("MouthLeftPullUp", 0.9),
-                ("MouthLeftPullSide", 0.4),
-                ("MouthMoveLeft", 0.2),
+                ("MouthLeftPullSide", 0.25),
                 ("LeftCheekUp", 0.4),
                 ("LeftLowerLidUp", 0.2),
-                ("LeftOuterBrowUp", 0.35),
-                ("LeftInnerBrowUp", 0.15),
+                ("LeftOuterBrowUp", 1.2),
+                ("LeftBrowDown", 0.5),
             ],
         ),
     ),

@@ -3922,7 +3922,7 @@
       "id": 4,
       "name": "Smirk",
       "source": "described",
-      "description": "A one-sided smile. Only the left mouth corner is pulled up and back, the mouth shifts a little to that side, the left cheek rises a little, and the left brow rises slightly.",
+      "description": "A one-sided smile. Only the left mouth corner is pulled up and a little back, the left cheek rises a little, and the left brow arches: its outer end rises well above its inner end, which is held a little low.",
       "units": [
         [
           "MouthLeftPullUp",
@@ -3930,11 +3930,7 @@
         ],
         [
           "MouthLeftPullSide",
-          0.4
-        ],
-        [
-          "MouthMoveLeft",
-          0.2
+          0.25
         ],
         [
           "LeftCheekUp",
@@ -3946,11 +3942,11 @@
         ],
         [
           "LeftOuterBrowUp",
-          0.35
+          1.2
         ],
         [
-          "LeftInnerBrowUp",
-          0.15
+          "LeftBrowDown",
+          0.5
         ]
       ]
     },
