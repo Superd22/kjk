@@ -947,6 +947,7 @@ fn stand_in_lobby(
             })
             .and_then(|row| assets.portrait(row, 0))
             .unwrap_or_else(String::new),
+        sections: Vec::new(),
     };
     let current = [roster[2].0, roster[0].0];
     let mut lobby = Lobby::new("Host".into(), "ja".into(), Collision::Limited);

@@ -47,6 +47,8 @@ pub struct Companion {
 /// seconds since 1970. The `hero` fields describe the story's character:
 /// the main character by the name the player gave it in character creation,
 /// or, in a part of the story with a switched character, that character.
+/// `sections` lists the save's lobby-level sections (`sim::sections::Net`),
+/// whose bytes the host sends each guest once beside the lobby's state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Summary {
     pub save: Vec<u8>,
@@ -57,6 +59,7 @@ pub struct Summary {
     pub hero_class: Vec<u8>,
     pub hero_level: u8,
     pub hero_portrait: String,
+    pub sections: Vec<sim::sections::Tag>,
 }
 
 /// What a slot's player plays.
@@ -487,6 +490,7 @@ pub mod probes {
             hero_class: b"Scout".to_vec(),
             hero_level: 1,
             hero_portrait: String::new(),
+            sections: Vec::new(),
         }
     }
 

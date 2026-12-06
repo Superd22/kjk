@@ -9,7 +9,11 @@
 //! **Each frame** (`frame`) the host's game applies what the guests asked
 //! (the server's lobby events) and what its own player did (`LobbyIntent`)
 //! to the lobby's state (`session::lobby::Lobby`), sends the state to every
-//! guest when it changed, and shows it (`ViewModel::lobby`).
+//! guest when it changed, and shows it (`ViewModel::lobby`). The chosen
+//! save's lobby-level sections (`save_sections::lobby`) go to each guest
+//! once, before the state that lists them, and are delivered on the host
+//! too, so the host and its guests build the main character's head while
+//! the lobby gathers.
 //!
 //! **Start** fixes the collision and saber rules the lobby chose (both are
 //! the host's settings), writes the chosen party into the save as party
@@ -52,6 +56,8 @@ pub struct Chosen {
     pub companions: Vec<Companion>,
     /// The companions in the save's party now.
     pub current: Vec<u8>,
+    /// The save's lobby-level sections, which the summary lists.
+    pub sections: Vec<sim::sections::Section>,
 }
 
 /// The host's lobby: its state, the save, and the network open for it.
@@ -131,6 +137,8 @@ pub fn choose(
     let save = read.as_ref().map(|(save, _)| save);
     let (summary, companions, current) =
         summarize(save, meta, character.as_ref(), game, assets.as_mut());
+    let sections =
+        crate::save_sections::lobby(save.map(|save| &save.sections), character.as_ref());
     Ok(Chosen {
         id,
         save: read.map(|(save, _)| save),
@@ -139,6 +147,7 @@ pub fn choose(
         summary,
         companions,
         current,
+        sections,
     })
 }
 
@@ -189,6 +198,10 @@ pub fn summarize(
         hero_class: hero.class,
         hero_level: hero.level,
         hero_portrait: hero.portrait,
+        sections: crate::save_sections::lobby(save.map(|save| &save.sections), character)
+            .iter()
+            .map(sim::sections::Section::tag)
+            .collect(),
     };
     (summary, companions, current)
 }
@@ -483,15 +496,28 @@ impl LobbyHost {
         }
     }
 
-    /// Sends the lobby to the guests when it changed since it was last sent.
+    /// Sends the lobby to the guests when it changed since it was last
+    /// sent, after the sections of the chosen save a guest has not received.
     fn send(&mut self) {
         if self.sent.as_ref() == Some(&self.lobby) {
             return;
         }
         if let Some(net) = &self.net {
-            net.with_server(|server| server.send_lobby(&self.lobby));
+            net.with_server(|server| {
+                server.share_lobby(&self.chosen.sections);
+                server.send_lobby(&self.lobby);
+            });
         }
         self.sent = Some(self.lobby.clone());
+    }
+
+    /// The sections the lobby delivers on this machine: the chosen save's,
+    /// and none while another save is read.
+    fn sections(&self) -> &[sim::sections::Section] {
+        match self.lobby.summary {
+            Some(_) => &self.chosen.sections,
+            None => &[],
+        }
     }
 
     /// The lobby as this host's screen shows it.
@@ -772,6 +798,9 @@ pub(crate) fn frame(world: &mut World) {
     }
     world.resource_mut::<UiIntents>().0 = rest;
     host.send();
+    if ended.is_none() {
+        crate::save_sections::sync(world, host.sections());
+    }
     match ended {
         Some(LobbyIntent::Start) => start(world, host),
         Some(_) => leave(world, host),
@@ -822,6 +851,7 @@ const CHANGE_SAVE_SCREENS: [&str; 3] = ["host", "campaign", "chargen"];
 /// opens.
 fn leave(world: &mut World, mut host: LobbyHost) {
     info!(target: "lobby", "the host closed the lobby");
+    crate::save_sections::sync(world, &[]);
     if let Some(net) = host.net.take() {
         net.with_server(|server| server.close_lobby(crate::solo::now(), CLOSED));
         net.flush();
@@ -839,6 +869,7 @@ fn start(world: &mut World, mut host: LobbyHost) {
     let Some(mut net) = host.net.take() else {
         return;
     };
+    crate::save_sections::keep(world);
     net.seat_slots(seat_slots(&host.lobby));
     net.with_server(net::session::Server::start);
     crate::settings::fix_session_collision();

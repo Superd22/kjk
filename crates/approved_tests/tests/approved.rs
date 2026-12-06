@@ -8124,7 +8124,8 @@ fn save_copy_parts() {
 
 /// The co-op lobby on the wire (`net::session::lobby_probes`): each lobby
 /// message read back, guests joining into the lobby, their requests, a
-/// guest seeing its own slot change, Start before the welcome, a guest
+/// guest seeing its own slot change, Start before the welcome, the save's
+/// lobby-level sections reaching each guest once before the game, a guest
 /// leaving, the host closing the lobby, another build refused, a guest who
 /// asked before the lobby opened, and a host without a lobby welcoming at
 /// once.
@@ -8133,7 +8134,7 @@ fn coop_lobby_wire() {
     probed(
         "lobby wire",
         &net_checks(net::session::lobby_probes::probes()),
-        16,
+        20,
     );
 }
 

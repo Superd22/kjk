@@ -59,8 +59,11 @@ pub const MAGIC: [u8; 4] = *b"KJKN";
 /// LZ4 hot/cold encoding, and seats send conversation picks reliably as
 /// `Action::DialogPick` (wire tag 74). 14: a seat may send console cheat
 /// orders (`Action::Cheat`, wire tag 75), and the lobby says who may cheat
-/// (`Lobby::cheats`).
-pub const PROTOCOL_VERSION: u16 = 14;
+/// (`Lobby::cheats`). 15: a save section's sharing may be lobby-level
+/// (byte 2), the lobby's summary lists the save's lobby-level sections,
+/// and the host sends their bytes to its lobby's guests as `Section`
+/// messages.
+pub const PROTOCOL_VERSION: u16 = 15;
 /// The protocol generation in every session packet's kind byte (high
 /// nibble). Never 4: see the module docs.
 pub const GENERATION: u8 = 1;

@@ -5,16 +5,24 @@
 //! reads it.
 //!
 //! A section is named by an id, such as `kjk:head`, and may belong to a
-//! seat. Its sharing says whether the other players receive it. The network
-//! code sends every shared section to a player who joins, and sends it again
-//! when it changes. It is never sent with the snapshot of every tick,
-//! because one network packet holds at most 1,120 bytes. This follows the
-//! modding plan (`docs/modding-architecture.html`), where a mod's saved data
-//! carries `net = "AllPeers"` to reach every player, or
-//! `net = "AuthorityOnly"` to stay with the host.
+//! seat. Its sharing (`Net`) says how far it travels. A section kept by the
+//! host only stays in the host's saves. A shared section reaches every
+//! player: the network code sends it to a player who joins, and sends it
+//! again when it changes. A lobby-level section is shared too, and the co-op
+//! lobby also sends it to its guests with the chosen save, before the game
+//! starts. A section is never sent with the snapshot of every tick, because
+//! one network packet holds at most 1,120 bytes. This follows the modding
+//! plan (`docs/modding-architecture.html`), where a mod's saved data carries
+//! `net = "AllPeers"` to reach every player, or `net = "AuthorityOnly"` to
+//! stay with the host.
+//!
+//! A feature declares its section's kind once (`Kind`): the id and the
+//! sharing. It makes its sections from the kind, and the network and the
+//! lobby follow the sharing with no code of their own for that feature.
 //!
 //! The first section is the head record (`kjk:head`), one per seat, which
-//! the character designer writes.
+//! the character designer writes. It is lobby-level, so a guest builds the
+//! main character's head while the lobby gathers.
 
 use crate::input::Seat;
 use crate::wire::{DecodeError, Reader, Writer};
@@ -26,6 +34,73 @@ pub enum Net {
     AuthorityOnly,
     /// Every player receives it, when they join and when it changes.
     AllPeers,
+    /// Every player receives it as with `AllPeers`, and the co-op lobby
+    /// also sends it to its guests with the chosen save, before the game
+    /// starts.
+    Lobby,
+}
+
+impl Net {
+    /// The sharing's byte in a save and on the wire. A build before the
+    /// lobby level reads any byte but 0 as `AllPeers`.
+    fn code(self) -> u8 {
+        match self {
+            Net::AuthorityOnly => 0,
+            Net::AllPeers => 1,
+            Net::Lobby => 2,
+        }
+    }
+
+    /// The sharing of `code`. A byte a later build added reads as
+    /// `AllPeers`, the sharing every later level implies.
+    fn of_code(code: u8) -> Net {
+        match code {
+            0 => Net::AuthorityOnly,
+            2 => Net::Lobby,
+            _ => Net::AllPeers,
+        }
+    }
+}
+
+/// A kind of section, as the feature that owns it declares it: its id and
+/// how far its sections travel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Kind {
+    pub id: &'static str,
+    pub net: Net,
+}
+
+impl Kind {
+    /// A section of this kind for `seat` (none for the whole game) that
+    /// holds `data`.
+    pub fn section(&self, seat: Option<Seat>, data: Vec<u8>) -> Section {
+        Section {
+            id: self.id.to_string(),
+            seat,
+            net: self.net,
+            data,
+        }
+    }
+
+    /// Gives `section` this kind's sharing, when it is of this kind. A save
+    /// made before the kind's sharing changed keeps the old sharing in its
+    /// sections, and this brings it up to date.
+    pub fn declare(&self, section: &mut Section) {
+        if section.id == self.id {
+            section.net = self.net;
+        }
+    }
+}
+
+/// What the co-op lobby lists of a lobby-level section with the chosen
+/// save: its id, its seat and the digest of its bytes. A guest keeps the
+/// section's bytes once, and the lobby's state, which the host sends on
+/// every change, carries only this.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Tag {
+    pub id: String,
+    pub seat: Option<Seat>,
+    pub digest: u64,
 }
 
 /// One section of a save.
@@ -44,7 +119,25 @@ pub struct Section {
 
 impl Section {
     pub fn shared(&self) -> bool {
-        self.net == Net::AllPeers
+        self.net != Net::AuthorityOnly
+    }
+
+    /// The section's digest: the first 8 bytes of the BLAKE3 hash of its
+    /// encoded bytes.
+    pub fn digest(&self) -> u64 {
+        let hash = blake3::hash(&self.encode());
+        let mut first = [0; 8];
+        first.copy_from_slice(&hash.as_bytes()[..8]);
+        u64::from_le_bytes(first)
+    }
+
+    /// What the co-op lobby lists of the section.
+    pub fn tag(&self) -> Tag {
+        Tag {
+            id: self.id.clone(),
+            seat: self.seat,
+            digest: self.digest(),
+        }
     }
 
     /// The section's place among the others: by id, then by seat.
@@ -53,8 +146,8 @@ impl Section {
     }
 
     /// The section's bytes as the network and the save write them: its id,
-    /// its seat (255 for none), its sharing (1 for every player) and its
-    /// data.
+    /// its seat (255 for none), its sharing (0 the host only, 1 every
+    /// player, 2 every player and the lobby) and its data.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Writer::default();
         self.write(&mut out);
@@ -71,7 +164,7 @@ impl Section {
     fn write(&self, out: &mut Writer) {
         out.string(&self.id);
         out.u8(self.seat.map_or(NO_SEAT, |seat| seat.0));
-        out.u8(u8::from(self.shared()));
+        out.u8(self.net.code());
         out.section(&self.data);
     }
 
@@ -83,11 +176,7 @@ impl Section {
             seat if seat < crate::MAX_SEATS => Some(Seat(seat)),
             _ => return Err(input.invalid("save section seat", at)),
         };
-        let net = if input.u8()? == 0 {
-            Net::AuthorityOnly
-        } else {
-            Net::AllPeers
-        };
+        let net = Net::of_code(input.u8()?);
         let data = input.section()?.to_vec();
         Ok(Section { id, seat, net, data })
     }
@@ -160,6 +249,11 @@ impl Sections {
     /// Every shared section, for a player who joins.
     pub fn shared(&self) -> impl Iterator<Item = &Section> {
         self.list.iter().filter(|section| section.shared())
+    }
+
+    /// Every lobby-level section, for the co-op lobby's guests.
+    pub fn lobby(&self) -> impl Iterator<Item = &Section> {
+        self.list.iter().filter(|section| section.net == Net::Lobby)
     }
 
     /// Every section counted as changed, so that the next `take_changed`
@@ -243,5 +337,48 @@ mod tests {
         assert!(sections.take_changed().is_empty(), "the same section again is no change");
         sections.set(head(0, b"b"));
         assert_eq!(sections.take_changed(), vec![head(0, b"b")]);
+    }
+
+    #[test]
+    fn a_lobby_level_section_is_shared_and_reads_back() {
+        let kind = Kind {
+            id: "kjk:head",
+            net: Net::Lobby,
+        };
+        let lobby = kind.section(Some(Seat(0)), b"record".to_vec());
+        assert!(lobby.shared());
+        assert_eq!(Section::decode(&lobby.encode()), Ok(lobby.clone()));
+        let mut sections = Sections::default();
+        sections.set(lobby.clone());
+        sections.set(head(1, b"peers"));
+        sections.set(Section {
+            id: "mod:host".into(),
+            seat: None,
+            net: Net::AuthorityOnly,
+            data: vec![],
+        });
+        assert_eq!(sections.lobby().collect::<Vec<_>>(), [&lobby]);
+        assert_eq!(sections.shared().count(), 2);
+    }
+
+    #[test]
+    fn a_kind_brings_an_old_section_to_its_sharing() {
+        let kind = Kind {
+            id: "kjk:head",
+            net: Net::Lobby,
+        };
+        let mut old = head(0, b"record");
+        kind.declare(&mut old);
+        assert_eq!(old.net, Net::Lobby);
+        let mut other = Section { id: "mod:other".into(), ..head(0, b"x") };
+        kind.declare(&mut other);
+        assert_eq!(other.net, Net::AllPeers);
+    }
+
+    #[test]
+    fn a_digest_follows_the_bytes() {
+        assert_eq!(head(0, b"a").digest(), head(0, b"a").digest());
+        assert_ne!(head(0, b"a").digest(), head(0, b"b").digest());
+        assert_ne!(head(0, b"a").digest(), head(1, b"a").digest());
     }
 }

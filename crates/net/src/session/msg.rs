@@ -39,7 +39,8 @@
 //!  20 Closed     reason text       (host to client: the lobby ended)
 //!  21 Section    a save section shared with every player
 //!                (`sim::sections::Section::encode`; host to client, at
-//!                the join and whenever it changes)
+//!                the join and whenever it changes; in the co-op lobby, each
+//!                lobby-level section of the chosen save, once)
 //! request   = game text, module text, arrival text, seats u8, players u8
 //! payload   = since varint, every u8, varint(len) codec frame,
 //!             seats varint, (seat u8, command)*    seats rising
