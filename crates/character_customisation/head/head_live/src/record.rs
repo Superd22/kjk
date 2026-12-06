@@ -80,14 +80,14 @@ impl Record {
 
     /// The key of the head built from this record in the cache: a hash of everything the head is built from (the head data's version,
     /// the sex, the starting head, the settings and the hair), as 32 hex digits. The format's version is left out: it changes how the
-    /// record is written, not the head.
+    /// record is written, not the head. So are the portrait's settings (`portrait::PREFIX`): a new portrait keeps the head.
     pub fn key(&self) -> String {
         let mut hasher = blake3::Hasher::new();
         hasher.update(&self.data.to_le_bytes());
         hasher.update(&[u8::from(self.female)]);
         hasher.update(&(self.start.len() as u64).to_le_bytes());
         hasher.update(self.start.as_bytes());
-        for (id, value) in &self.settings {
+        for (id, value) in self.settings.iter().filter(|(id, _)| !id.starts_with(crate::portrait::PREFIX)) {
             hasher.update(&(id.len() as u64).to_le_bytes());
             hasher.update(id.as_bytes());
             hasher.update(&value.to_bits().to_le_bytes());
@@ -174,5 +174,16 @@ mod tests {
         c.settings.insert("chin.width".into(), 0.26);
         assert_ne!(a.key(), c.key());
         assert_eq!(a.key().len(), 32);
+    }
+
+    #[test]
+    fn a_portrait_keeps_the_head_key() {
+        let mut record = Record::of_kit(&meta(vec![]), &[], &[("look.skin_tone", 3.0)], false, "po_pmhc04", serde_json::Value::Null);
+        let key = record.key();
+        let file = crate::portrait::Portrait::file_name(&record);
+        record.settings.insert(crate::portrait::POSE.to_string(), 4.0);
+        assert_eq!(record.key(), key);
+        assert_ne!(crate::portrait::Portrait::file_name(&record), file);
+        assert_eq!(crate::portrait::Portrait::of(&record).pose.clip, "salute");
     }
 }

@@ -24,6 +24,7 @@ pub mod bake;
 pub mod hair_colour;
 pub mod lash;
 pub mod lids;
+pub mod portrait;
 pub mod record;
 pub mod skin_lids;
 #[cfg(feature = "paint")]
