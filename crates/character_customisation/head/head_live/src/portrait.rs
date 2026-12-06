@@ -84,7 +84,7 @@ pub const POSES: [Pose; 16] = [
     pose("Restless", "pause3", 0.0, false),
     pose("Listening", "listen", 0.3, false),
     pose("Salute", "salute", 0.5, false),
-    pose("Bow", "bow", 0.4, false),
+    pose("Bow", "bow", 0.25, false),
     pose("Greeting", "greeting", 0.5, false),
     pose("Taunt", "taunt", 0.5, false),
     pose("Victory", "victory", 0.5, false),

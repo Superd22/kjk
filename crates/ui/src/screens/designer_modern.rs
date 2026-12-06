@@ -983,7 +983,8 @@ impl DesignerModern {
                             right side's."
                 .into(),
             "BTN_TURN_L" | "BTN_TURN_R" if self.on_portrait() => format!(
-                "Turns the portrait's head {PORTRAIT_STEP:.0}° from the body. The triggers turn it too."
+                "Turns the portrait's head to the left or to the right, up to {PORTRAIT_TURN:.0}°, in \
+                 steps of {PORTRAIT_STEP:.0}°. The triggers turn it too."
             ),
             "BTN_TURN_L" | "BTN_TURN_R" => "Turns the head. Dragging the head with the mouse \
                                             turns it too, and so do the triggers."
