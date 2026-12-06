@@ -62,6 +62,98 @@ fn json_at(path: &Path) -> Value {
     serde_json::from_slice(&read(path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
+/// How far up the neck, in metres, the move that puts the base's rim on KOTOR's ring fades out (`head_shape::neck::place_rim`).
+const RIM_REACH: f64 = 0.03;
+/// How far up the neck, in metres along the skin, a slider's movement takes to grow from nothing at the rim to all of it
+/// (`head_shape::neck::pin_shares`).
+const PIN_FADE: f64 = 0.04;
+
+/// The ring where the KOTOR head `kotor` ends and the bodies' torsos begin, in viewer 2's frame: the lowest loop of its mesh's open edges,
+/// in loop order.
+fn kotor_ring(root: &Path, kotor: &str) -> Vec<V3> {
+    let head = json_at(&root.join(format!("viewer2/data/heads/{kotor}.json")));
+    let soup: Vec<V3> = (head["kotor"]["materials"].as_array())
+        .expect("the KOTOR head's materials")
+        .iter()
+        .flat_map(|m| {
+            let raw = base64::engine::general_purpose::STANDARD.decode(m["pos"].as_str().expect("a material's pos")).expect("base64");
+            head_readings::viewer2::f32s(&raw).as_chunks::<3>().0.iter().map(|c| c.map(f64::from)).collect::<Vec<V3>>()
+        })
+        .collect();
+    let mut ids: HashMap<[i64; 3], u32> = HashMap::new();
+    let mut places: Vec<V3> = Vec::new();
+    let welded: Vec<u32> = (soup.iter())
+        .map(|p| {
+            *ids.entry(p.map(|x| (x * 1e5).round() as i64)).or_insert_with(|| {
+                places.push(*p);
+                places.len() as u32 - 1
+            })
+        })
+        .collect();
+    let lowest = (head_shape::neck::open_loops(welded.as_chunks::<3>().0).into_iter())
+        .min_by(|a, b| mean_height(a, &places).total_cmp(&mean_height(b, &places)))
+        .expect("the KOTOR head has an open edge");
+    lowest.iter().map(|&v| places[v as usize]).collect()
+}
+
+fn mean_height(vertices: &[u32], places: &[V3]) -> f64 {
+    vertices.iter().map(|&v| places[v as usize][1]).sum::<f64>() / vertices.len() as f64
+}
+
+/// Holds the neck's end on KOTOR's `ring`, so that the head joins KOTOR's bodies without a gap at every slider setting: the base's rim
+/// (the open edge at the bottom of the drawn skin) goes onto the ring, and every slider's movement fades to nothing at the rim.
+/// `mesh` is the whole head's triangles, the neck and shoulders under the drawn skin included.
+fn hold_neck(kit: &mut head_live::Kit, mesh: &[u32], ring: &[V3]) {
+    let n = kit.viewer_map.len();
+    // the drawn skin's triangles on the head's vertices: a midpoint is its own vertex, after the head's, by its two ends
+    let mut midpoints: HashMap<[u32; 2], u32> = HashMap::new();
+    let vertex_count = kit.start.len() as u32 / 3;
+    let mut on_head = |d: u32| -> u32 {
+        let d = d as usize;
+        if d < n {
+            return kit.viewer_map[d];
+        }
+        let [a, b] = kit.edges[d - n].map(|e| kit.viewer_map[e as usize]);
+        let next = vertex_count + midpoints.len() as u32;
+        *midpoints.entry([a.min(b), a.max(b)]).or_insert(next)
+    };
+    let drawn: Vec<u32> = kit.triangles.iter().map(|&d| on_head(d)).collect();
+    let start: Vec<V3> = kit.start.as_chunks::<3>().0.iter().map(|c| c.map(f64::from)).collect();
+    let rim: Vec<u32> = (head_shape::neck::open_loops(drawn.as_chunks::<3>().0).into_iter())
+        .filter(|l| l.iter().any(|&v| v < vertex_count))
+        .min_by(|a, b| {
+            let height = |l: &[u32]| mean_height(&l.iter().copied().filter(|&v| v < vertex_count).collect::<Vec<_>>(), &start);
+            height(a).total_cmp(&height(b))
+        })
+        .expect("the drawn skin has an open edge")
+        .into_iter()
+        .filter(|&v| v < vertex_count)
+        .collect();
+    let shown: std::collections::HashSet<u32> = drawn.iter().copied().filter(|&v| v < vertex_count).collect();
+    let top = rim.iter().map(|&v| start[v as usize][1]).fold(f64::NEG_INFINITY, f64::max);
+    let below: Vec<bool> = (0..vertex_count).map(|v| !shown.contains(&v) && start[v as usize][1] < top).collect();
+    let placed = head_shape::neck::place_rim(&start, &start, &rim, &below, ring, RIM_REACH);
+    let moved = placed.iter().zip(&start).map(|(p, s)| (0..3).map(|k| (p[k] - s[k]).powi(2)).sum::<f64>().sqrt()).fold(0.0, f64::max);
+    kit.start = placed.iter().flatten().map(|&x| x as f32).collect();
+    let edges: Vec<[u32; 2]> = mesh.as_chunks::<3>().0.iter().flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]).collect();
+    let shares = head_shape::neck::pin_shares(&placed, &edges, &rim, &below, PIN_FADE);
+    for m in &mut kit.movements {
+        for pairs in std::iter::once(&mut m.up).chain(m.down.as_mut()) {
+            for (i, d) in pairs.iter_mut() {
+                *d *= shares[*i as usize / 3] as f32;
+            }
+            pairs.retain(|(_, d)| *d != 0.0);
+        }
+    }
+    println!(
+        "neck: the rim's {} vertices put on KOTOR's ring of {}, the base moved by up to {:.1} mm, {} vertices under the rim",
+        rim.len(),
+        ring.len(),
+        1000.0 * moved,
+        below.iter().filter(|b| **b).count()
+    );
+}
+
 /// The head's paint values, as `paint_live.js`'s `fittedOf` makes them: its recipe, its gaze over it, and each control's default where
 /// neither gives a value.
 fn values_of(root: &Path, name: &str) -> Vec<f64> {
@@ -480,6 +572,7 @@ fn main() {
 
     let paint = controls().iter().zip(&values).map(|(c, v)| (c.id.to_string(), *v)).collect();
     let mut kit_out = live_kit(&root, &kit, &name, (&common, &viewer_map, &layout, paint), (eyes_kotor, count / 2), &to, lids);
+    hold_neck(&mut kit_out, &kit.tris, &kotor_ring(&root, kotor.as_deref().unwrap_or(&name)));
     retire_ids(&out, &kit_out.meta);
     (kit_out.meta.version, kit_out.skin_uv, kit_out.eye_uv, kit_out.eye_normals) = (version, skin_uv, eye_uv, eye_normals);
     kit_out.write(&out).expect("the kit");
@@ -498,7 +591,7 @@ fn main() {
     }
 
     // The paint, through the kit, as kjk paints the head when a slider moves.
-    let painted = head_live::paint::Painter::new(&live, &out).unwrap_or_else(|e| panic!("{e}")).paint(&live, world.clone());
+    let painted = head_live::paint::Painter::new(&live, &out).unwrap_or_else(|e| panic!("{e}")).paint(&live, live.world(&live.meta.values()));
     let size = head_live::paint::SIZE;
     image::RgbaImage::from_raw(size, size, std::sync::Arc::unwrap_or_clone(painted.skin)).expect("the skin's texels").save(out.join("skin.png")).expect("skin.png");
     let n = painted.eye_size;

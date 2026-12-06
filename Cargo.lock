@@ -3849,6 +3849,7 @@ dependencies = [
  "head_paint_gpu",
  "head_readings",
  "head_rig",
+ "head_shape",
  "image",
  "pollster",
  "serde",

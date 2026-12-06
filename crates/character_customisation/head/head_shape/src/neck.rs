@@ -11,6 +11,10 @@
 //! rim's length, starting where the whole rim lies closest to the ring. Our
 //! rim has more vertices than KOTOR's ring, so they sit on the ring's
 //! straight segments, and the join to the body has no gap.
+//!
+//! The sliders must not move the rim off the ring either, so each slider's
+//! movement is scaled by `pin_shares`: nothing on the rim, all of it a few
+//! centimetres up the neck.
 
 /// Where each rim vertex goes on the target ring. The start and direction along the ring are the ones that put the rim closest to it when
 /// the rim's vertices keep their share of the loop's length. Then each corner of the ring takes one rim vertex.
@@ -122,6 +126,102 @@ pub fn place_rim(base: &[[f64; 3]], positions: &[[f64; 3]], rim: &[u32], below: 
         .collect()
 }
 
+/// How much of a slider's movement each vertex keeps, so that no slider moves the rim off the ring: 0 on the rim and below it, rising
+/// smoothly to 1 at `fade` metres from the rim, measured along the mesh's `edges` from `positions`.
+pub fn pin_shares(positions: &[[f64; 3]], edges: &[[u32; 2]], rim: &[u32], below: &[bool], fade: f64) -> Vec<f64> {
+    let mut next: Vec<Vec<(usize, f64)>> = vec![Vec::new(); positions.len()];
+    for &[a, b] in edges {
+        let (a, b) = (a as usize, b as usize);
+        let d = dist2(positions[a], positions[b]).sqrt();
+        next[a].push((b, d));
+        next[b].push((a, d));
+    }
+    let mut far = vec![f64::INFINITY; positions.len()];
+    let mut queue = std::collections::BinaryHeap::new();
+    for &r in rim {
+        far[r as usize] = 0.0;
+        queue.push(Near(0.0, r as usize));
+    }
+    while let Some(Near(d, v)) = queue.pop() {
+        if d > far[v] || d >= fade {
+            continue;
+        }
+        for &(n, step) in &next[v] {
+            if d + step < far[n] {
+                far[n] = d + step;
+                queue.push(Near(d + step, n));
+            }
+        }
+    }
+    far.iter()
+        .zip(below)
+        .map(|(&d, &under)| {
+            if under {
+                return 0.0;
+            }
+            let t = (d / fade).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        })
+        .collect()
+}
+
+/// The closed loops of a mesh's open edges, the edges that only one triangle has, each in loop order.
+pub fn open_loops(triangles: &[[u32; 3]]) -> Vec<Vec<u32>> {
+    let mut count: std::collections::HashMap<(u32, u32), u32> = std::collections::HashMap::new();
+    for t in triangles {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            if a != b {
+                *count.entry((a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+    }
+    let mut next: std::collections::BTreeMap<u32, Vec<u32>> = std::collections::BTreeMap::new();
+    for (&(a, b), &n) in &count {
+        if n == 1 {
+            next.entry(a).or_default().push(b);
+            next.entry(b).or_default().push(a);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut loops = Vec::new();
+    for &first in next.keys() {
+        if seen.contains(&first) {
+            continue;
+        }
+        let mut path = vec![first];
+        seen.insert(first);
+        while let Some(&v) = next[path.last().expect("a vertex")].iter().find(|v| !seen.contains(*v)) {
+            seen.insert(v);
+            path.push(v);
+        }
+        loops.push(path);
+    }
+    loops
+}
+
+/// A vertex and its distance from the rim, nearest first in a `BinaryHeap`.
+struct Near(f64, usize);
+
+impl PartialEq for Near {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl Eq for Near {}
+
+impl PartialOrd for Near {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Near {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        other.0.total_cmp(&self.0)
+    }
+}
+
 fn dist2(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|c| (a[c] - b[c]).powi(2)).sum()
 }
@@ -214,6 +314,34 @@ mod tests {
                 assert!(dist2(t[i], t[(i + 1) % t.len()]).sqrt() < 0.02, "rim vertices {i} and the next are far apart");
             }
         }
+    }
+
+    #[test]
+    fn a_strip_has_one_open_loop_in_order() {
+        // a ring of 6 quads, open at the top and the bottom
+        let tris: Vec<[u32; 3]> = (0..6).flat_map(|i| [[i, (i + 1) % 6, 6 + i], [(i + 1) % 6, 6 + (i + 1) % 6, 6 + i]]).collect();
+        let mut loops = open_loops(&tris);
+        loops.sort_by_key(|l| l[0]);
+        assert_eq!(loops.len(), 2);
+        for l in &loops {
+            assert_eq!(l.len(), 6);
+            for k in 0..6 {
+                let (a, b) = (l[k] % 6, l[(k + 1) % 6] % 6);
+                assert!((a + 1) % 6 == b || (b + 1) % 6 == a, "{l:?} is not in loop order");
+            }
+        }
+    }
+
+    #[test]
+    fn the_pin_holds_the_rim_and_frees_the_skin_above() {
+        // a column of vertices 10 mm apart, the rim at the third, two below it
+        let positions: Vec<[f64; 3]> = (0..10).map(|i| [0.0, 0.01 * i as f64, 0.0]).collect();
+        let edges: Vec<[u32; 2]> = (0..9).map(|i| [i, i + 1]).collect();
+        let below: Vec<bool> = (0..10).map(|i| i < 2).collect();
+        let s = pin_shares(&positions, &edges, &[2], &below, 0.04);
+        assert_eq!(&s[..3], &[0.0, 0.0, 0.0]);
+        assert!(s[3] > 0.0 && s[3] < s[4] && s[4] < s[5] && s[5] < 1.0);
+        assert_eq!(&s[6..], &[1.0; 4]);
     }
 
     #[test]
