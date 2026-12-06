@@ -64,6 +64,17 @@ fn fs_main(v: VertexOut) -> PaintOut {
     if (maps) {
         maps_gloss = maps_skin_gloss(pt);
     }
+    if (skin_oklab_on()) {
+        var c = skin_oklab_compose(v.clip.xy);
+        skin_tint = c;
+        c = brows_apply(c, pt);
+        c = facial_hair_apply(c, pt, v.clip.xy);
+        var out: PaintOut;
+        out.colour = pack_srgb8(c);
+        out.maps = MAPS_FLAT;
+        out.height = vec2<u32>(0u);
+        return out;
+    }
     // The colour under every layer. While the skin's colour zones act it changes from place to place, so the light the layers paint is
     // read against it and not against the frame's single base colour.
     var c = skin_texture_apply(under_apply(skin_base(pt), pt), v.clip.xy);

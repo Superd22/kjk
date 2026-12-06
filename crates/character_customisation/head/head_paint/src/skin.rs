@@ -50,6 +50,63 @@ pub fn texture_pick(melanin: f64, age: f64) -> usize {
     1 + TEXTURES.iter().position(|(n, _)| *n == name).expect("listed")
 }
 
+/// Clean-room OKLab base-map compositor parameters (replaces procedural pores, shading, lips,
+/// wrinkles and `classic.rs` reverse-baking when the 4 packed base maps are loaded).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OklabSkin {
+    /// True once the 4 packed base textures are uploaded to `GpuPainter`.
+    pub enabled: bool,
+    /// 0.0 = fair/light base, 1.0 = deep dark base.
+    pub melanin: f32,
+    /// -1.0 = cool/rosy, 0.0 = neutral, +1.0 = warm/golden-olive.
+    pub undertone: f32,
+    /// 0.0 = young, 1.0 = weathered veteran (transfers frequency-separated delta onto any tone).
+    pub age: f32,
+    /// 0.0 = neutral/light, 1.0 = KOTOR Dark Side stage 4 (pallor, sunken sockets, veins).
+    pub dark_side: f32,
+    /// 0.0 = human skin, 1.0 = Star Wars alien palette remapping.
+    pub alien_mix: f32,
+    /// Target OKLab (L, a, b) of the alien skin palette.
+    pub alien_target: [f32; 3],
+    /// Extra darkening around eye sockets in alien mode.
+    pub alien_socket_dl: f32,
+    /// Lip OKLab offset (dL, da, db) in alien mode.
+    pub alien_lip_delta: [f32; 3],
+    /// Median OKLab (L, a, b) of the neutral blended face skin.
+    pub face_med_lab: [f32; 3],
+}
+
+impl OklabSkin {
+    pub const OFF: OklabSkin = OklabSkin {
+        enabled: false,
+        melanin: 0.0,
+        undertone: 0.0,
+        age: 0.0,
+        dark_side: 0.0,
+        alien_mix: 0.0,
+        alien_target: [0.50, -0.025, -0.105],
+        alien_socket_dl: -0.05,
+        alien_lip_delta: [-0.09, 0.022, 0.015],
+        face_med_lab: [0.64, 0.048, 0.062],
+    };
+
+    /// Curated Star Wars alien palettes: (target_lab, socket_dL, lip_delta_lab).
+    pub fn with_alien(mut self, name: &str) -> Self {
+        let (target, socket_dl, lip) = match name {
+            "chiss" => ([0.50, -0.025, -0.105], -0.05, [-0.09, 0.022, 0.015]),
+            "mirialan" => ([0.60, -0.068, 0.092], -0.04, [-0.08, 0.035, -0.025]),
+            "sith" => ([0.46, 0.145, 0.062], -0.06, [-0.10, -0.035, -0.020]),
+            "rattataki" => ([0.82, -0.002, 0.004], -0.09, [-0.12, 0.006, -0.004]),
+            _ => return self,
+        };
+        self.alien_mix = 1.0;
+        self.alien_target = target;
+        self.alien_socket_dl = socket_dl;
+        self.alien_lip_delta = lip;
+        self
+    }
+}
+
 /// The skin's light and zones, in the order of `SLIDERS`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SkinColour {
@@ -75,6 +132,7 @@ pub struct SkinColour {
     pub texture_detail: f64,
     pub texture_detail_colour: f64,
     pub texture_choice: f64,
+    pub oklab: OklabSkin,
 }
 
 /// The blood volume fraction a zone slider adds at 1 in the middle of its zone.
@@ -138,6 +196,7 @@ impl SkinColour {
         texture_detail: 3.0,
         texture_detail_colour: 1.0,
         texture_choice: 0.0,
+        oklab: OklabSkin::OFF,
     };
 
     pub fn values(&self) -> [f64; 22] {

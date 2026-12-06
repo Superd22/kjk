@@ -31,6 +31,8 @@ pub const SIZE: u32 = 2048;
 /// The kit's pictures of the skin's detail and of the lips, and its hair groups, in the kit's folder.
 pub const SKIN_DETAIL: &str = "paint_skin_detail.png";
 pub const SKIN_LIPS: &str = "paint_skin_lips.png";
+/// Clean-room OKLab base skin pack masks texture in `data/head/`.
+pub const OKLAB_MASKS: &str = "oklab_masks.png";
 pub use crate::HAIR_GROUPS;
 
 /// The pictures of one paint, as RGBA bytes with rows from the top. A copy shares them.
@@ -656,6 +658,8 @@ pub struct Painter {
     thin: Option<Vec<u8>>,
     /// The pores' map (`pore_map`), made at the first paint of a shape.
     pores: Option<Vec<u8>>,
+    /// True when the 4 clean-room OKLab base textures were found and uploaded to the GPU painter.
+    oklab_loaded: bool,
 }
 
 fn rgba(path: &Path) -> Result<(Vec<u8>, u32), String> {
@@ -688,6 +692,26 @@ impl Painter {
         }
         let (lips, n) = rgba(&folder.join(SKIN_LIPS))?;
         painter.set_lips_texture(&lips, n);
+        let sex = settings::var("KJK_HEAD_SEX").unwrap_or_else(|| {
+            if kit.meta.head.starts_with("pm") || kit.meta.head.starts_with("p_carth") || kit.meta.head.starts_with("p_cand") {
+                "male".into()
+            } else {
+                "female".into()
+            }
+        });
+        let (p_l, p_d, p_w, p_m) = (
+            folder.join(format!("oklab_{sex}_light.png")),
+            folder.join(format!("oklab_{sex}_dark.png")),
+            folder.join(format!("oklab_{sex}_weather.png")),
+            folder.join(OKLAB_MASKS),
+        );
+        let oklab_loaded = if p_l.exists() && p_d.exists() && p_w.exists() && p_m.exists() {
+            let ((l, n), (d, _), (w, _), (m, _)) = (rgba(&p_l)?, rgba(&p_d)?, rgba(&p_w)?, rgba(&p_m)?);
+            painter.set_oklab_skin_pack(&l, &d, &w, &m, n);
+            true
+        } else {
+            false
+        };
         let own = |id: &str| kit.meta.paint.iter().find(|(k, _)| k == id).map(|(_, v)| *v);
         let values: Vec<f64> = controls().iter().map(|c| own(&c.id).unwrap_or_else(|| start(c))).collect();
         let balls = EyeballPainter::new(&gpu);
@@ -706,6 +730,7 @@ impl Painter {
             zones: None,
             thin: None,
             pores: None,
+            oklab_loaded,
         };
         painter.follow_overrides();
         if settings::var("KJK_HEAD_BROWS").as_deref() != Some("painted") {
@@ -786,13 +811,40 @@ impl Painter {
             self.zones = None;
             self.pores = None;
         }
-        let recipe = fresh(&recipe_from(&self.values));
+        let layers = layers();
+        let mut recipe = fresh(&recipe_from(&self.values));
+        if self.oklab_loaded && settings::var("KJK_HEAD_LEGACY_SKIN").is_none() {
+            let mel = ((recipe.base_tone.melanin - 0.02) / 0.30).clamp(0.0, 1.0) as f32;
+            let under = (recipe.base_tone.undertone_degrees / 15.0).clamp(-1.0, 1.0) as f32;
+            let age = settings::var("KJK_HEAD_AGE")
+                .and_then(|s| s.parse::<f32>().ok())
+                .unwrap_or_else(|| {
+                    if layers.wrinkles {
+                        (((recipe.wrinkles.age - 25.0) / 40.0).clamp(0.0, 1.0) * recipe.wrinkles.depth.clamp(0.0, 1.0)) as f32
+                    } else {
+                        0.0
+                    }
+                })
+                .clamp(0.0, 1.0);
+            let dark_side = settings::var("KJK_HEAD_DARK_SIDE").and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0).clamp(0.0, 1.0);
+            let mut oklab = head_paint::skin::OklabSkin {
+                enabled: true,
+                melanin: mel,
+                undertone: under,
+                age,
+                dark_side,
+                ..head_paint::skin::OklabSkin::OFF
+            };
+            if let Some(alien) = settings::var("KJK_HEAD_ALIEN") {
+                oklab = oklab.with_alien(alien.trim());
+            }
+            recipe.skin.oklab = oklab;
+        }
         self.painter.set_head(world.clone());
         if !self.prepared {
             pollster::block_on(self.painter.prepare(SIZE));
             self.prepared = true;
         }
-        let layers = layers();
         self.painter.paint(SIZE, &recipe, &layers);
         let mut skin = skin_override().unwrap_or_else(|| pollster::block_on(self.painter.read_rgba(SIZE)));
         if let Some(settings) = definition_settings() {

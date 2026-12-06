@@ -25,6 +25,11 @@ const MARKS_BINDING: u32 = 9;
 const SKIN_TEXTURE_BINDING: u32 = 30;
 /// The binding of the skin texture's lips in `lips.wgsl`.
 const LIPS_TEXTURE_BINDING: u32 = 31;
+/// Clean-room OKLab base-map textures in `skin.wgsl` (1024x1024 RGBA, manual bilinear load).
+const SKIN_BASE_LIGHT_BINDING: u32 = 32;
+const SKIN_BASE_DARK_BINDING: u32 = 33;
+const SKIN_WEATHER_BINDING: u32 = 34;
+const SKIN_MASKS_BINDING: u32 = 35;
 
 /// The uniform binding of layer `k`; its storage buffer is the next binding. Binding 9 is the landmarks', so it is skipped.
 fn layer_binding(k: u32) -> u32 {
@@ -105,6 +110,11 @@ pub struct GpuPainter {
     /// The skin texture's lips (`set_lips_texture`). Until one is given it is a single texel with alpha 0, which `lips.wgsl` reads as no
     /// texture, so the lips keep their own paint.
     lips_texture: wgpu::Texture,
+    /// Clean-room OKLab base maps (`set_oklab_skin_pack`), 1x1 neutral fallbacks until loaded.
+    oklab_light: wgpu::Texture,
+    oklab_dark: wgpu::Texture,
+    oklab_weather: wgpu::Texture,
+    oklab_masks: wgpu::Texture,
 }
 
 fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
@@ -131,7 +141,14 @@ impl GpuPainter {
                 entries.push(storage_entry(layer_binding(k as u32) + 1, fragment, true));
             }
         }
-        for binding in [SKIN_TEXTURE_BINDING, LIPS_TEXTURE_BINDING] {
+        for binding in [
+            SKIN_TEXTURE_BINDING,
+            LIPS_TEXTURE_BINDING,
+            SKIN_BASE_LIGHT_BINDING,
+            SKIN_BASE_DARK_BINDING,
+            SKIN_WEATHER_BINDING,
+            SKIN_MASKS_BINDING,
+        ] {
             entries.push(wgpu::BindGroupLayoutEntry {
                 binding,
                 visibility: fragment,
@@ -224,6 +241,10 @@ impl GpuPainter {
         let marks = device.create_buffer(&wgpu::BufferDescriptor { label: Some("marks"), size: 176, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let layer_buffers = (0..layer_count).map(|_| LayerBuffers::new(device, 16, 16)).collect();
         let lips_texture = skin_texture(&gpu, 1, &[128, 128, 128, 0]);
+        let oklab_light = skin_texture(&gpu, 1, &[200, 160, 140, 255]);
+        let oklab_dark = skin_texture(&gpu, 1, &[96, 62, 44, 255]);
+        let oklab_weather = skin_texture(&gpu, 1, &[128, 128, 128, 255]);
+        let oklab_masks = skin_texture(&gpu, 1, &[0, 0, 0, 0]);
         let skin_texture = skin_texture(&gpu, 1, &[128, 128, 128, 255]);
         GpuPainter {
             index_count: flat.len() as u32,
@@ -251,6 +272,10 @@ impl GpuPainter {
             hair_groups: Default::default(),
             skin_texture,
             lips_texture,
+            oklab_light,
+            oklab_dark,
+            oklab_weather,
+            oklab_masks,
         }
     }
 
@@ -266,6 +291,22 @@ impl GpuPainter {
     pub fn set_lips_texture(&mut self, lips: &[u8], size: u32) {
         assert!(lips.len() == (4 * size * size) as usize, "a lips texture must hold 4 bytes per texel");
         self.lips_texture = skin_texture(&self.gpu, size, lips);
+        self.paint_bind = None;
+    }
+
+    /// Uploads the 4 clean-room OKLab base textures (`size` texels square, RGBA8 rows from top):
+    /// `light` (fair base sRGB), `dark` (dark base sRGB), `weather` (packed OKLab delta),
+    /// `masks` (R=lip, G=eye_socket, B=cheek_hollow, A=dark_side_veins).
+    pub fn set_oklab_skin_pack(&mut self, light: &[u8], dark: &[u8], weather: &[u8], masks: &[u8], size: u32) {
+        let expected = (4 * size * size) as usize;
+        assert!(
+            light.len() == expected && dark.len() == expected && weather.len() == expected && masks.len() == expected,
+            "every oklab skin pack texture must hold 4 bytes per texel"
+        );
+        self.oklab_light = skin_texture(&self.gpu, size, light);
+        self.oklab_dark = skin_texture(&self.gpu, size, dark);
+        self.oklab_weather = skin_texture(&self.gpu, size, weather);
+        self.oklab_masks = skin_texture(&self.gpu, size, masks);
         self.paint_bind = None;
     }
 
@@ -475,6 +516,14 @@ impl GpuPainter {
             entries.push(wgpu::BindGroupEntry { binding: SKIN_TEXTURE_BINDING, resource: wgpu::BindingResource::TextureView(&view) });
             let lips_view = self.lips_texture.create_view(&wgpu::TextureViewDescriptor::default());
             entries.push(wgpu::BindGroupEntry { binding: LIPS_TEXTURE_BINDING, resource: wgpu::BindingResource::TextureView(&lips_view) });
+            let oklab_light_view = self.oklab_light.create_view(&wgpu::TextureViewDescriptor::default());
+            entries.push(wgpu::BindGroupEntry { binding: SKIN_BASE_LIGHT_BINDING, resource: wgpu::BindingResource::TextureView(&oklab_light_view) });
+            let oklab_dark_view = self.oklab_dark.create_view(&wgpu::TextureViewDescriptor::default());
+            entries.push(wgpu::BindGroupEntry { binding: SKIN_BASE_DARK_BINDING, resource: wgpu::BindingResource::TextureView(&oklab_dark_view) });
+            let oklab_weather_view = self.oklab_weather.create_view(&wgpu::TextureViewDescriptor::default());
+            entries.push(wgpu::BindGroupEntry { binding: SKIN_WEATHER_BINDING, resource: wgpu::BindingResource::TextureView(&oklab_weather_view) });
+            let oklab_masks_view = self.oklab_masks.create_view(&wgpu::TextureViewDescriptor::default());
+            entries.push(wgpu::BindGroupEntry { binding: SKIN_MASKS_BINDING, resource: wgpu::BindingResource::TextureView(&oklab_masks_view) });
             self.paint_bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("paint"), layout: &self.paint_bind_layout, entries: &entries }));
         }
 

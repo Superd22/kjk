@@ -30,12 +30,135 @@ struct SkinParams {
     light_shade: vec4<f32>,
     points: array<vec4<f32>, 18>,
     table: array<vec4<f32>, 117>,
+    // Clean-room OKLab base-map compositor parameters:
+    // oklab_a: (enabled, melanin, undertone, age)
+    // oklab_b: (dark_side, alien_mix, alien_socket_dl, 0)
+    // oklab_c: (alien_target.xyz, 0)
+    // oklab_d: (alien_lip_delta.xyz, 0)
+    // oklab_e: (face_med_lab.xyz, 0)
+    oklab_a: vec4<f32>,
+    oklab_b: vec4<f32>,
+    oklab_c: vec4<f32>,
+    oklab_d: vec4<f32>,
+    oklab_e: vec4<f32>,
 }
 
 @group(0) @binding(20) var<uniform> skin_params: SkinParams;
 // The skin texture's detail in the layout, rows from the top, as 128 + 64 log2 of the ratio of each linear channel to the texture's local
 // mean, without the light painted into the texture (`mh_skin_bake`). Before a texture is given it is a single texel.
 @group(0) @binding(30) var skin_texture_detail: texture_2d<f32>;
+@group(0) @binding(32) var skin_base_light: texture_2d<f32>;
+@group(0) @binding(33) var skin_base_dark: texture_2d<f32>;
+@group(0) @binding(34) var skin_weather_delta: texture_2d<f32>;
+@group(0) @binding(35) var skin_masks_tex: texture_2d<f32>;
+
+// ---- Clean-room OKLab base-map compositor (no sampler binding required) ----
+
+fn skin_oklab_on() -> bool {
+    return skin_params.oklab_a.x > 0.5;
+}
+
+fn oklab_cbrt(x: f32) -> f32 {
+    return pow(max(x, 0.0), 1.0 / 3.0);
+}
+
+fn linear_to_oklab(rgb: vec3<f32>) -> vec3<f32> {
+    let l = 0.4122214708 * rgb.r + 0.5363325363 * rgb.g + 0.0514459929 * rgb.b;
+    let m = 0.2119034982 * rgb.r + 0.6806995451 * rgb.g + 0.1073969566 * rgb.b;
+    let s = 0.0883024619 * rgb.r + 0.2817188376 * rgb.g + 0.6299787005 * rgb.b;
+    let l_ = oklab_cbrt(l);
+    let m_ = oklab_cbrt(m);
+    let s_ = oklab_cbrt(s);
+    return vec3<f32>(
+        0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
+        1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
+        0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_,
+    );
+}
+
+fn oklab_to_linear(lab: vec3<f32>) -> vec3<f32> {
+    let l_ = lab.x + 0.3963377774 * lab.y + 0.2158037573 * lab.z;
+    let m_ = lab.x - 0.1055613458 * lab.y - 0.0638541728 * lab.z;
+    let s_ = lab.x - 0.0894841775 * lab.y - 1.2914855480 * lab.z;
+    let l = l_ * l_ * l_;
+    let m = m_ * m_ * m_;
+    let s = s_ * s_ * s_;
+    return clamp(
+        vec3<f32>(
+            4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+            -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+            -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+        ),
+        vec3<f32>(0.0),
+        vec3<f32>(1.0),
+    );
+}
+
+fn bilinear_load(tex: texture_2d<f32>, pixel: vec2<f32>) -> vec4<f32> {
+    let dims = vec2<f32>(textureDimensions(tex));
+    let pos = clamp(pixel * dims / f32(frame.resolution) - vec2<f32>(0.5), vec2<f32>(0.0), dims - vec2<f32>(1.001));
+    let p0 = vec2<i32>(floor(pos));
+    let p1 = min(p0 + vec2<i32>(1), vec2<i32>(dims) - vec2<i32>(1));
+    let f = fract(pos);
+    let c00 = textureLoad(tex, p0, 0);
+    let c10 = textureLoad(tex, vec2<i32>(p1.x, p0.y), 0);
+    let c01 = textureLoad(tex, vec2<i32>(p0.x, p1.y), 0);
+    let c11 = textureLoad(tex, p1, 0);
+    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
+
+fn skin_oklab_compose(pixel: vec2<f32>) -> vec3<f32> {
+    let melanin = skin_params.oklab_a.y;
+    let undertone = skin_params.oklab_a.z;
+    let age = skin_params.oklab_a.w;
+    let ds = skin_params.oklab_b.x;
+    let alien_mix = skin_params.oklab_b.y;
+    let socket_dl = skin_params.oklab_b.z;
+
+    let lab_l = linear_to_oklab(decode3(bilinear_load(skin_base_light, pixel).rgb));
+    let lab_d = linear_to_oklab(decode3(bilinear_load(skin_base_dark, pixel).rgb));
+    let m = bilinear_load(skin_masks_tex, pixel);
+
+    var lab = mix(lab_l, lab_d, melanin);
+    let skin_w = 1.0 - 0.7 * m.r;
+    lab.y += -0.008 * undertone * skin_w;
+    lab.z += 0.020 * undertone * skin_w;
+
+    if (age > 0.001) {
+        let wd = (bilinear_load(skin_weather_delta, pixel).rgb - vec3<f32>(0.5)) * vec3<f32>(0.60, 0.25, 0.25);
+        lab.x += age * (1.0 - 0.25 * melanin) * wd.x * 1.15;
+        lab.y += age * 0.45 * wd.y;
+        lab.z += age * 0.45 * wd.z;
+    }
+
+    if (alien_mix > 0.001) {
+        let med = skin_params.oklab_e.xyz;
+        let dL = lab.x - med.x;
+        let orig_ab = lab.yz - med.yz;
+        let env = clamp(1.0 - 1.4 * abs(dL), 0.45, 1.05);
+        let alien_tgt = skin_params.oklab_c.xyz;
+        let lip_d = skin_params.oklab_d.xyz;
+        let alien_lab = vec3<f32>(
+            alien_tgt.x + dL * 0.95 + socket_dl * m.g + lip_d.x * m.r,
+            alien_tgt.y * env + orig_ab.x * 0.22 + lip_d.y * m.r,
+            alien_tgt.z * env + orig_ab.y * 0.22 + lip_d.z * m.r,
+        );
+        lab = mix(lab, alien_lab, alien_mix);
+    }
+
+    if (ds > 0.001) {
+        lab.y *= (1.0 - 0.72 * ds);
+        lab.z *= (1.0 - 0.62 * ds);
+        lab.x += 0.09 * ds * (1.0 - m.g) * (1.0 - 0.7 * m.r);
+        lab.z -= 0.010 * ds;
+        lab += ds * m.g * vec3<f32>(-0.17, 0.012, -0.016);
+        lab.x -= 0.055 * ds * m.b;
+        lab.x -= 0.050 * ds * m.r;
+        lab += ds * m.a * vec3<f32>(-0.16, 0.018, -0.014);
+    }
+
+    return oklab_to_linear(lab);
+}
 
 // The colour under the shading at the pixel being painted, which `skin_shift` takes its tint from. The paint pass sets it.
 var<private> skin_tint: vec3<f32>;

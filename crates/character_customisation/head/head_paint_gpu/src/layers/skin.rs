@@ -115,6 +115,24 @@ impl GpuLayer for SkinLayer {
         } else {
             words.extend(std::iter::repeat_n(0, 4 * TABLE_U * TABLE_B));
         }
+        // Append 5 vec4<f32> rows for clean-room OKLab base-map compositing (reuses @binding(20)
+        // so we stay within WebGPU's 12-uniform-buffer limit per fragment stage).
+        let o = &s.oklab;
+        words.extend([
+            (if o.enabled && input.layers.base_tone { 1.0f32 } else { 0.0f32 }).to_bits(),
+            o.melanin.clamp(0.0, 1.0).to_bits(),
+            o.undertone.clamp(-1.0, 1.0).to_bits(),
+            o.age.clamp(0.0, 1.0).to_bits(),
+        ]);
+        words.extend([
+            o.dark_side.clamp(0.0, 1.0).to_bits(),
+            o.alien_mix.clamp(0.0, 1.0).to_bits(),
+            o.alien_socket_dl.to_bits(),
+            0.0f32.to_bits(),
+        ]);
+        words.extend([o.alien_target[0].to_bits(), o.alien_target[1].to_bits(), o.alien_target[2].to_bits(), 0.0f32.to_bits()]);
+        words.extend([o.alien_lip_delta[0].to_bits(), o.alien_lip_delta[1].to_bits(), o.alien_lip_delta[2].to_bits(), 0.0f32.to_bits()]);
+        words.extend([o.face_med_lab[0].to_bits(), o.face_med_lab[1].to_bits(), o.face_med_lab[2].to_bits(), 0.0f32.to_bits()]);
         LayerWords { uniform: words, storage: None }
     }
 
