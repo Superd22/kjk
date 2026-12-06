@@ -87,15 +87,18 @@ pub fn strands() -> bool {
 }
 
 /// The facts of the band's picture, kept by `hair_picture` so that
-/// `relashed` paints the wisps again with them, and the mascara and hair
-/// colour the wisps shown were painted for, when `relashed` painted them.
-static LASH_PAINT: Mutex<Option<(TextureFacts, Option<(f64, usize)>)>> = Mutex::new(None);
+/// `relashed` paints the wisps again with them, and the mascara, lower
+/// density and hair colour the wisps shown were painted for, when
+/// `relashed` painted them.
+static LASH_PAINT: Mutex<Option<(TextureFacts, Option<(f64, f64, usize)>)>> = Mutex::new(None);
 
 /// The strips' picture of wisps (`head_live::lash::wisp_picture`) with the
-/// mascara `mascara`, with its smaller pictures.
-fn wisps(root: [u8; 3], tip: [u8; 3], mascara: f64, facts: &TextureFacts) -> TextureIr {
-    let mut out = texture(512, 128, head_live::lash::wisp_picture([512, 128], root, tip, mascara));
-    out.mips = mips(512, 128, std::mem::take(&mut out.mips[0]));
+/// mascara and the lower strip's density `(mascara, lower)`, with its
+/// smaller pictures.
+fn wisps(root: [u8; 3], tip: [u8; 3], (mascara, lower): (f64, f64), facts: &TextureFacts) -> TextureIr {
+    let picture = head_live::lash::wisp_picture([512, 256], root, tip, mascara, lower);
+    let mut out = texture(512, 256, picture);
+    out.mips = mips(512, 256, std::mem::take(&mut out.mips[0]));
     out.facts = facts.clone();
     out
 }
@@ -135,7 +138,7 @@ fn hair_picture(
         let (root, tip) = hair.map_or((root, tip), |hair| {
             head_live::hair_colour::lash_colours(hair, card.mascara)
         });
-        return wisps(root, tip, card.mascara, &band.facts);
+        return wisps(root, tip, (card.mascara, card.lower_density), &band.facts);
     }
     let mut out = texture(16, 64, head_live::lash::hair_picture([16, 64], root, tip));
     out.facts = band.facts.clone();
@@ -144,8 +147,8 @@ fn hair_picture(
 
 /// The lash's picture of wisps painted again in the colours of the hair
 /// colour `hair` (`head_live::hair_colour::lash_colours`, which
-/// `KJK_HEAD_HAIR_COLOUR` replaces for a test), when it or the mascara of
-/// the designer's values `wanted` changes.
+/// `KJK_HEAD_HAIR_COLOUR` replaces for a test), when it, or the mascara or
+/// lower density of the designer's values `wanted`, changes.
 pub fn relashed(
     wanted: &[f32],
     hair: usize,
@@ -165,12 +168,15 @@ pub fn relashed(
     let hair = head_live::paint::settings::var("KJK_HEAD_HAIR_COLOUR")
         .and_then(|name| head_live::hair_colour::named(&name))
         .unwrap_or(hair);
-    if shown.is_some_and(|(mascara, colour)| (card.mascara - mascara).abs() < 1e-3 && colour == hair) {
+    let now = (card.mascara, card.lower_density, hair);
+    if shown.is_some_and(|(mascara, lower, colour)| {
+        (card.mascara - mascara).abs() < 1e-3 && (card.lower_density - lower).abs() < 1e-3 && colour == hair
+    }) {
         return;
     }
-    *shown = Some((card.mascara, hair));
+    *shown = Some(now);
     let (root, tip) = head_live::hair_colour::lash_colours(hair, card.mascara);
-    let picture = crate::scene::upload(&wisps(root, tip, card.mascara, facts));
+    let picture = crate::scene::upload(&wisps(root, tip, (card.mascara, card.lower_density), facts));
     for (_, material, part, _) in parts.iter() {
         if part.kind == Kind::Lash
             && let Some(base) = materials.get(&material.0).and_then(|m| m.base.clone())

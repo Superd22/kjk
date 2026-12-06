@@ -61,17 +61,30 @@ const WISPS: u64 = 45;
 /// root line (the bottom rows), each thickest at its root and coming to a point, leaning and waving a little, and reaching from half
 /// to all of the way up. Their colour goes from `root`'s at the bottom to `tip`'s at the top. RGBA, rows from the top.
 /// `mascara` from 0 to 1 makes the wisps up to 2.5 times as thick and twice as many, and the root line up to three times as tall.
-pub fn wisp_picture(size: [u32; 2], root: [u8; 3], tip: [u8; 3], mascara: f64) -> Vec<u8> {
+/// The picture holds two such pictures, each half as tall: the upper strips' in the bottom rows, and the lower strip's in the top
+/// rows. The lower strip's has no root line, its wisps are 70% as thick, and it keeps from a tenth of the wisps (`lower_density` 0)
+/// to all of them (1).
+pub fn wisp_picture(size: [u32; 2], root: [u8; 3], tip: [u8; 3], mascara: f64, lower_density: f64) -> Vec<u8> {
+    let half = [size[0], size[1] / 2];
+    let mut out = wisp_half(half, root, tip, mascara, Some(lower_density));
+    out.extend(wisp_half(half, root, tip, mascara, None));
+    out
+}
+
+/// One half of `wisp_picture`, `size` texels wide and tall: the lower strip's wisps when `lower` gives its density.
+fn wisp_half(size: [u32; 2], root: [u8; 3], tip: [u8; 3], mascara: f64, lower: Option<f64>) -> Vec<u8> {
     let [w, h] = size.map(|x| x as usize);
     let (wf, hf) = (w as f64, h as f64);
     let mut cover = vec![0.0f64; w * h];
     let mut shade = vec![1.0f64; w * h];
-    let wisps = (WISPS as f64 * (1.0 + mascara)).round() as u64;
+    let kept = lower.map_or(1.0, |d| 0.1 + 0.9 * d.clamp(0.0, 1.0));
+    let wisps = (WISPS as f64 * (1.0 + mascara) * kept).round().max(1.0) as u64;
+    let thick = if lower.is_some() { 0.7 } else { 1.0 };
     for k in 0..wisps {
         let x0 = (k as f64 + 0.9 * (hash(k, 1) - 0.5)) / wisps as f64 * wf;
         let reach = 0.5 + 0.44 * hash(k, 2);
         let lean = (hash(k, 3) - 0.35) * 0.6 * hf;
-        let half_root = (5.0 + 5.0 * hash(k, 4)) * (1.0 + 1.5 * mascara);
+        let half_root = (5.0 + 5.0 * hash(k, 4)) * (1.0 + 1.5 * mascara) * thick;
         let (wave, phase) = (2.0 + 4.0 * hash(k, 5), 6.3 * hash(k, 6));
         let tone = 0.8 + 0.35 * hash(k, 7);
         for j in 0..h {
@@ -96,7 +109,7 @@ pub fn wisp_picture(size: [u32; 2], root: [u8; 3], tip: [u8; 3], mascara: f64) -
     let mut out = Vec::with_capacity(w * h * 4);
     for j in 0..h {
         let v = 1.0 - (j as f64 + 0.5) / hf;
-        let base = 1.0 - ((v - 0.04 * (1.0 + 2.0 * mascara)) / (0.1 * (1.0 + 2.0 * mascara))).clamp(0.0, 1.0);
+        let base = if lower.is_some() { 0.0 } else { 1.0 - ((v - 0.04 * (1.0 + 2.0 * mascara)) / (0.1 * (1.0 + 2.0 * mascara))).clamp(0.0, 1.0) };
         for i in 0..w {
             let a = cover[j * w + i].max(base);
             let t = shade[j * w + i];

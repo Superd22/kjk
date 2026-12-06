@@ -11,8 +11,10 @@
 //! 3. Past its root, no point of a line lies less than `CLEAR` in front of the front-most skin (`Edge::front_skin`): where the lid's
 //!    skin overhangs the rim, or the lower lid curves forward at the inner corner, the line comes out from under it.
 //! 4. The lines side by side make the strip. Its first texture coordinate is the way along the rim in widths of the picture
-//!    (`Card::tile` mm each), and its second runs from 0 at the root to `TIP_V` at the free edge, short of the picture's top so that
-//!    its smoothing never reaches round to the root line at the bottom.
+//!    (`Card::tile` mm each for the upper strips, `LOWER_TILE` for the lower one). The picture holds the upper strips' wisps in
+//!    its bottom half and the lower strip's in its top half (`head_live::lash::wisp_picture`), so the second coordinate runs from the
+//!    bottom of the strip's half at the root to `TIP_V` of the half at the free edge, short of the half's top so that its smoothing
+//!    never reaches the other half.
 //! 5. The upper row has `LAYERS` strips, each a little shorter, more turned up and further along the picture than the one before, so
 //!    that the wisps of one show between the wisps of the next.
 //! 6. As the lid closes, each line of an upper strip folds down about its root by the share of the closing turn that its root does not
@@ -77,8 +79,10 @@ fn shut_clear(edge: &Edge, p: V3, w: f64, mut shut: V3) -> V3 {
 pub struct Card {
     pub upper: Row,
     pub lower: Row,
-    /// How many mm along the lid one width of the wisps' picture covers: wider spreads the wisps out.
+    /// How many mm along the lid one width of the wisps' picture covers on the upper strips: wider spreads the wisps out.
     pub tile: f64,
+    /// How many of the picture's wisps the lower strip keeps, from sparse (0) to dense (1) (`head_live::lash::wisp_picture`).
+    pub lower_density: f64,
     /// Mascara, from 0 to 1: how much thicker and denser the wisps are and how heavy the line at their roots is (`wisp_picture`).
     pub mascara: f64,
     /// Flick, from 0 to 1: how much longer the outer third of the upper lashes is, and how much further it fans out toward the temple,
@@ -86,7 +90,7 @@ pub struct Card {
     pub flick: f64,
 }
 
-pub const COUNT: usize = 8;
+pub const COUNT: usize = 9;
 
 /// Each slider's name, its plain description, its range and its value on a new head. The lower row takes its curl and spread from
 /// the upper row's.
@@ -98,7 +102,8 @@ pub const SLIDERS: [(&str, &str, f64, f64, f64); COUNT] = [
     ("Spread", "How far the lashes at the two ends fan out toward the nose and the temple, in degrees.", 0.0, 60.0, 35.0),
     ("Mascara", "How thick and dense the lashes are, and how heavy the dark line at their roots is. At 1 the lashes are 2.5 times as thick and twice as many.", 0.0, 1.0, 0.0),
     ("Flick", "How much the outer third of the upper lashes grows and fans out toward the temple, so that the lash ends in a wing. At 1 the outer lashes are half as long again and fan 30 degrees further.", 0.0, 1.0, 0.0),
-    ("Density", "How close together the lashes are, from sparse (0) to dense (1).", 0.0, 1.0, 0.6),
+    ("Density", "How close together the upper lashes are, from sparse (0) to dense (1).", 0.0, 1.0, 0.6),
+    ("Lower density", "How close together the lower lashes are, from sparse (0) to dense (1).", 0.0, 1.0, 0.6),
 ];
 
 impl Card {
@@ -110,6 +115,7 @@ impl Card {
             upper: Row { count: 0, length, lift, curl, splay: spread, start: 0.04 },
             lower: Row { count: 0, length: length * lower, lift: 35.0, curl: curl / 3.0, splay: 0.85 * spread, start: 0.03 },
             tile: 9.0 - 5.0 * at(7),
+            lower_density: at(8),
             mascara: at(5),
             flick: at(6),
         }
@@ -118,27 +124,27 @@ impl Card {
 
 /// The sliders' values of a natural woman's lash, a man's, and Bastila's heavy lash that stands off the eye like a shelf and ends in a
 /// wing.
-pub const WOMAN: [f64; COUNT] = [8.5, 0.41, 25.0, 45.0, 35.0, 0.0, 0.0, 0.6];
-pub const MAN: [f64; COUNT] = [6.5, 0.38, 30.0, 30.0, 30.0, 0.0, 0.0, 0.3];
-pub const BASTILA: [f64; COUNT] = [9.5, 0.66, 15.0, 35.0, 40.0, 1.0, 0.8, 0.8];
+pub const WOMAN: [f64; COUNT] = [8.5, 0.41, 25.0, 45.0, 35.0, 0.0, 0.0, 0.6, 0.6];
+pub const MAN: [f64; COUNT] = [6.5, 0.45, 30.0, 30.0, 30.0, 0.0, 0.0, 0.3, 0.1];
+pub const BASTILA: [f64; COUNT] = [9.5, 0.66, 15.0, 35.0, 40.0, 1.0, 0.8, 0.8, 0.7];
 
 /// The sliders' values that match the lash of each of KOTOR's starting heads, read from close-ups of the heads in the original game.
 /// The women with a heavy black lash (pfha02, pfha05, pfhb04) take full mascara and a wing as long as theirs. The men's lash is short
 /// and sparse, a little denser and darker where KOTOR paints a dark line on the lid (pmha01, pmha06).
 pub const STARTING_HEADS: [(&str, [f64; COUNT]); 13] = [
-    ("pfha02", [10.0, 0.3, 15.0, 35.0, 40.0, 1.0, 0.6, 0.9]),
-    ("pfha05", [10.0, 0.3, 15.0, 30.0, 45.0, 1.0, 1.0, 0.9]),
-    ("pfha06", [8.0, 0.4, 25.0, 40.0, 35.0, 0.4, 0.2, 0.6]),
-    ("pfhb04", [10.5, 0.3, 15.0, 35.0, 40.0, 1.0, 0.6, 1.0]),
-    ("pfhc02", [9.0, 0.45, 20.0, 40.0, 38.0, 0.6, 0.5, 0.75]),
-    ("pmha01", [7.0, 0.45, 25.0, 30.0, 30.0, 0.2, 0.0, 0.5]),
-    ("pmha02", [6.0, 0.4, 30.0, 25.0, 28.0, 0.0, 0.0, 0.3]),
-    ("pmha04", [5.5, 0.35, 30.0, 20.0, 25.0, 0.0, 0.0, 0.25]),
-    ("pmha05", [6.0, 0.35, 30.0, 25.0, 28.0, 0.0, 0.0, 0.3]),
-    ("pmha06", [7.0, 0.4, 25.0, 30.0, 30.0, 0.3, 0.1, 0.5]),
-    ("pmhc01", [6.0, 0.38, 30.0, 25.0, 28.0, 0.15, 0.0, 0.4]),
-    ("pmhc03", [5.5, 0.35, 30.0, 20.0, 25.0, 0.0, 0.0, 0.3]),
-    ("pmhc04", [6.5, 0.38, 30.0, 30.0, 30.0, 0.0, 0.0, 0.3]),
+    ("pfha02", [10.0, 0.3, 15.0, 35.0, 40.0, 1.0, 0.6, 0.9, 0.5]),
+    ("pfha05", [10.0, 0.3, 15.0, 30.0, 45.0, 1.0, 1.0, 0.9, 0.5]),
+    ("pfha06", [8.0, 0.4, 25.0, 40.0, 35.0, 0.4, 0.2, 0.6, 0.6]),
+    ("pfhb04", [10.5, 0.3, 15.0, 35.0, 40.0, 1.0, 0.6, 1.0, 0.55]),
+    ("pfhc02", [9.0, 0.45, 20.0, 40.0, 38.0, 0.6, 0.5, 0.75, 0.6]),
+    ("pmha01", [7.0, 0.5, 25.0, 30.0, 30.0, 0.2, 0.0, 0.5, 0.3]),
+    ("pmha02", [6.0, 0.45, 30.0, 25.0, 28.0, 0.0, 0.0, 0.3, 0.1]),
+    ("pmha04", [5.5, 0.42, 30.0, 20.0, 25.0, 0.0, 0.0, 0.25, 0.05]),
+    ("pmha05", [6.0, 0.42, 30.0, 25.0, 28.0, 0.0, 0.0, 0.3, 0.1]),
+    ("pmha06", [7.0, 0.45, 25.0, 30.0, 30.0, 0.3, 0.1, 0.5, 0.15]),
+    ("pmhc01", [6.0, 0.45, 30.0, 25.0, 28.0, 0.15, 0.0, 0.4, 0.1]),
+    ("pmhc03", [5.5, 0.42, 30.0, 20.0, 25.0, 0.0, 0.0, 0.3, 0.05]),
+    ("pmhc04", [6.5, 0.45, 30.0, 30.0, 30.0, 0.0, 0.0, 0.3, 0.1]),
 ];
 
 /// The sliders' values of a head's lash: its starting head's, else the woman's or the man's.
@@ -167,6 +173,8 @@ const TANGENT_UNTIL: f64 = 0.85;
 /// At a flick of 1, the outer end's lashes are this much longer than the row's longest, and fan this many more degrees toward the temple.
 const FLICK_LENGTH: f64 = 0.5;
 const FLICK_FAN: f64 = 30.0;
+/// How many mm along the lid one width of the wisps' picture covers on the lower strip.
+const LOWER_TILE: f64 = 6.0;
 /// The second texture coordinate at a strip's free edge.
 pub const TIP_V: f64 = 0.94;
 
@@ -243,7 +251,8 @@ fn strip(out: &mut Lash, edge: &Edge, row: &Row, lower: bool, tile: f64, layer: 
                 let shut = sub(opened(edge, c, w), p);
                 if j == 0 { shut } else { shut_clear(edge, p, w, shut) }
             });
-            out.strands.push([along_mm / tile + 0.37 * l, TIP_V * j as f64 / (POINTS - 1) as f64]);
+            let half = if lower { 0.5 } else { 0.0 };
+            out.strands.push([along_mm / tile + 0.37 * l, half + 0.5 * TIP_V * j as f64 / (POINTS - 1) as f64]);
             out.hair_normals.push(normal);
         }
     }
@@ -263,6 +272,6 @@ pub fn build_cards(edge: &Edge, card: &Card) -> Lash {
     for layer in 0..LAYERS {
         strip(&mut out, edge, &card.upper, false, card.tile, layer, card.flick, OVERLAP * card.lower.length);
     }
-    strip(&mut out, edge, &card.lower, true, card.tile * 0.8, 0, 0.0, 0.0);
+    strip(&mut out, edge, &card.lower, true, LOWER_TILE, 0, 0.0, 0.0);
     out
 }
