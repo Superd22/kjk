@@ -473,9 +473,10 @@ struct Connection {
     name: String,
     /// Welcome sent; level and keyframe sent (`joined`).
     joined: bool,
-    /// The digests of the lobby-level sections sent in the lobby
-    /// (`share_lobby`).
-    lobby_sections: Vec<u64>,
+    /// The lobby-level sections sent in the lobby (`share_lobby`): the
+    /// digest last sent for each id and seat, as the guest keeps one
+    /// section for each.
+    lobby_sections: Vec<sim::sections::Tag>,
     loaded: Option<u16>,
     confirmed: Confirmed,
     confirmed_mask: u8,
@@ -708,30 +709,31 @@ impl Server {
         }
     }
 
-    /// Sends each lobby player every lobby-level section of `sections`
-    /// (`sim::sections::Net::Lobby`, the chosen save's) that it has not
-    /// received with the same bytes. Any other section goes to no one. Each section goes once to each
-    /// player, so a lobby sent again on every change does not carry them.
-    /// Call it before `send_lobby`, so a guest holds a section's bytes
-    /// before the lobby that lists it arrives. The host's own player is in
-    /// the host's process and gets none.
+    /// Sends each lobby player every section of `sections`, the chosen
+    /// save's lobby-level ones (`sim::sections::Sections::lobby`), unless
+    /// the last bytes it received for the same id and seat are the same. A
+    /// lobby sent again on every change therefore does not carry them, and
+    /// a save chosen again after another sends its sections again. Call it
+    /// before `send_lobby`, so a guest holds a section's bytes before the
+    /// lobby that lists it arrives. The host's own player is in the host's
+    /// process and gets none.
     pub fn share_lobby(&mut self, sections: &[sim::sections::Section]) {
         if self.lobby.is_none() {
             return;
         }
-        let sections: Vec<(u64, &sim::sections::Section)> = (sections.iter())
-            .filter(|section| section.net == sim::sections::Net::Lobby)
-            .map(|section| (section.digest(), section))
-            .collect();
+        let tagged: Vec<(sim::sections::Tag, &sim::sections::Section)> =
+            sections.iter().map(|section| (section.tag(), section)).collect();
         for slot in self.connections.iter_mut().flatten() {
             if self.in_process.contains(&slot.peer) {
                 continue;
             }
-            for (digest, section) in &sections {
-                if slot.conn.lobby_sections.contains(digest) {
+            for (tag, section) in &tagged {
+                let sent = &mut slot.conn.lobby_sections;
+                if sent.contains(tag) {
                     continue;
                 }
-                slot.conn.lobby_sections.push(*digest);
+                sent.retain(|held| (&held.id, held.seat) != (&tag.id, tag.seat));
+                sent.push(tag.clone());
                 let message = Message::Section((*section).clone()).to_bytes();
                 let _ = slot.conn.link.send_reliable(&message);
             }

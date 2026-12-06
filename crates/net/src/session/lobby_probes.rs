@@ -440,17 +440,22 @@ fn gathering(probes: &mut Probes) {
 }
 
 /// The chosen save's lobby-level sections reach each guest before the game
-/// starts, once each, and the save's other sections never do.
+/// starts, once each, and the save's other sections never do. A save chosen
+/// again after another sends its sections again.
 fn lobby_sections(probes: &mut Probes) {
     use sim::sections::Net;
     let mut room = Room::new();
     let a = room.join("Mia", BUILD);
     room.pump(20);
-    let save = [
+    let mut sections = sim::sections::Sections::default();
+    for one in [
         head(b"record"),
         section("mod:peers", Net::AllPeers, b"in play"),
         section("mod:host", Net::AuthorityOnly, b"the host's"),
-    ];
+    ] {
+        sections.set(one);
+    }
+    let save = sections.lobby(&[]);
     let lobby = with_sections();
     room.server().share_lobby(&save);
     room.server().send_lobby(&lobby);
@@ -498,6 +503,9 @@ fn lobby_sections(probes: &mut Probes) {
     let changed = [head(b"another record")];
     room.server().share_lobby(&changed);
     room.pump(10);
+    let after_change = got(&room, a);
+    room.server().share_lobby(&save);
+    room.pump(10);
     room.server().start();
     room.pump(10);
     room.begin();
@@ -505,7 +513,13 @@ fn lobby_sections(probes: &mut Probes) {
     probes.check(
         "lobby: a changed section is sent again",
         "the record's new bytes reach the guest, and no section of the save but the lobby-level one ever does",
-        got(&room, a) == [head(b"record"), head(b"another record")] && room.welcome(a).is_some(),
+        after_change == [head(b"record"), head(b"another record")] && room.welcome(a).is_some(),
+        format!("{after_change:?}"),
+    );
+    probes.check(
+        "lobby: a save chosen again sends its section again",
+        "after save A, then save B, then save A again, the guest receives A's record a second time, since it keeps one record per seat",
+        got(&room, a) == [head(b"record"), head(b"another record"), head(b"record")],
         format!("{:?}", got(&room, a)),
     );
 }

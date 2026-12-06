@@ -251,9 +251,20 @@ impl Sections {
         self.list.iter().filter(|section| section.shared())
     }
 
-    /// Every lobby-level section, for the co-op lobby's guests.
-    pub fn lobby(&self) -> impl Iterator<Item = &Section> {
-        self.list.iter().filter(|section| section.net == Net::Lobby)
+    /// Every lobby-level section, for the co-op lobby's guests. Each
+    /// section first takes the sharing its kind in `kinds` declares
+    /// (`Kind::declare`), so a save made before a kind became lobby-level
+    /// sends it too.
+    pub fn lobby(&self, kinds: &[Kind]) -> Vec<Section> {
+        (self.list.iter().cloned())
+            .map(|mut section| {
+                for kind in kinds {
+                    kind.declare(&mut section);
+                }
+                section
+            })
+            .filter(|section| section.net == Net::Lobby)
+            .collect()
     }
 
     /// Every section counted as changed, so that the next `take_changed`
@@ -357,8 +368,32 @@ mod tests {
             net: Net::AuthorityOnly,
             data: vec![],
         });
-        assert_eq!(sections.lobby().collect::<Vec<_>>(), [&lobby]);
+        assert_eq!(sections.lobby(&[]), std::slice::from_ref(&lobby));
         assert_eq!(sections.shared().count(), 2);
+    }
+
+    #[test]
+    fn the_lobby_declares_an_old_section_before_it_filters() {
+        let kind = Kind {
+            id: "mod:peers",
+            net: Net::Lobby,
+        };
+        let mut sections = Sections::default();
+        let old = Section {
+            id: "mod:peers".into(),
+            seat: None,
+            net: Net::AllPeers,
+            data: vec![1],
+        };
+        sections.set(old.clone());
+        sections.set(head(0, b"record"));
+        sections.set(Section {
+            id: "mod:host".into(),
+            seat: None,
+            net: Net::AuthorityOnly,
+            data: vec![2],
+        });
+        assert_eq!(sections.lobby(&[kind]), [Section { net: Net::Lobby, ..old }]);
     }
 
     #[test]
