@@ -1,6 +1,6 @@
 //! Facial expressions for our head, as data (`data/head/expressions.json`, CC0): the face pose units, each a move and a turn of some
-//! of our face bones, and the expressions, each a mix of units by weight. The tool `expression_fit` makes the file from MakeHuman's
-//! CC0 face pose units and expression presets.
+//! of our face bones, and the expressions, each a mix of units by weight. The game's example `expression_solve` makes the file from
+//! MakeHuman's CC0 face pose units and expression presets.
 //!
 //! An expression is known by its `id`, which never changes once shipped: a saved portrait keeps it, and a later emote could send it
 //! with a strength. `Expressions::pose` turns an id and a strength into the moves of the face bones, which any head with our face
