@@ -22,7 +22,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use asset_odyssey::anim::AnimationIr;
@@ -298,18 +298,19 @@ pub fn put_on_baked(
         Some(skin) if classic => skin,
         _ => painted.skin,
     };
+    let skin = Arc::unwrap_or_clone(skin);
     let size = head_live::paint::SIZE;
     let mut pictures = BTreeMap::from([
         ("skin", texture(size, size, skin)),
-        ("eyes", texture(2 * n, n, painted.eyes)),
+        ("eyes", texture(2 * n, n, Arc::unwrap_or_clone(painted.eyes))),
     ]);
     textures.insert(
         name_of(ZONES_NAME, Some(&key)),
-        texture(side, side, painted.zones),
+        texture(side, side, Arc::unwrap_or_clone(painted.zones)),
     );
     textures.insert(
         name_of(THIN_NAME, Some(&key)),
-        texture(side, side, painted.thin),
+        texture(side, side, Arc::unwrap_or_clone(painted.thin)),
     );
     let values = bake.record.values(&kit.meta);
     let hair = head_live::paint::settings::var("KJK_HEAD_HAIR_COLOUR")
@@ -605,6 +606,14 @@ fn kit_meshes() -> Result<Vec<head_live::HeadMesh>, String> {
         .clone()
 }
 
+/// Our head built from `kit` at slider values `values`, with the kit's face rig when it reads (`face_rig`).
+pub(crate) fn built(kit: &head_live::Kit, values: &[f32]) -> head_live::Built {
+    match face_rig() {
+        Some(rig) => kit.build_rigged(values, rig),
+        None => kit.build(values),
+    }
+}
+
 /// The kit's face rig, read once.
 pub(crate) fn face_rig() -> Option<&'static head_live::rig::FaceRig> {
     static RIG: OnceLock<Option<head_live::rig::FaceRig>> = OnceLock::new();
@@ -828,29 +837,25 @@ impl Repaint {
 /// (`designer_paint`).
 static LAST_PAINT: Mutex<Option<(Vec<f32>, Hair, head_live::paint::Painted)>> = Mutex::new(None);
 
-fn copied(painted: &head_live::paint::Painted) -> head_live::paint::Painted {
-    head_live::paint::Painted {
-        skin: painted.skin.clone(),
-        eyes: painted.eyes.clone(),
-        eye_size: painted.eye_size,
-        zones: painted.zones.clone(),
-        thin: painted.thin.clone(),
-        skin_classic: painted.skin_classic.clone(),
-    }
-}
-
 /// The designer's last paint, when it was painted for `record`'s head: its sliders, its hair colour and its hair groups, and the
 /// paint controls at the head data's own values, as the designer's paint sets none.
 pub(crate) fn designer_paint(record: &head_live::record::Record) -> Option<head_live::paint::Painted> {
     let kit = kit()?;
-    let last = LAST_PAINT.lock().ok()?;
-    let (values, (colour, groups), painted) = last.as_ref()?;
+    let last = LAST_PAINT.lock().ok()?.take()?;
+    let (values, (colour, groups), painted) = &last;
     let hair = serde_json::from_str::<serde_json::Value>(groups).unwrap_or(serde_json::Value::Null);
     let same = *values == record.values(&kit.meta)
         && record.hair_colour() == Some(*colour)
         && (groups.is_empty() || hair == record.hair)
         && record.paint().all(|(id, value)| kit.meta.paint.iter().any(|(own, v)| own == id && *v == value));
-    same.then(|| copied(painted))
+    same.then(|| painted.clone())
+}
+
+/// The designer's last paint let go, once the designer's view is gone.
+pub(crate) fn forget_designer_paint() {
+    if let Ok(mut last) = LAST_PAINT.lock() {
+        *last = None;
+    }
 }
 
 /// Paints each shape asked for, the last of those waiting, until kjk ends.
@@ -881,7 +886,7 @@ fn paint_thread(asks: &Receiver<(u64, Vec<f32>, Hair)>, answer: &Sender<Painted>
         let pictures = painter.paint(kit, kit.world(&values));
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         if let Ok(mut last) = LAST_PAINT.lock() {
-            *last = Some((values, hair, copied(&pictures)));
+            *last = Some((values, hair, pictures.clone()));
         }
         if answer.send(Painted { pictures, ms, ask }).is_err() {
             return;
@@ -923,10 +928,7 @@ pub fn follow(
         Some((_, head)) => head.clone(),
         None => {
             let started = Instant::now();
-            let head = std::sync::Arc::new(match face_rig() {
-                Some(rig) => kit.build_rigged(wanted, rig),
-                None => kit.build(wanted),
-            });
+            let head = std::sync::Arc::new(built(kit, wanted));
             debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head built again");
             repaint.built = Some((wanted.to_vec(), head.clone()));
             head
@@ -1262,23 +1264,24 @@ pub fn repainted(
     let ask = painted.ask;
     let size = head_live::paint::SIZE;
     let n = painted.pictures.eye_size;
-    let skin_plain = crate::scene::upload(&texture(size, size, painted.pictures.skin));
-    let skin_classic = painted.pictures.skin_classic.map(|rgba| crate::scene::upload(&texture(size, size, rgba)));
+    let skin_plain = crate::scene::upload(&texture(size, size, Arc::unwrap_or_clone(painted.pictures.skin)));
+    let skin_classic =
+        (painted.pictures.skin_classic).map(|rgba| crate::scene::upload(&texture(size, size, Arc::unwrap_or_clone(rgba))));
     let skin = match &skin_classic {
         Some(classic) if classic_now => classic.clone(),
         _ => skin_plain.clone(),
     };
-    let eyes = crate::scene::upload(&texture(2 * n, n, painted.pictures.eyes));
+    let eyes = crate::scene::upload(&texture(2 * n, n, Arc::unwrap_or_clone(painted.pictures.eyes)));
     let side = head_live::paint::ZONE_SIZE;
     let zones = images.add(crate::scene::upload(&texture(
         side,
         side,
-        painted.pictures.zones,
+        Arc::unwrap_or_clone(painted.pictures.zones),
     )));
     let thin = images.add(crate::scene::upload(&texture(
         side,
         side,
-        painted.pictures.thin,
+        Arc::unwrap_or_clone(painted.pictures.thin),
     )));
     repaint.put_on = Some((ask, frames));
     repaint.dress = false;

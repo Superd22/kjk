@@ -525,9 +525,10 @@ fn start(
     mut ui: ResMut<Ui>,
     mut intents: ResMut<UiIntents>,
     mut flow: ResMut<Flow>,
-    (mut made, player): (
+    (mut made, player, mut portraits): (
         ResMut<crate::character::Made>,
         Option<Res<crate::crash::PlayerRun>>,
+        Option<ResMut<crate::portrait::SeatPortraits>>,
     ),
     mut exit: MessageWriter<AppExit>,
     (playing, here): (
@@ -596,6 +597,9 @@ fn start(
             }
             Intent::Session(session) if flow.job.is_none() => {
                 info!(target: "session", ?session, "starting");
+                if let Some(portraits) = portraits.as_deref_mut() {
+                    portraits.forget_before_play();
+                }
                 if !matches!(session, SessionIntent::Warp { .. })
                     && let Some(mark) = warp_mark.as_mut()
                 {

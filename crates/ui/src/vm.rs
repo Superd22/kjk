@@ -291,7 +291,7 @@ pub enum SceneView {
         centred: bool,
         ours: bool,
         clip: Option<String>,
-        posed: Option<Posed>,
+        posed: Option<head_live::portrait::Choice>,
     },
     /// A still picture of the 3D view `of`, taken once as it is drawn when
     /// this is first asked for (the designer's portrait, as the picture is
@@ -309,21 +309,6 @@ pub enum SceneView {
         armour: Option<String>,
         good_evil: Option<u8>,
     },
-}
-
-/// The portrait's pose, expression, head turn and background
-/// (`head_live::portrait`), as the made character's view holds them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct Posed {
-    /// An index into `head_live::portrait::EXPRESSIONS`.
-    pub expression: u8,
-    /// An index into `head_live::portrait::POSES`.
-    pub pose: u8,
-    /// The head's turn in degrees, positive to the character's left.
-    pub turn: i8,
-    /// The background's start and end colours, in sRGB, and its direction in degrees
-    /// (`head_live::portrait::Background`).
-    pub background: ([u8; 3], [u8; 3], i16),
 }
 
 /// How a 3D view of the character being made is turned and zoomed

@@ -108,12 +108,12 @@ impl Bake {
             Ok(image::open(folder.join(name)).map_err(|e| format!("{name}: {e}"))?.to_rgba8().into_raw())
         };
         let painted = Painted {
-            skin: rgba(SKIN)?,
-            eyes: rgba(EYES)?,
+            skin: rgba(SKIN)?.into(),
+            eyes: rgba(EYES)?.into(),
             eye_size: about.eye_size,
-            zones: arrays.u8s("zones")?,
-            thin: arrays.u8s("thin")?,
-            skin_classic: folder.join(SKIN_CLASSIC).exists().then(|| rgba(SKIN_CLASSIC)).transpose()?,
+            zones: arrays.u8s("zones")?.into(),
+            thin: arrays.u8s("thin")?.into(),
+            skin_classic: folder.join(SKIN_CLASSIC).exists().then(|| rgba(SKIN_CLASSIC)).transpose()?.map(Into::into),
         };
         if painted.skin.len() != (SIZE * SIZE * 4) as usize || painted.zones.len() != (ZONE_SIZE * ZONE_SIZE * 4) as usize {
             return Err("the bake's pictures are not of this build's sizes".into());

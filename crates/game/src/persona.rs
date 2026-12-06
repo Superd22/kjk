@@ -80,28 +80,29 @@ fn test_head(portrait: &str) -> Option<head_live::record::Record> {
     let kit = crate::our_head::kit()?;
     let hair = head_live::paint::settings::var("KJK_HEAD_HAIR_COLOUR")
         .and_then(|name| head_live::hair_colour::named(&name));
-    let mut look: Vec<(&str, f64)> = (hair.into_iter())
+    let look: Vec<(&str, f64)> = (hair.into_iter())
         .map(|k| (head_live::hair_colour::LOOK_ID, k as f64))
         .collect();
-    let portrait_ids = [
-        head_live::portrait::EXPRESSION,
-        head_live::portrait::POSE,
-        head_live::portrait::TURN,
-    ];
-    let asked = std::env::var("KJK_PORTRAIT").unwrap_or_else(|_| String::new());
-    look.extend(
-        (portrait_ids.into_iter())
-            .zip(asked.split(',').map(|v| v.trim().parse::<f64>()))
-            .filter_map(|(id, value)| Some((id, value.ok()?))),
-    );
-    Some(head_live::record::Record::of_kit(
+    let mut record = head_live::record::Record::of_kit(
         &kit.meta,
         &kit.meta.values(),
         &look,
         portrait.contains("pf"),
         portrait,
         serde_json::Value::Null,
-    ))
+    );
+    if let Ok(asked) = std::env::var("KJK_PORTRAIT") {
+        let mut numbers = asked.split(',').map(|v| v.trim().parse::<f64>().ok());
+        let mut next = || numbers.next().flatten();
+        let choice = head_live::portrait::Choice {
+            expression: next().map_or(0, |v| v.max(0.0) as usize),
+            pose: next().map_or(0, |v| v.max(0.0) as usize),
+            turn: next().map_or(0, |v| v.round() as i8),
+            background: None,
+        };
+        choice.write(&mut record);
+    }
+    Some(record)
 }
 
 /// The save sections a session writes for the main character `made`

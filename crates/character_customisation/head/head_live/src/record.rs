@@ -193,10 +193,10 @@ mod tests {
     fn a_portrait_keeps_the_head_key() {
         let mut record = Record::of_kit(&meta(vec![]), &[], &[("look.skin_tone", 3.0)], false, "po_pmhc04", serde_json::Value::Null);
         let key = record.key();
-        let file = crate::portrait::Portrait::file_name(&record);
-        record.settings.insert(crate::portrait::POSE.to_string(), 4.0);
+        let file = crate::portrait::file_name(&record);
+        crate::portrait::Choice { pose: 4, ..Default::default() }.write(&mut record);
         assert_eq!(record.key(), key);
-        assert_ne!(crate::portrait::Portrait::file_name(&record), file);
-        assert_eq!(crate::portrait::Portrait::of(&record).pose.clip, "salute");
+        assert_ne!(crate::portrait::file_name(&record), file);
+        assert_eq!(crate::portrait::Choice::of(&record).portrait(false, &record.start).pose.clip, "salute");
     }
 }

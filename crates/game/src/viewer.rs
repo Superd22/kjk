@@ -4243,13 +4243,13 @@ fn clip_in(
     game: Game,
     model: &ModelIr,
     name: &str,
-    rest_checked: bool,
+    talking_needs_rest: bool,
 ) -> Result<Option<Arc<AnimationIr>>, String> {
     let find = |model: &ModelIr| clips_for(game, model).get(name).cloned();
     if let Some(found) = find(model) {
         return Ok(Some(found));
     }
-    let talking = rest_checked && name.starts_with("tlk");
+    let talking = talking_needs_rest && name.starts_with("tlk");
     let mut seen = vec![model.name.to_ascii_lowercase()];
     let mut next = next_supermodel(model, &mut seen);
     while let Some(super_name) = next {

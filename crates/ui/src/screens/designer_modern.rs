@@ -42,10 +42,10 @@ use crate::paint::{ControlState, Painter};
 use crate::screen::{Pointer, Screen, ScreenId};
 use crate::screens::tab::{enabled, hidden, image, shown, text};
 use crate::skin::Source;
-use crate::vm::{Pose, Posed, SceneView, ViewModel};
-use head_live::portrait::{BACKGROUND_COLOURS, Background, EXPRESSIONS, POSES};
+use crate::vm::{Pose, SceneView, ViewModel};
+use head_live::portrait::{BACKGROUND_COLOURS, Background, Choice, EXPRESSIONS, POSES};
 use sliders::{
-    CHOICES, COLOURING, PORTRAIT_TURN, Portrait, RANDOM_REACH, SKIN_ABOUT, SKIN_SLIDERS, Tab, Values,
+    CHOICES, COLOURING, PORTRAIT_TURN, RANDOM_REACH, SKIN_ABOUT, SKIN_SLIDERS, Tab, Values,
     splitmix,
 };
 
@@ -66,11 +66,13 @@ const TABS: Numbered = Numbered::new("BTN_TAB#", 12);
 /// The portrait group's name, and how far the arrows, the triggers and the
 /// turn's slider turn the portrait's head at each step (degrees).
 const PORTRAIT: &str = "Portrait";
-const PORTRAIT_STEP: f32 = 5.0;
+const PORTRAIT_STEP: i8 = 5;
 /// How far the background's direction moves at each step of its slider (degrees).
-const DIRECTION_STEP: f32 = 15.0;
-/// The zoom the portrait group shows (`ZOOMS`).
+const DIRECTION_STEP: i16 = 15;
 const PORTRAIT_ZOOM: usize = 1;
+/// How long a slider being dragged rests before the portrait's view shows its value, so that a drag does not ask for a view at each
+/// step.
+const DRAG_REST: f32 = 0.15;
 /// How long the view flashes when a picture is taken (seconds).
 const FLASH: f32 = 0.4;
 
@@ -256,12 +258,17 @@ pub struct DesignerModern {
     rows_rect: [f32; 4],
     focus: Option<String>,
     draws: u64,
-    /// Whether the campaign is KOTOR 2's, whose bodies have more poses.
+    /// Whether the campaign is KOTOR 2's, whose bodies have more poses, and whether the session named it (`follow_start`).
     kotor2: bool,
-    /// The number of pictures taken, the last one's.
+    campaign_known: bool,
+    /// How many pictures the player has taken. The last picture taken has this number.
     shots: u32,
     /// When the last picture was taken, for the view's flash.
     flash: Option<std::time::Instant>,
+    /// The portrait's choice the view shows, and the choice a drag moved to last and how long it has rested there, in seconds
+    /// (`DRAG_REST`).
+    shown: Choice,
+    dragged: Option<(Choice, f32)>,
     /// The background of the KOTOR portrait the design starts from, which the portrait keeps until the player chooses another
     /// (`cursor_to` follows the chosen head).
     kotor_background: Background,
@@ -307,8 +314,11 @@ impl DesignerModern {
             focus: None,
             draws: 0,
             kotor2: true,
+            campaign_known: false,
             shots: 0,
             flash: None,
+            shown: Choice::default(),
+            dragged: None,
             kotor_background: head_live::portrait::DEFAULT_BACKGROUND,
         }
     }
@@ -325,14 +335,18 @@ impl DesignerModern {
         let kit = self.kit.as_ref()?;
         let values = self.values.kit(&self.tabs, kit.sliders.len());
         let start = self.portraits(vm).get(self.head).cloned()?;
-        Some(head_live::record::Record::of_kit(
+        let mut record = head_live::record::Record::of_kit(
             kit,
             &values,
             &self.values.look(),
             self.female,
             &start,
             serde_json::from_str(&self.values.hair.to_json()).unwrap_or_default(),
-        ))
+        );
+        if let Some((taken, _)) = self.values.taken {
+            taken.write(&mut record);
+        }
+        Some(record)
     }
 
     fn portraits(&self, vm: &ViewModel) -> Vec<String> {
@@ -383,10 +397,10 @@ impl DesignerModern {
         self.values.portrait.pose = poses[(at as isize + by).rem_euclid(poses.len() as isize) as usize];
     }
 
-    fn turn_portrait(&mut self, by: f32) {
+    fn turn_portrait(&mut self, by: i8) {
         self.remember();
         let turn = &mut self.values.portrait.turn;
-        *turn = (*turn + by).clamp(-PORTRAIT_TURN, PORTRAIT_TURN);
+        *turn = turn.saturating_add(by).clamp(-PORTRAIT_TURN, PORTRAIT_TURN);
     }
 
     /// Takes the portrait's picture: the head record keeps the choice shown,
@@ -398,9 +412,13 @@ impl DesignerModern {
         self.flash = Some(std::time::Instant::now());
     }
 
-    /// The KOTOR portrait's background follows the KOTOR head the design starts from. Character creation, which holds the designer,
+    /// The campaign's game and the KOTOR portrait's background follow the session and the KOTOR head the design starts from. Character creation, which holds the designer,
     /// calls this as it opens it, and each press, key and pointer calls it too.
     pub(crate) fn follow_start(&mut self, vm: &ViewModel) {
+        if let Some(campaign) = vm.session.campaign {
+            self.kotor2 = campaign == vfs::Game::Kotor2;
+            self.campaign_known = true;
+        }
         if let Some(start) = self.portraits(vm).get(self.head) {
             self.kotor_background = Background::of_kotor(start);
         }
@@ -444,9 +462,8 @@ impl DesignerModern {
             .map_or("Custom", |(_, name)| name)
     }
 
-    /// The portrait's head turn in words.
-    fn turn_words(turn: f32) -> String {
-        match turn.round() as i32 {
+    fn turn_words(turn: i8) -> String {
+        match turn {
             0 => "straight ahead".into(),
             left if left > 0 => format!("turned {left}° to the left"),
             right => format!("turned {}° to the right", -right),
@@ -658,7 +675,7 @@ impl DesignerModern {
             }
             Line::Skin(at) => SKIN_SLIDERS.get(at).map(|s| (s.low, s.high)),
             Line::Brow(_) => Some((0.0, 100.0)),
-            Line::Turn => Some((-PORTRAIT_TURN, PORTRAIT_TURN)),
+            Line::Turn => Some((f32::from(-PORTRAIT_TURN), f32::from(PORTRAIT_TURN))),
             Line::BackgroundDirection => Some((-180.0, 180.0)),
             _ => None,
         }
@@ -678,8 +695,8 @@ impl DesignerModern {
             }
             Line::Skin(at) => Some(self.values.skin[at]),
             Line::Brow(at) => Some(self.brow()?.brow_panel().values()[at] as f32),
-            Line::Turn => Some(self.values.portrait.turn),
-            Line::BackgroundDirection => Some((self.background().direction + 180.0).rem_euclid(360.0) - 180.0),
+            Line::Turn => Some(f32::from(self.values.portrait.turn)),
+            Line::BackgroundDirection => Some(f32::from((self.background().direction + 180).rem_euclid(360) - 180)),
             _ => None,
         }
     }
@@ -718,10 +735,10 @@ impl DesignerModern {
             }
             Line::Skin(at) => self.values.skin[at] = value,
             // Each turn shown is a view of its own, so the turn moves in steps.
-            Line::Turn => self.values.portrait.turn = (value / PORTRAIT_STEP).round() * PORTRAIT_STEP,
+            Line::Turn => self.values.portrait.turn = (value / f32::from(PORTRAIT_STEP)).round() as i8 * PORTRAIT_STEP,
             Line::BackgroundDirection => {
                 let mut background = self.background();
-                background.direction = (value / DIRECTION_STEP).round() * DIRECTION_STEP;
+                background.direction = (value / f32::from(DIRECTION_STEP)).round() as i16 * DIRECTION_STEP;
                 self.values.portrait.background = Some(background);
             }
             Line::Brow(at) => {
@@ -896,7 +913,7 @@ impl DesignerModern {
             Line::Skin(at) => format!("{:.0}%", self.values.skin[at] * 100.0),
             Line::Brow(BROW_GREY) => format!("{:.0}%", self.value(line).unwrap_or(0.0)),
             Line::Brow(_) => format!("{:.0}", self.value(line).unwrap_or(0.0)),
-            Line::Turn => format!("{:+.0}°", self.values.portrait.turn).replace("+0°", "0°"),
+            Line::Turn => format!("{:+}°", self.values.portrait.turn).replace("+0°", "0°"),
             Line::BackgroundDirection => format!("{:.0}°", self.value(line).unwrap_or(0.0)),
             _ => format!("{:+.2}", self.value(line).unwrap_or(0.0)),
         }
@@ -980,7 +997,7 @@ impl DesignerModern {
                     self.poses().len()
                 ),
                 Line::Turn => format!(
-                    "Head turn: the head is {}. The head turns up to {PORTRAIT_TURN:.0}° to the left \
+                    "Head turn: the head is {}. The head turns up to {PORTRAIT_TURN}° to the left \
                      or to the right of the body. The arrows under the head and the triggers turn it \
                      too.",
                     DesignerModern::turn_words(self.values.portrait.turn)
@@ -996,7 +1013,7 @@ impl DesignerModern {
                 Line::BackgroundDirection => format!(
                     "Background direction: {}. The way the background's gradient runs across the portrait. At 0° \
                      it runs from the left edge to the right edge, and at 90° from the top edge to the \
-                     bottom edge. The slider moves it in steps of {DIRECTION_STEP:.0}°.",
+                     bottom edge. The slider moves it in steps of {DIRECTION_STEP}°.",
                     self.value_words(Line::BackgroundDirection)
                 ),
                 Line::Take => "Takes the portrait's picture with the expression, the pose, the head \
@@ -1078,8 +1095,8 @@ impl DesignerModern {
                             right side's."
                 .into(),
             "BTN_TURN_L" | "BTN_TURN_R" if self.on_portrait() => format!(
-                "Turns the portrait's head to the left or to the right, up to {PORTRAIT_TURN:.0}°, in \
-                 steps of {PORTRAIT_STEP:.0}°. The triggers turn it too."
+                "Turns the portrait's head to the left or to the right, up to {PORTRAIT_TURN}°, in \
+                 steps of {PORTRAIT_STEP}°. The triggers turn it too."
             ),
             "BTN_TURN_L" | "BTN_TURN_R" => "Turns the head. Dragging the head with the mouse \
                                             turns it too, and so do the triggers."
@@ -1191,11 +1208,11 @@ impl DesignerModern {
     /// The head's 3D view: our head, on the body of the KOTOR head the
     /// design started from. The portrait group shows the portrait's choice.
     fn view(&self, vm: &ViewModel) -> Option<SceneView> {
-        self.view_of(vm, self.on_portrait().then_some(self.values.portrait))
+        self.view_of(vm, self.on_portrait().then_some(self.shown))
     }
 
     /// The head's 3D view, holding `portrait` when there is one.
-    fn view_of(&self, vm: &ViewModel, portrait: Option<Portrait>) -> Option<SceneView> {
+    fn view_of(&self, vm: &ViewModel, portrait: Option<Choice>) -> Option<SceneView> {
         Some(SceneView::Made {
             portrait: self.portraits(vm).get(self.head).cloned()?,
             class: 0,
@@ -1203,15 +1220,7 @@ impl DesignerModern {
             centred: true,
             ours: true,
             clip: FACES[self.face].1.filter(|_| portrait.is_none()).map(String::from),
-            posed: portrait.map(|portrait| {
-                let background = portrait.background.unwrap_or(self.kotor_background);
-                Posed {
-                    expression: portrait.expression as u8,
-                    pose: portrait.pose as u8,
-                    turn: portrait.turn.round() as i8,
-                    background: (background.start, background.end, background.direction.round() as i16),
-                }
-            }),
+            posed: portrait,
         })
     }
 
@@ -1522,8 +1531,10 @@ impl Screen for DesignerModern {
     }
 
     fn fit_drawn(&mut self, gui: &mut Gui, textures: &mut dyn Textures, source: Source) {
-        // KOTOR 2's art is recoloured for a KOTOR 1 campaign.
-        self.kotor2 = !textures.recoloured(source);
+        // KOTOR 2's art is recoloured for a KOTOR 1 campaign. The session names the campaign when it knows it (`follow_start`).
+        if !self.campaign_known {
+            self.kotor2 = !textures.recoloured(source);
+        }
         if let Some(head) = gui.find("LBL_HEAD") {
             self.head_rect = rect_of(head);
         }
@@ -1600,6 +1611,25 @@ impl Screen for DesignerModern {
     /// Typing anywhere searches.
     fn typing(&self) -> Option<&str> {
         Some("EDIT_SEARCH")
+    }
+
+    /// The view follows the portrait's choice at once, or once a slider being dragged has rested (`DRAG_REST`).
+    fn animate(&mut self, dt: f32, _: Option<&str>) {
+        let now = self.values.portrait;
+        if now == self.shown {
+            self.dragged = None;
+            return;
+        }
+        let dragging = matches!(self.moving, Some((Line::Turn | Line::BackgroundDirection, _)));
+        match &mut self.dragged {
+            Some((to, rested)) if dragging && *to == now && *rested < DRAG_REST => *rested += dt,
+            Some((to, _)) if dragging && *to != now => self.dragged = Some((now, 0.0)),
+            None if dragging => self.dragged = Some((now, 0.0)),
+            _ => {
+                self.shown = now;
+                self.dragged = None;
+            }
+        }
     }
 
     fn cursor_to(&mut self, vm: &ViewModel) -> Option<(&'static str, usize)> {

@@ -13,5 +13,5 @@ fn main() {
     let mut painter = head_live::paint::Painter::new(&kit, &folder).unwrap_or_else(|e| panic!("{e}"));
     let painted = painter.paint(&kit, kit.world(&kit.meta.values()));
     let size = head_live::paint::SIZE;
-    image::RgbaImage::from_raw(size, size, painted.skin).expect("texels").save(&out).expect("a picture");
+    image::RgbaImage::from_raw(size, size, std::sync::Arc::unwrap_or_clone(painted.skin)).expect("texels").save(&out).expect("a picture");
 }

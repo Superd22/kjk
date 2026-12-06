@@ -23,6 +23,7 @@ use head_paint_gpu::layers::LayerInput;
 use head_paint_gpu::layers::skin::zone_points;
 use head_paint_gpu::painter::GpuPainter;
 use std::path::Path;
+use std::sync::Arc;
 
 /// The skin's picture, square, in texels (`paint_live.js`'s FULL).
 pub const SIZE: u32 = 2048;
@@ -32,19 +33,20 @@ pub const SKIN_DETAIL: &str = "paint_skin_detail.png";
 pub const SKIN_LIPS: &str = "paint_skin_lips.png";
 pub use crate::HAIR_GROUPS;
 
-/// The pictures of one paint, as RGBA bytes with rows from the top.
+/// The pictures of one paint, as RGBA bytes with rows from the top. A copy shares them.
+#[derive(Clone)]
 pub struct Painted {
     /// `SIZE` texels square.
-    pub skin: Vec<u8>,
+    pub skin: Arc<Vec<u8>>,
     /// `eye_size` texels high and twice as wide, one eye in each half.
-    pub eyes: Vec<u8>,
+    pub eyes: Arc<Vec<u8>>,
     pub eye_size: u32,
     /// The skin's shading zones (`zone_map`), `ZONE_SIZE` texels square.
-    pub zones: Vec<u8>,
+    pub zones: Arc<Vec<u8>>,
     /// Where the skin is thin enough to let light through (`thin_map`), `ZONE_SIZE` texels square.
-    pub thin: Vec<u8>,
+    pub thin: Arc<Vec<u8>>,
     /// The skin for Classic lighting, `SIZE` texels square, while `KJK_HEAD_CLASSIC` is set (`head_paint::classic`).
-    pub skin_classic: Option<Vec<u8>>,
+    pub skin_classic: Option<Arc<Vec<u8>>>,
 }
 
 /// The zone map's picture, square, in texels. The zones are a few centimetres wide, so a small picture holds them.
@@ -892,6 +894,13 @@ impl Painter {
             }
             baked
         });
-        Painted { skin, eyes, eye_size: self.balls.size(), zones, thin, skin_classic }
+        Painted {
+            skin: Arc::new(skin),
+            eyes: Arc::new(eyes),
+            eye_size: self.balls.size(),
+            zones: Arc::new(zones),
+            thin: Arc::new(thin),
+            skin_classic: skin_classic.map(Arc::new),
+        }
     }
 }

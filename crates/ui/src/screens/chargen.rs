@@ -1390,6 +1390,9 @@ impl Screen for Chargen {
     /// focus and shrinks back while it has not, each on its own timer, as
     /// KOTOR 2's executable moves them (`tile_step`).
     fn animate(&mut self, dt: f32, focus: Option<&str>) {
+        if let Some(designer) = self.designer.as_mut() {
+            designer.animate(dt, focus);
+        }
         if self.step != Step::Class {
             self.tiles = TILES_AT_OPEN;
             self.timers = [TILE_IDLE; 6];

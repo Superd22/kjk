@@ -500,9 +500,9 @@ fn main() {
     // The paint, through the kit, as kjk paints the head when a slider moves.
     let painted = head_live::paint::Painter::new(&live, &out).unwrap_or_else(|e| panic!("{e}")).paint(&live, world.clone());
     let size = head_live::paint::SIZE;
-    image::RgbaImage::from_raw(size, size, painted.skin).expect("the skin's texels").save(out.join("skin.png")).expect("skin.png");
+    image::RgbaImage::from_raw(size, size, std::sync::Arc::unwrap_or_clone(painted.skin)).expect("the skin's texels").save(out.join("skin.png")).expect("skin.png");
     let n = painted.eye_size;
-    image::RgbaImage::from_raw(2 * n, n, painted.eyes).expect("the eyeballs' texels").save(out.join("eyes.png")).expect("eyes.png");
+    image::RgbaImage::from_raw(2 * n, n, std::sync::Arc::unwrap_or_clone(painted.eyes)).expect("the eyeballs' texels").save(out.join("eyes.png")).expect("eyes.png");
     let version = if digest(&out) == before {
         version
     } else {

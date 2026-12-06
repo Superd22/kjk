@@ -24,7 +24,7 @@ fn main() {
         let started = Instant::now();
         let painted = painter.paint(&kit, kit.world(&values));
         println!("{name} at {value:+.2}: painted in {:.0} ms", started.elapsed().as_secs_f64() * 1000.0);
-        painted.skin
+        std::sync::Arc::unwrap_or_clone(painted.skin)
     };
     let _ = paint(kit.meta.sliders[at].value);
     let low = paint(kit.meta.sliders[at].low);

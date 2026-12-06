@@ -14,7 +14,7 @@ fn main() {
     let mut painter = head_live::paint::Painter::new(&kit, &folder).unwrap_or_else(|e| panic!("{e}"));
     let painted = painter.paint(&kit, kit.world(&kit.meta.values()));
     let size = head_live::paint::ZONE_SIZE;
-    image::RgbaImage::from_raw(size, size, painted.zones).expect("texels").save(&out).expect("a picture");
+    image::RgbaImage::from_raw(size, size, std::sync::Arc::unwrap_or_clone(painted.zones)).expect("texels").save(&out).expect("a picture");
     let thin = out.with_file_name(format!("{}_thin.png", out.file_stem().and_then(|s| s.to_str()).unwrap_or("zones")));
-    image::RgbaImage::from_raw(size, size, painted.thin).expect("texels").save(&thin).expect("a picture");
+    image::RgbaImage::from_raw(size, size, std::sync::Arc::unwrap_or_clone(painted.thin)).expect("texels").save(&thin).expect("a picture");
 }

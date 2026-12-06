@@ -1,23 +1,23 @@
 //! The portrait the player takes of their head in the designer (Superd22/kjk issue 53): what it shows, as the head record keeps it.
 //!
-//! The record keeps settings under `PREFIX`: the face's expression (`EXPRESSION`, an index into `EXPRESSIONS`), the body's pose
-//! (`POSE`, an index into `POSES`), the head's turn (`TURN`, in degrees, positive to the character's left) and the background's
-//! gradient (`BACKGROUND_START`, `BACKGROUND_END` and `BACKGROUND_DIRECTION`). A record without the background's settings takes the
-//! gradient of the KOTOR portrait its head started from (`Background::of_kotor`). They are not part of the
-//! head's cache key (`record::Record::key`), so a new portrait never builds or paints the head again. The picture is kept in the head's
-//! bake folder as `file_name`, which names the portrait's own settings, and is rendered again whenever it is missing. Saves never hold it.
+//! The player's choice is a `Choice`: the face's expression, the body's pose, the head's turn and the background's gradient. The
+//! record keeps it in settings under `PREFIX` (`Choice::of`, `Choice::write`). A choice without a background takes the gradient of
+//! the KOTOR portrait the head started from (`Background::of_kotor`). The settings are not part of the head's cache key
+//! (`record::Record::key`), so a new portrait never builds or paints the head again. The picture is kept in the head's bake folder as
+//! `file_name`, which names the portrait's own settings, and is rendered again whenever it is missing. Saves never hold it.
+
+use serde::{Deserialize, Serialize};
 
 use crate::record::Record;
 
-/// The prefix of the portrait's settings in the head record.
-pub const PREFIX: &str = "look.portrait.";
-pub const EXPRESSION: &str = "look.portrait.expression";
-pub const POSE: &str = "look.portrait.pose";
-pub const TURN: &str = "look.portrait.turn";
+pub(crate) const PREFIX: &str = "look.portrait.";
+const EXPRESSION: &str = "look.portrait.expression";
+const POSE: &str = "look.portrait.pose";
+const TURN: &str = "look.portrait.turn";
 /// The background's two colours, each as `0xRRGGBB`, and its direction in degrees.
-pub const BACKGROUND_START: &str = "look.portrait.background_start";
-pub const BACKGROUND_END: &str = "look.portrait.background_end";
-pub const BACKGROUND_DIRECTION: &str = "look.portrait.background_direction";
+const BACKGROUND_START: &str = "look.portrait.background_start";
+const BACKGROUND_END: &str = "look.portrait.background_end";
+const BACKGROUND_DIRECTION: &str = "look.portrait.background_direction";
 
 /// The portrait's width and height in pixels.
 pub const SIZE: u32 = 512;
@@ -112,11 +112,11 @@ impl Pose {
 /// The portrait's background: a straight gradient from `start` to `end`, in sRGB. `direction` is the way it runs across the picture,
 /// in degrees: 0 runs from the left edge to the right edge, and 90 from the top edge to the bottom edge. The two colours sit in the
 /// picture's corners furthest back and furthest along that way.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Background {
     pub start: [u8; 3],
     pub end: [u8; 3],
-    pub direction: f32,
+    pub direction: i16,
 }
 
 const fn rgb(packed: u32) -> [u8; 3] {
@@ -124,7 +124,7 @@ const fn rgb(packed: u32) -> [u8; 3] {
 }
 
 const fn bg(start: u32, end: u32, direction: i16) -> Background {
-    Background { start: rgb(start), end: rgb(end), direction: direction as f32 }
+    Background { start: rgb(start), end: rgb(end), direction }
 }
 
 /// The gradient a portrait not in `KOTOR_BACKGROUNDS` takes: KOTOR 2's dark mauve to dusty rose, top to bottom.
@@ -234,18 +234,16 @@ impl Background {
             .map_or(DEFAULT_BACKGROUND, |(_, background)| *background)
     }
 
-    /// The record's background, when it keeps one.
-    pub fn kept(record: &Record) -> Option<Background> {
+    fn kept(record: &Record) -> Option<Background> {
         let colour = |id: &str| Some(rgb(record.settings.get(id)?.max(0.0) as u32));
         Some(Background {
             start: colour(BACKGROUND_START)?,
             end: colour(BACKGROUND_END)?,
-            direction: *record.settings.get(BACKGROUND_DIRECTION)? as f32,
+            direction: record.settings.get(BACKGROUND_DIRECTION)?.round() as i16,
         })
     }
 
-    /// The settings the record keeps the background by.
-    pub fn settings(&self) -> [(&'static str, f64); 3] {
+    fn settings(&self) -> [(&'static str, f64); 3] {
         let packed = |[r, g, b]: [u8; 3]| f64::from(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b));
         [
             (BACKGROUND_START, packed(self.start)),
@@ -256,7 +254,7 @@ impl Background {
 
     /// The colour at `(u, v)` across the picture, each from 0 at the left or top edge to 1 at the right or bottom edge.
     pub fn at(&self, u: f32, v: f32) -> [u8; 3] {
-        let (dy, dx) = self.direction.to_radians().sin_cos();
+        let (dy, dx) = f32::from(self.direction).to_radians().sin_cos();
         let reach = 0.5 * (dx.abs() + dy.abs()).max(f32::EPSILON);
         let t = (0.5 + ((u - 0.5) * dx + (v - 0.5) * dy) / reach * 0.5).clamp(0.0, 1.0);
         std::array::from_fn(|c| (f32::from(self.start[c]) + (f32::from(self.end[c]) - f32::from(self.start[c])) * t).round() as u8)
@@ -275,7 +273,49 @@ impl Background {
     }
 }
 
-/// The portrait a record asks for. Unknown or missing values fall back to the first expression and pose and no turn.
+/// The player's choice of portrait: the expression and the pose by their places in `EXPRESSIONS` and `POSES`, the head's turn in
+/// degrees, positive to the character's left, and the background, when the player chose one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Choice {
+    pub expression: usize,
+    pub pose: usize,
+    pub turn: i8,
+    pub background: Option<Background>,
+}
+
+impl Choice {
+    /// The choice `record` keeps. Missing values are the first expression and pose, no turn and no background.
+    pub fn of(record: &Record) -> Choice {
+        let value = |id: &str| record.settings.get(id).copied();
+        Choice {
+            expression: value(EXPRESSION).map_or(0, |v| v.max(0.0) as usize),
+            pose: value(POSE).map_or(0, |v| v.max(0.0) as usize),
+            turn: value(TURN).map_or(0, |v| v.round() as i8),
+            background: Background::kept(record),
+        }
+    }
+
+    /// `record` keeps this choice from now on.
+    pub fn write(&self, record: &mut Record) {
+        record.settings.retain(|id, _| !id.starts_with(PREFIX));
+        let mut kept = vec![(EXPRESSION, self.expression as f64), (POSE, self.pose as f64), (TURN, f64::from(self.turn))];
+        kept.extend(self.background.iter().flat_map(Background::settings));
+        record.settings.extend(kept.into_iter().map(|(id, value)| (id.to_string(), value)));
+    }
+
+    /// The choice as `game` shows it for a head started from KOTOR portrait `start`: a pose the game's bodies lack stands, and no
+    /// background is the KOTOR portrait's.
+    pub fn portrait(&self, kotor2: bool, start: &str) -> Portrait {
+        Portrait {
+            expression: EXPRESSIONS.get(self.expression).copied().unwrap_or(EXPRESSIONS[0]),
+            pose: POSES.get(self.pose).copied().filter(|pose| pose.in_game(kotor2)).unwrap_or(POSES[0]),
+            turn: f32::from(self.turn),
+            background: self.background.unwrap_or_else(|| Background::of_kotor(start)),
+        }
+    }
+}
+
+/// A choice of portrait as it is drawn (`Choice::portrait`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Portrait {
     pub expression: Expression,
@@ -284,32 +324,13 @@ pub struct Portrait {
     pub background: Background,
 }
 
-impl Portrait {
-    pub fn of(record: &Record) -> Portrait {
-        let index = |id: &str| record.settings.get(id).map_or(0, |v| v.max(0.0) as usize);
-        let background = Background::kept(record).unwrap_or_else(|| Background::of_kotor(&record.start));
-        Portrait::chosen(index(EXPRESSION), index(POSE), record.settings.get(TURN).copied().unwrap_or(0.0) as f32, background)
+/// The picture's file name in the head's bake folder: it names the portrait's settings, so that a new portrait is a new file.
+pub fn file_name(record: &Record) -> String {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&SIZE.to_le_bytes());
+    for (id, value) in record.settings.iter().filter(|(id, _)| id.starts_with(PREFIX)) {
+        hasher.update(id.as_bytes());
+        hasher.update(&value.to_bits().to_le_bytes());
     }
-
-    /// The portrait of expression `expression` and pose `pose`, by their places in `EXPRESSIONS` and `POSES`, the head turned `turn`
-    /// degrees, on `background`, as the designer shows a choice before it is kept in the record.
-    pub fn chosen(expression: usize, pose: usize, turn: f32, background: Background) -> Portrait {
-        Portrait {
-            expression: EXPRESSIONS.get(expression).copied().unwrap_or(EXPRESSIONS[0]),
-            pose: POSES.get(pose).copied().unwrap_or(POSES[0]),
-            turn,
-            background,
-        }
-    }
-
-    /// The picture's file name in the head's bake folder: it names the portrait's settings, so that a new portrait is a new file.
-    pub fn file_name(record: &Record) -> String {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(&SIZE.to_le_bytes());
-        for (id, value) in record.settings.iter().filter(|(id, _)| id.starts_with(PREFIX)) {
-            hasher.update(id.as_bytes());
-            hasher.update(&value.to_bits().to_le_bytes());
-        }
-        format!("portrait-{}.png", &hasher.finalize().to_hex()[..16])
-    }
+    format!("portrait-{}.png", &hasher.finalize().to_hex()[..16])
 }

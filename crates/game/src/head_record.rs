@@ -339,10 +339,7 @@ fn cache_thread(asks: &Receiver<Ask>, answer: &Sender<(Seat, Record, Outcome)>) 
             let kit = crate::our_head::kit().ok_or("the head data is not read")?;
             if let Some(painted) = designer.take() {
                 let values = record.values(&kit.meta);
-                let built = match crate::our_head::face_rig() {
-                    Some(rig) => kit.build_rigged(&values, rig),
-                    None => kit.build(&values),
-                };
+                let built = crate::our_head::built(kit, &values);
                 let record = Record { data: kit.meta.version, ..record.clone() };
                 return Ok(Bake { record, built, painted });
             }

@@ -1629,8 +1629,16 @@ fn rest_screens(
     mut drawn: ResMut<Drawn>,
     mut cameras: Query<&mut Camera, (With<ScreensCamera>, Without<UiCamera>)>,
     warmup: Option<Res<crate::warmup::Warmup>>,
+    mut counted: Local<(u32, u32, Option<std::time::Instant>)>,
 ) {
     let draws = drawn.fresh > 0 || drawn.live || warmup.is_some();
+    let (drawn_frames, frames, since) = &mut *counted;
+    *frames += 1;
+    *drawn_frames += u32::from(draws);
+    if since.get_or_insert_with(std::time::Instant::now).elapsed().as_secs_f32() >= 5.0 {
+        debug!(target: "ui", drawn = *drawn_frames, frames = *frames, "the screens drawn in the last 5 seconds");
+        *counted = (0, 0, Some(std::time::Instant::now()));
+    }
     drawn.fresh = drawn.fresh.saturating_sub(1);
     let Some((screens, ..)) = drawn.screens else {
         return;
@@ -1924,6 +1932,9 @@ impl Drawn {
             }
         }
         let count = runs.len();
+        for freed in scenes.as_deref_mut().map_or_else(Vec::new, crate::gui_scene::GuiScenes::take_freed) {
+            drawn.materials.retain(|(texture, ..), _| texture.0 != freed);
+        }
         drawn.live = runs.iter().any(|run| assets.scene_of(run.key.0).is_some());
         drawn.pictures_seen = scenes.as_deref().map_or(0, crate::gui_scene::GuiScenes::pictures_changed);
         for (at, run) in runs.into_iter().enumerate() {
