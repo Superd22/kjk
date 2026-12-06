@@ -64,9 +64,6 @@ fn json_at(path: &Path) -> Value {
 
 /// How far up the neck, in metres, the move that puts the base's rim on KOTOR's ring fades out (`head_shape::neck::place_rim`).
 const RIM_REACH: f64 = 0.03;
-/// How far up the neck, in metres along the skin, a slider's movement takes to grow from nothing at the rim to all of it
-/// (`head_shape::neck::pin_shares`).
-const PIN_FADE: f64 = 0.04;
 
 /// The ring where the KOTOR head `kotor` ends and the bodies' torsos begin, in viewer 2's frame: the lowest loop of its mesh's open edges,
 /// in loop order.
@@ -101,9 +98,9 @@ fn mean_height(vertices: &[u32], places: &[V3]) -> f64 {
 }
 
 /// Holds the neck's end on KOTOR's `ring`, so that the head joins KOTOR's bodies without a gap at every slider setting: the base's rim
-/// (the open edge at the bottom of the drawn skin) goes onto the ring, and every slider's movement fades to nothing at the rim.
-/// `mesh` is the whole head's triangles, the neck and shoulders under the drawn skin included.
-fn hold_neck(kit: &mut head_live::Kit, mesh: &[u32], ring: &[V3]) {
+/// (the open edge at the bottom of the drawn skin) goes onto the ring, and every slider's movement fades to nothing at the rim, over the
+/// neck's height up to the jaw line (`head_shape::neck::lean_shares`). A slider that moves the whole head leans the neck (`lean_neck`).
+fn hold_neck(kit: &mut head_live::Kit, ring: &[V3]) {
     let n = kit.viewer_map.len();
     // the drawn skin's triangles on the head's vertices: a midpoint is its own vertex, after the head's, by its two ends
     let mut midpoints: HashMap<[u32; 2], u32> = HashMap::new();
@@ -135,12 +132,16 @@ fn hold_neck(kit: &mut head_live::Kit, mesh: &[u32], ring: &[V3]) {
     let placed = head_shape::neck::place_rim(&start, &start, &rim, &below, ring, RIM_REACH);
     let moved = placed.iter().zip(&start).map(|(p, s)| (0..3).map(|k| (p[k] - s[k]).powi(2)).sum::<f64>().sqrt()).fold(0.0, f64::max);
     kit.start = placed.iter().flatten().map(|&x| x as f32).collect();
-    let edges: Vec<[u32; 2]> = mesh.as_chunks::<3>().0.iter().flat_map(|t| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]).collect();
-    let shares = head_shape::neck::pin_shares(&placed, &edges, &rim, &below, PIN_FADE);
-    for m in &mut kit.movements {
+    let shown: Vec<bool> = (0..vertex_count).map(|v| shown.contains(&v)).collect();
+    let lean = head_shape::neck::lean_shares(&placed, &rim, &shown, &below);
+    for (m, slider) in kit.movements.iter_mut().zip(&kit.meta.sliders) {
         for pairs in std::iter::once(&mut m.up).chain(m.down.as_mut()) {
+            if LEANING.contains(&slider.id.as_str()) {
+                lean_neck(pairs, &lean, &shown, vertex_count as usize);
+                continue;
+            }
             for (i, d) in pairs.iter_mut() {
-                *d *= shares[*i as usize / 3] as f32;
+                *d *= lean[*i as usize / 3] as f32;
             }
             pairs.retain(|(_, d)| *d != 0.0);
         }
@@ -152,6 +153,37 @@ fn hold_neck(kit: &mut head_live::Kit, mesh: &[u32], ring: &[V3]) {
         1000.0 * moved,
         below.iter().filter(|b| **b).count()
     );
+}
+
+/// The sliders that move the whole head on the body. With the neck's end held, each of them leans the neck under the head
+/// (`lean_neck`).
+const LEANING: [&str; 5] = [
+    "head.position_back_forward",
+    "head.position_in_out",
+    "head.position_down_up",
+    "chin.neck_height",
+    "chin.neck_neck_height",
+];
+
+/// Makes a movement that moves the whole head lean the neck: the head above the jaw line keeps its movement, and the skin below it takes
+/// the head's mean move times its share of the lean (`head_shape::neck::lean_shares`). A slider that also reshapes the neck below the
+/// jaw line loses that part, so only sliders whose movement above the jaw line is one move belong in `LEANING`.
+fn lean_neck(pairs: &mut Vec<(u32, f32)>, lean: &[f64], shown: &[bool], vertex_count: usize) {
+    let mut full = vec![[0.0f64; 3]; vertex_count];
+    for &(i, d) in pairs.iter() {
+        full[i as usize / 3][i as usize % 3] = f64::from(d);
+    }
+    let head: Vec<usize> = (0..vertex_count).filter(|&v| shown[v] && lean[v] >= 1.0).collect();
+    let whole = [0, 1, 2].map(|k| head.iter().map(|&v| full[v][k]).sum::<f64>() / head.len().max(1) as f64);
+    pairs.clear();
+    for (v, d) in full.iter().enumerate() {
+        let moved = if lean[v] >= 1.0 { *d } else { whole.map(|w| w * lean[v]) };
+        for (k, x) in moved.iter().enumerate() {
+            if *x != 0.0 {
+                pairs.push((3 * v as u32 + k as u32, *x as f32));
+            }
+        }
+    }
 }
 
 /// The head's paint values, as `paint_live.js`'s `fittedOf` makes them: its recipe, its gaze over it, and each control's default where
@@ -572,7 +604,7 @@ fn main() {
 
     let paint = controls().iter().zip(&values).map(|(c, v)| (c.id.to_string(), *v)).collect();
     let mut kit_out = live_kit(&root, &kit, &name, (&common, &viewer_map, &layout, paint), (eyes_kotor, count / 2), &to, lids);
-    hold_neck(&mut kit_out, &kit.tris, &kotor_ring(&root, kotor.as_deref().unwrap_or(&name)));
+    hold_neck(&mut kit_out, &kotor_ring(&root, kotor.as_deref().unwrap_or(&name)));
     retire_ids(&out, &kit_out.meta);
     (kit_out.meta.version, kit_out.skin_uv, kit_out.eye_uv, kit_out.eye_normals) = (version, skin_uv, eye_uv, eye_normals);
     kit_out.write(&out).expect("the kit");

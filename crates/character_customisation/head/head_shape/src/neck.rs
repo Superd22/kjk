@@ -13,8 +13,9 @@
 //! straight segments, and the join to the body has no gap.
 //!
 //! The sliders must not move the rim off the ring either, so each slider's
-//! movement is scaled by `pin_shares`: nothing on the rim, all of it a few
-//! centimetres up the neck.
+//! movement is scaled by `lean_shares`: nothing on the rim, rising with the
+//! height up the neck to all of it at the jaw line. A slider that moves the
+//! whole head then leans the neck under it.
 
 /// Where each rim vertex goes on the target ring. The start and direction along the ring are the ones that put the rim closest to it when
 /// the rim's vertices keep their share of the loop's length. Then each corner of the ring takes one rim vertex.
@@ -126,44 +127,84 @@ pub fn place_rim(base: &[[f64; 3]], positions: &[[f64; 3]], rim: &[u32], below: 
         .collect()
 }
 
-/// How much of a slider's movement each vertex keeps, so that no slider moves the rim off the ring: 0 on the rim and below it, rising
-/// smoothly to 1 at `fade` metres from the rim, measured along the mesh's `edges` from `positions`.
-pub fn pin_shares(positions: &[[f64; 3]], edges: &[[u32; 2]], rim: &[u32], below: &[bool], fade: f64) -> Vec<f64> {
-    let mut next: Vec<Vec<(usize, f64)>> = vec![Vec::new(); positions.len()];
-    for &[a, b] in edges {
-        let (a, b) = (a as usize, b as usize);
-        let d = dist2(positions[a], positions[b]).sqrt();
-        next[a].push((b, d));
-        next[b].push((a, d));
+/// How much of a move of the whole head each vertex takes, so that the neck leans under the head rather than shearing in a thin band:
+/// 0 on the rim and below it, rising smoothly with the height above the rim to 1 at the jaw line, at each angle round the neck. The jaw
+/// line at an angle is the lowest height where the skin stands `JAW_STEP` further out from the neck's middle than the neck does just
+/// above the rim: the underside of the jaw at the front and the sides, the bottom of the skull at the back. `shown` marks the drawn
+/// skin, which alone finds the jaw line. Heights are along +Y, which is up.
+pub fn lean_shares(positions: &[[f64; 3]], rim: &[u32], shown: &[bool], below: &[bool]) -> Vec<f64> {
+    let ring: Vec<[f64; 3]> = rim.iter().map(|&v| positions[v as usize]).collect();
+    let middle = [0, 2].map(|k| ring.iter().map(|p| p[k]).sum::<f64>() / ring.len() as f64);
+    let angle = |p: &[f64; 3]| (p[0] - middle[0]).atan2(p[2] - middle[1]);
+    let radius = |p: &[f64; 3]| (p[0] - middle[0]).hypot(p[2] - middle[1]);
+    let bin = |a: f64| ((a + std::f64::consts::PI) / std::f64::consts::TAU * LEAN_BINS as f64).floor() as usize % LEAN_BINS;
+    // the rim's height in each bin, from its vertices in that bin and, where none is, from the nearest bin that has one
+    let mut rim_height = vec![None; LEAN_BINS];
+    for p in &ring {
+        let b = bin(angle(p));
+        rim_height[b] = Some(rim_height[b].map_or(p[1], |h: f64| h.min(p[1])));
     }
-    let mut far = vec![f64::INFINITY; positions.len()];
-    let mut queue = std::collections::BinaryHeap::new();
-    for &r in rim {
-        far[r as usize] = 0.0;
-        queue.push(Near(0.0, r as usize));
-    }
-    while let Some(Near(d, v)) = queue.pop() {
-        if d > far[v] || d >= fade {
-            continue;
+    let rim_height: Vec<f64> = (0..LEAN_BINS)
+        .map(|b| (0..LEAN_BINS).find_map(|k| rim_height[(b + k) % LEAN_BINS].or(rim_height[(b + LEAN_BINS - k) % LEAN_BINS])).unwrap_or(0.0))
+        .collect();
+    let height = |p: &[f64; 3]| p[1] - rim_height[bin(angle(p))];
+    // the jaw line's height in each bin
+    let mut jaw = vec![f64::INFINITY; LEAN_BINS];
+    let mut neck: Vec<Vec<f64>> = vec![Vec::new(); LEAN_BINS];
+    for (p, _) in positions.iter().zip(shown).filter(|(_, s)| **s) {
+        let h = height(p);
+        if (0.005..0.015).contains(&h) {
+            neck[bin(angle(p))].push(radius(p));
         }
-        for &(n, step) in &next[v] {
-            if d + step < far[n] {
-                far[n] = d + step;
-                queue.push(Near(d + step, n));
-            }
+    }
+    let neck: Vec<f64> = neck.iter().map(|r| if r.is_empty() { f64::INFINITY } else { r.iter().sum::<f64>() / r.len() as f64 }).collect();
+    for (p, _) in positions.iter().zip(shown).filter(|(_, s)| **s) {
+        let (b, h) = (bin(angle(p)), height(p));
+        if h > 0.0 && radius(p) > neck[b] + JAW_STEP {
+            jaw[b] = jaw[b].min(h);
         }
     }
-    far.iter()
+    // a slice with no skin in it takes the nearest slice's jaw line
+    let mut jaw: Vec<f64> = (0..LEAN_BINS)
+        .map(|b| {
+            let found = (0..LEAN_BINS).map(|k| jaw[(b + k) % LEAN_BINS].min(jaw[(b + LEAN_BINS - k) % LEAN_BINS])).find(|h| h.is_finite());
+            found.unwrap_or(LEAN_LOWEST).max(LEAN_LOWEST)
+        })
+        .collect();
+    for _ in 0..3 {
+        jaw = (0..LEAN_BINS).map(|b| (jaw[(b + LEAN_BINS - 1) % LEAN_BINS] + 2.0 * jaw[b] + jaw[(b + 1) % LEAN_BINS]) / 4.0).collect();
+    }
+    // the jaw line between bins' middles is read along a straight line from one to the next
+    let jaw_at = |a: f64| {
+        let x = (a + std::f64::consts::PI) / std::f64::consts::TAU * LEAN_BINS as f64 - 0.5;
+        let b0 = x.floor().rem_euclid(LEAN_BINS as f64) as usize;
+        let f = x - x.floor();
+        jaw[b0] * (1.0 - f) + jaw[(b0 + 1) % LEAN_BINS] * f
+    };
+    let mut shares: Vec<f64> = positions
+        .iter()
         .zip(below)
-        .map(|(&d, &under)| {
+        .map(|(p, &under)| {
             if under {
                 return 0.0;
             }
-            let t = (d / fade).clamp(0.0, 1.0);
+            let t = (height(p) / jaw_at(angle(p))).clamp(0.0, 1.0);
             t * t * (3.0 - 2.0 * t)
         })
-        .collect()
+        .collect();
+    // a rim vertex can stand a little above the lowest of the rim in its slice, and must still not move
+    for &v in rim {
+        shares[v as usize] = 0.0;
+    }
+    shares
 }
+
+/// How many slices of angle round the neck `lean_shares` finds the jaw line in.
+const LEAN_BINS: usize = 36;
+/// How much further out from the neck's middle than the neck the skin must stand to be the jaw line, in metres.
+const JAW_STEP: f64 = 0.015;
+/// The lowest the jaw line may be above the rim, in metres, so that no lean is steeper than this.
+const LEAN_LOWEST: f64 = 0.03;
 
 /// The closed loops of a mesh's open edges, the edges that only one triangle has, each in loop order.
 pub fn open_loops(triangles: &[[u32; 3]]) -> Vec<Vec<u32>> {
@@ -197,29 +238,6 @@ pub fn open_loops(triangles: &[[u32; 3]]) -> Vec<Vec<u32>> {
         loops.push(path);
     }
     loops
-}
-
-/// A vertex and its distance from the rim, nearest first in a `BinaryHeap`.
-struct Near(f64, usize);
-
-impl PartialEq for Near {
-    fn eq(&self, other: &Self) -> bool {
-        self.0 == other.0
-    }
-}
-
-impl Eq for Near {}
-
-impl PartialOrd for Near {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for Near {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        other.0.total_cmp(&self.0)
-    }
 }
 
 fn dist2(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -333,15 +351,28 @@ mod tests {
     }
 
     #[test]
-    fn the_pin_holds_the_rim_and_frees_the_skin_above() {
-        // a column of vertices 10 mm apart, the rim at the third, two below it
-        let positions: Vec<[f64; 3]> = (0..10).map(|i| [0.0, 0.01 * i as f64, 0.0]).collect();
-        let edges: Vec<[u32; 2]> = (0..9).map(|i| [i, i + 1]).collect();
-        let below: Vec<bool> = (0..10).map(|i| i < 2).collect();
-        let s = pin_shares(&positions, &edges, &[2], &below, 0.04);
-        assert_eq!(&s[..3], &[0.0, 0.0, 0.0]);
-        assert!(s[3] > 0.0 && s[3] < s[4] && s[4] < s[5] && s[5] < 1.0);
-        assert_eq!(&s[6..], &[1.0; 4]);
+    fn the_lean_grows_from_the_rim_to_the_jaw_line() {
+        // a neck 50 mm wide round, in rings 5 mm apart, that flares 20 mm out at 60 mm up (the jaw line), the rim at the bottom
+        let mut positions = Vec::new();
+        for k in 0..20 {
+            let r = if k * 5 >= 60 { 0.07 } else { 0.05 };
+            positions.extend(circle(24, r, 0.6 + 0.005 * k as f64, 0.0));
+        }
+        let rim: Vec<u32> = (0..24).collect();
+        let shown = vec![true; positions.len()];
+        let below = vec![false; positions.len()];
+        let s = lean_shares(&positions, &rim, &shown, &below);
+        let ring_share = |k: usize| s[24 * k];
+        assert_eq!(ring_share(0), 0.0);
+        for k in 1..12 {
+            assert!(ring_share(k) > ring_share(k - 1), "ring {k} does not rise");
+        }
+        for k in 12..20 {
+            assert_eq!(ring_share(k), 1.0, "ring {k} is above the jaw line");
+        }
+        for k in 0..20 {
+            assert!((1..24).all(|i| (s[24 * k + i] - ring_share(k)).abs() < 1e-9), "ring {k} is not even round the neck");
+        }
     }
 
     #[test]
