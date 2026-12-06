@@ -199,8 +199,8 @@ impl MakeHuman {
         MakeHuman { verts, groups, bones, weights, units, presets }
     }
 
-    /// Each frame's turn of every bone, in the world's axes. A joint's channels are X, Y and Z rotations in degrees, applied as
-    /// Rx · Ry · Rz; the root's three positions are ignored.
+    /// Each frame's turn of every bone, in the world's axes. A joint's channels are X, Y and Z rotations in degrees in the file's
+    /// Z-up axes, which MakeHuman reads as Rx · Rz(-Y) · Ry(Z) in its Y-up axes; the root's three positions are ignored.
     fn bvh(text: &str, bones: &[(String, Option<usize>, V3)]) -> Vec<Vec<M3>> {
         let mut joints: Vec<(Option<usize>, usize)> = Vec::new();
         let mut words = text.split_whitespace().peekable();
@@ -240,7 +240,8 @@ impl MakeHuman {
                 for &(bone, at) in &joints {
                     if let Some(b) = bone {
                         let [x, y, z] = [row[at], row[at + 1], row[at + 2]].map(f64::to_radians);
-                        turns[b] = mul(&mul(&rot_axis(0, x), &rot_axis(1, y)), &rot_axis(2, z));
+                        // the file is Z-up: its Y turn is a turn about MakeHuman's Z the other way, its Z turn one about Y
+                        turns[b] = mul(&mul(&rot_axis(0, x), &rot_axis(2, -y)), &rot_axis(1, z));
                     }
                 }
                 turns

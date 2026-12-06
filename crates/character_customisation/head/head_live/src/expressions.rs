@@ -54,11 +54,13 @@ pub struct Expression {
 pub type BonePose = (String, [f32; 3], [f32; 4]);
 
 impl Expressions {
-    /// The expressions the game ships.
+    /// The expressions the game ships, or for a test the file `KJK_EXPRESSIONS` names, so that pictures can compare other
+    /// expressions without a new build.
     pub fn shipped() -> &'static Expressions {
         static SHIPPED: OnceLock<Expressions> = OnceLock::new();
         SHIPPED.get_or_init(|| {
-            serde_json::from_str(TEXT).expect("data/head/expressions.json")
+            let asked = std::env::var_os("KJK_EXPRESSIONS").and_then(|path| std::fs::read_to_string(path).ok());
+            serde_json::from_str(asked.as_deref().unwrap_or(TEXT)).expect("the expressions' file")
         })
     }
 

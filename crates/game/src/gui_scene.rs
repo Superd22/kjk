@@ -1049,10 +1049,10 @@ fn made_figure(
         )?;
         match &chosen {
             Some(chosen) => hold((&resolver, game), &mut models, chosen)?,
-            None if let (Some(id), Some(worn)) = (view_expression(), models.iter_mut().find(|model| model.hook.is_some())) => {
+            None if let (Some((id, strength)), Some(worn)) = (view_expression(), models.iter_mut().find(|model| model.hook.is_some())) => {
                 let idle = (viewer::clip(&mut BTreeMap::new(), &resolver, game, &worn.ir, IDLE)?)
                     .map(|clip| crate::our_head::closing_lids(&frozen(&clip, 0.0), &worn.ir));
-                worn.clip = crate::expressions::held(&worn.ir, idle.as_ref(), id, 1.0).map(std::sync::Arc::new);
+                worn.clip = crate::expressions::held(&worn.ir, idle.as_ref(), id, strength).map(std::sync::Arc::new);
             }
             None => {
                 let name = view_clip().or(clip.as_deref()).unwrap_or(IDLE);
@@ -2276,11 +2276,15 @@ fn view_clip() -> Option<&'static str> {
     CLIP.get_or_init(|| std::env::var("KJK_VIEW_CLIP").ok()).as_deref()
 }
 
-/// The expression `KJK_VIEW_EXPRESSION` names by its id (`head_live::expressions`), which the made character's head holds in place
-/// of the clip its view asks for, so that a picture can show it.
-fn view_expression() -> Option<u8> {
-    static EXPRESSION: std::sync::OnceLock<Option<u8>> = std::sync::OnceLock::new();
-    *EXPRESSION.get_or_init(|| std::env::var("KJK_VIEW_EXPRESSION").ok().and_then(|v| v.trim().parse().ok()))
+/// The expression `KJK_VIEW_EXPRESSION` names by its id (`head_live::expressions`), with its strength after an `@` (1 when left
+/// out), which the made character's head holds in place of the clip its view asks for, so that a picture can show it.
+fn view_expression() -> Option<(u8, f32)> {
+    static EXPRESSION: std::sync::OnceLock<Option<(u8, f32)>> = std::sync::OnceLock::new();
+    *EXPRESSION.get_or_init(|| {
+        let asked = std::env::var("KJK_VIEW_EXPRESSION").ok()?;
+        let (id, strength) = asked.trim().split_once('@').unwrap_or((asked.trim(), "1"));
+        Some((id.parse().ok()?, strength.parse().ok()?))
+    })
 }
 
 /// The mask model `KJK_VIEW_HEADGEAR` names (`i_mask_010`), hung on the

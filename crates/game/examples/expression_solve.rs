@@ -131,6 +131,8 @@ struct Head {
     key_scale: f64,
     /// Its free fit, moved onto its skin, for KOTOR's heads.
     fit: Vec<V3>,
+    /// Each node's rest place and turn in its parent, for KOTOR's heads, which its clips start from.
+    local: Vec<(V3, [f64; 4])>,
 }
 
 impl Head {
@@ -164,6 +166,35 @@ impl Head {
     /// Each feature's place for the moves.
     fn features(&self, moves: &BTreeMap<usize, (V3, M3)>) -> Vec<V3> {
         let mats = self.mats(moves);
+        self.features.iter().map(|f| f.iter().fold([0.0; 3], |acc, &(v, w)| add(acc, scale(self.skinned(&mats, v), w)))).collect()
+    }
+
+    /// Each feature's place as `clip` poses the head `at` seconds in: each node at its rest place plus the clip's position key and
+    /// at the clip's turn, else its rest turn, its parent's pose carrying it.
+    fn features_in(&self, clip: &asset_odyssey::anim::AnimationIr, at: f32) -> Vec<V3> {
+        let chain = |posed: bool| -> Vec<(M3, V3)> {
+            let mut out: Vec<(M3, V3)> = Vec::with_capacity(self.bones.len());
+            for b in 0..self.bones.len() {
+                let track = posed.then(|| clip.tracks.iter().find(|t| t.node.eq_ignore_ascii_case(&self.bones[b]))).flatten();
+                let place = track.and_then(|t| asset_odyssey::anim::sample_position(&t.positions, at)).map_or([0.0; 3], |k| k.map(f64::from));
+                let turn = track.and_then(|t| asset_odyssey::anim::sample_orientation(&t.orientations, at)).map_or(self.local[b].1, |k| k.map(f64::from));
+                let own = (matrix_of(turn), add(self.local[b].0, place));
+                out.push(match self.parents[b] {
+                    Some(p) if p < b => (mul(&out[p].0, &own.0), add(apply(&out[p].0, own.1), out[p].1)),
+                    _ => own,
+                });
+            }
+            out
+        };
+        let (rest, posed) = (chain(false), chain(true));
+        let mats: Vec<(M3, V3)> = rest
+            .iter()
+            .zip(&posed)
+            .map(|((rr, rt), (pr, pt))| {
+                let r = mul(pr, &transpose(rr));
+                (r, sub(*pt, apply(&r, *rt)))
+            })
+            .collect();
         self.features.iter().map(|f| f.iter().fold([0.0; 3], |acc, &(v, w)| add(acc, scale(self.skinned(&mats, v), w)))).collect()
     }
 
@@ -329,7 +360,8 @@ fn kotor_head(resolver: &Resolver, name: &str, features: &[usize], carried: &[bo
         Some(if low(5.0) < low(-5.0) { 1.0 } else { -1.0 })
     })()
     .unwrap_or(1.0);
-    Ok(Head { name: name.into(), bones, parents, places, skin, joints, weights, features, eyes, lid_sign, key_scale: 1.0, fit })
+    let local = model.nodes.iter().map(|n| (n.translation.map(f64::from), n.rotation.map(f64::from))).collect();
+    Ok(Head { name: name.into(), bones, parents, places, skin, joints, weights, features, eyes, lid_sign, key_scale: 1.0, fit, local })
 }
 
 fn our_head(features: &[usize], carried: &[bool]) -> Head {
@@ -363,6 +395,7 @@ fn our_head(features: &[usize], carried: &[bool]) -> Head {
         lid_sign: 1.0,
         key_scale: f64::from(built.key_scale),
         fit: Vec::new(),
+        local: Vec::new(),
     }
 }
 
@@ -557,6 +590,13 @@ fn main() {
         }
         _ => None,
     };
+    let options_out = match args.first().map(String::as_str) {
+        Some("--options") => {
+            args.remove(0);
+            Some(PathBuf::from(args.remove(0)))
+        }
+        _ => None,
+    };
     let mh = MakeHuman::read(Path::new(&args[0]));
     let out = args.get(1).map(PathBuf::from);
     let report = args.get(2).map(PathBuf::from);
@@ -656,6 +696,16 @@ fn main() {
     let (upper, lower) = (lid_vertex("LeftUpperLidClosed"), lid_vertex("LeftLowerLidUp"));
     let opening = (rest[upper][1] - rest[lower][1]).abs();
 
+    if let Some(dir) = options_out {
+        let emotions = |model: &str| -> asset_odyssey::anim::AnimationIr {
+            let r = resolvers.get(&Game::Kotor2).expect("KOTOR 2");
+            let m = kjk_game::viewer::model(r, model).expect("read").expect("supermodel");
+            m.animations.into_iter().find(|c| c.name == "emotions").expect("emotions")
+        };
+        let clips = [emotions("s_female03"), emotions("s_male02")];
+        options(&dir, &mh, &order, &rest, &features, &unit_axes, mh_eyes, solved.iter().chain(&checked).collect(), &clips);
+        return;
+    }
     let mut units = Vec::new();
     for u in 1..mh.units.len() {
         let (name, turns) = (&mh.units[u].0, &mh.units[u].1);
@@ -759,4 +809,156 @@ fn main() {
 fn features_of_unit(mh: &MakeHuman, order: &[usize], rest: &[V3], unit: &str) -> usize {
     let posed = mh.pose(&mh.units[mh.unit(unit)].1);
     *order.iter().max_by(|&&a, &&b| dot(sub(posed[a], rest[a]), sub(posed[a], rest[a])).total_cmp(&dot(sub(posed[b], rest[b]), sub(posed[b], rest[b])))).unwrap()
+}
+
+/// The slots the options compare, counted from 0: the grin, the surprise, the sad face and the anger.
+const OPTION_SLOTS: [usize; 4] = [3, 6, 11, 15];
+
+/// MakeHuman's units built into each compared slot from a plain description of the face (option C), with the description.
+const DESCRIBED: [(&str, &[(&str, f32)]); 4] = [
+    (
+        "Grin: mouth corners pulled up and back, cheeks raised, lower lids pushed up, lips parted showing the upper teeth.",
+        &[
+            ("MouthLeftPullUp", 1.0),
+            ("MouthRightPullUp", 1.0),
+            ("MouthLeftPullSide", 0.6),
+            ("MouthRightPullSide", 0.6),
+            ("LeftCheekUp", 1.0),
+            ("RightCheekUp", 1.0),
+            ("LeftLowerLidUp", 0.7),
+            ("RightLowerLidUp", 0.7),
+            ("UpperLipUp", 0.7),
+            ("lowerLipDown", 0.4),
+        ],
+    ),
+    (
+        "Surprise: inner and outer brows raised high, upper lids raised, jaw dropped.",
+        &[
+            ("LeftInnerBrowUp", 1.0),
+            ("RightInnerBrowUp", 1.0),
+            ("LeftOuterBrowUp", 1.0),
+            ("RightOuterBrowUp", 1.0),
+            ("LeftUpperLidOpen", 1.0),
+            ("RightUpperLidOpen", 1.0),
+            ("JawDrop", 0.8),
+        ],
+    ),
+    (
+        "Sad: inner brows raised and drawn together, mouth corners down, chin raised. MakeHuman has no unit that draws the brows \
+         together, so the inner brows only rise.",
+        &[
+            ("LeftInnerBrowUp", 1.0),
+            ("RightInnerBrowUp", 1.0),
+            ("MouthLeftPullDown", 1.0),
+            ("MouthRightPullDown", 1.0),
+            ("lowerLipUp", 0.6),
+            ("ChinForward", 0.3),
+        ],
+    ),
+    (
+        "Anger: brows lowered and drawn together, upper lids raised, upper lip raised, nostrils flared. MakeHuman's nose wrinkler \
+         lowers the brows' middle and lifts the nostrils, the nearest it has to drawing the brows together and flaring the nostrils.",
+        &[
+            ("LeftBrowDown", 1.0),
+            ("RightBrowDown", 1.0),
+            ("NoseWrinkler", 0.6),
+            ("LeftUpperLidOpen", 0.6),
+            ("RightUpperLidOpen", 0.6),
+            ("UpperLipUp", 0.8),
+        ],
+    ),
+];
+
+/// Writes three files of expressions to `dir`, the shipped ones with the compared slots made three ways: A, a mix of MakeHuman's
+/// units whose feature moves come nearest KOTOR's own key in that slot; B, the slot's preset scaled until its largest feature move
+/// is the mean largest move of KOTOR's keys; C, a mix written from a plain description of the face. Feature moves are relative to
+/// the distance between the eyes. KOTOR's are measured on `heads` from its unused `emotions` clip (`clips`: the women's, the
+/// men's), each key against key 1, which is KOTOR's rest face.
+#[allow(clippy::too_many_arguments)]
+fn options(dir: &Path, mh: &MakeHuman, order: &[usize], rest: &[V3], features: &[usize], axes: &M3, mh_eyes: f64, heads: Vec<&Head>, clips: &[asset_odyssey::anim::AnimationIr; 2]) {
+    std::fs::create_dir_all(dir).unwrap();
+    if let Some(h) = heads.first() {
+        let f = h.features(&BTreeMap::new());
+        eprintln!("{}: eyela {:?} jaw {:?} chin {:?} brow inner L {:?} mouth corner L {:?}", h.name, h.bone("eyela").map(|b| h.places[b]), h.bone("f_jaw_g").map(|b| h.places[b]), f[18], f[0], f[7]);
+        eprintln!("axes: MakeHuman up goes to {:?}, forward to {:?}", apply(axes, [0.0, 1.0, 0.0]), apply(axes, [0.0, 0.0, 1.0]));
+    }
+    // KOTOR's keys, as relative feature moves, the mean over the heads
+    let mut kotor = vec![vec![[0.0; 3]; FEATURES.len()]; 16];
+    for head in &heads {
+        let woman = head.name.contains("f") && !head.name.contains("carth") || head.name.contains("bastila") || head.name.contains("kreia");
+        let clip = &clips[usize::from(!woman)];
+        let at0 = head.features_in(clip, 0.0);
+        for (k, key) in kotor.iter_mut().enumerate() {
+            let now = head.features_in(clip, k as f32 / 30.0);
+            for (f, m) in key.iter_mut().enumerate() {
+                *m = add(*m, scale(sub(now[f], at0[f]), 1.0 / head.eyes / heads.len() as f64));
+            }
+        }
+    }
+    let size = |moves: &[V3]| moves.iter().map(|m| dot(*m, *m).sqrt()).fold(0.0, f64::max);
+    let target_size = kotor[1..].iter().map(|k| size(k)).sum::<f64>() / 15.0;
+    eprintln!("KOTOR's keys move their furthest feature by {:.3} of the eyes' distance on average", target_size);
+    // each unit's relative feature moves on MakeHuman
+    let moves_of = |turns: &[M3]| -> Vec<V3> {
+        let posed = mh.pose(turns);
+        features.iter().map(|&i| scale(apply(axes, sub(posed[order[i]], rest[order[i]])), 1.0 / mh_eyes)).collect()
+    };
+    let usable: Vec<usize> = (1..mh.units.len()).filter(|&u| !mh.units[u].0.starts_with("Tongue") && !mh.units[u].0.contains("Eye")).collect();
+    let unit_moves: Vec<Vec<V3>> = usable.iter().map(|&u| moves_of(&mh.units[u].1)).collect();
+    let weigh = |a: V3, b: V3| a[0] * b[0] + a[1] * b[1] + DEPTH * DEPTH * a[2] * b[2];
+    let shipped: Expressions = serde_json::from_str(&std::fs::read_to_string(ui::catalogue::designer_head().join("expressions.json")).unwrap()).unwrap();
+    let mut files = [shipped.clone(), shipped.clone(), shipped.clone()];
+    let mut notes = serde_json::Map::new();
+    for (n, &slot) in OPTION_SLOTS.iter().enumerate() {
+        let preset: Vec<(String, f32)> = shipped.expressions[slot].units.clone();
+        // A: weights from 0 to 3 that bring the units' summed feature moves nearest KOTOR's key, by coordinate descent
+        let target = &kotor[slot];
+        let gram: Vec<Vec<f64>> = unit_moves.iter().map(|a| unit_moves.iter().map(|b| a.iter().zip(b).map(|(p, q)| weigh(*p, *q)).sum()).collect()).collect();
+        let towards: Vec<f64> = unit_moves.iter().map(|a| a.iter().zip(target).map(|(p, q)| weigh(*p, *q)).sum()).collect();
+        let ridge = 3e-2 * gram.iter().enumerate().map(|(i, r)| r[i]).sum::<f64>() / gram.len() as f64;
+        let mut w = vec![0.0; usable.len()];
+        for _ in 0..2000 {
+            for i in 0..w.len() {
+                let off: f64 = (0..w.len()).filter(|&j| j != i).map(|j| gram[i][j] * w[j]).sum();
+                w[i] = ((towards[i] - off) / (gram[i][i] + ridge)).clamp(0.0, 3.0);
+            }
+        }
+        let a: Vec<(String, f32)> =
+            usable.iter().zip(&w).filter(|(_, w)| **w > 0.01).map(|(&u, w)| (mh.units[u].0.clone(), ((w * 1000.0).round() / 1000.0) as f32)).collect();
+        // B: the preset scaled to KOTOR's size
+        let preset_moves = moves_of(&mh.blend(&preset.iter().map(|(u, w)| (mh.unit(u), f64::from(*w))).collect::<Vec<_>>()));
+        let by = target_size / size(&preset_moves).max(1e-9);
+        let b: Vec<(String, f32)> = preset.iter().map(|(u, w)| (u.clone(), ((f64::from(*w) * by * 1000.0).round() / 1000.0) as f32)).collect();
+        // C: from the description
+        let c: Vec<(String, f32)> = DESCRIBED[n].1.iter().map(|(u, w)| ((*u).to_string(), *w)).collect();
+        let reach = |weights: &[(String, f32)]| -> f64 {
+            let m = moves_of(&mh.blend(&weights.iter().map(|(u, w)| (mh.unit(u), f64::from(*w))).collect::<Vec<_>>()));
+            let (mut along, mut whole) = (0.0, 0.0);
+            for (p, t) in m.iter().zip(target) {
+                along += weigh(*p, *t);
+                whole += weigh(*t, *t);
+            }
+            (along / whole.max(1e-12) * 100.0).round() / 100.0
+        };
+        notes.insert(
+            format!("slot {}", slot + 1),
+            json!({
+                "kotor_largest_move": size(target),
+                "kotor_moves": FEATURES.iter().zip(target).map(|(f, m)| (f.0, m.map(|x| (x * 1000.0).round() / 1000.0))).collect::<Vec<_>>(),
+                "preset_moves": FEATURES.iter().zip(&preset_moves).map(|(f, m)| (f.0, m.map(|x| (x * 1000.0).round() / 1000.0))).collect::<Vec<_>>(),
+                "a": { "weights": a, "share_of_kotor_key": reach(&a) },
+                "b": { "scale": by, "weights": b, "share_of_kotor_key": reach(&b) },
+                "c": { "description": DESCRIBED[n].0, "weights": c, "share_of_kotor_key": reach(&c) },
+                "preset": { "share_of_kotor_key": reach(&preset) },
+            }),
+        );
+        files[0].expressions[slot].units = a;
+        files[1].expressions[slot].units = b;
+        files[2].expressions[slot].units = c;
+    }
+    for (file, name) in files.iter().zip(["a", "b", "c"]) {
+        std::fs::write(dir.join(format!("expressions-{name}.json")), serde_json::to_string_pretty(file).unwrap()).unwrap();
+    }
+    notes.insert("kotor_mean_largest_move".into(), json!(target_size));
+    std::fs::write(dir.join("options.json"), serde_json::to_string_pretty(&notes).unwrap()).unwrap();
 }
