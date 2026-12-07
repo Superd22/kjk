@@ -415,6 +415,11 @@ fn dress(
         }
         if let Some(mut picture) = from_file.filter(|_| !textures.contains_key(&named)) {
             picture.facts.two_sided = true;
+            // the teeth's pictures leave the gaps between the teeth's tips clear, and the mouth shows through them
+            if kind == TEETH {
+                picture.facts.alpha = true;
+                picture.facts.blending = asset_odyssey::texture::Blending::PunchThrough;
+            }
             textures.insert(named.clone(), picture);
         }
         if !textures.contains_key(&named) {
