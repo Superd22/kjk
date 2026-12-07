@@ -1036,7 +1036,7 @@ impl Arrays {
 /// the part to show and `fitted` the part with the head's own numbers. Each point of `worn` takes the paint and the skin weights
 /// that the same point of `fitted` finds on the head, so that a part with changed numbers carries the head's paint with it.
 fn bake(out: &Path, mouth: &Mouth, worn: &Part, fitted: &Part) {
-    let baked = baked(mouth, worn, &places(mouth, fitted, [8, 16], false), None, None);
+    let baked = baked(mouth, worn, None, &places(mouth, fitted, [8, 16], false), None, None);
     let mut skin = baked.skin;
     skin.indices = baked.seam.into_iter().chain(baked.untouched).collect();
     let mut patch = skin.json();
@@ -1054,6 +1054,11 @@ const ROUND_BY: f64 = 0.75;
 
 /// How far the head's skin laps under a lip part's rim, in millimetres.
 const LAP: f64 = 0.3;
+/// How far behind the line between the lips, in millimetres, the inside of the head's mouth follows a moved line in full, and from
+/// how far behind it stays where it is.
+const FOLLOWS: [f64; 2] = [6.0, 16.0];
+/// The same for how far over or under the line the inside of the mouth lies.
+const BESIDE: [f64; 2] = [5.0, 11.0];
 
 /// How far under the line of a picture's mouth corners the paint of the skin beside a narrower mouth lies, as a share of how
 /// far out it lies.
@@ -1536,7 +1541,7 @@ fn found_on_skin(mouth: &Mouth, hidden: &std::collections::BTreeSet<[usize; 3]>,
 /// lip's lower edge takes the top of the painted crease, the line takes the painted line, and the lower border takes the painted
 /// border. Only the two outer strips,
 /// which lie on the skin, keep the paint of their places.
-fn baked(mouth: &Mouth, worn: &Part, places: &Places, painted: Option<&Painted>, found: Option<&BTreeMap<usize, Place>>) -> Baked {
+fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painted: Option<&Painted>, found: Option<&BTreeMap<usize, Place>>) -> Baked {
     let model = &mouth.model;
     let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
     for (mesh, _) in &mouth.source {
@@ -1573,6 +1578,16 @@ fn baked(mouth: &Mouth, worn: &Part, places: &Places, painted: Option<&Painted>,
         (position, normal, uv, joints, weights)
     };
 
+    // the part's points go back into the mesh's own space: out of the mouth's frame, then out of the mesh's node
+    let [origin, across, up, forward] = mouth.frame;
+    let world = &model.nodes[mesh.node].world;
+    let (turn, shift) = ([0, 1, 2].map(|r| [0, 1, 2].map(|c| f64::from(world[r][c]))), [0, 1, 2].map(|r| f64::from(world[r][3])));
+    let into_node = |v: V3| [0, 1, 2].map(|c| (0..3).map(|r| turn[r][c] * v[r]).sum::<f64>());
+    let direction = |v: V3| into_node(add(add(scale(across, v[0]), scale(up, v[1])), scale(forward, v[2])));
+    let place_in_node = |p: V3| into_node(sub(add(origin, scale(add(add(scale(across, p[0]), scale(up, p[1])), scale(forward, p[2])), 0.001)), shift));
+    let back = place_in_node(at(0)).map(|x| x as f32);
+    assert!((0..3).all(|k| (back[k] - mesh.positions[0][k]).abs() < 1e-4), "the mesh's node turns and moves its vertices and no more");
+
     // The hole: the part's rim, wound to the left and drawn in by `LAP`, so that the head's skin laps under the part. The lap is
     // narrow, because the skin it keeps shows in front of a part that lies behind the skin's own shape.
     let mut rim = worn.outline.clone();
@@ -1605,27 +1620,66 @@ fn baked(mouth: &Mouth, worn: &Part, places: &Places, painted: Option<&Painted>,
 
     let mut cut_skin = Arrays { positions: mesh.positions.clone(), normals: mesh.normals.clone(), uv1: mesh.uv1.clone(), indices: Vec::new(), joints: skin.vertex_joints.clone(), weights: skin.vertex_weights.clone() };
     let (mut dropped, mut split) = (0, 0);
-    // the front of the part's lips alone: under the strips of skin round them, the head's skin has no inner side to keep
-    let of_lips: Vec<[usize; 3]> = worn.triangles.iter().zip(&worn.strips).filter(|(_, strip)| (2..=5).contains(*strip)).map(|(t, _)| *t).collect();
-    let front = Field::of(&worn.points, &of_lips, None);
-    let deep = |p: V3| front.covers([p[0], p[1]]) && p[2] < front.at([p[0], p[1]]) - DEEP;
+    // the front of a part's lips alone: under the strips of skin round them, the head's skin has no inner side to keep
+    let front_of = |part: &Part| {
+        let of_lips: Vec<[usize; 3]> = part.triangles.iter().zip(&part.strips).filter(|(_, strip)| (2..=5).contains(*strip)).map(|(t, _)| *t).collect();
+        Field::of(&part.points, &of_lips, None)
+    };
+    let front = front_of(worn);
+    let own_front = own.map(front_of);
+    let deep = |front: &Field, p: V3| front.covers([p[0], p[1]]) && p[2] < front.at([p[0], p[1]]) - DEEP;
+    // The head's own lips have their line where `own`'s is. Behind a part whose line lies elsewhere, the inside of the head's mouth
+    // follows the line: each place moves as the line does at the same share of the way across the mouth. What lies deeper, or
+    // further over or under the line, moves less. The insides of the nostrils stay.
+    let line = |part: &Part| -> Vec<V3> { part.rows[4].iter().map(|&i| part.points[i]).collect() };
+    let lines = own.map(|own| (line(own), line(worn)));
+    let follows = |p: V3| -> V3 {
+        let Some((from, to)) = &lines else { return [0.0; 3] };
+        let on = |line: &[V3], x: f64| {
+            let span = line.windows(2).find(|w| w[1][0] >= x).unwrap_or(&line[line.len() - 2..]);
+            let along = ((x - span[0][0]) / (span[1][0] - span[0][0]).max(1e-9)).clamp(0.0, 1.0);
+            add(span[0], scale(sub(span[1], span[0]), along))
+        };
+        let ends = |line: &[V3]| (line[0][0], line[line.len() - 1][0]);
+        let ((a, b), (c, d)) = (ends(from), ends(to));
+        let share = ((p[0] - a) / (b - a)).clamp(0.0, 1.0);
+        let (old, new) = (on(from, a + share * (b - a)), on(to, c + share * (d - c)));
+        let near = |far: f64, [all, none]: [f64; 2]| {
+            let near = 1.0 - ((far - all) / (none - all)).clamp(0.0, 1.0);
+            near * near * (3.0 - 2.0 * near)
+        };
+        scale(sub(new, old), near(old[2] - p[2], FOLLOWS) * near((p[1] - old[1]).abs(), BESIDE))
+    };
+    let mut followed: BTreeMap<usize, u32> = BTreeMap::new();
     for t in &triangles {
         let corners = t.map(at);
         if corners.iter().all(|p| p[2] < -30.0) || corners.iter().all(|p| !inside(&hole, [p[0], p[1]]) && (p[0].abs() > 45.0 || p[1].abs() > 35.0)) {
             whole.push(*t);
             continue;
         }
-        // what lies well behind the part's front stays whole: the lips' inner sides and the walls of the mouth, which show when
-        // the mouth opens and close the gap between the part's lips and the inside of the mouth
+        // What lies well behind the front of the head's own lips stays whole: the lips' inner sides and the walls of the mouth,
+        // which show when the mouth opens and close the gap between the part's lips and the inside of the mouth. So does what is
+        // hidden behind the lips, but for what stands in front of the part's line.
         let centre = scale(corners.iter().fold([0.0; 3], |c, p| add(c, *p)), 1.0 / 3.0);
-        if !places.hidden.contains(t) && inside(&hole, [centre[0], centre[1]]) && deep(centre) {
-            whole.push(*t);
-            continue;
-        }
-        // what is hidden behind the lips stays whole behind the part, but for what stands in front of the part's line
-        if places.hidden.contains(t) {
-            if inside(&hole, [centre[0], centre[1]]) && centre[2] > line_of(worn, centre[0])[1] && !deep(centre) {
+        let hidden = places.hidden.contains(t);
+        if hidden || deep(own_front.as_ref().unwrap_or(&front), centre) {
+            let by = t.map(|v| follows(at(v)));
+            let centre = add(centre, scale(by.iter().fold([0.0; 3], |sum, by| add(sum, *by)), 1.0 / 3.0));
+            if hidden && inside(&hole, [centre[0], centre[1]]) && centre[2] > line_of(worn, centre[0])[1] && !deep(&front, centre) {
                 dropped += 1;
+            } else if by.iter().any(|by| dot(*by, *by) > 1e-4) {
+                for (v, by) in t.iter().zip(by) {
+                    let at = *followed.entry(*v).or_insert_with(|| {
+                        let by = direction(by);
+                        cut_skin.positions.push([0, 1, 2].map(|k| mesh.positions[*v][k] + (by[k] * 0.001) as f32));
+                        cut_skin.normals.push(mesh.normals[*v]);
+                        cut_skin.uv1.push(mesh.uv1[*v]);
+                        cut_skin.joints.push(skin.vertex_joints[*v]);
+                        cut_skin.weights.push(skin.vertex_weights[*v]);
+                        (cut_skin.positions.len() - 1) as u32
+                    });
+                    cut_skin.indices.push(at);
+                }
             } else {
                 whole.push(*t);
             }
@@ -1730,15 +1784,6 @@ fn baked(mouth: &Mouth, worn: &Part, places: &Places, painted: Option<&Painted>,
     }
     bevy::log::debug!(target: "ui", head = %mouth.name, dropped, cut = split, mended, of = triangles.len(), "the skin's triangles at the lip part's hole");
 
-    // the part's points go back into the mesh's own space: out of the mouth's frame, then out of the mesh's node
-    let [origin, across, up, forward] = mouth.frame;
-    let world = &model.nodes[mesh.node].world;
-    let (turn, shift) = ([0, 1, 2].map(|r| [0, 1, 2].map(|c| f64::from(world[r][c]))), [0, 1, 2].map(|r| f64::from(world[r][3])));
-    let into_node = |v: V3| [0, 1, 2].map(|c| (0..3).map(|r| turn[r][c] * v[r]).sum::<f64>());
-    let direction = |v: V3| into_node(add(add(scale(across, v[0]), scale(up, v[1])), scale(forward, v[2])));
-    let place_in_node = |p: V3| into_node(sub(add(origin, scale(add(add(scale(across, p[0]), scale(up, p[1])), scale(forward, p[2])), 0.001)), shift));
-    let back = place_in_node(at(0)).map(|x| x as f32);
-    assert!((0..3).all(|k| (back[k] - mesh.positions[0][k]).abs() < 1e-4), "the mesh's node turns and moves its vertices and no more");
     // the skin's triangles wind one way round their normals, and the part's must wind the same
     let near: Vec<&[usize; 3]> = triangles.iter().filter(|t| t.iter().any(|&i| at(i)[0].abs() < 45.0 && at(i)[1].abs() < 35.0 && at(i)[2] > -30.0)).collect();
     let winds: f64 = near.iter().map(|t| dot(cross(sub(at(t[1]), at(t[0])), sub(at(t[2]), at(t[0]))), mouth.normals[first + t[0]])).sum();
@@ -2103,7 +2148,8 @@ pub(crate) fn on_our_head(
     let shown = part_on(&changed, own[0], &field, Edge::Zone(half + wider), sharp);
     let found = (wider > 1e-6).then(|| found_on_skin(&mouth, &lips.places.hidden, &shown));
     let painted = painted.map(|(outline, mean)| Painted { outline, mean, kept_bow: lips.numbers[7], across: stations(changed[7]).iter().map(|s| (s + 1.0) / 2.0).collect(), bow: changed[7], own_width: own[0], crest: lips.numbers[14] });
-    let baked = baked(&mouth, &shown, &lips.places, painted.as_ref(), found.as_ref());
+    let own_part = (changed != own).then(|| part_on(&own, own[0], &field, edge, sharp));
+    let baked = baked(&mouth, &shown, own_part.as_ref(), &lips.places, painted.as_ref(), found.as_ref());
     // one mesh: the pieces of skin along the cut, with only the vertices they use, then the part
     let mut made = skin.clone();
     let bound = made.skin.as_mut().expect("a skinned mesh");
