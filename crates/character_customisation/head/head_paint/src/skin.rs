@@ -62,8 +62,11 @@ pub struct OklabSkin {
     pub undertone: f32,
     /// 0.0 = young, 1.0 = weathered veteran (transfers frequency-separated delta onto any tone).
     pub age: f32,
-    /// How much of the face's painted blush and eye shadow shows, from 0 (none, its plain picture) to 1 (all of it, its light picture).
+    /// How much of the face's painted blush shows, from 0 (none, its plain picture) to 1 (all of it, its light picture), everywhere but
+    /// round the eyes.
     pub flush: f32,
+    /// How much of the face's painted eye shadow shows round the eyes, from 0 (its plain picture) to 1 (its light picture).
+    pub eye_shadow: f32,
     /// 0.0 = neutral/light, 1.0 = KOTOR Dark Side stage 4 (pallor, sunken sockets, veins).
     pub dark_side: f32,
     /// 0.0 = human skin, 1.0 = Star Wars alien palette remapping.
@@ -85,6 +88,7 @@ impl OklabSkin {
         undertone: 0.0,
         age: 0.0,
         flush: 1.0,
+        eye_shadow: 1.0,
         dark_side: 0.0,
         alien_mix: 0.0,
         alien_target: [0.50, -0.025, -0.105],

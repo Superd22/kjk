@@ -35,7 +35,7 @@ struct SkinParams {
     // oklab_b: (dark_side, alien_mix, alien_socket_dl, flush)
     // oklab_c: (alien_target.xyz, 0)
     // oklab_d: (alien_lip_delta.xyz, 0)
-    // oklab_e: (face_med_lab.xyz, 0)
+    // oklab_e: (face_med_lab.xyz, eye_shadow)
     oklab_a: vec4<f32>,
     oklab_b: vec4<f32>,
     oklab_c: vec4<f32>,
@@ -109,6 +109,10 @@ fn bilinear_load(tex: texture_2d<f32>, pixel: vec2<f32>) -> vec4<f32> {
     return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
 }
 
+// How far the eye shadow's share reaches past the masks' sockets: their mask is soft at its edge, and at this many times its value
+// the eye shadow takes the whole share.
+const EYE_REACH: f32 = 3.0;
+
 fn skin_oklab_compose(pixel: vec2<f32>) -> vec3<f32> {
     let melanin = skin_params.oklab_a.y;
     let undertone = skin_params.oklab_a.z;
@@ -119,7 +123,8 @@ fn skin_oklab_compose(pixel: vec2<f32>) -> vec3<f32> {
     let flush = skin_params.oklab_b.w;
 
     // The three tones are one person, painted from the light picture, so each carries its blush and eye shadow. The plain picture is the
-    // light one without them, and their share that the flush leaves out is taken away from whichever tone is shown.
+    // light one without them, and their share that the flush leaves out is taken away from whichever tone is shown. Round the eyes, where
+    // the masks' sockets lie, the eye shadow's share is taken away instead.
     let lab_l = linear_to_oklab(decode3(bilinear_load(skin_base_light, pixel).rgb));
     let lab_p = linear_to_oklab(decode3(bilinear_load(skin_base_plain, pixel).rgb));
     let lab_md = linear_to_oklab(decode3(bilinear_load(skin_base_medium, pixel).rgb));
@@ -127,7 +132,8 @@ fn skin_oklab_compose(pixel: vec2<f32>) -> vec3<f32> {
     let m = bilinear_load(skin_masks_tex, pixel);
 
     var lab = select(mix(lab_md, lab_d, 2.0 * melanin - 1.0), mix(lab_l, lab_md, 2.0 * melanin), melanin < 0.5);
-    lab -= (1.0 - flush) * (lab_l - lab_p);
+    let round_eyes = clamp(EYE_REACH * m.g, 0.0, 1.0);
+    lab -= mix(1.0 - flush, 1.0 - skin_params.oklab_e.w, round_eyes) * (lab_l - lab_p);
     let skin_w = 1.0 - 0.7 * m.r;
     lab.y += -0.008 * undertone * skin_w;
     lab.z += 0.020 * undertone * skin_w;

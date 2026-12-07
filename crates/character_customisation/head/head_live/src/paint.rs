@@ -970,6 +970,7 @@ impl Painter {
                 age,
                 dark_side,
                 flush: settings::var("KJK_HEAD_FLUSH").and_then(|s| s.parse::<f32>().ok()).unwrap_or(self.flush).clamp(0.0, 1.0),
+                eye_shadow: settings::var("KJK_HEAD_EYE_SHADOW").and_then(|s| s.parse::<f32>().ok()).unwrap_or(self.flush).clamp(0.0, 1.0),
                 ..head_paint::skin::OklabSkin::OFF
             };
             if let Some(alien) = settings::var("KJK_HEAD_ALIEN") {
