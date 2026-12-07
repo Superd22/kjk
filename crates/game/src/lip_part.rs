@@ -579,11 +579,14 @@ fn part_on(n: &[f64; N], own: &[f64; N], skin: &Field, edge: Edge, sharp: [bool;
         // the lower lip keeps its full height over the middle quarter of the mouth
         let (upper_thin, thin) = (1.0 - s.powf(ends), 1.0 - ((s - FLAT) / (1.0 - FLAT)).max(0.0).powf(lower_ends));
         let past_peak = ((s - bow_width) / (1.0 - bow_width)).max(0.0);
-        let ridge = lip_line + upper * (1.0 - past_peak.powf(ends)) - bow * (1.0 - s / bow_width).max(0.0);
+        let lower_edge = lip_line + 0.01 + line * (1.0 - s * s);
+        // a Cupid's bow deeper than the upper lip is tall stops short of the upper lip's lower edge
+        let full = lip_line + upper * (1.0 - past_peak.powf(ends));
+        let ridge = full - (bow * (1.0 - s / bow_width).max(0.0)).min((full - lower_edge - THINNEST).max(0.0));
         let border = lip_line - lower * thin;
         let inner = [
             [x, ridge, base + upper_full * upper_thin],
-            [x, lip_line + 0.01 + line * (1.0 - s * s), base + style_edge * upper_full * upper_thin],
+            [x, lower_edge, base + style_edge * upper_full * upper_thin],
             [x, lip_line, base],
             [x, lip_line - (1.0 - LIP_ROUND) * style_crest * lower * thin, base + LIP_ROUND * lower_full * thin],
             [x, lip_line - style_crest * lower * thin, base + lower_full * thin],
@@ -2098,6 +2101,9 @@ impl OurLips {
 
 /// How far under our skin's upper lip's lower edge the part's line between the lips lies, and how far behind it, in millimetres.
 const MEETING: [f64; 2] = [0.3, 1.0];
+
+/// How tall the upper lip stays at least under the dip of its Cupid's bow, in millimetres.
+const THINNEST: f64 = 0.5;
 
 /// How finely our own lip part's triangles are cut for their paint (`finer`).
 const OUR_FINE: [usize; 2] = [4, 4];
