@@ -544,17 +544,26 @@ const FLAT: f64 = 0.25;
 const CORNER_GONE: f64 = 4.0;
 
 fn part(n: &[f64; N], skin: &Field, edge: Edge, sharp: [bool; 4]) -> Part {
-    part_on(n, n[0], skin, edge, sharp)
+    part_on(n, n, skin, edge, sharp)
 }
 
-/// The part with the numbers `n` on a head whose own mouth is `own_width` wide from its middle to a corner.
+/// How high the fold under the lower lip of numbers `n` lies, at `s` of the way from the middle of the mouth to a corner.
+fn fold_height(n: &[f64; N], s: f64) -> f64 {
+    let thin = 1.0 - ((s - FLAT) / (1.0 - FLAT)).max(0.0).powf(n[11]);
+    n[16] - n[8] * (1.0 - s * s) - (n[3] + n[19]) * thin
+}
+
+/// The part with the numbers `n` on a head whose own lips have the numbers `own`.
 ///
 /// The fold under the lower lip is never narrower than the head's own mouth. So when the lips are made narrower, the skin under
 /// them keeps its width, and the skin beside them lies between the mouth's corner and the fold's, which stays where the head's
 /// own corner was.
-fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool; 4]) -> Part {
+///
+/// A zone's lower edge lies as much lower as the fold lies under the head's own fold. With the mouth's corners raised or the
+/// lower lip made taller, the fold came to lie under the zone's edge, and the skin between them folded over.
+fn part_on(n: &[f64; N], own: &[f64; N], skin: &Field, edge: Edge, sharp: [bool; 4]) -> Part {
     let [width, curve, upper, lower, upper_full, lower_full, bow, bow_width, corners, ends, line, lower_ends, style_border, style_edge, style_crest, style_curve, height, depth, fold_depth, fold_drop] = *n;
-    let fold_width = width.max(own_width);
+    let fold_width = width.max(own[0]);
     let us = stations(bow_width);
     let columns = us.len();
     let mut points: Vec<V3> = Vec::new();
@@ -584,7 +593,8 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
         let mut outer: Vec<V3> = match edge {
             Edge::Zone(half) => {
                 let (x, s) = (half * zone[i], zone[i].abs());
-                vec![on_skin([x, 3.0 + 14.5 * (1.0 - s.powi(3))]), on_skin([x, 1.5 + 10.5 * (1.0 - s.powi(4))]), on_skin([x, -3.0 - 16.5 * (1.0 - s.powi(3))])]
+                let lower = (fold_height(own, s) - fold_height(n, s)).max(0.0);
+                vec![on_skin([x, 3.0 + 14.5 * (1.0 - s.powi(3))]), on_skin([x, 1.5 + 10.5 * (1.0 - s.powi(4))]), on_skin([x, -3.0 - 16.5 * (1.0 - s.powi(3)) - lower])]
             }
             Edge::Tight => {
                 let off = if s < 1.0 { 3.0 } else { 1.8 };
@@ -664,9 +674,12 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
         [points[rows[0][i]][0] + side * past, middle]
     };
     let (left, right) = (ends_at(0, -1.0), ends_at(columns - 1, 1.0));
-    // a tight part's rim bulges nowhere inward, so that a head's skin can be cut along it
-    if matches!(edge, Edge::Tight) {
-        for (row, sign) in [(0, 1.0), (10, -1.0)] {
+    // a tight part's rim bulges nowhere inward, so that a head's skin can be cut along it, nor does a zone's lower edge that lies
+    // lower than its own
+    let lowered = matches!(edge, Edge::Zone(_)) && (0..columns).any(|i| fold_height(own, zone[i].abs()) > fold_height(n, zone[i].abs()));
+    if matches!(edge, Edge::Tight) || lowered {
+        let rims: &[(usize, f64)] = if lowered { &[(10, -1.0)] } else { &[(0, 1.0), (10, -1.0)] };
+        for &(row, sign) in rims {
             let along: Vec<[f64; 2]> = [left].into_iter().chain(rows[row].iter().map(|&p| [points[p][0], points[p][1]])).chain([right]).collect();
             let mut chain: Vec<[f64; 2]> = Vec::new();
             for p in &along {
@@ -2186,12 +2199,14 @@ pub(crate) fn on_our_head(
     if wanted[NAMES[1]].as_f64().is_none() {
         changed[1] = own[1] * (changed[0] / own[0]).powf(own[15]);
     }
-    // a mouth wider than the head's own takes a zone as much wider, whose places on the skin are found for it
+    // A mouth wider than the head's own takes a zone as much wider, and lips whose fold lies lower take a zone as much lower. The
+    // places on the skin of such a zone's rim are found for it.
     let wider = (changed[0] - own[0]).max(0.0);
-    let shown = part_on(&changed, own[0], &field, Edge::Zone(half + wider), sharp);
-    let found = (wider > 1e-6).then(|| found_on_skin(&mouth, &lips.places.hidden, &shown));
+    let shown = part_on(&changed, &own, &field, Edge::Zone(half + wider), sharp);
+    let own_part = (changed != own).then(|| part_on(&own, &own, &field, edge, sharp));
+    let moved_rim = own_part.as_ref().is_some_and(|own| own.outline.iter().zip(&shown.outline).any(|(a, b)| (a[0] - b[0]).abs() + (a[1] - b[1]).abs() > 1e-6));
+    let found = moved_rim.then(|| found_on_skin(&mouth, &lips.places.hidden, &shown));
     let painted = painted.map(|(outline, mean)| Painted { outline, mean, kept_bow: lips.numbers[7], across: stations(changed[7]).iter().map(|s| (s + 1.0) / 2.0).collect(), bow: changed[7], own_width: own[0], crest: lips.numbers[14] });
-    let own_part = (changed != own).then(|| part_on(&own, own[0], &field, edge, sharp));
     let baked = baked(&mouth, &shown, own_part.as_ref(), &lips.places, painted.as_ref(), found.as_ref());
     // one mesh: the pieces of skin along the cut, with only the vertices they use, then the part
     let mut made = skin.clone();
@@ -2349,7 +2364,7 @@ pub fn cli(args: Vec<String>) {
                         let mut changed = n;
                         changed[k] = *end;
                         eprintln!("{}: {name} from {:.2} to {end:.2}", mouth.name, n[k]);
-                        bake(&out.join(format!("{}_{k}_{label}.json", mouth.name)), &mouth, &part_on(&changed, n[0], &skin, Edge::Zone(half), marks.sharp_on_part(deep)), &own);
+                        bake(&out.join(format!("{}_{k}_{label}.json", mouth.name)), &mouth, &part_on(&changed, &n, &skin, Edge::Zone(half), marks.sharp_on_part(deep)), &own);
                     }
                 }
             }
