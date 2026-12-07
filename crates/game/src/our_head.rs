@@ -732,10 +732,9 @@ fn painted_lips() -> Option<&'static crate::lip_part::Outlines> {
     .as_ref()
 }
 
-/// The painted lips of the face that our head wears, and the mean of every face's.
-fn worn_lips() -> Option<(&'static crate::lip_part::Outline, &'static crate::lip_part::Outline)> {
-    let all = painted_lips()?;
-    Some((all.of(&head_live::paint::face(kit()?)), all.mean()))
+/// The painted lips of the face that our head wears.
+fn worn_lips() -> Option<&'static crate::lip_part::Outline> {
+    Some(painted_lips()?.of(&head_live::paint::face(kit()?)))
 }
 
 /// Our skin's mesh `dressed` in the shape and with the skin weights of `head`.
