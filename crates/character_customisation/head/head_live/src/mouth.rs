@@ -9,8 +9,6 @@ use std::collections::BTreeMap;
 pub const TEETH_PICTURE: &str = "teeth.png";
 pub const TONGUE_PICTURE: &str = "tongue.png";
 
-/// The tongue's picture runs from its pink at the top row to the mouth's darkness at the bottom row, and is this many rows tall.
-const TONGUE_ROWS: u32 = 64;
 
 /// A mesh inside the mouth, in the KOTOR head model's space, with each vertex's four bones (by their place in `Meta::bones`) and
 /// their weights.
@@ -36,8 +34,9 @@ pub struct Mouth {
 pub struct Rigged {
     /// Each teeth strip: the bone it hangs from, its corners and their texture coordinates.
     pub teeth: Vec<(&'static str, Vec<[f64; 3]>, Vec<[f32; 2]>)>,
-    /// The tongue's corners, each one's weight on the tongue bone (the rest is on the jaw), and each one's darkness from 0 to 1.
-    pub tongue: Option<(Vec<[f64; 3]>, Vec<f32>, Vec<f32>)>,
+    /// The tongue's corners, each one's weight on the tongue bone (the rest is on the jaw), and each one's place on the tongue's
+    /// picture (`head_rig::tongue::Tongue::uv`).
+    pub tongue: Option<(Vec<[f64; 3]>, Vec<f32>, Vec<[f32; 2]>)>,
 }
 
 /// The normals of a mesh of unshared triangle corners, smooth across corners at the same place, each turned to the side of `facing`.
@@ -89,12 +88,12 @@ pub fn mouth(
         return None;
     }
     let tongue = match &rigged.tongue {
-        Some((corners, weight, dark)) => {
+        Some((corners, weight, uv)) => {
             let (tip, jaw) = (bone("f_tonguetip_g")?, bone("f_jaw_g")?);
             Some(MouthPart {
                 positions: corners.iter().map(|&p| point(p)).collect(),
                 normals: normals(corners, [0.0, 1.0, 0.0]).into_iter().map(&normal).collect(),
-                uv: dark.iter().map(|&d| [0.5, 1.0 - d]).collect(),
+                uv: uv.clone(),
                 triangles: (0..corners.len() as u32).collect(),
                 joints: vec![[tip, jaw, 0, 0]; corners.len()],
                 weights: weight.iter().map(|&w| [w, 1.0 - w, 0.0, 0.0]).collect(),
@@ -106,8 +105,8 @@ pub fn mouth(
 }
 
 /// The picture named `name` when it is the teeth's or the tongue's: its width, its height and its RGBA texels. The teeth's is
-/// `head_rig::teeth::texture`. The tongue's runs from the tongue's pink at its top row (texture v = 1) to the mouth's darkness at its
-/// bottom row, as `head_rig::tongue::colour` gives them.
+/// `head_rig::teeth::texture`. The tongue's is its plain pink: the game darkens its back with the colours of its corners.
+/// A picture file of the same name in the kit's folder takes the place of either.
 #[cfg(feature = "rig")]
 pub fn picture(name: &str) -> Option<(u32, u32, Vec<u8>)> {
     let rgba = |rgb: Vec<u8>| rgb.chunks(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect::<Vec<u8>>();
@@ -117,17 +116,31 @@ pub fn picture(name: &str) -> Option<(u32, u32, Vec<u8>)> {
             Some((w as u32, h as u32, rgba(head_rig::rig::teeth_texture())))
         }
         TONGUE_PICTURE => {
-            let rgb = (0..TONGUE_ROWS)
-                .flat_map(|y| {
-                    let c = head_rig::tongue::colour((f64::from(y) + 0.5) / f64::from(TONGUE_ROWS));
-                    let texel = c.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8);
-                    [texel; 4].into_iter().flatten()
-                })
-                .collect();
-            Some((4, TONGUE_ROWS, rgba(rgb)))
+            let texel = head_rig::tongue::colour(0.0).map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u8);
+            Some((4, 4, rgba([texel; 16].into_iter().flatten().collect())))
         }
         _ => None,
     }
+}
+
+/// The colour a corner of the tongue at `along` its length, from its back (0) to its tip (1), is multiplied by: the tongue's own
+/// darkening toward the back of the mouth (`head_rig::tongue`), as a share of its pink. The tip lies about 1 cm behind the lips,
+/// where the darkening starts, and the back about 4.5 cm, where it is full.
+#[cfg(feature = "rig")]
+pub fn tongue_tint(along: f32) -> [f32; 4] {
+    let t = (1.0 - f64::from(along)).clamp(0.0, 1.0);
+    let dark = head_rig::tongue::SHADOW * t * t * (3.0 - 2.0 * t);
+    let (shaded, own) = (head_rig::tongue::colour(dark), head_rig::tongue::colour(0.0));
+    let [r, g, b] = [0, 1, 2].map(|k| (shaded[k] / own[k]) as f32);
+    [r, g, b, 1.0]
+}
+
+/// The colour a corner of the teeth at `across` the arch, from one end (0) to the other (1), is multiplied by when the teeth wear
+/// a picture file. The back teeth get less light, as the generated picture paints them (`head_rig::teeth::texture`).
+pub fn teeth_tint(across: f32) -> [f32; 4] {
+    let depth = 1.0 - (2.0 * across - 1.0).abs();
+    let light = 0.60 + 0.40 * depth.max(0.0).powf(0.6);
+    [light, light, light, 1.0]
 }
 
 #[cfg(test)]
@@ -138,7 +151,7 @@ mod tests {
         let tri = vec![[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]];
         Rigged {
             teeth: vec![("head_g", tri.clone(), vec![[0.0, 1.0]; 3]), ("f_jaw_g", tri.clone(), vec![[0.0, 0.0]; 3])],
-            tongue: Some((tri, vec![0.0, 0.5, 1.0], vec![0.0, 0.25, 1.0])),
+            tongue: Some((tri, vec![0.0, 0.5, 1.0], vec![[0.0, 0.0], [0.5, 0.25], [0.5, 0.0]])),
         }
     }
 
@@ -162,7 +175,7 @@ mod tests {
         let m = mouth(&rigged(), |p| p.map(|x| x as f32), |n| n.map(|x| x as f32), bone).expect("a mouth");
         assert!(m.teeth.normals.iter().all(|n| n[2] > 0.99));
         let mut flat = rigged();
-        flat.tongue = Some((vec![[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]], vec![0.0; 3], vec![0.0; 3]));
+        flat.tongue = Some((vec![[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]], vec![0.0; 3], vec![[0.0; 2]; 3]));
         let m = mouth(&flat, |p| p.map(|x| x as f32), |n| n.map(|x| x as f32), bone).expect("a mouth");
         assert!(m.tongue.expect("a tongue").normals.iter().all(|n| n[1] > 0.99));
     }

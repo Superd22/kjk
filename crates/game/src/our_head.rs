@@ -396,6 +396,26 @@ fn dress(
         let name = mesh.picture;
         let kind = name.trim_end_matches(".png");
         let named = name_of(kind, key);
+        // the teeth and the tongue wear a picture file of the kit's folder when it has one, and the teeth that `KJK_HEAD_TEETH`
+        // names wear `teeth_<name>.png`, as a test of their kinds
+        let file = match kind {
+            TEETH => Some(std::env::var("KJK_HEAD_TEETH").map_or_else(|_| name.to_string(), |kinds| format!("{TEETH}_{kinds}.png"))),
+            TONGUE => Some(name.to_string()),
+            _ => None,
+        };
+        let from_file = file.as_ref().and_then(|file| read(file).ok());
+        let tints: Option<Vec<[f32; 4]>> = match kind {
+            TONGUE => Some(mesh.uv.iter().map(|c| head_live::mouth::tongue_tint(c[1])).collect()),
+            TEETH if from_file.is_some() => Some(mesh.uv.iter().map(|c| head_live::mouth::teeth_tint(c[0])).collect()),
+            _ => None,
+        };
+        if let (Some(tints), Ok(mut shades)) = (tints, MOUTH_SHADES.lock()) {
+            shades.insert(named.clone(), Arc::new(tints));
+        }
+        if let Some(mut picture) = from_file.filter(|_| !textures.contains_key(&named)) {
+            picture.facts.two_sided = true;
+            textures.insert(named.clone(), picture);
+        }
         if !textures.contains_key(&named) {
             let mut picture = match head_live::mouth::picture(name) {
                 Some((width, height, rgba)) => {

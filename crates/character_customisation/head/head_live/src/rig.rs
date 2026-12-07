@@ -59,7 +59,7 @@ impl FaceRig {
         let f64s = |v: &[f32]| v.as_chunks::<3>().0.iter().map(|p| p.map(f64::from)).collect::<Vec<V3>>();
         let mouth = crate::mouth::Rigged {
             teeth: (rig.teeth.iter()).map(|t| (t.bone, f64s(&t.positions), t.uv.as_chunks::<2>().0.to_vec())).collect(),
-            tongue: rig.tongue.map(|t| (f64s(&t.positions), t.weight, t.dark)),
+            tongue: rig.tongue.map(|t| (f64s(&t.positions), t.weight, t.uv.as_chunks::<2>().0.to_vec())),
         };
         Some(Rigged { places, key_scale: rig.key_scale, skin, lift, mouth })
     }

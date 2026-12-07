@@ -15,7 +15,7 @@ const BELOW_TEETH: f64 = 0.002;
 /// The tongue's own colour before the mouth's darkness: a muted pink.
 const PINK: V3 = [0.78, 0.45, 0.43];
 /// How far the back of the tongue goes toward the mouth's darkness, so that the whole tongue still reads as pink when the mouth opens.
-const SHADOW: f64 = 0.45;
+pub const SHADOW: f64 = 0.45;
 const ACROSS: usize = 9;
 const ALONG: usize = 8;
 
@@ -28,6 +28,9 @@ pub struct Tongue {
     pub colour: Vec<f32>,
     /// How far each corner's colour has gone from the tongue's pink to the mouth's darkness, from 0 to 1.
     pub dark: Vec<f32>,
+    /// Each corner's place on the tongue's picture: across the tongue from its left side (0) to its right (1), and along it from
+    /// its back (0) to its tip (1), which is the picture's top row.
+    pub uv: Vec<f32>,
 }
 
 /// The colour a corner of the tongue takes when its darkness is `dark`, from 0 (the tongue's pink) to 1 (the mouth's darkness).
@@ -64,6 +67,7 @@ pub fn tongue(bone: V3, lower_teeth_tops: &[V3], lip_front_z: f64) -> Tongue {
         weight: Vec::new(),
         colour: Vec::new(),
         dark: Vec::new(),
+        uv: Vec::new(),
     };
     for j in 0..ALONG - 1 {
         for i in 0..ACROSS - 1 {
@@ -73,7 +77,9 @@ pub fn tongue(bone: V3, lower_teeth_tops: &[V3], lip_front_z: f64) -> Tongue {
                 point(i + 1, j + 1),
                 point(i, j + 1),
             );
-            for p in [a, c, b, a, d, c] {
+            let places = [(i, j), (i + 1, j + 1), (i + 1, j), (i, j), (i, j + 1), (i + 1, j + 1)];
+            for (p, (pi, pj)) in [a, c, b, a, d, c].into_iter().zip(places) {
+                out.uv.extend([pi as f32 / (ACROSS - 1) as f32, pj as f32 / (ALONG - 1) as f32]);
                 out.positions.extend(p.map(|x| x as f32));
                 out.weight
                     .push(smoothstep(back, back + 0.6 * (front - back), p[2]) as f32);
