@@ -778,6 +778,8 @@ pub struct Painter {
     flush: f32,
     /// The worn face's painted lips, which the zone map's lips follow when the painted skin is on.
     painted_lips: Option<PaintedLips>,
+    /// True when the worn face's own pictures at 45 and 70 years give its age (`OklabPack::age_45`).
+    face_ages: bool,
 }
 
 fn rgba(path: &Path) -> Result<(Vec<u8>, u32), String> {
@@ -816,6 +818,7 @@ impl Painter {
         let found = |path: PathBuf| Some(path).filter(|p| p.exists());
         let tone = |name: &str| found(folder.join(format!("face_{face}_{name}.png")));
         let light = tone("light").or_else(|| found(folder.join(format!("oklab_{sex}_light.png"))));
+        let mut face_ages = false;
         let oklab_loaded = if let (Some(light), true, true) = (light, p_w.exists(), p_m.exists()) {
             let dark = tone("dark").or_else(|| tone("medium")).or_else(|| found(folder.join(format!("oklab_{sex}_dark.png"))));
             let medium = tone("medium").or_else(|| dark.clone()).unwrap_or_else(|| light.clone());
@@ -833,6 +836,12 @@ impl Painter {
                     }
                 }
             }
+            // the face's own change to 45 and to 70 years, when both are there, in place of the sex's weathered picture
+            let ages = tone("age45_rate").zip(tone("age70_rate")).and_then(|(a, b)| Some((rgba(&a).ok()?, rgba(&b).ok()?)));
+            let ((w, wn), age_45) = match &ages {
+                Some(((a, an), (b, bn))) => ((b.clone(), *bn), Some((a.as_slice(), *an))),
+                None => ((w, wn), None),
+            };
             painter.set_oklab_skin_pack(&head_paint_gpu::painter::OklabPack {
                 light: (&l, ln),
                 plain: (&p, pn),
@@ -840,7 +849,9 @@ impl Painter {
                 dark: (&d, dn),
                 weather: (&w, wn),
                 masks: (&m, mn),
+                age_45,
             });
+            face_ages = ages.is_some();
             true
         } else {
             false
@@ -866,6 +877,7 @@ impl Painter {
             oklab_loaded,
             flush,
             painted_lips: oklab_loaded.then(|| PaintedLips::read(&folder.join("lip_outline.json"), &face)).flatten(),
+            face_ages,
         };
         painter.follow_overrides();
         if settings::var("KJK_HEAD_BROWS").as_deref() != Some("painted") {
@@ -970,6 +982,7 @@ impl Painter {
                 age,
                 dark_side,
                 flush: settings::var("KJK_HEAD_FLUSH").and_then(|s| s.parse::<f32>().ok()).unwrap_or(self.flush).clamp(0.0, 1.0),
+                face_ages: self.face_ages,
                 eye_shadow: settings::var("KJK_HEAD_EYE_SHADOW").and_then(|s| s.parse::<f32>().ok()).unwrap_or(self.flush).clamp(0.0, 1.0),
                 ..head_paint::skin::OklabSkin::OFF
             };

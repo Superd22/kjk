@@ -67,6 +67,8 @@ pub struct OklabSkin {
     pub flush: f32,
     /// How much of the face's painted eye shadow shows round the eyes, from 0 (its plain picture) to 1 (its light picture).
     pub eye_shadow: f32,
+    /// True when the face's own pictures of itself at 45 and 70 years give the age: 0 young, 0.5 at 45 and 1 at 70.
+    pub face_ages: bool,
     /// 0.0 = neutral/light, 1.0 = KOTOR Dark Side stage 4 (pallor, sunken sockets, veins).
     pub dark_side: f32,
     /// 0.0 = human skin, 1.0 = Star Wars alien palette remapping.
@@ -89,6 +91,7 @@ impl OklabSkin {
         age: 0.0,
         flush: 1.0,
         eye_shadow: 1.0,
+        face_ages: false,
         dark_side: 0.0,
         alien_mix: 0.0,
         alien_target: [0.50, -0.025, -0.105],

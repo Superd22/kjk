@@ -34,7 +34,7 @@ struct SkinParams {
     // oklab_a: (enabled, melanin, undertone, age)
     // oklab_b: (dark_side, alien_mix, alien_socket_dl, flush)
     // oklab_c: (alien_target.xyz, 0)
-    // oklab_d: (alien_lip_delta.xyz, 0)
+    // oklab_d: (alien_lip_delta.xyz, face_ages)
     // oklab_e: (face_med_lab.xyz, eye_shadow)
     oklab_a: vec4<f32>,
     oklab_b: vec4<f32>,
@@ -50,6 +50,8 @@ struct SkinParams {
 @group(0) @binding(32) var skin_base_light: texture_2d<f32>;
 @group(0) @binding(33) var skin_base_dark: texture_2d<f32>;
 @group(0) @binding(34) var skin_weather_delta: texture_2d<f32>;
+// The face's change from young to 45 years, read with `skin_weather_delta` as its change to 70 when the face has its own ages.
+@group(0) @binding(38) var skin_age_45: texture_2d<f32>;
 @group(0) @binding(35) var skin_masks_tex: texture_2d<f32>;
 @group(0) @binding(36) var skin_base_medium: texture_2d<f32>;
 @group(0) @binding(37) var skin_base_plain: texture_2d<f32>;
@@ -138,7 +140,14 @@ fn skin_oklab_compose(pixel: vec2<f32>) -> vec3<f32> {
     lab.y += -0.008 * undertone * skin_w;
     lab.z += 0.020 * undertone * skin_w;
 
-    if (age > 0.001) {
+    if (age > 0.001 && skin_params.oklab_d.w > 0.5) {
+        // Each change is the log2 of the ratio of the old picture's colour to the young one's, in sRGB, so its gain in linear light is
+        // about that ratio to the power 2.2. The age passes from young to 45 years and on to 70.
+        let to_45 = 2.0 * (bilinear_load(skin_age_45, pixel).rgb - vec3<f32>(0.5));
+        let to_70 = 2.0 * (bilinear_load(skin_weather_delta, pixel).rgb - vec3<f32>(0.5));
+        let change = select(mix(to_45, to_70, 2.0 * age - 1.0), to_45 * (2.0 * age), age < 0.5);
+        lab = linear_to_oklab(oklab_to_linear(lab) * exp2(2.2 * change));
+    } else if (age > 0.001) {
         let wd = (bilinear_load(skin_weather_delta, pixel).rgb - vec3<f32>(0.5)) * vec3<f32>(0.60, 0.25, 0.25);
         lab.x += age * (1.0 - 0.25 * melanin) * wd.x * 1.15;
         lab.y += age * 0.45 * wd.y;

@@ -33,6 +33,8 @@ const SKIN_MASKS_BINDING: u32 = 35;
 /// The chosen face in a medium skin tone, and with its blush and eye shadow taken out, in `skin.wgsl`.
 const SKIN_BASE_MEDIUM_BINDING: u32 = 36;
 const SKIN_BASE_PLAIN_BINDING: u32 = 37;
+/// The chosen face's change from its young self to 45 years old (`OklabPack::age_45`), in `skin.wgsl`.
+const SKIN_AGE_45_BINDING: u32 = 38;
 
 /// The uniform binding of layer `k`; its storage buffer is the next binding. Binding 9 is the landmarks', so it is skipped.
 fn layer_binding(k: u32) -> u32 {
@@ -43,6 +45,8 @@ fn layer_binding(k: u32) -> u32 {
 /// The painted skin's pictures, each as RGBA8 rows from the top and its size in texels, square. `light`, `plain`, `medium` and `dark` are
 /// one face: its light skin, the same without its blush and eye shadow, and the same person in a medium and a dark skin tone. `weather` is
 /// the age's detail packed round 0.5, and `masks` holds the lips, the eye sockets, the cheek hollows and the Dark Side veins in its channels.
+/// When the face has pictures of itself at 45 and at 70 years, `weather` is its change from young to 70 and `age_45` its change from
+/// young to 45, each colour channel 0.5 plus half the log2 of the ratio of the old picture to the young one.
 pub struct OklabPack<'a> {
     pub light: (&'a [u8], u32),
     pub plain: (&'a [u8], u32),
@@ -50,6 +54,7 @@ pub struct OklabPack<'a> {
     pub dark: (&'a [u8], u32),
     pub weather: (&'a [u8], u32),
     pub masks: (&'a [u8], u32),
+    pub age_45: Option<(&'a [u8], u32)>,
 }
 
 /// A source of `u32::MAX` in the finish pass's table means the background.
@@ -134,6 +139,7 @@ pub struct GpuPainter {
     oklab_masks: wgpu::Texture,
     oklab_medium: wgpu::Texture,
     oklab_plain: wgpu::Texture,
+    oklab_age_45: wgpu::Texture,
 }
 
 fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
@@ -169,6 +175,7 @@ impl GpuPainter {
             SKIN_MASKS_BINDING,
             SKIN_BASE_MEDIUM_BINDING,
             SKIN_BASE_PLAIN_BINDING,
+            SKIN_AGE_45_BINDING,
         ] {
             entries.push(wgpu::BindGroupLayoutEntry {
                 binding,
@@ -288,6 +295,7 @@ impl GpuPainter {
         let oklab_masks = skin_texture(&gpu, 1, &[0, 0, 0, 0]);
         let oklab_medium = skin_texture(&gpu, 1, &[148, 110, 90, 255]);
         let oklab_plain = skin_texture(&gpu, 1, &[200, 160, 140, 255]);
+        let oklab_age_45 = skin_texture(&gpu, 1, &[128, 128, 128, 255]);
         let skin_texture = skin_texture(&gpu, 1, &[128, 128, 128, 255]);
         GpuPainter {
             index_count: flat.len() as u32,
@@ -322,6 +330,7 @@ impl GpuPainter {
             oklab_masks,
             oklab_medium,
             oklab_plain,
+            oklab_age_45,
         }
     }
 
@@ -342,7 +351,7 @@ impl GpuPainter {
 
     /// Uploads the painted skin's pictures (`OklabPack`).
     pub fn set_oklab_skin_pack(&mut self, pack: &OklabPack) {
-        for (picture, size) in [pack.light, pack.plain, pack.medium, pack.dark, pack.weather, pack.masks] {
+        for (picture, size) in [pack.light, pack.plain, pack.medium, pack.dark, pack.weather, pack.masks].into_iter().chain(pack.age_45) {
             assert_eq!(picture.len(), (4 * size * size) as usize, "every painted skin picture must hold 4 bytes per texel");
         }
         let upload = |(picture, size): (&[u8], u32)| skin_texture(&self.gpu, size, picture);
@@ -352,6 +361,7 @@ impl GpuPainter {
         self.oklab_dark = upload(pack.dark);
         self.oklab_weather = upload(pack.weather);
         self.oklab_masks = upload(pack.masks);
+        self.oklab_age_45 = pack.age_45.map_or_else(|| skin_texture(&self.gpu, 1, &[128, 128, 128, 255]), upload);
         self.paint_bind = None;
     }
 
@@ -573,6 +583,8 @@ impl GpuPainter {
             entries.push(wgpu::BindGroupEntry { binding: SKIN_BASE_MEDIUM_BINDING, resource: wgpu::BindingResource::TextureView(&oklab_medium_view) });
             let oklab_plain_view = self.oklab_plain.create_view(&wgpu::TextureViewDescriptor::default());
             entries.push(wgpu::BindGroupEntry { binding: SKIN_BASE_PLAIN_BINDING, resource: wgpu::BindingResource::TextureView(&oklab_plain_view) });
+            let oklab_age_45_view = self.oklab_age_45.create_view(&wgpu::TextureViewDescriptor::default());
+            entries.push(wgpu::BindGroupEntry { binding: SKIN_AGE_45_BINDING, resource: wgpu::BindingResource::TextureView(&oklab_age_45_view) });
             self.paint_bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("paint"), layout: &self.paint_bind_layout, entries: &entries }));
         }
 
