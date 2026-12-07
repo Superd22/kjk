@@ -128,7 +128,7 @@ impl GpuLayer for SkinLayer {
             o.dark_side.clamp(0.0, 1.0).to_bits(),
             o.alien_mix.clamp(0.0, 1.0).to_bits(),
             o.alien_socket_dl.to_bits(),
-            0.0f32.to_bits(),
+            o.flush.clamp(0.0, 1.0).to_bits(),
         ]);
         words.extend([o.alien_target[0].to_bits(), o.alien_target[1].to_bits(), o.alien_target[2].to_bits(), 0.0f32.to_bits()]);
         words.extend([o.alien_lip_delta[0].to_bits(), o.alien_lip_delta[1].to_bits(), o.alien_lip_delta[2].to_bits(), 0.0f32.to_bits()]);

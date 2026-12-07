@@ -32,7 +32,7 @@ struct SkinParams {
     table: array<vec4<f32>, 117>,
     // Clean-room OKLab base-map compositor parameters:
     // oklab_a: (enabled, melanin, undertone, age)
-    // oklab_b: (dark_side, alien_mix, alien_socket_dl, 0)
+    // oklab_b: (dark_side, alien_mix, alien_socket_dl, flush)
     // oklab_c: (alien_target.xyz, 0)
     // oklab_d: (alien_lip_delta.xyz, 0)
     // oklab_e: (face_med_lab.xyz, 0)
@@ -51,6 +51,8 @@ struct SkinParams {
 @group(0) @binding(33) var skin_base_dark: texture_2d<f32>;
 @group(0) @binding(34) var skin_weather_delta: texture_2d<f32>;
 @group(0) @binding(35) var skin_masks_tex: texture_2d<f32>;
+@group(0) @binding(36) var skin_base_medium: texture_2d<f32>;
+@group(0) @binding(37) var skin_base_plain: texture_2d<f32>;
 
 // ---- Clean-room OKLab base-map compositor (no sampler binding required) ----
 
@@ -114,12 +116,18 @@ fn skin_oklab_compose(pixel: vec2<f32>) -> vec3<f32> {
     let ds = skin_params.oklab_b.x;
     let alien_mix = skin_params.oklab_b.y;
     let socket_dl = skin_params.oklab_b.z;
+    let flush = skin_params.oklab_b.w;
 
+    // The three tones are one person, painted from the light picture, so each carries its blush and eye shadow. The plain picture is the
+    // light one without them, and their share that the flush leaves out is taken away from whichever tone is shown.
     let lab_l = linear_to_oklab(decode3(bilinear_load(skin_base_light, pixel).rgb));
+    let lab_p = linear_to_oklab(decode3(bilinear_load(skin_base_plain, pixel).rgb));
+    let lab_md = linear_to_oklab(decode3(bilinear_load(skin_base_medium, pixel).rgb));
     let lab_d = linear_to_oklab(decode3(bilinear_load(skin_base_dark, pixel).rgb));
     let m = bilinear_load(skin_masks_tex, pixel);
 
-    var lab = mix(lab_l, lab_d, melanin);
+    var lab = select(mix(lab_md, lab_d, 2.0 * melanin - 1.0), mix(lab_l, lab_md, 2.0 * melanin), melanin < 0.5);
+    lab -= (1.0 - flush) * (lab_l - lab_p);
     let skin_w = 1.0 - 0.7 * m.r;
     lab.y += -0.008 * undertone * skin_w;
     lab.z += 0.020 * undertone * skin_w;

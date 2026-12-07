@@ -22,7 +22,7 @@ use head_paint_gpu::gpu::Gpu;
 use head_paint_gpu::layers::LayerInput;
 use head_paint_gpu::layers::skin::zone_points;
 use head_paint_gpu::painter::GpuPainter;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// The skin's picture, square, in texels (`paint_live.js`'s FULL).
@@ -33,6 +33,37 @@ pub const SKIN_DETAIL: &str = "paint_skin_detail.png";
 pub const SKIN_LIPS: &str = "paint_skin_lips.png";
 /// Clean-room OKLab base skin pack masks texture in `data/head/`.
 pub const OKLAB_MASKS: &str = "oklab_masks.png";
+
+/// The painted face of each fitted starting head, as the face's id in `face_<id>_<tone>.png`, and how much of its painted blush and eye shadow
+/// shows. Faces repeat among the men, who are more than the six faces, but with another skin tone each time. The light women's faces
+/// keep less than half their blush, which was too pink on pfha02, pfha05 and pfhc02.
+const PAINTED_FACES: [(&str, &str, f32); 14] = [
+    ("pfha02", "f2", 0.4),
+    ("pfha05", "f5", 0.4),
+    ("pfha06", "f6", 0.6),
+    ("pfhb04", "f3", 0.8),
+    ("pfhc02", "f1", 0.35),
+    ("pmba01", "m2", 1.0),
+    ("pmha01", "m5", 1.0),
+    ("pmha02", "m3", 1.0),
+    ("pmha04", "m4", 1.0),
+    ("pmha05", "m6", 1.0),
+    ("pmha06", "m1", 1.0),
+    ("pmhc01", "m1", 1.0),
+    ("pmhc03", "m3", 1.0),
+    ("pmhc04", "m6", 1.0),
+];
+
+/// The painted face of the KOTOR head `head` and its flush (`PAINTED_FACES`), or with `KJK_HEAD_FACE` the face it names. A head that is not
+/// in the list takes the first face of its sex.
+fn painted_face(head: &str, male: bool) -> (String, f32) {
+    let listed = PAINTED_FACES.iter().find(|(name, _, _)| *name == head);
+    let flush = listed.map_or(if male { 1.0 } else { 0.6 }, |(_, _, flush)| *flush);
+    let face = settings::var("KJK_HEAD_FACE")
+        .or_else(|| listed.map(|(_, face, _)| face.to_string()))
+        .unwrap_or_else(|| if male { "m1" } else { "f1" }.to_string());
+    (face, flush)
+}
 pub use crate::HAIR_GROUPS;
 
 /// The pictures of one paint, as RGBA bytes with rows from the top. A copy shares them.
@@ -660,6 +691,8 @@ pub struct Painter {
     pores: Option<Vec<u8>>,
     /// True when the 4 clean-room OKLab base textures were found and uploaded to the GPU painter.
     oklab_loaded: bool,
+    /// How much of the painted face's blush and eye shadow shows (`painted_face`).
+    flush: f32,
 }
 
 fn rgba(path: &Path) -> Result<(Vec<u8>, u32), String> {
@@ -699,15 +732,25 @@ impl Painter {
                 "female".into()
             }
         });
-        let (p_l, p_d, p_w, p_m) = (
-            folder.join(format!("oklab_{sex}_light.png")),
-            folder.join(format!("oklab_{sex}_dark.png")),
-            folder.join(format!("oklab_{sex}_weather.png")),
-            folder.join(OKLAB_MASKS),
-        );
-        let oklab_loaded = if p_l.exists() && p_d.exists() && p_w.exists() && p_m.exists() {
-            let ((l, n), (d, _), (w, _), (m, _)) = (rgba(&p_l)?, rgba(&p_d)?, rgba(&p_w)?, rgba(&p_m)?);
-            painter.set_oklab_skin_pack(&l, &d, &w, &m, n);
+        let (face, flush) = painted_face(&kit.meta.head, sex == "male");
+        let (p_w, p_m) = (folder.join(format!("oklab_{sex}_weather.png")), folder.join(OKLAB_MASKS));
+        let found = |path: PathBuf| Some(path).filter(|p| p.exists());
+        let tone = |name: &str| found(folder.join(format!("face_{face}_{name}.png")));
+        let light = tone("light").or_else(|| found(folder.join(format!("oklab_{sex}_light.png"))));
+        let oklab_loaded = if let (Some(light), true, true) = (light, p_w.exists(), p_m.exists()) {
+            let dark = tone("dark").or_else(|| tone("medium")).or_else(|| found(folder.join(format!("oklab_{sex}_dark.png"))));
+            let medium = tone("medium").or_else(|| dark.clone()).unwrap_or_else(|| light.clone());
+            let (plain, dark) = (tone("plain").unwrap_or_else(|| light.clone()), dark.unwrap_or_else(|| light.clone()));
+            let [l, p, md, d, w, m] = [&light, &plain, &medium, &dark, &p_w, &p_m].map(|path| rgba(path));
+            let ((l, ln), (p, pn), (md, mdn), (d, dn), (w, wn), (m, mn)) = (l?, p?, md?, d?, w?, m?);
+            painter.set_oklab_skin_pack(&head_paint_gpu::painter::OklabPack {
+                light: (&l, ln),
+                plain: (&p, pn),
+                medium: (&md, mdn),
+                dark: (&d, dn),
+                weather: (&w, wn),
+                masks: (&m, mn),
+            });
             true
         } else {
             false
@@ -731,6 +774,7 @@ impl Painter {
             thin: None,
             pores: None,
             oklab_loaded,
+            flush,
         };
         painter.follow_overrides();
         if settings::var("KJK_HEAD_BROWS").as_deref() != Some("painted") {
@@ -833,6 +877,7 @@ impl Painter {
                 undertone: under,
                 age,
                 dark_side,
+                flush: settings::var("KJK_HEAD_FLUSH").and_then(|s| s.parse::<f32>().ok()).unwrap_or(self.flush).clamp(0.0, 1.0),
                 ..head_paint::skin::OklabSkin::OFF
             };
             if let Some(alien) = settings::var("KJK_HEAD_ALIEN") {
