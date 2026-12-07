@@ -752,6 +752,9 @@ pub struct Painter {
     mapped: Vec<[f64; 3]>,
     /// The head at the kit's own values, the shape the painted face pictures were painted on (`eye_follow`).
     reference: Option<Vec<[f64; 3]>>,
+    /// The marks worn, each its id and strength (`wear_marks`), and the mark layers read so far, by id.
+    marks: Vec<(String, f32)>,
+    mark_layers: std::collections::HashMap<String, Option<(Vec<u8>, u32)>>,
     /// The zone map (`zone_map`), made at the first paint of a shape.
     zones: Option<Vec<u8>>,
     /// The thin skin's map (`thin_map`), made at the first paint.
@@ -825,6 +828,17 @@ fn load_face(painter: &mut GpuPainter, folder: &Path, sex: &str, face: &str, lip
         (false, false)
     };
     Ok(loaded)
+}
+
+/// The marks that `text` names, as "id=strength" pairs separated by commas, such as "moles=1,scar_cheek=0.5". An id is the name of a
+/// mark layer `mark_<id>.png` in the kit's folder.
+fn marks_of(text: &str) -> Vec<(String, f32)> {
+    text.split(',')
+        .filter_map(|pair| {
+            let (id, strength) = pair.split_once('=')?;
+            Some((id.trim().to_string(), strength.trim().parse().ok()?))
+        })
+        .collect()
 }
 
 /// Within `EYE_FOLLOW_INNER` of an eye's centre, the painted face pictures move with the eye, and their move fades out by
@@ -914,6 +928,8 @@ impl Painter {
             prepared: false,
             mapped: Vec::new(),
             reference: None,
+            marks: Vec::new(),
+            mark_layers: std::collections::HashMap::new(),
             zones: None,
             thin: None,
             pores: None,
@@ -1005,6 +1021,39 @@ impl Painter {
         }
     }
 
+    /// Wears the marks `wanted` from the next paint on, each its mark layer (`mark_<id>.png`, made by the tool `mark_layers`) at its
+    /// strength, the layers' changes added together. A mark whose layer is missing is left out.
+    fn wear_marks(&mut self, wanted: Vec<(String, f32)>) {
+        let wanted: Vec<(String, f32)> = wanted.into_iter().filter(|(_, strength)| *strength != 0.0).collect();
+        if wanted == self.marks {
+            return;
+        }
+        let mut sum: Option<(Vec<f32>, u32)> = None;
+        for (id, strength) in &wanted {
+            let folder = &self.folder;
+            let layer = self.mark_layers.entry(id.clone()).or_insert_with(|| rgba(&folder.join(format!("mark_{id}.png"))).ok());
+            let Some((picture, size)) = layer else { continue };
+            let (total, _) = sum.get_or_insert_with(|| (vec![0.0; picture.len()], *size));
+            if total.len() != picture.len() {
+                continue;
+            }
+            for (t, &p) in total.iter_mut().zip(picture.iter()) {
+                *t += strength * (f32::from(p) - 128.0);
+            }
+        }
+        match sum {
+            Some((total, size)) => {
+                let bytes: Vec<u8> = total
+                    .chunks(4)
+                    .flat_map(|c| [c[0], c[1], c[2]].map(|v| (128.0 + v).round().clamp(0.0, 255.0) as u8).into_iter().chain([255]))
+                    .collect();
+                self.painter.set_marks(Some((&bytes, size)));
+            }
+            None => self.painter.set_marks(None),
+        }
+        self.marks = wanted;
+    }
+
     /// Sets the paint control `id` to `value` for the next paint. It returns false when no control has that id.
     pub fn set_control(&mut self, id: &str, value: f64) -> bool {
         let Some(k) = controls().iter().position(|c| c.id == id) else { return false };
@@ -1079,6 +1128,7 @@ impl Painter {
             None
         };
         self.painter.set_head_following(world.clone(), follow.as_ref());
+        self.wear_marks(settings::var("KJK_HEAD_MARKS").map_or_else(Vec::new, |text| marks_of(&text)));
         if !self.prepared {
             pollster::block_on(self.painter.prepare(SIZE));
             self.prepared = true;

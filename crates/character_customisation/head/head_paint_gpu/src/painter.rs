@@ -35,6 +35,8 @@ const SKIN_BASE_MEDIUM_BINDING: u32 = 36;
 const SKIN_BASE_PLAIN_BINDING: u32 = 37;
 /// The chosen face's change from its young self to 45 years old (`OklabPack::age_45`), in `skin.wgsl`.
 const SKIN_AGE_45_BINDING: u32 = 38;
+/// The marks on the skin (freckles, scars, moles and others) put together at their strengths (`set_marks`), in `skin.wgsl`.
+const SKIN_MARKS_BINDING: u32 = 39;
 
 /// The uniform binding of layer `k`; its storage buffer is the next binding. Binding 9 is the landmarks', so it is skipped.
 fn layer_binding(k: u32) -> u32 {
@@ -140,6 +142,8 @@ pub struct GpuPainter {
     oklab_medium: wgpu::Texture,
     oklab_plain: wgpu::Texture,
     oklab_age_45: wgpu::Texture,
+    /// The marks' change, a 1x1 picture of no change until `set_marks` gives one.
+    oklab_marks: wgpu::Texture,
 }
 
 fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
@@ -176,6 +180,7 @@ impl GpuPainter {
             SKIN_BASE_MEDIUM_BINDING,
             SKIN_BASE_PLAIN_BINDING,
             SKIN_AGE_45_BINDING,
+            SKIN_MARKS_BINDING,
         ] {
             entries.push(wgpu::BindGroupLayoutEntry {
                 binding,
@@ -297,6 +302,7 @@ impl GpuPainter {
         let oklab_medium = skin_texture(&gpu, 1, &[148, 110, 90, 255]);
         let oklab_plain = skin_texture(&gpu, 1, &[200, 160, 140, 255]);
         let oklab_age_45 = skin_texture(&gpu, 1, &[128, 128, 128, 255]);
+        let oklab_marks = skin_texture(&gpu, 1, &[128, 128, 128, 255]);
         let skin_texture = skin_texture(&gpu, 1, &[128, 128, 128, 255]);
         GpuPainter {
             index_count: flat.len() as u32,
@@ -332,6 +338,7 @@ impl GpuPainter {
             oklab_medium,
             oklab_plain,
             oklab_age_45,
+            oklab_marks,
         }
     }
 
@@ -363,6 +370,19 @@ impl GpuPainter {
         self.oklab_weather = upload(pack.weather);
         self.oklab_masks = upload(pack.masks);
         self.oklab_age_45 = pack.age_45.map_or_else(|| skin_texture(&self.gpu, 1, &[128, 128, 128, 255]), upload);
+        self.paint_bind = None;
+    }
+
+    /// The marks on the skin from the next paint on: an RGBA picture `size` texels square that holds their change of colour as the
+    /// age pictures hold theirs (log2 of the ratio, 0.5 plus half of it), or no marks with None.
+    pub fn set_marks(&mut self, marks: Option<(&[u8], u32)>) {
+        self.oklab_marks = match marks {
+            Some((picture, size)) => {
+                assert_eq!(picture.len(), (4 * size * size) as usize, "the marks picture must hold 4 bytes per texel");
+                skin_texture(&self.gpu, size, picture)
+            }
+            None => skin_texture(&self.gpu, 1, &[128, 128, 128, 255]),
+        };
         self.paint_bind = None;
     }
 
@@ -591,6 +611,8 @@ impl GpuPainter {
             entries.push(wgpu::BindGroupEntry { binding: SKIN_BASE_PLAIN_BINDING, resource: wgpu::BindingResource::TextureView(&oklab_plain_view) });
             let oklab_age_45_view = self.oklab_age_45.create_view(&wgpu::TextureViewDescriptor::default());
             entries.push(wgpu::BindGroupEntry { binding: SKIN_AGE_45_BINDING, resource: wgpu::BindingResource::TextureView(&oklab_age_45_view) });
+            let oklab_marks_view = self.oklab_marks.create_view(&wgpu::TextureViewDescriptor::default());
+            entries.push(wgpu::BindGroupEntry { binding: SKIN_MARKS_BINDING, resource: wgpu::BindingResource::TextureView(&oklab_marks_view) });
             self.paint_bind = Some(device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("paint"), layout: &self.paint_bind_layout, entries: &entries }));
         }
 

@@ -52,6 +52,7 @@ struct SkinParams {
 @group(0) @binding(34) var skin_weather_delta: texture_2d<f32>;
 // The face's change from young to 45 years, read with `skin_weather_delta` as its change to 70 when the face has its own ages.
 @group(0) @binding(38) var skin_age_45: texture_2d<f32>;
+@group(0) @binding(39) var skin_marks: texture_2d<f32>;
 @group(0) @binding(35) var skin_masks_tex: texture_2d<f32>;
 @group(0) @binding(36) var skin_base_medium: texture_2d<f32>;
 @group(0) @binding(37) var skin_base_plain: texture_2d<f32>;
@@ -153,6 +154,10 @@ fn skin_oklab_compose(pixel: vec2<f32>) -> vec3<f32> {
         lab.y += age * 0.45 * wd.y;
         lab.z += age * 0.45 * wd.z;
     }
+
+    // The marks change the colour as the age does, by a ratio in linear light, so a freckle darkens dark skin in the same proportion.
+    let marks = 2.0 * (bilinear_load(skin_marks, pixel).rgb - vec3<f32>(0.5));
+    lab = linear_to_oklab(oklab_to_linear(lab) * exp2(2.2 * marks));
 
     if (alien_mix > 0.001) {
         let med = skin_params.oklab_e.xyz;

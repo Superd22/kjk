@@ -63,3 +63,7 @@ required-features = ["paint"]
 [[bin]]
 name = "brow_refit"
 required-features = ["paint"]
+
+[[bin]]
+name = "mark_layers"
+required-features = ["paint"]
