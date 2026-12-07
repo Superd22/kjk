@@ -134,6 +134,8 @@ pub(super) fn k1_save(discovery: &vfs::Discovery) -> Result<(sim::Level, Save), 
         snapshot: world.snapshot(),
         script: world.script_state().clone(),
         stances: world.stance_ids(),
+        power_labels: world.power_labels(),
+        feat_labels: world.feat_labels(),
     };
     Ok((level, save))
 }
@@ -192,6 +194,8 @@ fn saved(mut world: sim::SimWorld, like: &Save) -> Save {
         snapshot: world.snapshot(),
         script: world.script_state().clone(),
         stances: world.stance_ids(),
+        power_labels: world.power_labels(),
+        feat_labels: world.feat_labels(),
     }
 }
 

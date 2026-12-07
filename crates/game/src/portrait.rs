@@ -373,7 +373,7 @@ fn frame(head: &GlobalTransform, (min, max): (Vec3, Vec3), (eye, lens): (&mut Tr
 /// The portrait in `file`, as the screens draw it.
 fn read(file: &std::path::Path) -> Result<Image, String> {
     let rgba = image::open(file).map_err(|e| format!("{}: {e}", file.display()))?.to_rgba8();
-    Ok(crate::ui_view::screen_image(rgba.width(), rgba.height(), rgba.as_raw()))
+    Ok(crate::ui_view::screen_image(rgba.width(), rgba.height(), rgba.as_raw(), true))
 }
 
 /// The captured portrait written as `file`, whole: under another name first, then renamed into place. Its background is opaque, as
@@ -388,7 +388,7 @@ fn save((width, height, bytes): crate::gui_scene::Pixels, file: &std::path::Path
     std::fs::rename(&fresh, file).map_err(|e| format!("{}: {e}", file.display()))?;
     forget_older(file);
     debug!(target: "heads", ms = started.elapsed().as_secs_f64() * 1000.0, "the portrait written");
-    Ok(crate::ui_view::screen_image(rgba.width(), rgba.height(), rgba.as_raw()))
+    Ok(crate::ui_view::screen_image(rgba.width(), rgba.height(), rgba.as_raw(), true))
 }
 
 /// The outline (`outline`) as the screens draw it, `seconds` after it began. It is drawn small and often, so it has no smaller

@@ -379,6 +379,11 @@ impl GuiScenes {
         self.menu.held
     }
 
+    /// Whether the main menu has finished its initial hold and is visible.
+    pub(crate) fn menu_shown(&self) -> bool {
+        self.menu.done
+    }
+
     /// Whether each 3D view `layers` ask for is read and in its place, or
     /// could not be read. The catalogue's state `views` waits on it, then
     /// on the views being drawn whole (docs/UI.md, "3D views in the
@@ -420,7 +425,7 @@ impl GuiScenes {
     pub fn picture(&mut self, id: TextureId, images: &mut Assets<Image>) -> Handle<Image> {
         self.pictures
             .entry(id.0)
-            .or_insert_with(|| images.add(crate::ui_view::screen_image(1, 1, &[0; 4])))
+            .or_insert_with(|| images.add(crate::ui_view::screen_image(1, 1, &[0; 4], true)))
             .clone()
     }
 
@@ -2122,9 +2127,9 @@ pub(crate) fn spawn(
             warm,
         );
         commands.entity(root).insert(emitters);
-        let list = LightList::of(stage.lights);
-        let lights = stores.buffers.add(ShaderBuffer::from(list));
-        commands.entity(root).insert(ViewLights(lights, list));
+            let list = LightList::of(stage.lights);
+            let lights = stores.buffers.add(crate::shader_data::buffer_of(&list));
+            commands.entity(root).insert(ViewLights(lights, list));
         if backdrop { Color::BLACK } else { Color::NONE }
     } else {
         Color::NONE
@@ -2149,6 +2154,9 @@ pub(crate) fn spawn(
     let camera = commands
         .spawn((
             Camera3d::default(),
+            // Its models draw with `OdysseyMaterial`, whose shader reads the
+            // transmission texture (`scene::camera_view`).
+            bevy::pbr::ScreenSpaceTransmission::default(),
             Camera {
                 order: -5,
                 is_active: active,
@@ -2678,7 +2686,7 @@ fn lighting_views(
         if view.1.enhanced != enhanced {
             view.1.enhanced = enhanced;
             if let Some(mut buffer) = buffers.get_mut(&view.0) {
-                buffer.set_data(view.1);
+                crate::shader_data::set(&mut buffer, &view.1);
             }
         }
     }

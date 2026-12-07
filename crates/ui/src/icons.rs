@@ -54,6 +54,11 @@ pub const MADE: &[Made] = &[
         make: face_icon,
         probe: Some(("face_icons", face::probe)),
     },
+    Made {
+        prefix: crate::components::datapad::PREFIX,
+        make: crate::components::datapad::made,
+        probe: Some(("datapad_textures", crate::components::datapad::probe)),
+    },
 ];
 
 /// The made texture `name` names, if it is one (`MADE`).

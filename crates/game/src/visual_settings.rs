@@ -17,7 +17,7 @@ pub use crate::material::RtDirectMode;
 /// Baseline Bevy bloom intensity (`1.00` in `display.bloom`).
 pub const BLOOM_BASE: f32 = 0.16;
 
-/// Filmic tonemapping operator (`display.tonemap`, `rolloff.wgsl`).
+/// Filmic tonemapping operator (`display.tonemap`, `rolloff.wesl`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TonemapMode {
     #[default]
@@ -162,6 +162,7 @@ impl OverlayKey {
 
 /// Live reactive visual settings shared between main world and render world.
 #[derive(Resource, ExtractResource, Clone, Copy, Debug, PartialEq)]
+#[extract_app(bevy::render::RenderApp)]
 pub struct VisualSettings {
     pub tonemap: TonemapMode,
     pub bloom_strength: f32,
@@ -296,6 +297,20 @@ impl Default for VisualSettings {
 /// Returns `*visual` when present, else `VisualSettings::default()` (avoids `Option::unwrap_or_default`).
 pub(crate) fn active(visual: Option<&VisualSettings>) -> VisualSettings {
     visual.copied().unwrap_or_else(VisualSettings::default)
+}
+
+/// Whether Initiative 5 screen-space & ray-tracing budget optimizations are enabled.
+/// Default `on`; set `KJK_SS_OPT=off` to restore baseline behavior for A/B testing.
+pub fn ss_opt_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var("KJK_SS_OPT").map_or(true, |value| {
+            !matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "0" | "off" | "false" | "no"
+            )
+        })
+    })
 }
 
 /// Optional startup `KJK_*` environment overrides so CI/capture scripts keep

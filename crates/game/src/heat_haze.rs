@@ -1,4 +1,4 @@
-//! A distortion's material (`heat_haze.wgsl`): what the executable draws
+//! A distortion's material (`heat_haze.wesl`): what the executable draws
 //! for its distortion-class models (`model_fx::Emitter::distorts`; the
 //! swoop's `lmg_distort`, the Force powers' ripples). It draws their nodes
 //! into the stencil alone (colour off; particles where their alpha passes
@@ -6,7 +6,7 @@
 //! the stencil displaced by its procedural `distortiontex` (32 × 32,
 //! `ringtexdistort`) stretched over the screen: each quad here shows the
 //! scene behind it where its art's alpha passes, displaced so
-//! (`ring_distort.wgsl`, which `glow_shell`'s distortions share).
+//! (`ring_distort.wesl`, which `glow_shell`'s distortions share).
 //!
 //! The copy is of the whole scene, as the executable's is: the surfaces
 //! that show it (these, `glow_shell`'s distortion, JA's refraction,
@@ -16,7 +16,9 @@
 //! whose textures carry alpha) was missing, and a Force Wave showed the
 //! area's fog colour, the clear colour, in their place.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+use crate::material::OdysseyMaterial;
 
 use bevy::asset::{load_internal_asset, uuid_handle};
 use bevy::camera::{MainPassResolutionOverride, Viewport};
@@ -33,17 +35,18 @@ use bevy::pbr::{
 use bevy::prelude::*;
 use bevy::render::camera::ExtractedCamera;
 use bevy::render::extract_component::{ExtractComponent, ExtractComponentPlugin};
+use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::render_phase::{
     SortedRenderPhase, ViewBinnedRenderPhases, ViewSortedRenderPhases,
 };
 use bevy::render::render_resource::{
     AsBindGroup, BlendState, Extent3d, FilterMode, RenderPassDescriptor, RenderPipelineDescriptor,
-    SamplerDescriptor, SpecializedMeshPipelineError, StoreOp, TextureDescriptor, TextureDimension,
-    TextureUsages,
+    Sampler, SamplerDescriptor, SpecializedMeshPipelineError, StoreOp, TextureDescriptor,
+    TextureDimension, TextureUsages,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::texture::TextureCache;
-use bevy::render::view::{ExtractedView, RetainedViewEntity, ViewDepthTexture, ViewTarget};
+use bevy::render::view::{ExtractedView, RetainedViewEntity, ViewDepthStencilTexture, ViewTarget};
 use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::shader::ShaderRef;
 
@@ -58,7 +61,63 @@ const RING_DISTORT: Handle<Shader> = uuid_handle!("5d7a2e90-3b18-4c6f-a4d2-9e0b7
 /// `ViewTransmissionTexture` every frame for transparent refraction (modern
 /// water, speed blur, distortions), even when `Transmissive3d` is empty.
 #[derive(Component, ExtractComponent, Clone, Copy, Default)]
+#[extract_app(bevy::render::RenderApp)]
 pub struct KeepTransmission;
+
+/// Whether any surface rendered during `main_transparent_pass_3d` (modern water
+/// or active speed blur) needs `ViewTransmissionTexture` copied before the
+/// transparent pass. `Transmissive3d` distortions still copy on demand right
+/// before `draw_after_transparent`.
+#[derive(Resource, ExtractResource, Clone, Copy, Default, PartialEq, Eq)]
+#[extract_app(bevy::render::RenderApp)]
+struct TransmissionNeed {
+    transparent_reads: bool,
+}
+
+/// Every water material that exists (`OdysseyMaterial::is_water`), whoever
+/// made it: the area, a minigame's course, the weather or a menu's scene.
+#[derive(Resource, Default)]
+struct WaterMaterials(HashSet<AssetId<OdysseyMaterial>>);
+
+/// Keeps `WaterMaterials` up to date as materials are added, changed (a
+/// switch of the Lighting swaps a water material's contents) and removed.
+fn track_water_materials(
+    mut events: MessageReader<AssetEvent<OdysseyMaterial>>,
+    materials: Res<Assets<OdysseyMaterial>>,
+    mut water: ResMut<WaterMaterials>,
+) {
+    for event in events.read() {
+        match *event {
+            AssetEvent::Added { id } | AssetEvent::Modified { id } => {
+                if materials.get(id).is_some_and(OdysseyMaterial::is_water) {
+                    water.0.insert(id);
+                } else {
+                    water.0.remove(&id);
+                }
+            }
+            AssetEvent::Removed { id } => {
+                water.0.remove(&id);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn update_transmission_need(
+    lighting: Option<Res<crate::rolloff::LightingMode>>,
+    visual: Option<Res<crate::visual_settings::VisualSettings>>,
+    water: Res<WaterMaterials>,
+    speed_blur: Option<Res<crate::speed_blur::SpeedBlurActive>>,
+    mut need: ResMut<TransmissionNeed>,
+) {
+    let visual = crate::visual_settings::active(visual.as_deref());
+    let modern_water =
+        lighting.is_some_and(|l| l.enhanced()) && visual.modern_water && !water.0.is_empty();
+    let blur = speed_blur.is_some_and(|b| b.0);
+    need.set_if_neq(TransmissionNeed {
+        transparent_reads: modern_water || blur,
+    });
+}
 
 pub struct HeatHazePlugin;
 
@@ -67,20 +126,27 @@ impl Plugin for HeatHazePlugin {
         load_internal_asset!(
             app,
             SCREEN_COPY,
-            "screen_copy.wgsl",
-            crate::shader_checks::wgsl
+            "screen_copy.wesl",
+            crate::shader_checks::wesl
         );
         load_internal_asset!(
             app,
             RING_DISTORT,
-            "ring_distort.wgsl",
-            crate::shader_checks::wgsl
+            "ring_distort.wesl",
+            crate::shader_checks::wesl
         );
-        load_internal_asset!(app, SHADER, "heat_haze.wgsl", crate::shader_checks::wgsl);
-        app.add_plugins((
-            ExtractComponentPlugin::<KeepTransmission>::default(),
-            MaterialPlugin::<HeatHazeMaterial>::default(),
-        ));
+        load_internal_asset!(app, SHADER, "heat_haze.wesl", crate::shader_checks::wesl);
+        app.init_resource::<TransmissionNeed>()
+            .init_resource::<WaterMaterials>()
+            .add_plugins((
+                ExtractComponentPlugin::<KeepTransmission>::default(),
+                ExtractResourcePlugin::<TransmissionNeed>::default(),
+                MaterialPlugin::<HeatHazeMaterial>::default(),
+            ))
+            .add_systems(
+                Last,
+                (track_water_materials, update_transmission_need).chain(),
+            );
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;
         };
@@ -133,6 +199,7 @@ fn maintain_transmission_texture(
     transmissive_3d_phases: Res<ViewSortedRenderPhases<Transmissive3d>>,
     transparent_3d_phases: Res<ViewSortedRenderPhases<Transparent3d>>,
     views_3d: Query<TransmissionViewItem>,
+    mut cached_sampler: Local<Option<Sampler>>,
 ) {
     let mut textures = HashMap::new();
     for (entity, camera, view, transmission, keep, has_transmission) in &views_3d {
@@ -186,12 +253,16 @@ fn maintain_transmission_texture(
             })
             .clone();
 
-        let sampler = render_device.create_sampler(&SamplerDescriptor {
-            label: Some("view_transmission_sampler"),
-            mag_filter: FilterMode::Linear,
-            min_filter: FilterMode::Linear,
-            ..Default::default()
-        });
+        let sampler = cached_sampler
+            .get_or_insert_with(|| {
+                render_device.create_sampler(&SamplerDescriptor {
+                    label: Some("view_transmission_sampler"),
+                    mag_filter: FilterMode::Linear,
+                    min_filter: FilterMode::Linear,
+                    ..Default::default()
+                })
+            })
+            .clone();
 
         commands.entity(entity).insert(ViewTransmissionTexture {
             texture: cached_texture.texture,
@@ -207,10 +278,9 @@ fn maintain_transmission_texture(
 #[derive(Resource, Default)]
 struct Held(HashMap<RetainedViewEntity, SortedRenderPhase<Transmissive3d>>);
 
-/// Takes the view's transmissive items out of Bevy's pass and unconditionally
-/// copies the current opaque + SSR frame into `ViewTransmissionTexture` (so
-/// transparent water and speed blur never sample a stale frame from earlier in
-/// the session).
+/// Takes the view's transmissive items out of Bevy's pass and copies the
+/// current opaque + SSR frame into `ViewTransmissionTexture` when any
+/// transparent pass consumer (modern water or speed blur) needs it.
 fn hold_back(
     view: ViewQuery<(
         &ExtractedCamera,
@@ -220,6 +290,7 @@ fn hold_back(
     )>,
     mut phases: ResMut<ViewSortedRenderPhases<Transmissive3d>>,
     mut held: ResMut<Held>,
+    need: Option<Res<TransmissionNeed>>,
     mut ctx: RenderContext,
 ) {
     let (camera, extracted, target, transmission) = view.into_inner();
@@ -233,7 +304,9 @@ fn hold_back(
     } else {
         held.0.remove(&extracted.retained_view_entity);
     }
-    if transmission.is_some() {
+    let needs_copy = !crate::material::skip_idle_transmission_enabled()
+        || need.is_none_or(|n| n.transparent_reads);
+    if transmission.is_some() && needs_copy {
         copy_frame(&mut ctx, camera, target, transmission);
     }
 }
@@ -258,7 +331,7 @@ type DrawnView = (
     &'static ExtractedView,
     &'static ViewTarget,
     Option<&'static ViewTransmissionTexture>,
-    &'static ViewDepthTexture,
+    &'static ViewDepthStencilTexture,
     Option<&'static MainPassResolutionOverride>,
 );
 
@@ -300,7 +373,7 @@ fn draw_after_transparent(
 /// The frame as it stands into the view's transmission texture: all of the
 /// main texture (Bevy makes the copy its size and format), so whatever
 /// rectangle the main pass draws into (the viewport, or under DLSS its
-/// render size, `screen_copy.wgsl`) is in it at the same texels.
+/// render size, `screen_copy.wesl`) is in it at the same texels.
 fn copy_frame(
     ctx: &mut RenderContext,
     camera: &ExtractedCamera,
