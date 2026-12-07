@@ -190,6 +190,19 @@ mod tests {
     }
 
     #[test]
+    fn a_record_keeps_the_skin_look() {
+        use crate::skin_look::{COMPLEXION_ID, LIPS_ID, SLIDER_IDS, SkinLook};
+        let meta = meta(vec![]);
+        let look = SkinLook { face: "f4".into(), lips: Some("m2".into()), hue: 120.0, colour: 0.75, age: 0.5, ..SkinLook::of_meta(&meta) };
+        let mut kept = vec![(COMPLEXION_ID, 3.0), (LIPS_ID, 8.0)];
+        kept.extend(SLIDER_IDS.iter().zip(look.sliders()).map(|(id, v)| (*id, f64::from(v))));
+        let record = Record::of_kit(&meta, &[], &kept, false, "po_pmhc04", serde_json::Value::Null);
+        assert_eq!(SkinLook::of_record(&record, &meta), look);
+        let older = Record::of_kit(&meta, &[], &[("look.skin_tone", 3.0)], false, "po_pmhc04", serde_json::Value::Null);
+        assert_eq!(SkinLook::of_record(&older, &meta), SkinLook::of_meta(&meta), "a record without a complexion keeps no look");
+    }
+
+    #[test]
     fn a_portrait_keeps_the_head_key() {
         let mut record = Record::of_kit(&meta(vec![]), &[], &[("look.skin_tone", 3.0)], false, "po_pmhc04", serde_json::Value::Null);
         let key = record.key();

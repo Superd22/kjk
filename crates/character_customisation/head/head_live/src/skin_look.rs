@@ -2,6 +2,7 @@
 //! colour, how much of its blush and eye shadow shows, and its age. The painter (`paint::Painter::set_skin_look`) paints it.
 
 use crate::Meta;
+use crate::record::Record;
 
 /// The painted face of each fitted starting head, as the face's id in `face_<id>_<tone>.png`, and how much of its painted blush and eye shadow
 /// shows. Faces repeat among the men, who are more than the six faces, but with another skin tone each time. The light women's faces
@@ -95,6 +96,46 @@ impl SkinLook {
             eye_shadow: flush,
             age: 0.0,
         }
+    }
+}
+
+/// The ids a head record stores the look by (`crate::record`): the complexion, a place in `FACES`, and the lips, 0 for the complexion's
+/// own or one more than a place in `FACES`.
+pub const COMPLEXION_ID: &str = "look.complexion";
+pub const LIPS_ID: &str = "look.lips";
+/// The ids of the look's sliders, in the order of `SkinLook::sliders`.
+pub const SLIDER_IDS: [&str; 7] = [
+    "look.skin_tone",
+    "look.undertone",
+    "look.skin_hue",
+    "look.skin_colour",
+    "look.flush",
+    "look.eye_shadow",
+    "look.age",
+];
+
+impl SkinLook {
+    /// The look's sliders: the skin tone, the undertone, the hue, the colour, the flush, the eye shadow and the age.
+    pub fn sliders(&self) -> [f32; 7] {
+        [self.tone, self.undertone, self.hue, self.colour, self.flush, self.eye_shadow, self.age]
+    }
+
+    /// The look `record` keeps, over the look of the head data `meta` for what it does not keep. A record made before the designer had
+    /// a complexion keeps no look: its `look.skin_tone` was a choice of the stand-in row, not a skin tone.
+    pub fn of_record(record: &Record, meta: &Meta) -> SkinLook {
+        let mut look = SkinLook::of_meta(meta);
+        let Some(&complexion) = record.settings.get(COMPLEXION_ID) else { return look };
+        let face = |at: f64| FACES.get(at as usize).filter(|_| at >= 0.0).map(|(face, _)| face.to_string());
+        look.face = face(complexion).unwrap_or(look.face);
+        look.lips = record.settings.get(LIPS_ID).and_then(|&lips| face(lips - 1.0));
+        let mut sliders = look.sliders();
+        for (value, id) in sliders.iter_mut().zip(SLIDER_IDS) {
+            if let Some(&kept) = record.settings.get(id) {
+                *value = kept as f32;
+            }
+        }
+        [look.tone, look.undertone, look.hue, look.colour, look.flush, look.eye_shadow, look.age] = sliders;
+        look
     }
 }
 

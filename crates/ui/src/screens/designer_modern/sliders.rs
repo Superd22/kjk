@@ -286,21 +286,13 @@ pub const SKIN_HUE: usize = 2;
 /// The ids a head record stores the colouring group's choices and sliders
 /// by (`head_live::record`), in the order of `CHOICES` and `SKIN_SLIDERS`.
 pub const CHOICE_IDS: [&str; 5] = [
-    "look.complexion",
-    "look.lips",
+    head_live::skin_look::COMPLEXION_ID,
+    head_live::skin_look::LIPS_ID,
     "look.eye_colour",
     "look.hair",
     head_live::hair_colour::LOOK_ID,
 ];
-pub const SKIN_IDS: [&str; 7] = [
-    "look.skin_tone",
-    "look.undertone",
-    "look.skin_hue",
-    "look.skin_colour",
-    "look.flush",
-    "look.eye_shadow",
-    "look.age",
-];
+pub const SKIN_IDS: [&str; 7] = head_live::skin_look::SLIDER_IDS;
 pub const SKIN_ABOUT: [&str; 7] = [
     "How light or dark the skin is, from the complexion's lightest picture to its darkest.",
     "The skin's undertone, from cool and rosy at the left end to warm and golden at the right end.",
@@ -350,15 +342,7 @@ impl Values {
         let face = |id: &str| head_live::skin_look::FACES.iter().position(|(face, _)| *face == id);
         self.choices[COMPLEXION] = face(&look.face).unwrap_or(0);
         self.choices[LIPS_CHOICE] = look.lips.as_deref().and_then(face).map_or(0, |k| k + 1);
-        self.skin = [
-            look.tone,
-            look.undertone,
-            look.hue,
-            look.colour,
-            look.flush,
-            look.eye_shadow,
-            look.age,
-        ];
+        self.skin = look.sliders();
     }
 
     /// The skin's look the colouring group's values set.

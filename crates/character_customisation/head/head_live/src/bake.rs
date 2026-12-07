@@ -46,7 +46,7 @@ pub struct Bake {
 
 impl Bake {
     /// The head `record` describes, built from `kit` with the face rig `rig` when there is one and painted by `painter`. The record's
-    /// paint controls and hair groups are set on the painter first. The bake's record takes the kit's data version, which built it.
+    /// paint controls, hair groups and skin look are set on the painter first. The bake's record takes the kit's data version, which built it.
     pub fn build(record: &Record, kit: &Kit, rig: Option<&crate::rig::FaceRig>, painter: &mut Painter) -> Bake {
         let values = record.values(&kit.meta);
         let built = match rig {
@@ -60,6 +60,7 @@ impl Bake {
             painter.set_hair_groups(groups);
         }
         painter.set_hair_colour(record.hair_colour());
+        painter.set_skin_look(Some(&crate::skin_look::SkinLook::of_record(record, &kit.meta)));
         let painted = painter.paint(kit, built.world.clone());
         let mut record = record.clone();
         record.data = kit.meta.version;

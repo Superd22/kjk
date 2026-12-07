@@ -1085,7 +1085,7 @@ impl Repaint {
 static LAST_PAINT: Mutex<Option<(Vec<f32>, Hair, head_live::paint::Painted)>> = Mutex::new(None);
 
 /// The designer's last paint, when it was painted for `record`'s head: its sliders, its hair colour and its hair groups, and the
-/// paint controls and the skin's look at the head data's own values, as the designer's paint sets no controls and a record keeps no look.
+/// paint controls at the head data's own values, as the designer's paint sets none, and its skin's look.
 pub(crate) fn designer_paint(record: &head_live::record::Record) -> Option<head_live::paint::Painted> {
     let kit = kit()?;
     let last = LAST_PAINT.lock().ok()?.take()?;
@@ -1095,7 +1095,7 @@ pub(crate) fn designer_paint(record: &head_live::record::Record) -> Option<head_
         && record.hair_colour() == Some(*colour)
         && (groups.is_empty() || hair == record.hair)
         && record.paint().all(|(id, value)| kit.meta.paint.iter().any(|(own, v)| own == id && *v == value))
-        && look.as_ref().is_none_or(|look| *look == head_live::skin_look::SkinLook::of_meta(&kit.meta));
+        && look.as_ref().is_none_or(|look| *look == head_live::skin_look::SkinLook::of_record(record, &kit.meta));
     same.then(|| painted.clone())
 }
 
