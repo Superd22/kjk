@@ -1054,6 +1054,15 @@ struct ShownSkin {
     ask: u64,
 }
 
+/// The look `hair` as the paint takes it: without the teeth, which `repainted` puts on without a paint.
+fn painted_look(hair: &Hair) -> Hair {
+    let mut painted = hair.clone();
+    if let Some(look) = painted.2.as_mut() {
+        look.teeth = 0;
+    }
+    painted
+}
+
 /// The kind of teeth the designer's look `hair` asks for, or the one `KJK_VIEW_TEETH` names by its place in
 /// `head_live::skin_look::TEETH`, for a test picture.
 fn teeth_of(hair: &Hair) -> usize {
@@ -1099,6 +1108,7 @@ impl Repaint {
         // a head the view puts on wears the default teeth (`dress`)
         self.teeth_shown = Some(0);
         self.teeth = teeth_of(hair);
+        let hair = &painted_look(hair);
         if self.asked.as_ref().is_none_or(|(v, h)| v.as_slice() != values || h != hair) {
             self.send(values, hair);
             return;
@@ -1112,6 +1122,7 @@ impl Repaint {
     /// Asks for a paint when `values` or `hair` differ from the last ask.
     fn follow(&mut self, values: &[f32], hair: &Hair) {
         self.teeth = teeth_of(hair);
+        let hair = &painted_look(hair);
         if self.asked.as_ref().is_none_or(|(v, h)| v.as_slice() != values || h != hair) {
             self.send(values, hair);
         }
@@ -1153,7 +1164,7 @@ pub(crate) fn designer_paint(record: &head_live::record::Record) -> Option<head_
         && record.hair_colour() == Some(*colour)
         && (groups.is_empty() || hair == record.hair)
         && record.paint().all(|(id, value)| kit.meta.paint.iter().any(|(own, v)| own == id && *v == value))
-        && look.as_ref().is_none_or(|look| *look == head_live::skin_look::SkinLook::of_record(record, &kit.meta));
+        && look.as_ref().is_none_or(|look| *look == head_live::skin_look::SkinLook { teeth: 0, ..head_live::skin_look::SkinLook::of_record(record, &kit.meta) });
     same.then(|| painted.clone())
 }
 
