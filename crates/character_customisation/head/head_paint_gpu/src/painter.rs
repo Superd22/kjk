@@ -98,6 +98,8 @@ pub struct GpuPainter {
     paint_pipeline: wgpu::RenderPipeline,
     /// The same pass drawn as single points, for the texels that `extra` lists.
     point_pipeline: wgpu::RenderPipeline,
+    /// Covers the whole texture with the painted skin before the layout's triangles, while the painted skin is on.
+    fill_pipeline: wgpu::RenderPipeline,
     paint_bind_layout: wgpu::BindGroupLayout,
     finish_pipeline: wgpu::ComputePipeline,
     finish_bind_layout: wgpu::BindGroupLayout,
@@ -214,6 +216,26 @@ impl GpuPainter {
         });
         let paint_pipeline = pipeline(wgpu::PrimitiveTopology::TriangleList);
         let point_pipeline = pipeline(wgpu::PrimitiveTopology::PointList);
+        let fill_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("paint fill"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs_fill"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_fill"),
+                compilation_options: Default::default(),
+                targets: &[
+                    Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R32Uint, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                    Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R32Uint, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                    Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rg32Uint, blend: None, write_mask: wgpu::ColorWrites::ALL }),
+                ],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
 
         let compute = wgpu::ShaderStages::COMPUTE;
         let finish_bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -275,6 +297,7 @@ impl GpuPainter {
             layers: layers::all(),
             paint_pipeline,
             point_pipeline,
+            fill_pipeline,
             paint_bind_layout,
             finish_pipeline,
             finish_bind_layout,
@@ -560,7 +583,8 @@ impl GpuPainter {
             target.extra_vertices = Some((head_number, buffer_with(device, "extra points", &words_to_bytes(&floats.iter().map(|v| v.to_bits()).collect::<Vec<_>>()), wgpu::BufferUsages::VERTEX)));
         }
         let target = &*target;
-        queue.write_buffer(&target.finish_uniform, 0, &words_to_bytes(&[background, resolution, u32::from(layers.maps), 0]));
+        let fill = recipe.skin.oklab.enabled && layers.base_tone;
+        queue.write_buffer(&target.finish_uniform, 0, &words_to_bytes(&[background, resolution, u32::from(layers.maps), u32::from(fill)]));
         let view = target.painted.create_view(&wgpu::TextureViewDescriptor::default());
         let maps_view = target.maps_painted.create_view(&wgpu::TextureViewDescriptor::default());
         let heights_view = target.heights.create_view(&wgpu::TextureViewDescriptor::default());
@@ -593,8 +617,12 @@ impl GpuPainter {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.paint_pipeline);
             pass.set_bind_group(0, self.paint_bind.as_ref(), &[]);
+            if fill {
+                pass.set_pipeline(&self.fill_pipeline);
+                pass.draw(0..3, 0..1);
+            }
+            pass.set_pipeline(&self.paint_pipeline);
             pass.set_vertex_buffer(0, self.vertices.as_ref().expect("vertices").slice(..));
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..self.index_count, 0, 0..1);

@@ -40,6 +40,15 @@ fn vs_main(v: VertexIn) -> VertexOut {
     return out;
 }
 
+// The painted skin's fill: one triangle over the whole texture, drawn before the layout's triangles, so that texels between the layout's
+// patches show the face picture instead of the background colour. The part of the lips that sits in a gap of our layout takes its paint
+// there.
+@vertex
+fn vs_fill(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
 struct PaintOut {
     @location(0) colour: u32,
     @location(1) maps: u32,
@@ -49,6 +58,15 @@ struct PaintOut {
 
 // The share of the skin's grain, flecks and pore dots kept on the lips.
 const LIP_GRAIN: f32 = 0.33;
+
+@fragment
+fn fs_fill(@builtin(position) clip: vec4<f32>) -> PaintOut {
+    var out: PaintOut;
+    out.colour = pack_srgb8(skin_oklab_compose(clip.xy));
+    out.maps = MAPS_FLAT;
+    out.height = vec2<u32>(0u);
+    return out;
+}
 
 @fragment
 fn fs_main(v: VertexOut) -> PaintOut {

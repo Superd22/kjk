@@ -1,5 +1,6 @@
 // The finish pass: every texel takes the painted texel that `source` names, which is itself where a triangle covered it, the nearest
-// painted texel up to `paint::SEAM_GROWTH` pixels past a patch's edge, or none, where the background colour goes. While the maps are on,
+// painted texel up to `paint::SEAM_GROWTH` pixels past a patch's edge, or none, where the background colour goes, or the painted skin's
+// fill while it is on. While the maps are on,
 // their texels are copied the same way, with a flat normal and no gloss for the background. Their normal is made here, from the height
 // of the source texel's neighbours on both sides along each axis: a central difference where both are painted, one side where only one is.
 
@@ -8,7 +9,8 @@ struct Finish {
     resolution: u32,
     // 1 while the maps are on.
     maps: u32,
-    pad1: u32,
+    // 1 while the painted skin's fill covers the texels between the patches, which then keep their own paint.
+    fill: u32,
 }
 
 @group(0) @binding(0) var<uniform> finish: Finish;
@@ -68,7 +70,10 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let at = id.y * n + id.x;
     let s = source[at];
-    if (s == 0xFFFFFFFFu) {
+    let own = vec2<i32>(i32(id.x), i32(id.y));
+    if (s == 0xFFFFFFFFu && finish.fill != 0u && painted_at(own)) {
+        texels[at] = textureLoad(painted, id.xy, 0).x;
+    } else if (s == 0xFFFFFFFFu) {
         texels[at] = finish.background;
     } else {
         texels[at] = textureLoad(painted, vec2<u32>(s % n, s / n), 0).x;
