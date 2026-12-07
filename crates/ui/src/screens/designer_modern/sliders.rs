@@ -182,14 +182,21 @@ pub struct Choice {
     pub options: &'static [&'static str],
 }
 
-/// The colouring group, the last line of the list. Its choices are
-/// stand-ins for the paint and hair work.
+/// The colouring group, the last line of the list. Its eye colour and
+/// hair style are stand-ins for later work.
 pub const COLOURING: &str = "Skin and hair";
-pub const CHOICES: [Choice; 4] = [
+pub const CHOICES: [Choice; 5] = [
     Choice {
-        label: "Skin tone",
-        about: "The colour of the skin, from the palest to the darkest.",
-        options: &["Pale", "Fair", "Light", "Olive", "Tan", "Brown", "Dark"],
+        label: "Complexion",
+        about: "The painted skin of the face: its pores, its freckles, its shading and its lips. \
+                Any complexion can go on any head.",
+        options: &COMPLEXIONS,
+    },
+    Choice {
+        label: "Lips",
+        about: "The painted lips. By default the face wears its complexion's own lips. \
+                Any complexion's lips can go on any face.",
+        options: &LIPS,
     },
     Choice {
         label: "Eye colour",
@@ -207,37 +214,103 @@ pub const CHOICES: [Choice; 4] = [
         options: &head_live::hair_colour::HAIR_COLOUR_NAMES,
     },
 ];
+
+/// The names of the painted faces (`head_live::skin_look::FACES`).
+const COMPLEXIONS: [&str; 12] = {
+    let mut names = [""; 12];
+    let mut k = 0;
+    while k < 12 {
+        names[k] = head_live::skin_look::FACES[k].1;
+        k += 1;
+    }
+    names
+};
+
+/// The complexion's own lips, then the lips of each painted face.
+const LIPS: [&str; 13] = {
+    let mut names = ["The complexion's own"; 13];
+    let mut k = 0;
+    while k < 12 {
+        names[k + 1] = COMPLEXIONS[k];
+        k += 1;
+    }
+    names
+};
+
+/// The places of the complexion and the lips among the choices.
+pub const COMPLEXION: usize = 0;
+pub const LIPS_CHOICE: usize = 1;
+
 /// The colouring group's sliders, after its choices.
-pub const SKIN_SLIDERS: [Slider; 3] = [
+pub const SKIN_SLIDERS: [Slider; 7] = [
     Slider {
-        label: "Skin smoothness",
+        label: "Skin tone",
         low: 0.0,
         high: 1.0,
     },
     Slider {
-        label: "Skin detail",
+        label: "Undertone",
+        low: -1.0,
+        high: 1.0,
+    },
+    Slider {
+        label: "Skin colour",
+        low: 0.0,
+        high: 360.0,
+    },
+    Slider {
+        label: "Colour strength",
         low: 0.0,
         high: 1.0,
     },
     Slider {
-        label: "Wrinkles",
+        label: "Flush",
+        low: 0.0,
+        high: 1.0,
+    },
+    Slider {
+        label: "Eye shadow",
+        low: 0.0,
+        high: 1.0,
+    },
+    Slider {
+        label: "Age",
         low: 0.0,
         high: 1.0,
     },
 ];
+/// The places of the undertone and of the skin colour's hue among the
+/// skin sliders, which show other words than a share.
+pub const UNDERTONE: usize = 1;
+pub const SKIN_HUE: usize = 2;
 /// The ids a head record stores the colouring group's choices and sliders
 /// by (`head_live::record`), in the order of `CHOICES` and `SKIN_SLIDERS`.
-pub const CHOICE_IDS: [&str; 4] = [
-    "look.skin_tone",
+pub const CHOICE_IDS: [&str; 5] = [
+    "look.complexion",
+    "look.lips",
     "look.eye_colour",
     "look.hair",
     head_live::hair_colour::LOOK_ID,
 ];
-pub const SKIN_IDS: [&str; 3] = ["look.skin_smoothness", "look.skin_detail", "look.wrinkles"];
-pub const SKIN_ABOUT: [&str; 3] = [
-    "How smooth the skin looks. KOTOR's heads are smooth.",
-    "How much grain and how many pores the skin shows.",
-    "The lines of age on the face. The features stay as they are.",
+pub const SKIN_IDS: [&str; 7] = [
+    "look.skin_tone",
+    "look.undertone",
+    "look.skin_hue",
+    "look.skin_colour",
+    "look.flush",
+    "look.eye_shadow",
+    "look.age",
+];
+pub const SKIN_ABOUT: [&str; 7] = [
+    "How light or dark the skin is, from the complexion's lightest picture to its darkest.",
+    "The skin's undertone, from cool and rosy at the left end to warm and golden at the right end.",
+    "The colour the skin turns toward, round the colour wheel. Colour strength sets how far it \
+     turns. The lips follow the skin's colour.",
+    "How far the skin turns toward its skin colour. At 0% the skin keeps its human colour.",
+    "How much of the complexion's painted blush shows on the cheeks, the nose and the ears.",
+    "How much of the complexion's painted shading shows round the eyes.",
+    "The skin's age, from young at 0% through 45 years at 50% to 70 years at 100%. The face's \
+     shape stays as it is.",
 ];
 
 /// How far Random moves a slider from the KOTOR head's value, as a share
@@ -249,8 +322,8 @@ pub const RANDOM_REACH: f32 = 0.35;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Values {
     pub sliders: Vec<Vec<[f32; 2]>>,
-    pub skin: [f32; 3],
-    pub choices: [usize; 4],
+    pub skin: [f32; 7],
+    pub choices: [usize; 5],
     /// The head's hair groups, with its brow.
     pub hair: HairGroups,
     /// The portrait's choice the 3D view shows.
@@ -272,6 +345,39 @@ impl Values {
         choices.chain(skin).map(|(id, value)| (*id, value)).collect()
     }
 
+    /// The colouring group's values set to the skin's look `look`.
+    pub fn set_look(&mut self, look: &head_live::skin_look::SkinLook) {
+        let face = |id: &str| head_live::skin_look::FACES.iter().position(|(face, _)| *face == id);
+        self.choices[COMPLEXION] = face(&look.face).unwrap_or(0);
+        self.choices[LIPS_CHOICE] = look.lips.as_deref().and_then(face).map_or(0, |k| k + 1);
+        self.skin = [
+            look.tone,
+            look.undertone,
+            look.hue,
+            look.colour,
+            look.flush,
+            look.eye_shadow,
+            look.age,
+        ];
+    }
+
+    /// The skin's look the colouring group's values set.
+    pub fn skin_look(&self) -> head_live::skin_look::SkinLook {
+        let faces = &head_live::skin_look::FACES;
+        let [tone, undertone, hue, colour, flush, eye_shadow, age] = self.skin;
+        head_live::skin_look::SkinLook {
+            face: faces[self.choices[COMPLEXION]].0.to_string(),
+            lips: (self.choices[LIPS_CHOICE].checked_sub(1)).map(|k| faces[k].0.to_string()),
+            tone,
+            undertone,
+            hue,
+            colour,
+            flush,
+            eye_shadow,
+            age,
+        }
+    }
+
     /// The values of `tabs` from the kit's `start`, or 0 without a kit.
     pub fn of(tabs: &[Tab], start: Option<&[f32]>) -> Values {
         let at = |kit: Option<usize>| kit.and_then(|k| start?.get(k).copied());
@@ -286,8 +392,8 @@ impl Values {
                         .collect()
                 })
                 .collect(),
-            skin: [0.5, 0.5, 0.0],
-            choices: [2, 0, 0, 1],
+            skin: [0.0, 0.0, head_live::skin_look::START_HUE, 0.0, 1.0, 1.0, 0.0],
+            choices: [0, 0, 0, 0, 1],
             hair: HairGroups::default(),
             portrait: head_live::portrait::Choice::default(),
             taken: None,

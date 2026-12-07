@@ -34,30 +34,11 @@ pub const SKIN_LIPS: &str = "paint_skin_lips.png";
 /// Clean-room OKLab base skin pack masks texture in `data/head/`.
 pub const OKLAB_MASKS: &str = "oklab_masks.png";
 
-/// The painted face of each fitted starting head, as the face's id in `face_<id>_<tone>.png`, and how much of its painted blush and eye shadow
-/// shows. Faces repeat among the men, who are more than the six faces, but with another skin tone each time. The light women's faces
-/// keep less than half their blush, which was too pink on pfha02, pfha05 and pfhc02.
-const PAINTED_FACES: [(&str, &str, f32); 14] = [
-    ("pfha02", "f2", 0.4),
-    ("pfha05", "f5", 0.4),
-    ("pfha06", "f6", 0.6),
-    ("pfhb04", "f3", 0.8),
-    ("pfhc02", "f1", 0.35),
-    ("pmba01", "m2", 1.0),
-    ("pmha01", "m5", 1.0),
-    ("pmha02", "m3", 1.0),
-    ("pmha04", "m4", 1.0),
-    ("pmha05", "m6", 1.0),
-    ("pmha06", "m1", 1.0),
-    ("pmhc01", "m1", 1.0),
-    ("pmhc03", "m3", 1.0),
-    ("pmhc04", "m6", 1.0),
-];
 
 /// The painted face of the KOTOR head `head` and its flush (`PAINTED_FACES`), or with `KJK_HEAD_FACE` the face it names. A head that is not
 /// in the list takes the first face of its sex.
 fn painted_face(head: &str, male: bool) -> (String, f32) {
-    let listed = PAINTED_FACES.iter().find(|(name, _, _)| *name == head);
+    let listed = crate::skin_look::PAINTED_FACES.iter().find(|(name, _, _)| *name == head);
     let flush = listed.map_or(if male { 1.0 } else { 0.6 }, |(_, _, flush)| *flush);
     let face = settings::var("KJK_HEAD_FACE")
         .or_else(|| listed.map(|(_, face, _)| face.to_string()))
@@ -783,12 +764,65 @@ pub struct Painter {
     painted_lips: Option<PaintedLips>,
     /// True when the worn face's own pictures at 45 and 70 years give its age (`OklabPack::age_45`).
     face_ages: bool,
+    /// The kit's folder and its head's sex, which the face's pictures are read by.
+    folder: PathBuf,
+    sex: String,
+    /// The painted face the skin's pictures are of, and the face whose lips they wear, if not its own.
+    worn: (String, Option<String>),
+    /// The designer's look of the skin (`set_skin_look`), or None for the kit's own.
+    look: Option<crate::skin_look::SkinLook>,
 }
 
 fn rgba(path: &Path) -> Result<(Vec<u8>, u32), String> {
     let picture = image::open(path).map_err(|e| format!("{}: {e}", path.display()))?.to_rgba8();
     let size = picture.width();
     Ok((picture.into_raw(), size))
+}
+
+/// The painted skin's pictures of face `face`, in the kit's `folder` for a head of sex `sex`, given to `painter`: its four skin tones,
+/// wearing the lips of face `lips` when one is named, the masks, and its own changes to 45 and 70 years when it has them, else the sex's
+/// weathered picture. Returns whether the pictures were found, and whether the face's own ages were.
+fn load_face(painter: &mut GpuPainter, folder: &Path, sex: &str, face: &str, lips: Option<&str>) -> Result<(bool, bool), String> {
+    let (p_w, p_m) = (folder.join(format!("oklab_{sex}_weather.png")), folder.join(OKLAB_MASKS));
+    let found = |path: PathBuf| Some(path).filter(|p| p.exists());
+    let tone = |name: &str| found(folder.join(format!("face_{face}_{name}.png")));
+    let light = tone("light").or_else(|| found(folder.join(format!("oklab_{sex}_light.png"))));
+    let loaded = if let (Some(light), true, true) = (light, p_w.exists(), p_m.exists()) {
+        let dark = tone("dark").or_else(|| tone("medium")).or_else(|| found(folder.join(format!("oklab_{sex}_dark.png"))));
+        let medium = tone("medium").or_else(|| dark.clone()).unwrap_or_else(|| light.clone());
+        let (plain, dark) = (tone("plain").unwrap_or_else(|| light.clone()), dark.unwrap_or_else(|| light.clone()));
+        let [l, p, md, d, w, m] = [&light, &plain, &medium, &dark, &p_w, &p_m].map(|path| rgba(path));
+        let ((mut l, ln), (mut p, pn), (mut md, mdn), (mut d, dn), (w, wn), (m, mn)) = (l?, p?, md?, d?, w?, m?);
+        // both faces must be baked at the mean of the faces' lips, and a face whose picture is missing leaves the face its own
+        if let (Some(other), Some(lips)) = (lips, PaintedLips::read(&folder.join("lip_outline.json"), "")) {
+            for (picture, size, name) in [(&mut l, ln, "light"), (&mut p, pn, "plain"), (&mut md, mdn, "medium"), (&mut d, dn, "dark")] {
+                if let Ok((theirs, n)) = rgba(&folder.join(format!("face_{other}_{name}.png")))
+                    && n == size
+                {
+                    lips.wear(picture, &theirs, size);
+                }
+            }
+        }
+        // the face's own change to 45 and to 70 years, when both are there, in place of the sex's weathered picture
+        let ages = tone("age45_rate").zip(tone("age70_rate")).and_then(|(a, b)| Some((rgba(&a).ok()?, rgba(&b).ok()?)));
+        let ((w, wn), age_45) = match &ages {
+            Some(((a, an), (b, bn))) => ((b.clone(), *bn), Some((a.as_slice(), *an))),
+            None => ((w, wn), None),
+        };
+        painter.set_oklab_skin_pack(&head_paint_gpu::painter::OklabPack {
+            light: (&l, ln),
+            plain: (&p, pn),
+            medium: (&md, mdn),
+            dark: (&d, dn),
+            weather: (&w, wn),
+            masks: (&m, mn),
+            age_45,
+        });
+        (true, ages.is_some())
+    } else {
+        (false, false)
+    };
+    Ok(loaded)
 }
 
 impl Painter {
@@ -817,48 +851,8 @@ impl Painter {
         painter.set_lips_texture(&lips, n);
         let sex = sex(kit);
         let (face, flush) = painted_face(&kit.meta.head, sex == "male");
-        let (p_w, p_m) = (folder.join(format!("oklab_{sex}_weather.png")), folder.join(OKLAB_MASKS));
-        let found = |path: PathBuf| Some(path).filter(|p| p.exists());
-        let tone = |name: &str| found(folder.join(format!("face_{face}_{name}.png")));
-        let light = tone("light").or_else(|| found(folder.join(format!("oklab_{sex}_light.png"))));
-        let mut face_ages = false;
-        let oklab_loaded = if let (Some(light), true, true) = (light, p_w.exists(), p_m.exists()) {
-            let dark = tone("dark").or_else(|| tone("medium")).or_else(|| found(folder.join(format!("oklab_{sex}_dark.png"))));
-            let medium = tone("medium").or_else(|| dark.clone()).unwrap_or_else(|| light.clone());
-            let (plain, dark) = (tone("plain").unwrap_or_else(|| light.clone()), dark.unwrap_or_else(|| light.clone()));
-            let [l, p, md, d, w, m] = [&light, &plain, &medium, &dark, &p_w, &p_m].map(|path| rgba(path));
-            let ((mut l, ln), (mut p, pn), (mut md, mdn), (mut d, dn), (w, wn), (m, mn)) = (l?, p?, md?, d?, w?, m?);
-            // KJK_HEAD_LIPS names a face whose lips this face wears, as a test: both must be baked at the mean of the faces' lips, and
-            // a face whose picture is missing leaves the face its own
-            if let (Some(other), Some(lips)) = (settings::var("KJK_HEAD_LIPS"), PaintedLips::read(&folder.join("lip_outline.json"), "")) {
-                for (picture, size, name) in [(&mut l, ln, "light"), (&mut p, pn, "plain"), (&mut md, mdn, "medium"), (&mut d, dn, "dark")] {
-                    if let Ok((theirs, n)) = rgba(&folder.join(format!("face_{other}_{name}.png")))
-                        && n == size
-                    {
-                        lips.wear(picture, &theirs, size);
-                    }
-                }
-            }
-            // the face's own change to 45 and to 70 years, when both are there, in place of the sex's weathered picture
-            let ages = tone("age45_rate").zip(tone("age70_rate")).and_then(|(a, b)| Some((rgba(&a).ok()?, rgba(&b).ok()?)));
-            let ((w, wn), age_45) = match &ages {
-                Some(((a, an), (b, bn))) => ((b.clone(), *bn), Some((a.as_slice(), *an))),
-                None => ((w, wn), None),
-            };
-            painter.set_oklab_skin_pack(&head_paint_gpu::painter::OklabPack {
-                light: (&l, ln),
-                plain: (&p, pn),
-                medium: (&md, mdn),
-                dark: (&d, dn),
-                weather: (&w, wn),
-                masks: (&m, mn),
-                age_45,
-            });
-            face_ages = ages.is_some();
-            true
-        } else {
-            false
-        };
+        let lips = settings::var("KJK_HEAD_LIPS");
+        let (oklab_loaded, face_ages) = load_face(&mut painter, folder, &sex, &face, lips.as_deref())?;
         let own = |id: &str| kit.meta.paint.iter().find(|(k, _)| k == id).map(|(_, v)| *v);
         let values: Vec<f64> = controls().iter().map(|c| own(&c.id).unwrap_or_else(|| start(c))).collect();
         let balls = EyeballPainter::new(&gpu);
@@ -881,6 +875,10 @@ impl Painter {
             flush,
             painted_lips: oklab_loaded.then(|| PaintedLips::read(&folder.join("lip_outline.json"), &face)).flatten(),
             face_ages,
+            folder: folder.to_path_buf(),
+            sex,
+            worn: (face, lips),
+            look: None,
         };
         painter.follow_overrides();
         if settings::var("KJK_HEAD_BROWS").as_deref() != Some("painted") {
@@ -939,6 +937,26 @@ impl Painter {
         self.hair_colour = hair;
     }
 
+    /// The skin's look from the next paint on, or the kit's own with None. A new face or new lips read their pictures at once; a face
+    /// whose pictures are missing leaves the skin as it was.
+    pub fn set_skin_look(&mut self, look: Option<&crate::skin_look::SkinLook>) {
+        if self.look.as_ref() == look {
+            return;
+        }
+        self.look = look.cloned();
+        let Some(look) = look else { return };
+        let worn = (look.face.clone(), look.lips.clone().filter(|lips| *lips != look.face));
+        if worn == self.worn {
+            return;
+        }
+        if let Ok((true, face_ages)) = load_face(&mut self.painter, &self.folder, &self.sex, &worn.0, worn.1.as_deref()) {
+            self.face_ages = face_ages;
+            self.painted_lips = PaintedLips::read(&self.folder.join("lip_outline.json"), &worn.0);
+            self.zones = None;
+            self.worn = worn;
+        }
+    }
+
     /// Sets the paint control `id` to `value` for the next paint. It returns false when no control has that id.
     pub fn set_control(&mut self, id: &str, value: f64) -> bool {
         let Some(k) = controls().iter().position(|c| c.id == id) else { return false };
@@ -965,10 +983,17 @@ impl Painter {
         let mut recipe = fresh(&recipe_from(&self.values));
         if self.oklab_loaded && settings::var("KJK_HEAD_LEGACY_SKIN").is_none() {
             let test = |name: &str| settings::var(name).and_then(|s| s.parse::<f32>().ok());
-            let mel = test("KJK_HEAD_MELANIN").unwrap_or(((recipe.base_tone.melanin - 0.02) / 0.30) as f32).clamp(0.0, 1.0);
-            let under = test("KJK_HEAD_UNDERTONE").unwrap_or((recipe.base_tone.undertone_degrees / 15.0) as f32).clamp(-1.0, 1.0);
-            let age = settings::var("KJK_HEAD_AGE")
-                .and_then(|s| s.parse::<f32>().ok())
+            let look = self.look.as_ref();
+            let mel = test("KJK_HEAD_MELANIN")
+                .or(look.map(|l| l.tone))
+                .unwrap_or(crate::skin_look::tone_of_melanin(recipe.base_tone.melanin as f32))
+                .clamp(0.0, 1.0);
+            let under = test("KJK_HEAD_UNDERTONE")
+                .or(look.map(|l| l.undertone))
+                .unwrap_or((recipe.base_tone.undertone_degrees / 15.0) as f32)
+                .clamp(-1.0, 1.0);
+            let age = test("KJK_HEAD_AGE")
+                .or(look.map(|l| l.age))
                 .unwrap_or_else(|| {
                     if layers.wrinkles {
                         (((recipe.wrinkles.age - 25.0) / 40.0).clamp(0.0, 1.0) * recipe.wrinkles.depth.clamp(0.0, 1.0)) as f32
@@ -984,15 +1009,17 @@ impl Painter {
                 undertone: under,
                 age,
                 dark_side,
-                flush: settings::var("KJK_HEAD_FLUSH").and_then(|s| s.parse::<f32>().ok()).unwrap_or(self.flush).clamp(0.0, 1.0),
+                flush: test("KJK_HEAD_FLUSH").or(look.map(|l| l.flush)).unwrap_or(self.flush).clamp(0.0, 1.0),
                 face_ages: self.face_ages,
-                eye_shadow: settings::var("KJK_HEAD_EYE_SHADOW").and_then(|s| s.parse::<f32>().ok()).unwrap_or(self.flush).clamp(0.0, 1.0),
+                eye_shadow: test("KJK_HEAD_EYE_SHADOW").or(look.map(|l| l.eye_shadow)).unwrap_or(self.flush).clamp(0.0, 1.0),
                 ..head_paint::skin::OklabSkin::OFF
             };
             if let Some(alien) = settings::var("KJK_HEAD_ALIEN") {
                 oklab = oklab.with_alien(alien.trim());
             }
-            if let (Some(hue), Some(strength)) = (test("KJK_HEAD_SKIN_HUE"), test("KJK_HEAD_SKIN_COLOUR")) {
+            let hue = test("KJK_HEAD_SKIN_HUE").or(look.map(|l| l.hue));
+            let strength = test("KJK_HEAD_SKIN_COLOUR").or(look.map(|l| l.colour)).filter(|&strength| strength > 0.0);
+            if let (Some(hue), Some(strength)) = (hue, strength) {
                 oklab = oklab.with_colour(hue, strength, test("KJK_HEAD_SKIN_CHROMA").unwrap_or(SKIN_CHROMA));
             }
             recipe.skin.oklab = oklab;

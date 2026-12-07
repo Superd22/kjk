@@ -136,16 +136,9 @@ const FACES: [(&str, Option<&str>); 4] = [
 /// The colours the swatches of the colouring group's choices show, by
 /// choice and option (`CHOICES`). The hair's style has none. They are the
 /// colours themselves, so they are not recoloured for KOTOR 1.
-const SWATCHES: [&[[f32; 3]]; 4] = [
-    &[
-        [0.96, 0.84, 0.76],
-        [0.93, 0.76, 0.64],
-        [0.87, 0.68, 0.53],
-        [0.76, 0.58, 0.42],
-        [0.65, 0.47, 0.32],
-        [0.47, 0.32, 0.21],
-        [0.30, 0.20, 0.14],
-    ],
+const SWATCHES: [&[[f32; 3]]; 5] = [
+    &[],
+    &[],
     &[
         [0.40, 0.24, 0.12],
         [0.55, 0.45, 0.22],
@@ -170,7 +163,7 @@ const HAIR_SWATCHES: [[f32; 3]; 7] = {
 };
 
 /// The place of the hair colour among the colouring group's choices.
-const HAIR_COLOUR: usize = 3;
+const HAIR_COLOUR: usize = 4;
 
 /// The longest search.
 const SEARCH_LONGEST: usize = 24;
@@ -287,6 +280,9 @@ impl DesignerModern {
         let (tabs, kit) = sliders::panel(&folder);
         let mut values = Values::of(&tabs, kit.as_ref().map(head_live::Meta::values).as_deref());
         values.hair = sliders::hair(&folder);
+        if let Some(kit) = &kit {
+            values.set_look(&head_live::skin_look::SkinLook::of_meta(kit));
+        }
         DesignerModern {
             values: values.clone(),
             start: values,
@@ -910,12 +906,23 @@ impl DesignerModern {
     /// A slider line's value as its row shows it.
     fn value_words(&self, line: Line) -> String {
         match line {
-            Line::Skin(at) => format!("{:.0}%", self.values.skin[at] * 100.0),
+            Line::Skin(at) => self.skin_words(at),
             Line::Brow(BROW_GREY) => format!("{:.0}%", self.value(line).unwrap_or(0.0)),
             Line::Brow(_) => format!("{:.0}", self.value(line).unwrap_or(0.0)),
             Line::Turn => format!("{:+}°", self.values.portrait.turn).replace("+0°", "0°"),
             Line::BackgroundDirection => format!("{:.0}°", self.value(line).unwrap_or(0.0)),
             _ => format!("{:+.2}", self.value(line).unwrap_or(0.0)),
+        }
+    }
+
+    /// A skin slider's value in words: the skin colour in degrees round the
+    /// wheel, the undertone as a share with its sign, the others as a share.
+    fn skin_words(&self, at: usize) -> String {
+        let value = self.values.skin[at];
+        match at {
+            sliders::SKIN_HUE => format!("{value:.0}°"),
+            sliders::UNDERTONE => format!("{:+.0}%", value * 100.0).replace("+0%", "0%"),
+            _ => format!("{:.0}%", value * 100.0),
         }
     }
 
@@ -955,9 +962,9 @@ impl DesignerModern {
                     )
                 }
                 Line::Skin(at) => format!(
-                    "{}: {:.0}%. {}",
+                    "{}: {}. {}",
                     SKIN_SLIDERS[at].label,
-                    self.values.skin[at] * 100.0,
+                    self.skin_words(at),
                     SKIN_ABOUT[at]
                 ),
                 Line::BrowStyle => format!(
@@ -1061,7 +1068,7 @@ impl DesignerModern {
                     tab.rows.len()
                 ),
                 None if group == self.tabs.len() => {
-                    "The colours of the skin, the eyes and the hair, and the skin's surface.".into()
+                    "The painted skin and its colour, the eyes' colour, and the hair.".into()
                 }
                 None => "The main character's portrait: its expression, its pose, the head's turn, \
                          and the button that takes its picture."
@@ -1252,6 +1259,7 @@ impl DesignerModern {
                 sliders: self.values.kit(&self.tabs, kit.sliders.len()),
                 hair_colour: self.values.choices[HAIR_COLOUR],
                 hair: self.values.hair.to_json(),
+                skin: Some(self.values.skin_look()),
             }),
             ..ControlState::default()
         }

@@ -31,6 +31,7 @@ pub mod makehuman;
 pub mod portrait;
 pub mod record;
 pub mod skin_lids;
+pub mod skin_look;
 #[cfg(feature = "paint")]
 pub mod paint;
 #[cfg(feature = "rig")]
@@ -54,12 +55,13 @@ pub const HAIR_GROUPS: &str = "paint_hair_groups.json";
 
 /// What the character designer asks our head to be: one value per slider of the kit, the hair colour, a place in
 /// `hair_colour::HAIR_COLOURS`, which a brow that matches the hair follows, and the hair groups with the brow, as the JSON of
-/// `HAIR_GROUPS`.
+/// `HAIR_GROUPS`, and the look of the painted skin, or None for the kit's own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Design {
     pub sliders: Vec<f32>,
     pub hair_colour: usize,
     pub hair: String,
+    pub skin: Option<skin_look::SkinLook>,
 }
 
 /// How many rounds of averaging fill an ear flap's move (`sliders.js`'s `earFill`).

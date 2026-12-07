@@ -989,10 +989,10 @@ pub struct Repaint {
     built: Option<(Vec<f32>, std::sync::Arc<head_live::Built>)>,
 }
 
-/// The designer's hair colour (`head_live::hair_colour::HAIR_COLOURS`) and
+/// The designer's hair colour (`head_live::hair_colour::HAIR_COLOURS`), its
 /// hair groups, as the JSON of `head_live::HAIR_GROUPS`, empty to keep the
-/// kit's own.
-pub type Hair = (usize, String);
+/// kit's own, and the look of its painted skin, None to keep the kit's own.
+pub type Hair = (usize, String, Option<head_live::skin_look::SkinLook>);
 
 /// The last paint put on our head: the skin, and its Classic lighting
 /// version when the paint made one, so the skin can follow a change of the
@@ -1085,16 +1085,17 @@ impl Repaint {
 static LAST_PAINT: Mutex<Option<(Vec<f32>, Hair, head_live::paint::Painted)>> = Mutex::new(None);
 
 /// The designer's last paint, when it was painted for `record`'s head: its sliders, its hair colour and its hair groups, and the
-/// paint controls at the head data's own values, as the designer's paint sets none.
+/// paint controls and the skin's look at the head data's own values, as the designer's paint sets no controls and a record keeps no look.
 pub(crate) fn designer_paint(record: &head_live::record::Record) -> Option<head_live::paint::Painted> {
     let kit = kit()?;
     let last = LAST_PAINT.lock().ok()?.take()?;
-    let (values, (colour, groups), painted) = &last;
+    let (values, (colour, groups, look), painted) = &last;
     let hair = serde_json::from_str::<serde_json::Value>(groups).unwrap_or(serde_json::Value::Null);
     let same = *values == record.values(&kit.meta)
         && record.hair_colour() == Some(*colour)
         && (groups.is_empty() || hair == record.hair)
-        && record.paint().all(|(id, value)| kit.meta.paint.iter().any(|(own, v)| own == id && *v == value));
+        && record.paint().all(|(id, value)| kit.meta.paint.iter().any(|(own, v)| own == id && *v == value))
+        && look.as_ref().is_none_or(|look| *look == head_live::skin_look::SkinLook::of_meta(&kit.meta));
     same.then(|| painted.clone())
 }
 
@@ -1127,6 +1128,7 @@ fn paint_thread(asks: &Receiver<(u64, Vec<f32>, Hair)>, answer: &Sender<Painted>
         };
         let started = Instant::now();
         painter.set_hair_colour(Some(hair.0));
+        painter.set_skin_look(hair.2.as_ref());
         if !hair.1.is_empty() && hair.1 != groups && painter.set_hair_groups_json(&hair.1) {
             groups = hair.1.clone();
         }
