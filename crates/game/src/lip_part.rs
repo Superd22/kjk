@@ -1737,7 +1737,10 @@ const SEAT: [usize; 7] = [0, 1, 8, 16, 17, 18, 19];
 /// Our head's mouth, its skin as a height map, half the width of the lip part's zone on it, and where its lips' edges lie.
 /// `worn` is the head model our head hangs from and `skin` our skin's mesh on it. `landmarks` is `rig_lips.json`, which lists our
 /// skin's vertices at the mouth's corners.
-fn our_mouth(worn: &asset_odyssey::model::ModelIr, skin: &asset_odyssey::model::MeshIr, landmarks: &serde_json::Value) -> Result<(Mouth, Field, f64, Marks), String> {
+///
+/// Our skin is smooth where a lip's ridge and border should be, so its shape alone does not tell where they are. With `painted`,
+/// the lips as the faces' pictures paint them, the part's ridge and lower border are held on the painted ones.
+fn our_mouth(worn: &asset_odyssey::model::ModelIr, skin: &asset_odyssey::model::MeshIr, landmarks: &serde_json::Value, painted: Option<&Outline>) -> Result<(Mouth, Field, f64, Marks), String> {
     let list = |name: &str| -> Vec<usize> { landmarks[name].as_array().into_iter().flatten().filter_map(|v| v.as_u64()).map(|v| v as usize).collect() };
     let corners = list("corners");
     let [a, b] = corners[..] else { return Err("the landmarks name no two corners".into()) };
@@ -1762,7 +1765,11 @@ fn our_mouth(worn: &asset_odyssey::model::ModelIr, skin: &asset_odyssey::model::
         }
         x += 2.0;
     }
-    let marks = Marks { corners: Some([reach, 0.0, 0.0]), edge: meeting.iter().map(|m| m[0]).collect(), line: meeting.iter().map(|m| m[1]).collect(), ..Marks::default() };
+    let mut marks = Marks { corners: Some([reach, 0.0, 0.0]), edge: meeting.iter().map(|m| m[0]).collect(), line: meeting.iter().map(|m| m[1]).collect(), ..Marks::default() };
+    if let Some(painted) = painted {
+        let on_lips = |line: &[[f64; 2]]| -> Vec<V3> { line.iter().filter_map(|uv| on_skin(&mouth, *uv)).filter(|p| p[0].abs() < reach - 2.0).collect() };
+        (marks.ridge, marks.border) = (on_lips(&painted.ridge), on_lips(&painted.border));
+    }
     if std::env::var("LIP_WEIGHTS").is_ok() {
         eprintln!("  the upper lip's lower edge on our skin: {}", marks.edge.iter().map(|p| format!("({:.0} {:.1} {:.1})", p[0], p[1], p[2])).collect::<Vec<_>>().join(" "));
     }
@@ -1771,17 +1778,8 @@ fn our_mouth(worn: &asset_odyssey::model::ModelIr, skin: &asset_odyssey::model::
 
 /// Our own lips, found on the head whose skin's mesh is `skin` (`our_mouth`): the numbers are fitted to its lips, and the part
 /// with those numbers is placed on its skin. This takes a few seconds.
-///
-/// Our skin is smooth where a lip's ridge and border should be, so its shape alone does not tell where they are. With `painted`,
-/// the lips as the faces' pictures paint them, the part's ridge and lower border are held on the painted ones.
 pub(crate) fn our_lips(worn: &asset_odyssey::model::ModelIr, skin: &asset_odyssey::model::MeshIr, landmarks: &serde_json::Value, painted: Option<&Outline>) -> Result<OurLips, String> {
-    let (mouth, field, half, mut marks) = our_mouth(worn, skin, landmarks)?;
-    if let Some(painted) = painted {
-        let reach = half - 5.0;
-        let on_lips = |line: &[[f64; 2]]| -> Vec<V3> { line.iter().filter_map(|uv| on_skin(&mouth, *uv)).filter(|p| p[0].abs() < reach - 2.0).collect() };
-        (marks.ridge, marks.border) = (on_lips(&painted.ridge), on_lips(&painted.border));
-        bevy::log::debug!(target: "ui", ridge = marks.ridge.len(), border = marks.border.len(), "the painted lips' points found on our skin");
-    }
+    let (mouth, field, half, marks) = our_mouth(worn, skin, landmarks, painted)?;
     let free: Vec<usize> = (0..N).filter(|k| !FIXED.contains(k)).collect();
     let (numbers, left, deep) = fit(&field, half, &free, &marks);
     bevy::log::debug!(target: "ui", left, numbers = %names().zip(&numbers).map(|(name, v)| format!("{name} {v:.2}")).collect::<Vec<_>>().join(", "), "the lip numbers fitted to our head");
@@ -1792,22 +1790,41 @@ pub(crate) fn our_lips(worn: &asset_odyssey::model::ModelIr, skin: &asset_odysse
 /// Our own head's skin with the lip part on it: the triangles of `skin` to keep, and the mesh to draw with it (`our_mouth`). The
 /// part has the shape of `lips`' numbers and is seated on this head (`SEAT`). Then each number that `wanted` names takes its
 /// value there. The part carries our skin's weights from `lips`' places, and the paint of the face's painted lips, or without them our
-/// skin's paint from the same places.
+/// skin's paint from the same places. `painted` is the face's painted lips, then the mean of every face's, which `lips` was found
+/// with.
 pub(crate) fn on_our_head(
     worn: &asset_odyssey::model::ModelIr,
     skin: &asset_odyssey::model::MeshIr,
     landmarks: &serde_json::Value,
     wanted: &serde_json::Value,
     lips: &OurLips,
-    painted: Option<&Outline>,
+    painted: Option<(&Outline, &Outline)>,
 ) -> Result<(Vec<u32>, asset_odyssey::model::MeshIr), String> {
     if lips.places.vertices != skin.positions.len() {
         return Err(format!("our lips were found on a skin of {} vertices, and this one has {}", lips.places.vertices, skin.positions.len()));
     }
-    let (mouth, field, half, marks) = our_mouth(worn, skin, landmarks)?;
+    let (mouth, field, half, marks) = our_mouth(worn, skin, landmarks, painted.map(|(_, mean)| mean))?;
     let edge = Edge::Zone(half);
     let zone = squares(&field, &part(&lips.numbers, &field, edge, [false; 4]).outline);
-    let (own, ..) = fit_from(&field, edge, &zone, &SEAT, lips.numbers, &marks);
+    // Seating the lips takes most of the time, and most changes of a head's shape leave the skin round its mouth as it was. So the
+    // seats of the last few skins are kept, each under the heights of its skin round the mouth.
+    static SEATS: std::sync::Mutex<Vec<(u64, [f64; N])>> = std::sync::Mutex::new(Vec::new());
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        field.z.iter().for_each(|z| z.to_bits().hash(&mut hasher));
+        lips.numbers.iter().for_each(|n| n.to_bits().hash(&mut hasher));
+        hasher.finish()
+    };
+    let kept = SEATS.lock().ok().and_then(|seats| seats.iter().find(|(of, _)| *of == key).map(|(_, own)| *own));
+    let own = kept.unwrap_or_else(|| {
+        let (own, ..) = fit_from(&field, edge, &zone, &SEAT, lips.numbers, &marks);
+        if let Ok(mut seats) = SEATS.lock() {
+            seats.truncate(15);
+            seats.insert(0, (key, own));
+        }
+        own
+    });
     let deep = lips.deep;
     let mut changed = own;
     for (k, name) in names().enumerate() {
@@ -1819,7 +1836,7 @@ pub(crate) fn on_our_head(
     // our skin's paint already shades the lower lip's border softly, and a hard edge there shows the part's few straight sides
     let sharp = if let [ridge, edge, line, border] = hard[..] { [ridge, edge, line, border] } else { [false, !deep, true, false] };
     let shown = part(&changed, &field, edge, sharp);
-    let painted = painted.map(|outline| Painted { outline, across: stations(lips.numbers[7]).iter().map(|s| (s + 1.0) / 2.0).collect(), crest: lips.numbers[14] });
+    let painted = painted.map(|(outline, _)| Painted { outline, across: stations(lips.numbers[7]).iter().map(|s| (s + 1.0) / 2.0).collect(), crest: lips.numbers[14] });
     let baked = baked(&mouth, &shown, &lips.places, painted.as_ref());
     // one mesh: the pieces of skin along the cut, with only the vertices they use, then the part
     let mut made = skin.clone();
