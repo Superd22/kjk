@@ -702,16 +702,38 @@ pub fn is_skin(texture: &str) -> bool {
 /// The kind of the lip part's mesh (`lip_part::on_our_head`): the lip part and the skin along its rim.
 const PATCH: &str = "patch";
 
-/// What a lip part is built from: the head model, our skin's mesh on it, the lips' landmarks (`rig_lips.json`) and the lip
-/// numbers asked for.
-type LipSource = (ModelIr, MeshIr, serde_json::Value, serde_json::Value);
+/// What a lip part is built from: the head model, our skin's mesh on it, the lips' landmarks (`rig_lips.json`), the lip numbers
+/// asked for and our own lips.
+type LipSource = (ModelIr, MeshIr, serde_json::Value, serde_json::Value, Arc<crate::lip_part::OurLips>);
 
 /// What the designer's head's lip part is built from again when the head's shape changes.
 static LIP_SOURCE: Mutex<Option<LipSource>> = Mutex::new(None);
 
+/// Our own lips as the kit's folder keeps them (`lips.json`), read once.
+fn kept_lips() -> Option<Arc<crate::lip_part::OurLips>> {
+    static LIPS: OnceLock<Option<Arc<crate::lip_part::OurLips>>> = OnceLock::new();
+    LIPS.get_or_init(|| {
+        crate::lip_part::OurLips::read(&folder().join("lips.json"))
+            .inspect_err(|why| warn!(target: "ui", %why, "our lips are not read, so each head finds its own, which takes seconds"))
+            .ok()
+            .map(Arc::new)
+    })
+    .clone()
+}
+
+/// Our skin's mesh `dressed` in the shape and with the skin weights of `head`.
+fn skin_of(dressed: &MeshIr, head: &head_live::Built) -> Option<MeshIr> {
+    let mut skin = dressed.clone();
+    (skin.positions, skin.normals) = (head.skin.clone(), head.skin_normals.clone());
+    let bound = skin.skin.as_mut()?;
+    (bound.vertex_joints, bound.vertex_weights) = (head.joints.clone(), head.weights.clone());
+    Some(skin)
+}
+
 /// The lip part of our skin's mesh `skin` on the head model `worn`: our skin's triangles to keep, the part's mesh, and what both
-/// were built from. The lip numbers are the ones fitted to our own lips. A picture can ask for other numbers with
-/// `KJK_VIEW_LIPS`, which names a file of them.
+/// were built from. A picture can ask for other lip numbers than our own with `KJK_VIEW_LIPS`, which names a file of them.
+/// While `KJK_HEAD_LIPS_OUT` names a file, our lips are found again on the kit's own head and kept there, which is how
+/// `lips.json` is made.
 fn lips_of(worn: &ModelIr, skin: &MeshIr) -> Result<(Vec<u32>, MeshIr, LipSource), String> {
     let read = |path: PathBuf| -> Result<serde_json::Value, String> {
         serde_json::from_slice(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| format!("{}: {e}", path.display()))
@@ -721,22 +743,32 @@ fn lips_of(worn: &ModelIr, skin: &MeshIr) -> Result<(Vec<u32>, MeshIr, LipSource
         Some(numbers) => read(numbers.into())?,
         None => serde_json::Value::Null,
     };
+    let out = std::env::var_os("KJK_HEAD_LIPS_OUT").map(PathBuf::from);
+    let lips = match kept_lips().filter(|_| out.is_none()) {
+        Some(lips) => lips,
+        None => {
+            let kit = kit().ok_or("our head's kit is not read")?;
+            let own = skin_of(skin, &built(kit, &kit.meta.values())).ok_or("our skin follows no bones")?;
+            let lips = crate::lip_part::our_lips(worn, &own, &landmarks)?;
+            if let Some(out) = out {
+                lips.write(&out)?;
+            }
+            Arc::new(lips)
+        }
+    };
     let started = Instant::now();
-    let (kept, patch) = crate::lip_part::on_our_head(worn, skin, &landmarks, &wanted)?;
+    let (kept, patch) = crate::lip_part::on_our_head(worn, skin, &landmarks, &wanted, &lips)?;
     debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head's lip part built");
-    Ok((kept, patch, (ModelIr { meshes: Vec::new(), animations: Vec::new(), ..worn.clone() }, skin.clone(), landmarks, wanted)))
+    Ok((kept, patch, (ModelIr { meshes: Vec::new(), animations: Vec::new(), ..worn.clone() }, skin.clone(), landmarks, wanted, lips)))
 }
 
 /// The lip part of the designer's head in the shape `head`: our skin's triangles to keep and the part's mesh.
 fn lip_part_of(head: &head_live::Built) -> Option<(Vec<u32>, MeshIr)> {
     let source = LIP_SOURCE.lock().ok()?;
-    let (model, dressed, landmarks, wanted) = source.as_ref()?;
-    let mut skin = dressed.clone();
-    (skin.positions, skin.normals) = (head.skin.clone(), head.skin_normals.clone());
-    let bound = skin.skin.as_mut()?;
-    (bound.vertex_joints, bound.vertex_weights) = (head.joints.clone(), head.weights.clone());
+    let (model, dressed, landmarks, wanted, lips) = source.as_ref()?;
+    let skin = skin_of(dressed, head)?;
     let started = Instant::now();
-    let built = crate::lip_part::on_our_head(model, &skin, landmarks, wanted).inspect_err(|why| warn!(target: "ui", %why, "the lip part is not built")).ok();
+    let built = crate::lip_part::on_our_head(model, &skin, landmarks, wanted, lips).inspect_err(|why| warn!(target: "ui", %why, "the lip part is not built")).ok();
     debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head's lip part built again");
     built
 }
