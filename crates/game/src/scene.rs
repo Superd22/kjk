@@ -2134,6 +2134,10 @@ impl<'t> Spawner<'t> {
             let colours: Vec<[f32; 4]> = light.iter().map(|[r, g, b]| [*r, *g, *b, 1.0]).collect();
             base_mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
             tally.vertex_lit += 1;
+        } else if let Some(shade) = part.texture.as_deref().and_then(crate::our_head::mouth_shade)
+            && shade.len() == base_mesh.count_vertices()
+        {
+            base_mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, shade.to_vec());
         }
         let mut whole_skin = false;
         if let Some(skin) = skinned {

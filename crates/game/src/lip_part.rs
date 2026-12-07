@@ -1106,6 +1106,12 @@ struct Baked {
     /// The name of the skin mesh's node and how many vertices the mesh had.
     node: String,
     vertices: usize,
+    /// For each of `skin`'s vertices, the skin's own vertices it was made from and their shares.
+    from: Vec<Vec<(usize, f64)>>,
+    /// How far each of the skin's own vertices lies behind the part's line between the lips, in millimetres, and whether it lies
+    /// inside the part's outline seen from the front and more than `IN_MOUTH` behind the part.
+    behind: Vec<f64>,
+    in_hole: Vec<bool>,
 }
 
 /// Where `part`'s line between the lips lies at `x` across the mouth: its height and how far forward it is.
@@ -1646,6 +1652,7 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
     let mut whole: Vec<[usize; 3]> = Vec::new();
 
     let mut cut_skin = Arrays { positions: mesh.positions.clone(), normals: mesh.normals.clone(), uv1: mesh.uv1.clone(), indices: Vec::new(), joints: skin.vertex_joints.clone(), weights: skin.vertex_weights.clone() };
+    let mut from: Vec<Vec<(usize, f64)>> = (0..count).map(|v| vec![(v, 1.0)]).collect();
     let (mut dropped, mut split) = (0, 0);
     // the front of a part's lips alone: under the strips of skin round them, the head's skin has no inner side to keep
     let front_of = |part: &Part| {
@@ -1709,6 +1716,7 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
                         cut_skin.uv1.push(mesh.uv1[*v]);
                         cut_skin.joints.push(skin.vertex_joints[*v]);
                         cut_skin.weights.push(skin.vertex_weights[*v]);
+                        from.push(vec![(*v, 1.0)]);
                         (cut_skin.positions.len() - 1) as u32
                     });
                     cut_skin.indices.push(at);
@@ -1756,6 +1764,7 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
                     cut_skin.uv1.push(uv);
                     cut_skin.joints.push(joints);
                     cut_skin.weights.push(weights);
+                    from.push(vec![(t[0], shares[0]), (t[1], shares[1]), (t[2], shares[2])]);
                     (cut_skin.positions.len() - 1) as u32
                 })
                 .collect();
@@ -1811,6 +1820,7 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
                 cut_skin.uv1.push(uv);
                 cut_skin.joints.push(joints);
                 cut_skin.weights.push(weights);
+                from.push(vec![(t[0], shares[0]), (t[1], shares[1]), (t[2], shares[2])]);
                 cut_skin.indices.push((cut_skin.positions.len() - 1) as u32);
             }
         }
@@ -2033,7 +2043,9 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
     }
     bevy::log::debug!(target: "ui", head = %mouth.name, triangles = worn.triangles.len(), points = worn.points.len(), painted = painted.len(), "the lip part's triangles");
     let seam = std::mem::take(&mut cut_skin.indices);
-    Baked { skin: cut_skin, untouched, seam, part: lips, node: model.nodes[mesh.node].name.clone(), vertices: count }
+    let behind = (0..count).map(|v| line_of(worn, at(v)[0])[1] - at(v)[2]).collect();
+    let in_hole = (0..count).map(|v| inside(&hole, [at(v)[0], at(v)[1]]) && all_of_it.covers([at(v)[0], at(v)[1]]) && all_of_it.at([at(v)[0], at(v)[1]]) - at(v)[2] > IN_MOUTH).collect();
+    Baked { skin: cut_skin, untouched, seam, part: lips, node: model.nodes[mesh.node].name.clone(), vertices: count, from, behind, in_hole }
 }
 
 /// Our own head's lips: the lip numbers fitted to them, whether the hard edge of their line lies deep in the mouth, and where the
@@ -2163,7 +2175,7 @@ pub(crate) fn on_our_head(
     wanted: &serde_json::Value,
     lips: &OurLips,
     painted: Option<(&Outline, &Outline)>,
-) -> Result<(Vec<u32>, asset_odyssey::model::MeshIr), String> {
+) -> Result<(Vec<u32>, asset_odyssey::model::MeshIr, MouthShade), String> {
     if lips.places.vertices != skin.positions.len() {
         return Err(format!("our lips were found on a skin of {} vertices, and this one has {}", lips.places.vertices, skin.positions.len()));
     }
@@ -2222,9 +2234,19 @@ pub(crate) fn on_our_head(
     let bound = made.skin.as_mut().expect("a skinned mesh");
     let mut arrays = Arrays::default();
     let mut moved: BTreeMap<u32, u32> = BTreeMap::new();
+    let inside: std::collections::BTreeSet<usize> = landmarks["inside"].as_array().into_iter().flatten().filter_map(|v| v.as_u64()).map(|v| v as usize).collect();
+    // The rig's list leaves out the back of the mouth. Inside the part's outline the face's own skin is cut away, so what is left
+    // there behind the line between the lips is the inside of the mouth too.
+    let dark = |v: usize| if inside.contains(&v) || baked.in_hole[v] { smoothstep(MOUTH_DARK[0], MOUTH_DARK[1], baked.behind[v]) } else { 0.0 };
+    let tint = |dark: f64| -> [f32; 4] {
+        let [r, g, b] = MOUTH_DEEP.map(|deep| (1.0 + (deep - 1.0) * dark) as f32);
+        [r, g, b, 1.0]
+    };
+    let mut patch_tints = Vec::new();
     for i in baked.seam {
         let at = *moved.entry(i).or_insert_with(|| {
             let v = i as usize;
+            patch_tints.push(tint(baked.from[v].iter().map(|(of, share)| share * dark(*of)).sum()));
             arrays.positions.push(baked.skin.positions[v]);
             arrays.normals.push(baked.skin.normals[v]);
             arrays.uv1.push(baked.skin.uv1[v]);
@@ -2246,7 +2268,31 @@ pub(crate) fn on_our_head(
         made.uv2.resize(made.positions.len(), [0.0; 2]);
     }
     (bound.vertex_joints, bound.vertex_weights) = (arrays.joints, arrays.weights);
-    Ok((baked.untouched, made))
+    patch_tints.resize(made.positions.len(), tint(0.0));
+    let shade = MouthShade { skin: (0..baked.vertices).map(|v| tint(dark(v))).collect(), patch: patch_tints };
+    Ok((baked.untouched, made, shade))
+}
+
+/// The colour each vertex of our skin and of the lip part's mesh is multiplied by, so that the inside of the mouth is dark, as
+/// KOTOR's mouths are painted. A vertex of the inside of the mouth (`inside` in `rig_lips.json`, or any vertex inside the part's
+/// outline) darkens with its depth behind the part's line between the lips, as viewer 2 darkened it (`head_rig::shade`).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct MouthShade {
+    pub(crate) skin: Vec<[f32; 4]>,
+    pub(crate) patch: Vec<[f32; 4]>,
+}
+
+/// The colour of the inside of the mouth at full darkness, and the depths behind the line between the lips where it starts to
+/// darken and where it is fully dark, in millimetres. They are `head_rig::shade`'s.
+const MOUTH_DEEP: [f64; 3] = [0.16, 0.06, 0.06];
+const MOUTH_DARK: [f64; 2] = [2.0, 9.0];
+/// How far behind the part a vertex of the skin inside the part's outline must lie to be the inside of the mouth, in millimetres.
+/// The skin under the part's rim lies within about 1 mm of it.
+const IN_MOUTH: f64 = 3.0;
+
+fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
+    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// Half the distance between the two mouth corner bones is not kept, so the zone's half width comes from the skin: the vertices
