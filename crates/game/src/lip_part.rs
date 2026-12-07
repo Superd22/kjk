@@ -962,7 +962,7 @@ impl Arrays {
 /// the part to show and `fitted` the part with the head's own numbers. Each point of `worn` takes the paint and the skin weights
 /// that the same point of `fitted` finds on the head, so that a part with changed numbers carries the head's paint with it.
 fn bake(out: &Path, mouth: &Mouth, worn: &Part, fitted: &Part) {
-    let baked = baked(mouth, worn, &places(mouth, fitted, [8, 16], false));
+    let baked = baked(mouth, worn, &places(mouth, fitted, [8, 16], false), None);
     let mut skin = baked.skin;
     skin.indices = baked.seam.into_iter().chain(baked.untouched).collect();
     let mut patch = skin.json();
@@ -1029,6 +1029,107 @@ fn small(finer: usize) -> Vec<[(usize, usize); 3]> {
 
 /// A place on a head's skin: three of its vertices and the share of each.
 type Place = [(usize, f64); 3];
+
+/// The lips as a face's picture paints them, in the texture's own units: the upper lip's ridge, the line between the lips and
+/// the lower lip's border, each from the picture's left corner of the mouth to its right corner.
+#[derive(Clone)]
+pub(crate) struct Outline {
+    ridge: Vec<[f64; 2]>,
+    line: Vec<[f64; 2]>,
+    border: Vec<[f64; 2]>,
+}
+
+impl Outline {
+    /// The place `along` of the way from `line`'s first point to its last, counted in points.
+    fn at(line: &[[f64; 2]], along: f64) -> [f64; 2] {
+        let at = along.clamp(0.0, 1.0) * (line.len() - 1) as f64;
+        let (a, b) = (line[at.floor() as usize], line[(at.floor() as usize + 1).min(line.len() - 1)]);
+        [a[0] + (b[0] - a[0]) * at.fract(), a[1] + (b[1] - a[1]) * at.fract()]
+    }
+}
+
+/// The painted lips of each face's picture, and their mean (`lip_outline.json` in the kit's folder).
+pub(crate) struct Outlines {
+    faces: BTreeMap<String, Outline>,
+    mean: Outline,
+}
+
+impl Outlines {
+    /// The outlines kept in `path`, which gives them in pixels of a picture `OUTLINE_PIXELS` wide. A face whose outline is not
+    /// marked as good is left out. The three lines of an outline are made to meet at the corners, and are smoothed a little.
+    pub(crate) fn read(path: &Path) -> Result<Outlines, String> {
+        let wrong = || format!("{} is not a file of lip outlines", path.display());
+        let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| format!("{}: {e}", path.display()))?;
+        let line = |v: &serde_json::Value| -> Option<Vec<[f64; 2]>> {
+            let points: Vec<[f64; 2]> = v.as_array()?.iter().map(|p| Some([p[0].as_f64()? / OUTLINE_PIXELS, p[1].as_f64()? / OUTLINE_PIXELS])).collect::<Option<_>>()?;
+            (points.len() >= 3).then_some(points)
+        };
+        let outline = |v: &serde_json::Value| -> Option<Outline> {
+            let (mut ridge, mut line_, mut border) = (line(&v["ridge"])?, line(&v["line"])?, line(&v["border"])?);
+            let corners = line(&v["corners"]).filter(|c| c.len() == 2).unwrap_or_else(|| vec![line_[0], line_[line_.len() - 1]]);
+            for points in [&mut ridge, &mut line_, &mut border] {
+                let last = points.len() - 1;
+                (points[0], points[last]) = (corners[0], corners[1]);
+                let was = points.clone();
+                for i in 1..last {
+                    points[i] = [0, 1].map(|k| (was[i - 1][k] + 2.0 * was[i][k] + was[i + 1][k]) / 4.0);
+                }
+            }
+            Some(Outline { ridge, line: line_, border })
+        };
+        let faces = kept["faces"].as_object().ok_or_else(wrong)?.iter().filter(|(_, v)| v["good"].as_bool() == Some(true)).filter_map(|(face, v)| Some((face.clone(), outline(v)?))).collect();
+        Ok(Outlines { faces, mean: outline(&kept["mean of the good faces"]).ok_or_else(wrong)? })
+    }
+
+    /// The painted lips of face `face`, or the mean of the faces when that face's outline is not known.
+    pub(crate) fn of(&self, face: &str) -> &Outline {
+        self.faces.get(face).unwrap_or(&self.mean)
+    }
+
+    /// The mean of the faces' painted lips.
+    pub(crate) fn mean(&self) -> &Outline {
+        &self.mean
+    }
+}
+
+/// How far above the painted line between the lips the dark crease of a painted mouth reaches, in the texture's own units.
+const CREASE: f64 = 6.0 / OUTLINE_PIXELS;
+
+/// How far under a face's painted line its painted lower lip begins at the least, and how far under the line where our skin's
+/// lips meet on the texture, in the texture's own units.
+const LOWER_LIP_TOP: [f64; 2] = [4.0 / OUTLINE_PIXELS, 22.0 / OUTLINE_PIXELS];
+
+/// How wide the picture is that `lip_outline.json` counts its pixels in.
+const OUTLINE_PIXELS: f64 = 2048.0;
+
+/// Where the place `uv` of the texture lies on the mouth's skin, if a triangle near the mouth is painted there.
+fn on_skin(mouth: &Mouth, uv: [f64; 2]) -> Option<V3> {
+    mouth.triangles.iter().find_map(|t| {
+        let p = t.map(|i| mouth.points[i]);
+        if !p.iter().any(|p| p[0].abs() < 45.0 && p[1].abs() < 35.0 && p[2] > -30.0) {
+            return None;
+        }
+        let c = t.map(|i| mouth.model.meshes[mouth.source[i].0].uv1[mouth.source[i].1].map(f64::from));
+        let den = (c[1][1] - c[2][1]) * (c[0][0] - c[2][0]) + (c[2][0] - c[1][0]) * (c[0][1] - c[2][1]);
+        if den.abs() < 1e-12 {
+            return None;
+        }
+        let u = ((c[1][1] - c[2][1]) * (uv[0] - c[2][0]) + (c[2][0] - c[1][0]) * (uv[1] - c[2][1])) / den;
+        let v = ((c[2][1] - c[0][1]) * (uv[0] - c[2][0]) + (c[0][0] - c[2][0]) * (uv[1] - c[2][1])) / den;
+        let w = 1.0 - u - v;
+        (u >= -1e-9 && v >= -1e-9 && w >= -1e-9).then(|| add(add(scale(p[0], u), scale(p[1], v)), scale(p[2], w)))
+    })
+}
+
+/// How a part's lips take a face's painted lips: the face's outline, how far across the mouth each column of the part's points
+/// lies on it, from 0 at one corner to 1 at the other, and how far down the painted lower lip its crest lies.
+struct Painted<'a> {
+    outline: &'a Outline,
+    /// The mean of the faces' painted lips, whose line lies where our skin's two lips meet on the texture.
+    seam: &'a Outline,
+    across: Vec<f64>,
+    crest: f64,
+}
 
 /// Where a lip part lies on a head's own skin. A part with other numbers takes its paint and its skin weights from the same
 /// places, so that it carries the head's paint with it.
@@ -1194,6 +1295,7 @@ fn places(mouth: &Mouth, fitted: &Part, fine: [usize; 2], one_patch: bool) -> Pl
     };
 
     let place_of = |shares: Vec<(usize, f64)>| -> Place { [shares[0], shares[1], shares[2]] };
+    let main = one_patch.then(|| patch_size.iter().max_by_key(|(_, size)| **size).map_or(0, |(patch, _)| *patch));
     let mut held: BTreeMap<(usize, Option<bool>), Place> = BTreeMap::new();
     for (t, &strip) in fitted.triangles.iter().zip(&fitted.strips) {
         for &point in t {
@@ -1202,7 +1304,7 @@ fn places(mouth: &Mouth, fitted: &Part, fine: [usize; 2], one_patch: bool) -> Pl
             held.entry((point, lip)).or_insert_with(|| {
                 place_of(match lip {
                     Some(_) => nearest(p, lip, None).1,
-                    None => front([p[0], p[1]], None, None).map_or_else(|| nearest(p, None, None).1, |met| met.1),
+                    None => front([p[0], p[1]], None, main).map_or_else(|| nearest(p, None, main).1, |met| met.1),
                 })
             });
         }
@@ -1229,7 +1331,6 @@ fn places(mouth: &Mouth, fitted: &Part, fine: [usize; 2], one_patch: bool) -> Pl
     }
     let winds: f64 = near.iter().map(|n| dot(cross(sub(at(n.t[1]), at(n.t[0])), sub(at(n.t[2]), at(n.t[0]))), mouth.normals[first + n.t[0]])).sum();
     let order = if winds > 0.0 { [0, 2, 1] } else { [0, 1, 2] };
-    let main = one_patch.then(|| patch_size.iter().max_by_key(|(_, size)| **size).map_or(0, |(patch, _)| *patch));
     let mut paint = Vec::new();
     for (t, &strip) in fitted.triangles.iter().zip(&fitted.strips) {
         // the lips' own strips keep to their lip; the skin over the ridge and under the border is the head's skin as it lies there
@@ -1251,7 +1352,12 @@ fn places(mouth: &Mouth, fitted: &Part, fine: [usize; 2], one_patch: bool) -> Pl
 }
 
 /// The head's skin cut open for the part `worn`, and the part, which takes its paint and its skin weights from `places`.
-fn baked(mouth: &Mouth, worn: &Part, places: &Places) -> Baked {
+///
+/// With `painted`, the part's lips take the paint of a face's painted lips instead: the ridge takes the painted ridge, the upper
+/// lip's lower edge takes the top of the painted crease, the line takes the painted line, and the lower border takes the painted
+/// border. Only the two outer strips,
+/// which lie on the skin, keep the paint of their places.
+fn baked(mouth: &Mouth, worn: &Part, places: &Places, painted: Option<&Painted>) -> Baked {
     let model = &mouth.model;
     let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
     for (mesh, _) in &mouth.source {
@@ -1438,24 +1544,65 @@ fn baked(mouth: &Mouth, worn: &Part, places: &Places) -> Baked {
 
     // The small triangles share the points' skin weights out between their corners, so that the part stays in one piece when the
     // bones move.
+    let on_skin = |point: usize| places.held.get(&(point, None)).map(|place| mixed(place).2);
+    // each point's place on the texture, and the place a point of the line takes in the triangles of the lower lip
+    let point_uv: Option<(Vec<[f32; 2]>, BTreeMap<usize, [f32; 2]>)> = painted.map(|painted| {
+        // the picture's left may be either end of the part's rows
+        let ends = (on_skin(worn.rows[0][0]), on_skin(worn.rows[0][worn.rows[0].len() - 1]));
+        let turned = matches!(ends, (Some(a), Some(b)) if a[0] > b[0]);
+        let mut all: Vec<[f32; 2]> = (0..worn.points.len()).map(|point| on_skin(point).unwrap_or_default()).collect();
+        let mut under = BTreeMap::new();
+        for row in 2..=6 {
+            for (i, &point) in worn.rows[row].iter().enumerate() {
+                let along = painted.across.get(i).copied().unwrap_or(0.5);
+                let along = if turned { 1.0 - along } else { along };
+                let (ridge, line, border) = (Outline::at(&painted.outline.ridge, along), Outline::at(&painted.outline.line, along), Outline::at(&painted.outline.border, along));
+                let rise = ((ridge[0] - line[0]).powi(2) + (ridge[1] - line[1]).powi(2)).sqrt().max(1e-9);
+                // Just under the line where our skin's lips meet, the texture holds the skin inside the mouth, which no picture
+                // paints as a lip. The painted lower lip begins under that band.
+                let seam = Outline::at(&painted.seam.line, along);
+                let top = [line[0], (line[1] + LOWER_LIP_TOP[0]).max(seam[1] + LOWER_LIP_TOP[1]).min(border[1])];
+                if row == 4 {
+                    under.insert(point, top.map(|x| x as f32));
+                }
+                let uv = match row {
+                    2 => ridge,
+                    // what lies under the upper lip, between its lower edge and the line, takes the dark crease that a picture
+                    // paints just above the line
+                    3 => [0, 1].map(|k| line[k] + (ridge[k] - line[k]) * (CREASE / rise).min(0.5)),
+                    4 => line,
+                    5 => [0, 1].map(|k| top[k] + (border[k] - top[k]) * painted.crest),
+                    _ => border,
+                };
+                all[point] = uv.map(|x| x as f32);
+            }
+        }
+        (all, under)
+    });
     let mut lips = Arrays::default();
     let mut painted: Vec<usize> = Vec::new();
     let mut paint = places.paint.iter();
     for (k, t) in worn.triangles.iter().enumerate() {
         let strip = worn.strips[k];
         let finer = finer(places.fine, strip);
-        let step = |(i, j): (usize, usize)| -> (V3, V3, Vec<(usize, f64)>) {
+        // the lips' own paint, which the skin's two outer strips do not take
+        let own = point_uv.as_ref().filter(|_| (1..=6).contains(&strip));
+        let step = |(i, j): (usize, usize)| -> (V3, V3, Vec<(usize, f64)>, Option<[f32; 2]>) {
             let (a, b) = (i as f64 / finer as f64, j as f64 / finer as f64);
             let share = [1.0 - a - b, a, b];
             let p = (0..3).fold([0.0; 3], |s, c| add(s, scale(worn.points[t[order[c]]], share[c])));
             let normal = (0..3).fold([0.0; 3], |s, c| add(s, scale(worn.normals[k][order[c]], share[c])));
             let follows = (0..3).flat_map(|c| places.held[&(t[order[c]], lip_of(worn, t[order[c]], strip))].iter().map(move |(v, w)| (*v, w * share[c]))).filter(|(_, w)| *w > 0.0).collect();
-            (p, unit(normal), follows)
+            let uv = own.map(|(uv, under)| {
+                let of = |point: usize| under.get(&point).filter(|_| strip >= 4).unwrap_or(&uv[point]);
+                [0, 1].map(|k| (0..3).map(|c| share[c] * f64::from(of(t[order[c]])[k])).sum::<f64>() as f32)
+            });
+            (p, unit(normal), follows, uv)
         };
         for corners in small(finer) {
             let taken = paint.next().expect("a place for each small triangle");
-            for ((p, normal, follows), place) in corners.map(step).into_iter().zip(taken) {
-                let (_, _, uv, ..) = mixed(place);
+            for ((p, normal, follows, own), place) in corners.map(step).into_iter().zip(taken) {
+                let uv = own.unwrap_or_else(|| mixed(place).2);
                 let (_, _, _, joints, weights) = mixed(&follows);
                 lips.positions.push(place_in_node(p).map(|x| x as f32));
                 lips.normals.push(unit(direction(normal)).map(|x| x as f32));
@@ -1561,6 +1708,9 @@ impl OurLips {
     }
 }
 
+/// How far under our skin's upper lip's lower edge the part's line between the lips lies, and how far behind it, in millimetres.
+const MEETING: [f64; 2] = [0.3, 1.0];
+
 /// How finely our own lip part's triangles are cut for their paint (`finer`).
 const OUR_FINE: [usize; 2] = [2, 4];
 
@@ -1570,7 +1720,7 @@ const SEAT: [usize; 7] = [0, 1, 8, 16, 17, 18, 19];
 
 /// Our head's mouth, its skin as a height map, half the width of the lip part's zone on it, and where its lips' edges lie.
 /// `worn` is the head model our head hangs from and `skin` our skin's mesh on it. `landmarks` is `rig_lips.json`, which lists our
-/// skin's vertices at the mouth's corners and along each lip's edge at the opening.
+/// skin's vertices at the mouth's corners.
 fn our_mouth(worn: &asset_odyssey::model::ModelIr, skin: &asset_odyssey::model::MeshIr, landmarks: &serde_json::Value) -> Result<(Mouth, Field, f64, Marks), String> {
     let list = |name: &str| -> Vec<usize> { landmarks[name].as_array().into_iter().flatten().filter_map(|v| v.as_u64()).map(|v| v as usize).collect() };
     let corners = list("corners");
@@ -1581,20 +1731,41 @@ fn our_mouth(worn: &asset_odyssey::model::ModelIr, skin: &asset_odyssey::model::
     let mouth = Mouth::of("our head", model, paint, Some([a, b]))?;
     let field = Field::of(&mouth.points, &mouth.triangles, Some(&mouth.normals));
     let reach = mouth.points[a][0].abs().max(mouth.points[b][0].abs());
-    let within = |i: &usize| mouth.points[*i][0].abs() < reach - 0.5;
-    let marks = Marks {
-        corners: Some([reach, 0.0, 0.0]),
-        edge: list("upperEdge").iter().filter(|i| within(i)).map(|&i| mouth.points[i]).collect(),
-        line: list("lowerEdge").iter().filter(|i| within(i)).map(|&i| mouth.points[i]).collect(),
-        ..Marks::default()
-    };
+    // Our skin's upper lip hangs in front of a gap, through which the teeth show, and its lower lip begins behind that gap. The
+    // part's lips meet: its upper lip's lower edge lies where our skin's upper lip ends as a picture from the front shows it, and
+    // its line lies just under and behind that edge. A column of the skin is read from under the gap upward.
+    let mut meeting: Vec<[V3; 2]> = Vec::new();
+    let mut x = -(reach - 2.0);
+    while x <= reach - 2.0 {
+        let column: Vec<(f64, f64)> = (-6..=12).map(|k| f64::from(k) * 0.5).map(|y| (y, field.at([x, y]))).filter(|(_, z)| *z > f64::MIN).collect();
+        if let Some(&(gap, deep)) = column.iter().min_by(|a, b| a.1.total_cmp(&b.1)) {
+            let front = column.iter().filter(|(y, _)| *y > gap && *y <= gap + 4.0).map(|(_, z)| *z).fold(deep, f64::max);
+            if let Some(&(y, z)) = column.iter().find(|(y, z)| *y > gap && *z > deep + 0.6 * (front - deep)) {
+                meeting.push([[x, y, z], [x, y - MEETING[0], z - MEETING[1]]]);
+            }
+        }
+        x += 2.0;
+    }
+    let marks = Marks { corners: Some([reach, 0.0, 0.0]), edge: meeting.iter().map(|m| m[0]).collect(), line: meeting.iter().map(|m| m[1]).collect(), ..Marks::default() };
+    if std::env::var("LIP_WEIGHTS").is_ok() {
+        eprintln!("  the upper lip's lower edge on our skin: {}", marks.edge.iter().map(|p| format!("({:.0} {:.1} {:.1})", p[0], p[1], p[2])).collect::<Vec<_>>().join(" "));
+    }
     Ok((mouth, field, reach + 5.0, marks))
 }
 
 /// Our own lips, found on the head whose skin's mesh is `skin` (`our_mouth`): the numbers are fitted to its lips, and the part
 /// with those numbers is placed on its skin. This takes a few seconds.
-pub(crate) fn our_lips(worn: &asset_odyssey::model::ModelIr, skin: &asset_odyssey::model::MeshIr, landmarks: &serde_json::Value) -> Result<OurLips, String> {
-    let (mouth, field, half, marks) = our_mouth(worn, skin, landmarks)?;
+///
+/// Our skin is smooth where a lip's ridge and border should be, so its shape alone does not tell where they are. With `painted`,
+/// the lips as the faces' pictures paint them, the part's ridge and lower border are held on the painted ones.
+pub(crate) fn our_lips(worn: &asset_odyssey::model::ModelIr, skin: &asset_odyssey::model::MeshIr, landmarks: &serde_json::Value, painted: Option<&Outline>) -> Result<OurLips, String> {
+    let (mouth, field, half, mut marks) = our_mouth(worn, skin, landmarks)?;
+    if let Some(painted) = painted {
+        let reach = half - 5.0;
+        let on_lips = |line: &[[f64; 2]]| -> Vec<V3> { line.iter().filter_map(|uv| on_skin(&mouth, *uv)).filter(|p| p[0].abs() < reach - 2.0).collect() };
+        (marks.ridge, marks.border) = (on_lips(&painted.ridge), on_lips(&painted.border));
+        bevy::log::debug!(target: "ui", ridge = marks.ridge.len(), border = marks.border.len(), "the painted lips' points found on our skin");
+    }
     let free: Vec<usize> = (0..N).filter(|k| !FIXED.contains(k)).collect();
     let (numbers, left, deep) = fit(&field, half, &free, &marks);
     bevy::log::debug!(target: "ui", left, numbers = %names().zip(&numbers).map(|(name, v)| format!("{name} {v:.2}")).collect::<Vec<_>>().join(", "), "the lip numbers fitted to our head");
@@ -1604,13 +1775,15 @@ pub(crate) fn our_lips(worn: &asset_odyssey::model::ModelIr, skin: &asset_odysse
 
 /// Our own head's skin with the lip part on it: the triangles of `skin` to keep, and the mesh to draw with it (`our_mouth`). The
 /// part has the shape of `lips`' numbers and is seated on this head (`SEAT`). Then each number that `wanted` names takes its
-/// value there. The part carries our skin's paint and weights from `lips`' places.
+/// value there. The part carries our skin's weights from `lips`' places, and the paint of the face's painted lips, or without them our
+/// skin's paint from the same places. `painted` is the face's painted lips and the mean of every face's.
 pub(crate) fn on_our_head(
     worn: &asset_odyssey::model::ModelIr,
     skin: &asset_odyssey::model::MeshIr,
     landmarks: &serde_json::Value,
     wanted: &serde_json::Value,
     lips: &OurLips,
+    painted: Option<(&Outline, &Outline)>,
 ) -> Result<(Vec<u32>, asset_odyssey::model::MeshIr), String> {
     if lips.places.vertices != skin.positions.len() {
         return Err(format!("our lips were found on a skin of {} vertices, and this one has {}", lips.places.vertices, skin.positions.len()));
@@ -1627,9 +1800,11 @@ pub(crate) fn on_our_head(
         }
     }
     let hard: Vec<bool> = wanted["hard edges"].as_array().map(|list| list.iter().map(|v| v.as_bool().unwrap_or(false)).collect()).unwrap_or_default();
-    let sharp = if let [ridge, edge, line, border] = hard[..] { [ridge, edge, line, border] } else { [false, !deep, true, true] };
+    // our skin's paint already shades the lower lip's border softly, and a hard edge there shows the part's few straight sides
+    let sharp = if let [ridge, edge, line, border] = hard[..] { [ridge, edge, line, border] } else { [false, !deep, true, false] };
     let shown = part(&changed, &field, edge, sharp);
-    let baked = baked(&mouth, &shown, &lips.places);
+    let painted = painted.map(|(outline, seam)| Painted { outline, seam, across: stations(lips.numbers[7]).iter().map(|s| (s + 1.0) / 2.0).collect(), crest: lips.numbers[14] });
+    let baked = baked(&mouth, &shown, &lips.places, painted.as_ref());
     // one mesh: the pieces of skin along the cut, with only the vertices they use, then the part
     let mut made = skin.clone();
     let bound = made.skin.as_mut().expect("a skinned mesh");

@@ -721,6 +721,23 @@ fn kept_lips() -> Option<Arc<crate::lip_part::OurLips>> {
     .clone()
 }
 
+/// The lips as each face's picture paints them (`lip_outline.json` in the kit's folder), read once.
+fn painted_lips() -> Option<&'static crate::lip_part::Outlines> {
+    static LIPS: OnceLock<Option<crate::lip_part::Outlines>> = OnceLock::new();
+    LIPS.get_or_init(|| {
+        crate::lip_part::Outlines::read(&folder().join("lip_outline.json"))
+            .inspect_err(|why| warn!(target: "ui", %why, "the painted lips' outlines are not read, so the lip part takes our skin's paint as it lies"))
+            .ok()
+    })
+    .as_ref()
+}
+
+/// The painted lips of the face that our head wears, and the mean of every face's.
+fn worn_lips() -> Option<(&'static crate::lip_part::Outline, &'static crate::lip_part::Outline)> {
+    let all = painted_lips()?;
+    Some((all.of(&head_live::paint::face(kit()?)), all.mean()))
+}
+
 /// Our skin's mesh `dressed` in the shape and with the skin weights of `head`.
 fn skin_of(dressed: &MeshIr, head: &head_live::Built) -> Option<MeshIr> {
     let mut skin = dressed.clone();
@@ -749,7 +766,7 @@ fn lips_of(worn: &ModelIr, skin: &MeshIr) -> Result<(Vec<u32>, MeshIr, LipSource
         None => {
             let kit = kit().ok_or("our head's kit is not read")?;
             let own = skin_of(skin, &built(kit, &kit.meta.values())).ok_or("our skin follows no bones")?;
-            let lips = crate::lip_part::our_lips(worn, &own, &landmarks)?;
+            let lips = crate::lip_part::our_lips(worn, &own, &landmarks, painted_lips().map(crate::lip_part::Outlines::mean))?;
             if let Some(out) = out {
                 lips.write(&out)?;
             }
@@ -757,7 +774,7 @@ fn lips_of(worn: &ModelIr, skin: &MeshIr) -> Result<(Vec<u32>, MeshIr, LipSource
         }
     };
     let started = Instant::now();
-    let (kept, patch) = crate::lip_part::on_our_head(worn, skin, &landmarks, &wanted, &lips)?;
+    let (kept, patch) = crate::lip_part::on_our_head(worn, skin, &landmarks, &wanted, &lips, worn_lips())?;
     debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head's lip part built");
     Ok((kept, patch, (ModelIr { meshes: Vec::new(), animations: Vec::new(), ..worn.clone() }, skin.clone(), landmarks, wanted, lips)))
 }
@@ -768,7 +785,7 @@ fn lip_part_of(head: &head_live::Built) -> Option<(Vec<u32>, MeshIr)> {
     let (model, dressed, landmarks, wanted, lips) = source.as_ref()?;
     let skin = skin_of(dressed, head)?;
     let started = Instant::now();
-    let built = crate::lip_part::on_our_head(model, &skin, landmarks, wanted, lips).inspect_err(|why| warn!(target: "ui", %why, "the lip part is not built")).ok();
+    let built = crate::lip_part::on_our_head(model, &skin, landmarks, wanted, lips, worn_lips()).inspect_err(|why| warn!(target: "ui", %why, "the lip part is not built")).ok();
     debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head's lip part built again");
     built
 }

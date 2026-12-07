@@ -64,6 +64,22 @@ fn painted_face(head: &str, male: bool) -> (String, f32) {
         .unwrap_or_else(|| if male { "m1" } else { "f1" }.to_string());
     (face, flush)
 }
+
+/// The sex of the kit's head, "male" or "female", from the KOTOR head it starts from, or with `KJK_HEAD_SEX` the one it names.
+fn sex(kit: &Kit) -> String {
+    settings::var("KJK_HEAD_SEX").unwrap_or_else(|| {
+        if kit.meta.head.starts_with("pm") || kit.meta.head.starts_with("p_carth") || kit.meta.head.starts_with("p_cand") {
+            "male".into()
+        } else {
+            "female".into()
+        }
+    })
+}
+
+/// The id of the painted face that the kit's head wears (`painted_face`).
+pub fn face(kit: &Kit) -> String {
+    painted_face(&kit.meta.head, sex(kit) == "male").0
+}
 pub use crate::HAIR_GROUPS;
 
 /// The pictures of one paint, as RGBA bytes with rows from the top. A copy shares them.
@@ -725,13 +741,7 @@ impl Painter {
         }
         let (lips, n) = rgba(&folder.join(SKIN_LIPS))?;
         painter.set_lips_texture(&lips, n);
-        let sex = settings::var("KJK_HEAD_SEX").unwrap_or_else(|| {
-            if kit.meta.head.starts_with("pm") || kit.meta.head.starts_with("p_carth") || kit.meta.head.starts_with("p_cand") {
-                "male".into()
-            } else {
-                "female".into()
-            }
-        });
+        let sex = sex(kit);
         let (face, flush) = painted_face(&kit.meta.head, sex == "male");
         let (p_w, p_m) = (folder.join(format!("oklab_{sex}_weather.png")), folder.join(OKLAB_MASKS));
         let found = |path: PathBuf| Some(path).filter(|p| p.exists());
