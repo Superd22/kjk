@@ -514,10 +514,10 @@ impl Marks {
 }
 
 /// The places across the mouth that have a column of points, from -1 at one corner to 1 at the other: the middle, the two peaks of
-/// the Cupid's bow, and three more between each peak and its corner.
+/// the Cupid's bow, and seven more between each peak and its corner, so that the lips' outline bends smoothly toward the corners.
 fn stations(bow_width: f64) -> Vec<f64> {
     let mut half = vec![bow_width];
-    half.extend((1..=3).map(|k| bow_width + (1.0 - bow_width) * f64::from(k) / 4.0));
+    half.extend((1..=7).map(|k| bow_width + (1.0 - bow_width) * f64::from(k) / 8.0));
     half.push(1.0);
     half.iter().rev().map(|s| -s).chain([0.0]).chain(half.iter().copied()).collect()
 }
@@ -1767,8 +1767,10 @@ fn our_mouth(worn: &asset_odyssey::model::ModelIr, skin: &asset_odyssey::model::
     }
     let mut marks = Marks { corners: Some([reach, 0.0, 0.0]), edge: meeting.iter().map(|m| m[0]).collect(), line: meeting.iter().map(|m| m[1]).collect(), ..Marks::default() };
     if let Some(painted) = painted {
-        let on_lips = |line: &[[f64; 2]]| -> Vec<V3> { line.iter().filter_map(|uv| on_skin(&mouth, *uv)).filter(|p| p[0].abs() < reach - 2.0).collect() };
-        (marks.ridge, marks.border) = (on_lips(&painted.ridge), on_lips(&painted.border));
+        let on_lips = |line: &[[f64; 2]], within: f64| -> Vec<V3> { line.iter().filter_map(|uv| on_skin(&mouth, *uv)).filter(|p| p[0].abs() < within).collect() };
+        // Toward the corners a painted lower lip fades into the skin, and its border is not a line a part can be held on. Only
+        // the middle of the border is held, and the lower lip thins toward the corners as the skin's shape lets it.
+        (marks.ridge, marks.border) = (on_lips(&painted.ridge, reach - 2.0), on_lips(&painted.border, 0.6 * reach));
     }
     if std::env::var("LIP_WEIGHTS").is_ok() {
         eprintln!("  the upper lip's lower edge on our skin: {}", marks.edge.iter().map(|p| format!("({:.0} {:.1} {:.1})", p[0], p[1], p[2])).collect::<Vec<_>>().join(" "));
