@@ -251,7 +251,7 @@ pub fn put_on(
     }
     // Each view the designer asks for wears the kit's pictures, read once.
     static PICTURES: Mutex<BTreeMap<std::path::PathBuf, TextureIr>> = Mutex::new(BTreeMap::new());
-    dress(models, kit_meshes()?, (None, &values, None), textures, |name| {
+    dress(models, kit_meshes()?, (None, &values, None, 0), textures, |name| {
         let path = folder.join(name);
         if let Some(known) = PICTURES.lock().ok().and_then(|known| known.get(&path).cloned()) {
             return Ok(known);
@@ -323,7 +323,8 @@ pub fn put_on_baked(
         .and_then(|name| head_live::hair_colour::named(&name))
         .or(bake.record.hair_colour());
     let meshes = kit.meshes_of(bake.built)?;
-    dress(models, meshes, (Some(&key), &values, hair), textures, |name| match pictures
+    let teeth = head_live::skin_look::SkinLook::of_record(&bake.record, &kit.meta).teeth;
+    dress(models, meshes, (Some(&key), &values, hair, teeth), textures, |name| match pictures
         .remove(name.trim_end_matches(".png"))
     {
         Some(picture) => Ok(picture),
@@ -362,7 +363,7 @@ fn moved_bones(ir: &mut ModelIr, places: &[(String, Vec3)]) {
 fn dress(
     models: &mut [Placed],
     meshes: Vec<head_live::HeadMesh>,
-    (key, values, hair): (Option<&str>, &[f32], Option<usize>),
+    (key, values, hair, teeth): (Option<&str>, &[f32], Option<usize>, usize),
     textures: &mut BTreeMap<String, TextureIr>,
     mut read: impl FnMut(&str) -> Result<TextureIr, String>,
 ) -> Result<(), String> {
@@ -396,10 +397,10 @@ fn dress(
         let name = mesh.picture;
         let kind = name.trim_end_matches(".png");
         let named = name_of(kind, key);
-        // the teeth and the tongue wear a picture file of the kit's folder when it has one, and the teeth that `KJK_HEAD_TEETH`
-        // names wear `teeth_<name>.png`, as a test of their kinds
+        // the teeth and the tongue wear a picture file of the kit's folder when it has one: the teeth that `teeth` names
+        // (`head_live::skin_look::TEETH`), or `teeth_<name>.png` while `KJK_HEAD_TEETH` names one, as a test
         let file = match kind {
-            TEETH => Some(std::env::var("KJK_HEAD_TEETH").map_or_else(|_| name.to_string(), |kinds| format!("{TEETH}_{kinds}.png"))),
+            TEETH => Some(std::env::var("KJK_HEAD_TEETH").map_or_else(|_| head_live::skin_look::teeth_picture(teeth), |kinds| format!("{TEETH}_{kinds}.png"))),
             TONGUE => Some(name.to_string()),
             _ => None,
         };
@@ -1020,6 +1021,10 @@ pub struct Repaint {
     /// The head last built and the slider values it was built at, which a
     /// head the view puts on again at those values takes without a build.
     built: Option<(Vec<f32>, std::sync::Arc<head_live::Built>)>,
+    /// The kind of teeth the designer's look asks for (`head_live::skin_look::TEETH`), and the kind our head wears, None until it is
+    /// known.
+    teeth: usize,
+    teeth_shown: Option<usize>,
 }
 
 /// The designer's hair colour (`head_live::hair_colour::HAIR_COLOURS`), its
@@ -1041,6 +1046,12 @@ struct ShownSkin {
     ask: u64,
 }
 
+/// The kind of teeth the designer's look `hair` asks for, or the one `KJK_VIEW_TEETH` names by its place in
+/// `head_live::skin_look::TEETH`, for a test picture.
+fn teeth_of(hair: &Hair) -> usize {
+    std::env::var("KJK_VIEW_TEETH").ok().and_then(|kind| kind.parse().ok()).unwrap_or_else(|| hair.2.as_ref().map_or(0, |look| look.teeth))
+}
+
 impl Default for Repaint {
     fn default() -> Repaint {
         let (ask, asks) = channel::<(u64, Vec<f32>, Hair)>();
@@ -1058,6 +1069,8 @@ impl Default for Repaint {
             put_on: None,
             dress: false,
             built: None,
+            teeth: 0,
+            teeth_shown: None,
         }
     }
 }
@@ -1075,6 +1088,9 @@ impl Repaint {
     /// wears its paint, at once when it has come (`repainted`), else when it
     /// comes. Otherwise this asks for a paint.
     fn dress_new(&mut self, values: &[f32], hair: &Hair) {
+        // a head the view puts on wears the default teeth (`dress`)
+        self.teeth_shown = Some(0);
+        self.teeth = teeth_of(hair);
         if self.asked.as_ref().is_none_or(|(v, h)| v.as_slice() != values || h != hair) {
             self.send(values, hair);
             return;
@@ -1087,6 +1103,7 @@ impl Repaint {
 
     /// Asks for a paint when `values` or `hair` differ from the last ask.
     fn follow(&mut self, values: &[f32], hair: &Hair) {
+        self.teeth = teeth_of(hair);
         if self.asked.as_ref().is_none_or(|(v, h)| v.as_slice() != values || h != hair) {
             self.send(values, hair);
         }
@@ -1551,6 +1568,22 @@ pub fn repainted(
     images: &mut Assets<Image>,
     frames: u64,
 ) {
+    // the teeth the designer's look asks for, from their picture file in the kit's folder
+    if repaint.teeth_shown.is_some_and(|shown| shown != repaint.teeth) {
+        let file = head_live::skin_look::teeth_picture(repaint.teeth);
+        match picture(&folder().join(&file)) {
+            Ok(teeth) => {
+                let teeth = crate::scene::upload(&teeth);
+                for (_, material, part, _) in parts.iter().filter(|(_, _, part, _)| !part.baked && part.kind == Kind::Teeth) {
+                    if let Some(base) = materials.get(&material.0).and_then(|m| m.base.clone()) {
+                        let _ = images.insert(&base, teeth.clone());
+                    }
+                }
+            }
+            Err(why) => warn!(target: "ui", %why, file, "the teeth's picture is not read"),
+        }
+        repaint.teeth_shown = Some(repaint.teeth);
+    }
     let (Ok(answers), Ok(shown)) = (repaint.answers.get_mut(), repaint.shown.get_mut()) else {
         return;
     };

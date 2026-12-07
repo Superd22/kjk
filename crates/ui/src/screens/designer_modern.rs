@@ -136,7 +136,7 @@ const FACES: [(&str, Option<&str>); 4] = [
 /// The colours the swatches of the colouring group's choices show, by
 /// choice and option (`CHOICES`). The hair's style has none. They are the
 /// colours themselves, so they are not recoloured for KOTOR 1.
-const SWATCHES: [&[[f32; 3]]; 5] = [
+const SWATCHES: [&[[f32; 3]]; 6] = [
     &[],
     &[],
     &[
@@ -149,6 +149,7 @@ const SWATCHES: [&[[f32; 3]]; 5] = [
     ],
     &[],
     &HAIR_SWATCHES,
+    &[],
 ];
 
 /// The swatches of the hair colours (`head_live::hair_colour`).

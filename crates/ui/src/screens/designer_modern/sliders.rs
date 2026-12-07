@@ -185,7 +185,7 @@ pub struct Choice {
 /// The colouring group, the last line of the list. Its eye colour and
 /// hair style are stand-ins for later work.
 pub const COLOURING: &str = "Skin and hair";
-pub const CHOICES: [Choice; 5] = [
+pub const CHOICES: [Choice; 6] = [
     Choice {
         label: "Complexion",
         about: "The painted skin of the face: its pores, its freckles, its shading and its lips. \
@@ -213,7 +213,23 @@ pub const CHOICES: [Choice; 5] = [
         about: "The colour of the hair, the eyebrows and the beard.",
         options: &head_live::hair_colour::HAIR_COLOUR_NAMES,
     },
+    Choice {
+        label: "Teeth",
+        about: "The teeth: natural, white, stained, worn with a missing tooth, or grey from the Dark Side.",
+        options: &TEETH,
+    },
 ];
+
+/// The names of the kinds of teeth (`head_live::skin_look::TEETH`).
+const TEETH: [&str; 5] = {
+    let mut names = [""; 5];
+    let mut k = 0;
+    while k < 5 {
+        names[k] = head_live::skin_look::TEETH[k].1;
+        k += 1;
+    }
+    names
+};
 
 /// The names of the painted faces (`head_live::skin_look::FACES`).
 const COMPLEXIONS: [&str; 12] = {
@@ -240,6 +256,7 @@ const LIPS: [&str; 13] = {
 /// The places of the complexion and the lips among the choices.
 pub const COMPLEXION: usize = 0;
 pub const LIPS_CHOICE: usize = 1;
+pub const TEETH_CHOICE: usize = 5;
 
 /// The colouring group's sliders, after its choices.
 pub const SKIN_SLIDERS: [Slider; 7] = [
@@ -285,12 +302,13 @@ pub const UNDERTONE: usize = 1;
 pub const SKIN_HUE: usize = 2;
 /// The ids a head record stores the colouring group's choices and sliders
 /// by (`head_live::record`), in the order of `CHOICES` and `SKIN_SLIDERS`.
-pub const CHOICE_IDS: [&str; 5] = [
+pub const CHOICE_IDS: [&str; 6] = [
     head_live::skin_look::COMPLEXION_ID,
     head_live::skin_look::LIPS_ID,
     "look.eye_colour",
     "look.hair",
     head_live::hair_colour::LOOK_ID,
+    head_live::skin_look::TEETH_ID,
 ];
 pub const SKIN_IDS: [&str; 7] = head_live::skin_look::SLIDER_IDS;
 pub const SKIN_ABOUT: [&str; 7] = [
@@ -315,7 +333,7 @@ pub const RANDOM_REACH: f32 = 0.35;
 pub struct Values {
     pub sliders: Vec<Vec<[f32; 2]>>,
     pub skin: [f32; 7],
-    pub choices: [usize; 5],
+    pub choices: [usize; 6],
     /// The head's hair groups, with its brow.
     pub hair: HairGroups,
     /// The portrait's choice the 3D view shows.
@@ -342,6 +360,7 @@ impl Values {
         let face = |id: &str| head_live::skin_look::FACES.iter().position(|(face, _)| *face == id);
         self.choices[COMPLEXION] = face(&look.face).unwrap_or(0);
         self.choices[LIPS_CHOICE] = look.lips.as_deref().and_then(face).map_or(0, |k| k + 1);
+        self.choices[TEETH_CHOICE] = look.teeth;
         self.skin = look.sliders();
     }
 
@@ -359,6 +378,7 @@ impl Values {
             flush,
             eye_shadow,
             age,
+            teeth: self.choices[TEETH_CHOICE],
         }
     }
 
@@ -377,7 +397,7 @@ impl Values {
                 })
                 .collect(),
             skin: [0.0, 0.0, head_live::skin_look::START_HUE, 0.0, 1.0, 1.0, 0.0],
-            choices: [0, 0, 0, 0, 1],
+            choices: [0, 0, 0, 0, 1, 0],
             hair: HairGroups::default(),
             portrait: head_live::portrait::Choice::default(),
             taken: None,

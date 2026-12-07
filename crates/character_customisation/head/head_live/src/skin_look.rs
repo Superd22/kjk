@@ -40,6 +40,18 @@ pub const FACES: [(&str, &str); 12] = [
     ("m6", "Man 6"),
 ];
 
+/// The kinds of teeth, in the order the designer lists them: the kind's name in its picture file `teeth_<kind>.png` (none for the
+/// default `teeth.png`), and the name the designer shows.
+pub const TEETH: [(&str, &str); 5] = [("", "Natural"), ("white", "White"), ("stained", "Stained"), ("worn", "Worn"), ("darkside", "Dark Side")];
+
+/// The name of the picture file of the kind of teeth at `kind` in `TEETH`.
+pub fn teeth_picture(kind: usize) -> String {
+    match TEETH.get(kind).map(|(file, _)| *file) {
+        Some(file) if !file.is_empty() => format!("teeth_{file}.png"),
+        _ => "teeth.png".into(),
+    }
+}
+
 /// The hue a skin colour starts at in the designer, in degrees round OKLab's colour plane: a Chiss's blue.
 pub const START_HUE: f32 = 255.0;
 
@@ -64,6 +76,8 @@ pub struct SkinLook {
     pub eye_shadow: f32,
     /// From 0 (young) through 0.5 (45 years) to 1 (70 years).
     pub age: f32,
+    /// The kind of teeth, a place in `TEETH`.
+    pub teeth: usize,
 }
 
 impl SkinLook {
@@ -95,6 +109,7 @@ impl SkinLook {
             flush,
             eye_shadow: flush,
             age: 0.0,
+            teeth: 0,
         }
     }
 }
@@ -103,6 +118,8 @@ impl SkinLook {
 /// own or one more than a place in `FACES`.
 pub const COMPLEXION_ID: &str = "look.complexion";
 pub const LIPS_ID: &str = "look.lips";
+/// The id a head record stores the kind of teeth by, a place in `TEETH`.
+pub const TEETH_ID: &str = "look.teeth";
 /// The ids of the look's sliders, in the order of `SkinLook::sliders`.
 pub const SLIDER_IDS: [&str; 7] = [
     "look.skin_tone",
@@ -128,6 +145,7 @@ impl SkinLook {
         let face = |at: f64| FACES.get(at as usize).filter(|_| at >= 0.0).map(|(face, _)| face.to_string());
         look.face = face(complexion).unwrap_or(look.face);
         look.lips = record.settings.get(LIPS_ID).and_then(|&lips| face(lips - 1.0));
+        look.teeth = record.settings.get(TEETH_ID).filter(|&&kind| kind >= 0.0 && (kind as usize) < TEETH.len()).map_or(0, |&kind| kind as usize);
         let mut sliders = look.sliders();
         for (value, id) in sliders.iter_mut().zip(SLIDER_IDS) {
             if let Some(&kept) = record.settings.get(id) {
