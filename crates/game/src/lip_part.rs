@@ -1327,6 +1327,26 @@ fn baked(mouth: &Mouth, worn: &Part, fitted: &Part) -> Baked {
             });
         }
     }
+    if std::env::var("LIP_WEIGHTS").is_ok() {
+        let bones = |shares: &[(usize, f64)]| -> String {
+            let mut by: BTreeMap<String, f64> = BTreeMap::new();
+            for (v, w) in shares {
+                for k in 0..4 {
+                    let joint = skin.joints.get(usize::from(skin.vertex_joints[*v][k])).copied().unwrap_or(0);
+                    *by.entry(model.nodes[joint].name.to_ascii_lowercase()).or_default() += w * f64::from(skin.vertex_weights[*v][k]);
+                }
+            }
+            by.into_iter().filter(|(_, w)| *w > 0.02).map(|(name, w)| format!("{name} {w:.2}")).collect::<Vec<_>>().join(", ")
+        };
+        for (row, lip) in [(3, Some(false)), (4, Some(false)), (4, Some(true)), (5, Some(true)), (6, Some(true))] {
+            for &point in &fitted.rows[row] {
+                if let Some(shares) = held.get(&(point, lip)) {
+                    let p = fitted.points[point];
+                    eprintln!("  row {row} {} x {:6.1} y {:5.1} z {:5.1}: {}", if lip == Some(true) { "lower" } else { "upper" }, p[0], p[1], p[2], bones(shares));
+                }
+            }
+        }
+    }
     let mut lips = Arrays::default();
     let mut painted: Vec<usize> = Vec::new();
     for (k, t) in worn.triangles.iter().enumerate() {
