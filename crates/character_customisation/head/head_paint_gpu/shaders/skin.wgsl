@@ -177,9 +177,11 @@ fn skin_oklab_compose(pixel: vec2<f32>) -> vec3<f32> {
     if (ds > 0.001 && skin_params.oklab_c.w > 0.5) {
         // The Dark Side stages' pictures sink the sockets and paint the veins but leave the lips out. The colour drains from the whole
         // face here, lips included.
-        lab.y *= (1.0 - 0.72 * ds);
-        lab.z *= (1.0 - 0.62 * ds);
-        lab.x -= 0.050 * ds * m.r;
+        // The stages grey the skin fully by half way, so the colour drains by then too.
+        let drain = min(2.0 * ds, 1.0);
+        lab.y *= (1.0 - 0.92 * drain);
+        lab.z *= (1.0 - 0.88 * drain);
+        lab.x -= 0.050 * drain * m.r;
     } else if (ds > 0.001) {
         lab.y *= (1.0 - 0.72 * ds);
         lab.z *= (1.0 - 0.62 * ds);
