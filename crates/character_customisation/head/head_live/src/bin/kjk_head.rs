@@ -472,6 +472,7 @@ fn live_kit(
             lids: None,
             lash: Some(lash),
             cards: Some(cards),
+            lips: None,
         },
         start: kit.starts[usize::from(female)].clone(),
         movements,

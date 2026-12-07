@@ -138,7 +138,7 @@ fn kit_tabs(meta: &head_live::Meta) -> Vec<Tab> {
                 .sliders
                 .iter()
                 .enumerate()
-                .filter(|(_, s)| s.tab == tab.key)
+                .filter(|(_, s)| s.tab == tab.key && !head_live::lips::REPLACED.contains(&s.id.as_str()))
             {
                 if let Some(base) = slider.name.strip_suffix(RIGHT)
                     && let Some(row) = rows
@@ -404,9 +404,9 @@ impl Values {
         }
     }
 
-    /// The kit's values, `count` of them, from the rows of `tabs`.
-    pub fn kit(&self, tabs: &[Tab], count: usize) -> Vec<f32> {
-        let mut out = vec![0.0; count];
+    /// The kit's values from the rows of `tabs`, over the head's own values `own` for the sliders no row shows.
+    pub fn kit(&self, tabs: &[Tab], own: &[f32]) -> Vec<f32> {
+        let mut out = own.to_vec();
         for (tab, pairs) in tabs.iter().zip(&self.sliders) {
             for (row, pair) in tab.rows.iter().zip(pairs) {
                 for (side, kit) in row.kit.iter().enumerate() {
@@ -417,6 +417,20 @@ impl Values {
             }
         }
         out
+    }
+
+    /// Sets the kit's slider at `at` to `value`, on the row of `tabs` that shows it.
+    pub fn set_kit(&mut self, tabs: &[Tab], at: usize, value: f32) {
+        for (tab, pairs) in tabs.iter().zip(&mut self.sliders) {
+            for (row, pair) in tab.rows.iter().zip(pairs.iter_mut()) {
+                match row.kit {
+                    [Some(k), None] if k == at => *pair = [value; 2],
+                    [Some(k), _] if k == at => pair[0] = value,
+                    [_, Some(k)] if k == at => pair[1] = value,
+                    _ => {}
+                }
+            }
+        }
     }
 }
 

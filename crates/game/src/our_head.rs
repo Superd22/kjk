@@ -491,7 +491,7 @@ fn dress(
     // Our skin's own lips are cut out, and the lip part is drawn in their place (`lip_part::on_our_head`). A head whose part
     // cannot be built keeps its skin whole.
     if let (Some(at), false) = (our_skin, grafted) {
-        match lips_of(&worn.ir, &dressed[at]) {
+        match lips_of(&worn.ir, &dressed[at], values) {
             Ok((kept, mut patch, shade, source)) => {
                 // the part wears the skin's picture under a name of its own, so that it is not taken for the skin
                 let named = name_of(PATCH, key);
@@ -736,7 +736,7 @@ pub fn is_skin(texture: &str) -> bool {
 const PATCH: &str = "patch";
 
 /// What a lip part is built from: the head model, our skin's mesh on it, the lips' landmarks (`rig_lips.json`), the lip numbers
-/// asked for and our own lips.
+/// a test picture asks for (`KJK_VIEW_LIPS`) and our own lips.
 type LipSource = (ModelIr, MeshIr, serde_json::Value, serde_json::Value, Arc<crate::lip_part::OurLips>);
 
 /// What the designer's head's lip part is built from again when the head's shape changes.
@@ -780,16 +780,26 @@ fn skin_of(dressed: &MeshIr, head: &head_live::Built) -> Option<MeshIr> {
     Some(skin)
 }
 
-/// The lip part of our skin's mesh `skin` on the head model `worn`: our skin's triangles to keep, the part's mesh, and what both
-/// were built from. A picture can ask for other lip numbers than our own with `KJK_VIEW_LIPS`, which names a file of them.
+/// The lip numbers the head's slider `values` ask for (`head_live::lips`), with the numbers of `asked` over them.
+fn wanted_lips(values: &[f32], asked: &serde_json::Value) -> serde_json::Value {
+    let mut wanted = kit().and_then(|kit| head_live::lips::of(&kit.meta, values)).map_or(serde_json::Value::Null, crate::lip_part::wanted_of);
+    if let (Some(wanted), Some(asked)) = (wanted.as_object_mut(), asked.as_object()) {
+        wanted.extend(asked.clone());
+    }
+    if wanted.is_null() { asked.clone() } else { wanted }
+}
+
+/// The lip part of our skin's mesh `skin` on the head model `worn`, with the lips the slider `values` ask for: our skin's triangles to
+/// keep, the part's mesh, and what both were built from. A picture can ask for other lip numbers with `KJK_VIEW_LIPS`, which names a
+/// file of them.
 /// While `KJK_HEAD_LIPS_OUT` names a file, our lips are found again on the kit's own head and kept there, which is how
 /// `lips.json` is made.
-fn lips_of(worn: &ModelIr, skin: &MeshIr) -> Result<(Vec<u32>, MeshIr, crate::lip_part::MouthShade, LipSource), String> {
+fn lips_of(worn: &ModelIr, skin: &MeshIr, values: &[f32]) -> Result<(Vec<u32>, MeshIr, crate::lip_part::MouthShade, LipSource), String> {
     let read = |path: PathBuf| -> Result<serde_json::Value, String> {
         serde_json::from_slice(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| format!("{}: {e}", path.display()))
     };
     let landmarks = read(folder().join("rig_lips.json"))?;
-    let wanted = match std::env::var_os("KJK_VIEW_LIPS") {
+    let asked = match std::env::var_os("KJK_VIEW_LIPS") {
         Some(numbers) => read(numbers.into())?,
         None => serde_json::Value::Null,
     };
@@ -807,18 +817,19 @@ fn lips_of(worn: &ModelIr, skin: &MeshIr) -> Result<(Vec<u32>, MeshIr, crate::li
         }
     };
     let started = Instant::now();
-    let (kept, patch, shade) = crate::lip_part::on_our_head(worn, skin, &landmarks, &wanted, &lips, worn_lips())?;
+    let (kept, patch, shade) = crate::lip_part::on_our_head(worn, skin, &landmarks, &wanted_lips(values, &asked), &lips, worn_lips())?;
     debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head's lip part built");
-    Ok((kept, patch, shade, (ModelIr { meshes: Vec::new(), animations: Vec::new(), ..worn.clone() }, skin.clone(), landmarks, wanted, lips)))
+    Ok((kept, patch, shade, (ModelIr { meshes: Vec::new(), animations: Vec::new(), ..worn.clone() }, skin.clone(), landmarks, asked, lips)))
 }
 
-/// The lip part of the designer's head in the shape `head`: our skin's triangles to keep and the part's mesh.
-fn lip_part_of(head: &head_live::Built) -> Option<(Vec<u32>, MeshIr, crate::lip_part::MouthShade)> {
+/// The lip part of the designer's head in the shape `head`, with the lips the slider `values` ask for: our skin's triangles to keep
+/// and the part's mesh.
+fn lip_part_of(head: &head_live::Built, values: &[f32]) -> Option<(Vec<u32>, MeshIr, crate::lip_part::MouthShade)> {
     let source = LIP_SOURCE.lock().ok()?;
-    let (model, dressed, landmarks, wanted, lips) = source.as_ref()?;
+    let (model, dressed, landmarks, asked, lips) = source.as_ref()?;
     let skin = skin_of(dressed, head)?;
     let started = Instant::now();
-    let built = crate::lip_part::on_our_head(model, &skin, landmarks, wanted, lips, worn_lips()).inspect_err(|why| warn!(target: "ui", %why, "the lip part is not built")).ok();
+    let built = crate::lip_part::on_our_head(model, &skin, landmarks, &wanted_lips(values, asked), lips, worn_lips()).inspect_err(|why| warn!(target: "ui", %why, "the lip part is not built")).ok();
     debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head's lip part built again");
     built
 }
@@ -1291,7 +1302,7 @@ pub fn follow(
             );
         }
     }
-    let lips = (parts.iter().any(|(_, _, part, _)| part.kind == Kind::Patch)).then(|| lip_part_of(&head)).flatten();
+    let lips = (parts.iter().any(|(_, _, part, _)| part.kind == Kind::Patch)).then(|| lip_part_of(&head, wanted)).flatten();
     for (mesh, _, mut part, skinned) in parts.iter_mut() {
         if part.baked || part.shown.as_deref() == Some(wanted) {
             continue;
@@ -1593,7 +1604,7 @@ pub fn repainted(
         match picture(&folder().join(&file)) {
             Ok(teeth) => {
                 let teeth = crate::scene::upload(&teeth);
-                for (_, material, part, _) in parts.iter().filter(|(_, _, part, _)| !part.baked && part.kind == Kind::Teeth) {
+                for (_, material, _, _) in parts.iter().filter(|(_, _, part, _)| !part.baked && part.kind == Kind::Teeth) {
                     if let Some(base) = materials.get(&material.0).and_then(|m| m.base.clone()) {
                         let _ = images.insert(&base, teeth.clone());
                     }

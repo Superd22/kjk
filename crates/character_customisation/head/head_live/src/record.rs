@@ -129,6 +129,7 @@ mod tests {
             lids: None,
             lash: None,
             cards: None,
+            lips: None,
             version: 7,
         }
     }

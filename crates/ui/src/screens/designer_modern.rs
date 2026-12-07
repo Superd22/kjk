@@ -266,6 +266,8 @@ pub struct DesignerModern {
     /// The background of the KOTOR portrait the design starts from, which the portrait keeps until the player chooses another
     /// (`cursor_to` follows the chosen head).
     kotor_background: Background,
+    /// The head whose KOTOR head's lips the design last took (`start_lips`).
+    lips_of: Option<usize>,
 }
 
 impl DesignerModern {
@@ -317,6 +319,7 @@ impl DesignerModern {
             shown: Choice::default(),
             dragged: None,
             kotor_background: head_live::portrait::DEFAULT_BACKGROUND,
+            lips_of: None,
         }
     }
 
@@ -330,7 +333,7 @@ impl DesignerModern {
     /// design started from. None without a kit, whose sliders move no head.
     pub fn record(&self, vm: &ViewModel) -> Option<head_live::record::Record> {
         let kit = self.kit.as_ref()?;
-        let values = self.values.kit(&self.tabs, kit.sliders.len());
+        let values = self.values.kit(&self.tabs, &kit.values());
         let start = self.portraits(vm).get(self.head).cloned()?;
         let mut record = head_live::record::Record::of_kit(
             kit,
@@ -418,6 +421,26 @@ impl DesignerModern {
         }
         if let Some(start) = self.portraits(vm).get(self.head) {
             self.kotor_background = Background::of_kotor(start);
+        }
+        if self.lips_of != Some(self.head)
+            && let Some(start) = self.portraits(vm).get(self.head)
+        {
+            self.lips_of = Some(self.head);
+            self.start_lips(start);
+        }
+    }
+
+    /// Gives the head the lips of the KOTOR head of the portrait `start` (`head_live::lips::PRESETS`), or the kit's own lips when it
+    /// has none.
+    fn start_lips(&mut self, start: &str) {
+        let Some(kit) = &self.kit else { return };
+        let Some(first) = kit.lips else { return };
+        let own = kit.values();
+        let preset = head_live::lips::preset(&crate::catalogue::designer_head(), &head_live::lips::head_of_portrait(start));
+        for k in 0..head_live::lips::SLIDERS.len() {
+            let value = preset.as_ref().map_or(own[first + k], |lips| lips[k]);
+            self.start.set_kit(&self.tabs, first + k, value);
+            self.values.set_kit(&self.tabs, first + k, value);
         }
     }
 
@@ -1078,8 +1101,8 @@ impl DesignerModern {
         }
         if let Some(at) = PRESETS.copy(focus) {
             return format!(
-                "KOTOR head {} of {}. Choosing a head starts the design again from it, \
-                 and every slider goes back to 0.",
+                "KOTOR head {} of {}. Choosing a head starts the design again from it. \
+                 Every slider goes back to its start, and the lips take the shape of that KOTOR head's lips.",
                 self.first_preset + at + 1,
                 self.portraits(vm).len().max(1)
             );
@@ -1257,7 +1280,7 @@ impl DesignerModern {
             scene: self.view(vm),
             pose: Some(self.pose()),
             design: (self.kit.as_ref()).map(|kit| head_live::Design {
-                sliders: self.values.kit(&self.tabs, kit.sliders.len()),
+                sliders: self.values.kit(&self.tabs, &kit.values()),
                 hair_colour: self.values.choices[HAIR_COLOUR],
                 hair: self.values.hair.to_json(),
                 skin: Some(self.values.skin_look()),

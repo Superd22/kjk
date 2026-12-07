@@ -25,6 +25,7 @@ pub mod expressions;
 pub mod hair_colour;
 pub mod lash;
 pub mod lids;
+pub mod lips;
 pub mod mouth;
 #[cfg(feature = "rig")]
 pub mod makehuman;
@@ -134,6 +135,10 @@ pub struct Meta {
     /// in place of the band.
     #[serde(default)]
     pub cards: Option<usize>,
+    /// The place of the first lip slider among `sliders` (`lips::SLIDERS`, which follow it in order). Reading the kit adds them
+    /// (`lips::add`). They move no vertex: they shape the lip part.
+    #[serde(skip)]
+    pub lips: Option<usize>,
 }
 
 /// The list of retired slider ids in the head data's folder, one per line: the ids of sliders that were removed, or whose meaning
@@ -181,6 +186,7 @@ impl Meta {
         for slider in meta.sliders.iter_mut().filter(|s| s.id.is_empty()) {
             slider.id = id_of(&slider.tab, &slider.name);
         }
+        lips::add(&mut meta, folder);
         Ok(meta)
     }
 
@@ -550,8 +556,8 @@ impl Kit {
                 }
             })
             .collect();
-        // the lash sliders, at the end, move no vertex
-        let moving = meta.lash.unwrap_or(meta.sliders.len());
+        // the lash sliders and the lip sliders, at the end, move no vertex
+        let moving = meta.lash.or(meta.lips).unwrap_or(meta.sliders.len());
         if downs.len() != moving {
             return Err(format!("the kit has {} movements for {moving} sliders that move the head", downs.len()));
         }

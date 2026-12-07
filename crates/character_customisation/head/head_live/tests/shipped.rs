@@ -64,3 +64,24 @@ fn a_record_of_the_shipped_head_gives_back_its_values() {
     let read = head_live::record::Record::decode(&record.encode()).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(read.values(&meta), values);
 }
+
+/// Reading the kit adds the lip sliders after its own, with ids no slider of `kit.json` has, and every starting head's lips give a
+/// value to each of them.
+#[test]
+fn the_lip_sliders_and_each_starting_heads_lips() {
+    let folder = shipped();
+    let meta = head_live::Meta::read(&folder).unwrap_or_else(|e| panic!("{e}"));
+    let first = meta.lips.expect("the kit has lip sliders");
+    assert_eq!(meta.sliders.len(), first + head_live::lips::SLIDERS.len());
+    let ids: std::collections::BTreeSet<&str> = meta.sliders.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids.len(), meta.sliders.len(), "two sliders share an id");
+    for id in head_live::lips::REPLACED {
+        assert!(ids.contains(id), "the replaced slider {id} is not in the kit");
+    }
+    let presets: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join(head_live::lips::PRESETS)).expect("the starting heads' lips")).expect("they read");
+    for head in presets.as_object().expect("lips by head").keys() {
+        assert!(head_live::lips::preset(&folder, head).is_some(), "{head}'s lips do not give a value to each lip slider");
+    }
+    assert_eq!(head_live::lips::head_of_portrait("po_pmhc1"), "pmhc01");
+    assert_eq!(head_live::lips::head_of_portrait("po_pfha02"), "pfha02");
+}

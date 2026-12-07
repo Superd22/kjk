@@ -6,12 +6,13 @@ The rules come from the decisions of 2026-12-05 in [The head record](https://git
 
 ## Where a setting is declared
 
-There are five kinds of settings today. Each is declared in its own place.
+There are six kinds of settings today. Each is declared in its own place.
 
 | Setting | Declared in | Stored in the record as |
 |---|---|---|
 | A shape slider of a feature | The feature's slider file in viewer 2 (`tools/viewer2`), exported into the shipped head data `data/head/kit.json` by `kjk_head` | Its id, such as `chin.width` |
 | A lash slider | `head_eyes::lash::SLIDERS`, which `kjk_head` adds under the Eyes tab | Its id, such as `eyes.lash_curl` |
+| A lip slider | `head_live::lips::SLIDERS`, which reading the kit adds under the Mouth tab | `lips.` and its name, such as `lips.upper_lip_height` |
 | A paint control | `head_paint::controls::controls()`, each with its own `id` | `paint.` and its id, such as `paint.melanin` |
 | A hair group slider | `head_paint::hair_groups::GROUP_SLIDERS` | Inside each hair group, by its id, such as `length_mm` |
 | The designer's own colours and skin sliders | `CHOICE_IDS` and `SKIN_IDS` in `crates/ui/src/screens/designer_modern/sliders.rs` | `look.` and its name, such as `look.skin_tone` |

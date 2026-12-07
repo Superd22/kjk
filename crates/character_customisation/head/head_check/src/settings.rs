@@ -1,7 +1,8 @@
 //! The slider settings the check tries on each base (issue 58, point 5): every slider at both ends with the others at neutral, every
 //! pair of sliders within a feature at their ends, and a fixed batch of random mixes that is the same on every run.
 //!
-//! Neutral is the sex's base: 0 for a slider that moves the head, and a new head's value for a lash slider. A feature is a tab of the
+//! Neutral is the sex's base: 0 for a slider that moves the head, a new head's value for a lash slider, and the kit's own value for a
+//! lip slider. A feature is a tab of the
 //! panel (`head_live::Tab`).
 
 use head_live::Kit;
@@ -14,12 +15,17 @@ pub struct Setting {
     pub values: Vec<f32>,
 }
 
-/// The base's values: 0 for each slider that moves the head, a new head's value for each lash slider.
+/// The base's values: 0 for each slider that moves the head, a new head's value for each lash slider, and the kit's own lips.
 pub fn neutral(kit: &Kit) -> Vec<f32> {
     let mut v = vec![0.0f32; kit.meta.sliders.len()];
     if let Some(first) = kit.meta.lash {
         for (k, s) in head_eyes::lash::SLIDERS.iter().enumerate() {
             v[first + k] = s.4 as f32;
+        }
+    }
+    if let Some(first) = kit.meta.lips {
+        for k in first..first + head_live::lips::SLIDERS.len() {
+            v[k] = kit.meta.sliders[k].value;
         }
     }
     v

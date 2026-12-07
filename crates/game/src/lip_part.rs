@@ -2163,6 +2163,18 @@ pub(crate) fn our_lips(worn: &asset_odyssey::model::ModelIr, skin: &asset_odysse
     Ok(OurLips { numbers, deep, places: places(&mouth, &fitted, OUR_FINE, true) })
 }
 
+/// The lip numbers that the lip sliders' `values` ask for (`head_live::lips::SLIDERS`), as `on_our_head` takes them.
+pub(crate) fn wanted_of(values: &[f32]) -> serde_json::Value {
+    let mut set = serde_json::Map::new();
+    let mut by = serde_json::Map::new();
+    for (lip, value) in head_live::lips::SLIDERS.iter().zip(values) {
+        let into = if lip.moves { &mut by } else { &mut set };
+        into.insert(lip.name.into(), serde_json::json!(f64::from(*value)));
+    }
+    set.insert("by".into(), by.into());
+    set.into()
+}
+
 /// Our own head's skin with the lip part on it: the triangles of `skin` to keep, and the mesh to draw with it (`our_mouth`). The
 /// part has the shape of `lips`' numbers and is seated on this head (`SEAT`). Then each number that `wanted` names takes its
 /// value there. The part carries our skin's weights from `lips`' places, and the paint of the face's painted lips, or without them our
@@ -2214,6 +2226,12 @@ pub(crate) fn on_our_head(
     // the Cupid's bow is as wide as the face paints it, unless another width is wanted
     if let (Some((face, _)), None) = (painted, wanted[NAMES[7]].as_f64()) {
         changed[7] = face.bow().clamp(LEAST[7], MOST[7]);
+    }
+    // a number that `wanted` lists under "by" moves by that much from what this head has (`head_live::lips::Lip::moves`)
+    for (k, name) in names().enumerate() {
+        if let Some(by) = wanted["by"][name].as_f64() {
+            changed[k] = (changed[k] + by).clamp(LEAST[k], MOST[k]);
+        }
     }
     // A mouth made narrower or wider keeps the curve of this head's face: its corners move along it. A wanted "Mouth curve"
     // bends the mouth itself.
