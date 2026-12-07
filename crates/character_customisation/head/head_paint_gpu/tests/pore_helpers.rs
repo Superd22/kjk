@@ -106,7 +106,7 @@ fn the_pore_shader_helpers_match_their_rust_twins() {
     for r in &regions {
         storage.extend([r.a[0], r.a[1], r.a[2], r.reach_mm, r.b[0], r.b[1], r.b[2], 0.0, r.density, r.size, 0.0, 0.0].map(|v| v as f32));
     }
-    let mut uniform = vec![0u32; 32];
+    let mut uniform = vec![0u32; 40];
     uniform[10] = (regions.len() as f32).to_bits();
     for (k, v) in PORE_BACKGROUND.iter().enumerate() {
         uniform[12 + k] = (*v as f32).to_bits();
