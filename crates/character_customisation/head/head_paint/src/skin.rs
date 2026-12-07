@@ -100,6 +100,19 @@ impl OklabSkin {
         face_med_lab: [0.64, 0.048, 0.062],
     };
 
+    /// The skin turned toward the hue `hue` by `strength`, from 0 (its own colour) to 1 (that hue only). The hue is in degrees round
+    /// OKLab's colour plane: about 25 is red, 125 green and 255 blue. `chroma` is how strong the colour is there, about 0.11 for a
+    /// Chiss's blue. The skin keeps its own lightness, so its skin tone still sets how light or dark it is, and its detail. The lips
+    /// turn a little darker and redder than the skin.
+    pub fn with_colour(mut self, hue: f32, strength: f32, chroma: f32) -> Self {
+        let (sin, cos) = hue.to_radians().sin_cos();
+        self.alien_mix = strength.clamp(0.0, 1.0);
+        self.alien_target = [self.face_med_lab[0], chroma * cos, chroma * sin];
+        self.alien_socket_dl = -0.05;
+        self.alien_lip_delta = [-0.09, 0.025, 0.005];
+        self
+    }
+
     /// Curated Star Wars alien palettes: (target_lab, socket_dL, lip_delta_lab).
     pub fn with_alien(mut self, name: &str) -> Self {
         let (target, socket_dl, lip) = match name {

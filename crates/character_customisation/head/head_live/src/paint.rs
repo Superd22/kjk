@@ -455,6 +455,9 @@ fn zone_map(kit: &Kit, head: &head_paint_gpu::head::PreparedHead, points: Option
     })
 }
 
+/// How strong a skin colour is at full strength when nothing says otherwise (`OklabSkin::with_colour`): a Chiss's blue.
+const SKIN_CHROMA: f32 = 0.11;
+
 /// How wide the face pictures are that `lip_outline.json` counts its pixels in.
 const LIP_PIXELS: f64 = 2048.0;
 
@@ -988,6 +991,9 @@ impl Painter {
             };
             if let Some(alien) = settings::var("KJK_HEAD_ALIEN") {
                 oklab = oklab.with_alien(alien.trim());
+            }
+            if let (Some(hue), Some(strength)) = (test("KJK_HEAD_SKIN_HUE"), test("KJK_HEAD_SKIN_COLOUR")) {
+                oklab = oklab.with_colour(hue, strength, test("KJK_HEAD_SKIN_CHROMA").unwrap_or(SKIN_CHROMA));
             }
             recipe.skin.oklab = oklab;
         }
