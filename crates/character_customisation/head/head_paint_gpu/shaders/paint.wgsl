@@ -17,6 +17,8 @@ struct VertexIn {
     @location(4) d: vec4<f32>,
     // The painted light and shade in L* for dark skin.
     @location(5) e: f32,
+    // The shift of where the painted face pictures are read, in layout units (`head::Follow`).
+    @location(6) shift: vec2<f32>,
 }
 
 struct VertexOut {
@@ -26,6 +28,7 @@ struct VertexOut {
     @location(2) c: vec2<f32>,
     @location(3) d: vec4<f32>,
     @location(4) e: f32,
+    @location(5) shift: vec2<f32>,
 }
 
 @vertex
@@ -37,6 +40,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     out.c = v.c;
     out.d = v.d;
     out.e = v.e;
+    out.shift = v.shift;
     return out;
 }
 
@@ -83,7 +87,9 @@ fn fs_main(v: VertexOut) -> PaintOut {
         maps_gloss = maps_skin_gloss(pt);
     }
     if (skin_oklab_on()) {
-        var c = skin_oklab_compose(v.clip.xy);
+        // The layout's v runs up and the texture's rows run down.
+        let follow = vec2<f32>(v.shift.x, -v.shift.y) * vec2<f32>(textureDimensions(skin_base_light));
+        var c = skin_oklab_compose(v.clip.xy + follow);
         skin_tint = c;
         c = brows_apply(c, pt);
         c = facial_hair_apply(c, pt, v.clip.xy);

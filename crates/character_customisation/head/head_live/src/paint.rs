@@ -750,6 +750,8 @@ pub struct Painter {
     prepared: bool,
     /// The shape the zone map and the pores' map were made for.
     mapped: Vec<[f64; 3]>,
+    /// The head at the kit's own values, the shape the painted face pictures were painted on (`eye_follow`).
+    reference: Option<Vec<[f64; 3]>>,
     /// The zone map (`zone_map`), made at the first paint of a shape.
     zones: Option<Vec<u8>>,
     /// The thin skin's map (`thin_map`), made at the first paint.
@@ -825,6 +827,49 @@ fn load_face(painter: &mut GpuPainter, folder: &Path, sex: &str, face: &str, lip
     Ok(loaded)
 }
 
+/// Within `EYE_FOLLOW_INNER` of an eye's centre, the painted face pictures move with the eye, and their move fades out by
+/// `EYE_FOLLOW_OUTER`, in metres of the head the pictures were painted on.
+const EYE_FOLLOW_INNER: f64 = 0.016;
+const EYE_FOLLOW_OUTER: f64 = 0.040;
+
+/// How the painted face pictures follow the eyes of `world` (`head_paint_gpu::head::Follow`), with `reference` the head they were painted
+/// on. Each eye's lids move and grow from the reference's, and the paint round the eye takes the same move and growth, so the painted
+/// fold under the eye stays under the lower lid when a slider moves or sizes the eye. Where both eyes reach, their pushes share one
+/// whole. With `KJK_HEAD_NO_FOLLOW` set, the pictures stay where they were painted.
+fn eye_follow(reference: &[[f64; 3]], world: &[[f64; 3]], edge: head_paint::eyes::LidEdge) -> Option<head_paint_gpu::head::Follow> {
+    let (before, after) = (head_paint::eyes::eye_shapes_on(reference, edge)?, head_paint::eyes::eye_shapes_on(world, edge)?);
+    let moves: Vec<([f64; 3], [f64; 3], f64)> = before
+        .iter()
+        .zip(&after)
+        .map(|(b, a)| {
+            let points = |e: &head_paint::eyes::EyeShape| e.upper.iter().chain(&e.lower).map(|p| p.map(|x| x / 1000.0)).collect::<Vec<_>>();
+            let (pb, pa) = (points(b), points(a));
+            let mean = |ps: &[[f64; 3]]| [0, 1, 2].map(|k| ps.iter().map(|p| p[k]).sum::<f64>() / ps.len() as f64);
+            let (cb, ca) = (mean(&pb), mean(&pa));
+            let spread = |ps: &[[f64; 3]], c: [f64; 3]| ps.iter().map(|p| (0..3).map(|k| (p[k] - c[k]).powi(2)).sum::<f64>()).sum::<f64>().sqrt();
+            (cb, ca, spread(&pa, ca) / spread(&pb, cb).max(1e-9))
+        })
+        .collect();
+    let push = reference
+        .iter()
+        .map(|r| {
+            let mut sum = [0.0; 3];
+            let mut weight = 0.0;
+            for (cb, ca, grow) in &moves {
+                let d = (0..3).map(|k| (r[k] - cb[k]).powi(2)).sum::<f64>().sqrt();
+                let t = ((EYE_FOLLOW_OUTER - d) / (EYE_FOLLOW_OUTER - EYE_FOLLOW_INNER)).clamp(0.0, 1.0);
+                let w = t * t * (3.0 - 2.0 * t);
+                for k in 0..3 {
+                    sum[k] += w * (ca[k] + grow * (r[k] - cb[k]) - r[k]);
+                }
+                weight += w;
+            }
+            sum.map(|x| x / weight.max(1.0))
+        })
+        .collect();
+    Some(head_paint_gpu::head::Follow { reference: reference.to_vec(), push })
+}
+
 impl Painter {
     /// A painter for the kit in `folder`, with its paint's layout, recipe, pictures and hair groups.
     pub fn new(kit: &Kit, folder: &Path) -> Result<Painter, String> {
@@ -868,6 +913,7 @@ impl Painter {
             hair_colour: None,
             prepared: false,
             mapped: Vec::new(),
+            reference: None,
             zones: None,
             thin: None,
             pores: None,
@@ -1026,7 +1072,13 @@ impl Painter {
             }
             recipe.skin.oklab = oklab;
         }
-        self.painter.set_head(world.clone());
+        let follow = if settings::var("KJK_HEAD_NO_FOLLOW").is_none() && self.oklab_loaded {
+            let reference = self.reference.get_or_insert_with(|| kit.world(&kit.meta.values()));
+            eye_follow(reference, &world, self.painter.eye_edge())
+        } else {
+            None
+        };
+        self.painter.set_head_following(world.clone(), follow.as_ref());
         if !self.prepared {
             pollster::block_on(self.painter.prepare(SIZE));
             self.prepared = true;

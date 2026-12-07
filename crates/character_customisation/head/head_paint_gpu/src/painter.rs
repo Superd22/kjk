@@ -11,7 +11,7 @@
 //! output, while the maps are on. While they are off, the second output keeps what it held, and the colour is painted as without it.
 
 use crate::gpu::{Gpu, words_to_bytes};
-use crate::head::{PreparedHead, VERTEX_FLOATS};
+use crate::head::{Follow, PreparedHead, VERTEX_FLOATS};
 use crate::layers::{self, GpuLayer, LayerInput};
 use head_paint::live::Layout;
 use head_paint::paint::{Layers, Recipe, SEAM_GROWTH, srgb8};
@@ -195,6 +195,7 @@ impl GpuPainter {
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 40, shader_location: 3 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x4, offset: 48, shader_location: 4 },
             wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32, offset: 64, shader_location: 5 },
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 68, shader_location: 6 },
         ];
         let pipeline = |topology: wgpu::PrimitiveTopology| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("paint"),
@@ -371,7 +372,12 @@ impl GpuPainter {
 
     /// Puts a head under the paint. `positions` holds the head's mesh positions in metres.
     pub fn set_head(&mut self, positions: Vec<[f64; 3]>) {
-        let mut head = PreparedHead::new(&self.layout, positions);
+        self.set_head_following(positions, None);
+    }
+
+    /// Puts a head under the paint, with the painted face pictures following its shape as `follow` says (`Follow`).
+    pub fn set_head_following(&mut self, positions: Vec<[f64; 3]>, follow: Option<&Follow>) {
+        let mut head = PreparedHead::new(&self.layout, positions, follow);
         head.eye_edge = self.eye_edge;
         self.vertices = Some(buffer_with(&self.gpu.device, "head vertices", &words_to_bytes(&head.vertices.iter().map(|v| v.to_bits()).collect::<Vec<_>>()), wgpu::BufferUsages::VERTEX));
         self.gpu.queue.write_buffer(&self.marks, 0, &words_to_bytes(&head.marks_words()));
