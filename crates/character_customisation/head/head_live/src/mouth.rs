@@ -135,11 +135,15 @@ pub fn tongue_tint(along: f32) -> [f32; 4] {
     [r, g, b, 1.0]
 }
 
-/// The colour a corner of the teeth at `across` the arch, from one end (0) to the other (1), is multiplied by when the teeth wear
-/// a picture file. The back teeth get less light, as the generated picture paints them (`head_rig::teeth::texture`).
-pub fn teeth_tint(across: f32) -> [f32; 4] {
-    let depth = 1.0 - (2.0 * across - 1.0).abs();
-    let light = 0.60 + 0.40 * depth.max(0.0).powf(0.6);
+/// The colour a corner of the teeth at `uv` on their picture is multiplied by when the teeth wear a picture file. The back teeth get
+/// less light, as the generated picture paints them (`head_rig::teeth::texture`). So does the gum's side of each row, which the lips
+/// shade (`uv` 1 down the picture is the gum and 0 the biting edge), and the whole lower row, which lies deeper behind its lip.
+pub fn teeth_tint(uv: [f32; 2], lower: bool) -> [f32; 4] {
+    let depth = 1.0 - (2.0 * uv[0] - 1.0).abs();
+    let across = 0.60 + 0.40 * depth.max(0.0).powf(0.6);
+    let under_lip = 1.0 - 0.20 * uv[1].clamp(0.0, 1.0);
+    let row = if lower { 0.90 } else { 1.0 };
+    let light = across * under_lip * row;
     [light, light, light, 1.0]
 }
 

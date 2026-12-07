@@ -407,7 +407,10 @@ fn dress(
         let from_file = file.as_ref().and_then(|file| read(file).ok());
         let tints: Option<Vec<[f32; 4]>> = match kind {
             TONGUE => Some(mesh.uv.iter().map(|c| head_live::mouth::tongue_tint(c[1])).collect()),
-            TEETH if from_file.is_some() => Some(mesh.uv.iter().map(|c| head_live::mouth::teeth_tint(c[0])).collect()),
+            TEETH if from_file.is_some() => {
+                let jaw = kit.meta.bones.iter().position(|bone| bone.eq_ignore_ascii_case("f_jaw_g"));
+                Some(mesh.uv.iter().zip(&mesh.joints).map(|(c, joints)| head_live::mouth::teeth_tint(*c, jaw == Some(usize::from(joints[0])))).collect())
+            }
             _ => None,
         };
         if let (Some(tints), Ok(mut shades)) = (tints, MOUTH_SHADES.lock()) {
