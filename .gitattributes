@@ -1,2 +1,4 @@
 * text=auto eol=lf
 data/head/face_*.png filter=lfs diff=lfs merge=lfs -text
+data/head/mark_*.png filter=lfs diff=lfs merge=lfs -text
+data/head/marks_source/*.png filter=lfs diff=lfs merge=lfs -text
