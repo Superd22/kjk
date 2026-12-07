@@ -73,15 +73,23 @@ fn quick(
 
 /// For a test, `KJK_PLAY_OUR_HEAD=1` gives the quick character our head at
 /// the head data's own values, in the hair colour `KJK_HEAD_HAIR_COLOUR`
-/// when it is set, and the portrait `KJK_PORTRAIT` ("expression,pose,turn",
-/// as `head_live::portrait` numbers them) when it is set.
+/// when it is set, with the look `KJK_PLAY_LOOK` keeps ("id=value" pairs
+/// separated by commas, as a head record stores the designer's rows, e.g.
+/// `look.complexion=9,look.skin_colour=0.8`) when it is set, and the
+/// portrait `KJK_PORTRAIT` ("expression,pose,turn", as `head_live::portrait`
+/// numbers them) when it is set.
 fn test_head(portrait: &str) -> Option<head_live::record::Record> {
     std::env::var_os("KJK_PLAY_OUR_HEAD")?;
     let kit = crate::our_head::kit()?;
     let hair = head_live::paint::settings::var("KJK_HEAD_HAIR_COLOUR")
         .and_then(|name| head_live::hair_colour::named(&name));
+    let asked = std::env::var("KJK_PLAY_LOOK").unwrap_or_default();
     let look: Vec<(&str, f64)> = (hair.into_iter())
         .map(|k| (head_live::hair_colour::LOOK_ID, k as f64))
+        .chain(asked.split(',').filter_map(|pair| {
+            let (id, value) = pair.split_once('=')?;
+            Some((id.trim(), value.trim().parse().ok()?))
+        }))
         .collect();
     let mut record = head_live::record::Record::of_kit(
         &kit.meta,
