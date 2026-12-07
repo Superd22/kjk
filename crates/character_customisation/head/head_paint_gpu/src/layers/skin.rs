@@ -130,7 +130,7 @@ impl GpuLayer for SkinLayer {
             o.alien_socket_dl.to_bits(),
             o.flush.clamp(0.0, 1.0).to_bits(),
         ]);
-        words.extend([o.alien_target[0].to_bits(), o.alien_target[1].to_bits(), o.alien_target[2].to_bits(), 0.0f32.to_bits()]);
+        words.extend([o.alien_target[0].to_bits(), o.alien_target[1].to_bits(), o.alien_target[2].to_bits(), f32::from(u8::from(o.dark_side_stages)).to_bits()]);
         words.extend([o.alien_lip_delta[0].to_bits(), o.alien_lip_delta[1].to_bits(), o.alien_lip_delta[2].to_bits(), f32::from(u8::from(o.face_ages)).to_bits()]);
         words.extend([o.face_med_lab[0].to_bits(), o.face_med_lab[1].to_bits(), o.face_med_lab[2].to_bits(), o.eye_shadow.clamp(0.0, 1.0).to_bits()]);
         LayerWords { uniform: words, storage: None }

@@ -1021,6 +1021,20 @@ impl Painter {
         }
     }
 
+    /// The Dark Side's stages at `dark_side` as mark layers, each its id and strength: the sex's second stage up to half way, then on to
+    /// its fourth stage at 1 (`mark_darkside2_<f or m>.png` and `mark_darkside4_<f or m>.png`). None when the layers are missing, and the
+    /// painter's own Dark Side then changes the whole skin.
+    fn dark_side_stages(&self, dark_side: f32) -> Vec<(String, f32)> {
+        let sex = if self.sex == "male" { "m" } else { "f" };
+        let ids = [format!("darkside2_{sex}"), format!("darkside4_{sex}")];
+        if dark_side <= 0.0 || !ids.iter().all(|id| self.folder.join(format!("mark_{id}.png")).exists()) {
+            return Vec::new();
+        }
+        let (second, fourth) = if dark_side <= 0.5 { (2.0 * dark_side, 0.0) } else { (2.0 - 2.0 * dark_side, 2.0 * dark_side - 1.0) };
+        let [two, four] = ids;
+        [(two, second), (four, fourth)].into_iter().filter(|(_, v)| *v > 0.0).collect()
+    }
+
     /// Wears the marks `wanted` from the next paint on, each its mark layer (`mark_<id>.png`, made by the tool `mark_layers`) at its
     /// strength, the layers' changes added together. A mark whose layer is missing is left out.
     fn wear_marks(&mut self, wanted: Vec<(String, f32)>) {
@@ -1078,6 +1092,7 @@ impl Painter {
         }
         let layers = layers();
         let mut recipe = fresh(&recipe_from(&self.values));
+        let mut stages = Vec::new();
         if self.oklab_loaded && settings::var("KJK_HEAD_LEGACY_SKIN").is_none() {
             let test = |name: &str| settings::var(name).and_then(|s| s.parse::<f32>().ok());
             let look = self.look.as_ref();
@@ -1100,12 +1115,14 @@ impl Painter {
                 })
                 .clamp(0.0, 1.0);
             let dark_side = settings::var("KJK_HEAD_DARK_SIDE").and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0).clamp(0.0, 1.0);
+            stages = self.dark_side_stages(dark_side);
             let mut oklab = head_paint::skin::OklabSkin {
                 enabled: true,
                 melanin: mel,
                 undertone: under,
                 age,
                 dark_side,
+                dark_side_stages: !stages.is_empty(),
                 flush: test("KJK_HEAD_FLUSH").or(look.map(|l| l.flush)).unwrap_or(self.flush).clamp(0.0, 1.0),
                 face_ages: self.face_ages,
                 eye_shadow: test("KJK_HEAD_EYE_SHADOW").or(look.map(|l| l.eye_shadow)).unwrap_or(self.flush).clamp(0.0, 1.0),
@@ -1129,7 +1146,7 @@ impl Painter {
         };
         self.painter.set_head_following(world.clone(), follow.as_ref());
         let marks = settings::var("KJK_HEAD_MARKS").map(|text| marks_of(&text)).or_else(|| self.look.as_ref().map(|l| l.mark_layers()));
-        self.wear_marks(marks.unwrap_or_default());
+        self.wear_marks(marks.unwrap_or_default().into_iter().chain(stages).collect());
         if !self.prepared {
             pollster::block_on(self.painter.prepare(SIZE));
             self.prepared = true;

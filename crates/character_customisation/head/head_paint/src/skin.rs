@@ -71,6 +71,9 @@ pub struct OklabSkin {
     pub face_ages: bool,
     /// 0.0 = neutral/light, 1.0 = KOTOR Dark Side stage 4 (pallor, sunken sockets, veins).
     pub dark_side: f32,
+    /// True when the Dark Side stages' pictures sink the sockets and paint the veins, so that `dark_side` only drains the colour from the
+    /// face and its lips.
+    pub dark_side_stages: bool,
     /// 0.0 = human skin, 1.0 = Star Wars alien palette remapping.
     pub alien_mix: f32,
     /// Target OKLab (L, a, b) of the alien skin palette.
@@ -93,6 +96,7 @@ impl OklabSkin {
         eye_shadow: 1.0,
         face_ages: false,
         dark_side: 0.0,
+        dark_side_stages: false,
         alien_mix: 0.0,
         alien_target: [0.50, -0.025, -0.105],
         alien_socket_dl: -0.05,
