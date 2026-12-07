@@ -705,10 +705,14 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
     let mut normals = Vec::new();
     if !skin.normal.is_empty() {
         let mut sums = vec![[[0.0; 3]; 5]; points.len()];
+        // Each face counts at a point for the angle it has there. Counted for its size, or once per triangle, the faces of
+        // the row under the mouth's middle column outweigh those over it, since that column's squares are cut the other way,
+        // and a full lip shows a dark seam down its middle.
         for (t, &side) in triangles.iter().zip(&sides) {
-            let face = cross(sub(points[t[2]], points[t[0]]), sub(points[t[1]], points[t[0]]));
-            for &i in t {
-                sums[i][side] = add(sums[i][side], face);
+            let face = unit(cross(sub(points[t[2]], points[t[0]]), sub(points[t[1]], points[t[0]])));
+            for k in 0..3 {
+                let (to, fro) = (unit(sub(points[t[(k + 1) % 3]], points[t[k]])), unit(sub(points[t[(k + 2) % 3]], points[t[k]])));
+                sums[t[k]][side] = add(sums[t[k]][side], scale(face, dot(to, fro).clamp(-1.0, 1.0).acos()));
             }
         }
         // KOTOR's ridge is a mild hard edge: the lip's normal there leans half way to the smooth one
@@ -1884,14 +1888,25 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
         }
         (all, under)
     });
-    // The way each point faces, with no hard edge: what the part's surface is rounded by.
+    // The way each point faces, with no hard edge: what the part's surface is rounded by. Each triangle counts for the angle it
+    // has at the point, as in the part's own normals.
     let mut facing = vec![[0.0; 3]; worn.points.len()];
-    for (t, normals) in worn.triangles.iter().zip(&worn.normals) {
-        for (point, normal) in t.iter().zip(normals) {
-            facing[*point] = add(facing[*point], *normal);
+    let mut lower_facing = vec![[0.0; 3]; worn.points.len()];
+    for ((t, normals), &strip) in worn.triangles.iter().zip(&worn.normals).zip(&worn.strips) {
+        for k in 0..3 {
+            let (to, fro) = (unit(sub(worn.points[t[(k + 1) % 3]], worn.points[t[k]])), unit(sub(worn.points[t[(k + 2) % 3]], worn.points[t[k]])));
+            let normal = scale(normals[k], dot(to, fro).clamp(-1.0, 1.0).acos());
+            facing[t[k]] = add(facing[t[k]], normal);
+            if strip >= 4 {
+                lower_facing[t[k]] = add(lower_facing[t[k]], normal);
+            }
         }
     }
     let facing: Vec<V3> = facing.into_iter().map(unit).collect();
+    // Along the line between the lips, the top of the lower lip faces as the lower lip alone does there. Rounded by the way both
+    // lips face, it stays flat, and a full lower lip is a tent with a ridge along its crest.
+    let line = &worn.rows[4][1..worn.rows[4].len() - 1];
+    let facing_in = |point: usize, strip: usize| if strip >= 4 && line.contains(&point) { unit(lower_facing[point]) } else { facing[point] };
     // Along the part's rim, each small corner is the head's own skin at its place: where it lies, how it faces and the bones it
     // follows. The head's skin laps under the rim by `LAP` only, and a rim that followed its few points' bones came off the skin
     // when the mouth opened.
@@ -1914,7 +1929,7 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
             // A place inside a triangle is drawn toward the three planes that pass through the triangle's corners and face as
             // the corners do. The part's few flat triangles then make a round surface, and a full lip is no tent.
             let p = (0..3).fold(flat, |p, c| {
-                let (corner, facing) = (worn.points[t[order[c]]], facing[t[order[c]]]);
+                let (corner, facing) = (worn.points[t[order[c]]], facing_in(t[order[c]], strip));
                 add(p, scale(facing, ROUND_BY * share[c] * dot(sub(corner, flat), facing)))
             });
             let normal = (0..3).fold([0.0; 3], |s, c| add(s, scale(worn.normals[k][order[c]], share[c])));
