@@ -1218,9 +1218,6 @@ impl Outlines {
 /// How far above the painted line between the lips the dark crease of a painted mouth reaches, in the texture's own units.
 const CREASE: f64 = 6.0 / OUTLINE_PIXELS;
 
-/// How far under the place where the texture's lower lip begins the part's lower lip's paint begins, in the texture's own units.
-const VEIL_EDGE: f64 = 2.0 / OUTLINE_PIXELS;
-
 /// How wide the picture is that `lip_outline.json` counts its pixels in.
 const OUTLINE_PIXELS: f64 = 2048.0;
 
@@ -1270,9 +1267,6 @@ pub(crate) struct Places {
     paint: Vec<[Place; 3]>,
     /// The skin's triangles that other skin hides from the front.
     hidden: std::collections::BTreeSet<[usize; 3]>,
-    /// On a skin painted on one patch, where the lower lip's skin that shows from the front begins on the texture, across the
-    /// mouth, as places of the texture. Above it the texture holds the skin inside the mouth, where no picture paints a lip.
-    veil: Vec<[f64; 2]>,
     /// How many vertices the skin has.
     vertices: usize,
 }
@@ -1479,17 +1473,7 @@ fn places(mouth: &Mouth, fitted: &Part, fine: [usize; 2], one_patch: bool) -> Pl
             paint.push(corners.map(|was| place_of(front([was[0], was[1]], lower, Some(patch)).map_or_else(|| nearest(was, lower, Some(patch)).1, |met| met.1))));
         }
     }
-    let mut shown: Vec<[f64; 2]> = near.iter().filter(|n| Some(n.patch) == main && n.lower && !n.inside && !hidden[&n.t]).flat_map(|n| n.t.map(|v| mesh.uv1[v].map(f64::from))).collect();
-    shown.sort_by(|a, b| a[0].total_cmp(&b[0]));
-    let veil: Vec<[f64; 2]> = match (shown.first(), shown.last()) {
-        (Some(first), Some(last)) => {
-            let step = ((last[0] - first[0]) / 60.0).max(1e-9);
-            let columns = shown.chunk_by(|a, b| ((a[0] - first[0]) / step).floor() == ((b[0] - first[0]) / step).floor());
-            columns.map(|column| [column.iter().map(|p| p[0]).sum::<f64>() / column.len() as f64, column.iter().map(|p| p[1]).fold(f64::MAX, f64::min)]).collect()
-        }
-        _ => Vec::new(),
-    };
-    Places { fine, held, paint, hidden: hidden.into_iter().filter(|(_, hidden)| *hidden).map(|(t, _)| t).collect(), veil, vertices: count }
+    Places { fine, held, paint, hidden: hidden.into_iter().filter(|(_, hidden)| *hidden).map(|(t, _)| t).collect(), vertices: count }
 }
 
 /// The head's skin that shows from the front: its triangles that face the front and that `hidden` does not list.
@@ -1827,11 +1811,7 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
                 let along = painted.outline.along(if turned { 1.0 - across } else { across }, painted.bow);
                 let (ridge, line, border) = (Outline::at(&painted.outline.ridge, along), Outline::at(&painted.outline.line, along), Outline::at(&painted.outline.border, along));
                 let rise = ((ridge[0] - line[0]).powi(2) + (ridge[1] - line[1]).powi(2)).sqrt().max(1e-9);
-                // The painted lower lip begins at its upper edge, or where the texture begins to hold the lower lip's skin that
-                // shows from the front, if that is lower.
-                let lower = Outline::at(&painted.outline.lower, along);
-                let veil = places.veil.windows(2).find(|w| w[0][0] <= lower[0] && lower[0] <= w[1][0]).map(|w| w[0][1].max(w[1][1]) + VEIL_EDGE);
-                let top = [lower[0], veil.map_or(lower[1], |veil| veil.max(lower[1])).min(border[1])];
+                let top = Outline::at(&painted.outline.lower, along);
                 if row == 4 {
                     under.insert(point, top.map(|x| x as f32));
                 }
@@ -2038,10 +2018,9 @@ impl OurLips {
         let held = lists("held", 8)?.iter().map(|n| ((n[0] as usize, [None, Some(false), Some(true)][(n[1] as usize).min(2)]), place(&n[2..]))).collect();
         let paint = lists("paint", 18)?.iter().map(|n| [0, 1, 2].map(|c| place(&n[6 * c..]))).collect();
         let hidden = lists("hidden", 3)?.iter().map(|n| [0, 1, 2].map(|k| n[k] as usize)).collect();
-        let veil = lists("veil", 2).unwrap_or_default().iter().map(|n| [n[0], n[1]]).collect();
         let fine = floats(&kept["fine"]).filter(|f| f.len() == 2).ok_or_else(wrong)?;
         let vertices = kept["vertices"].as_u64().ok_or_else(wrong)? as usize;
-        Ok(OurLips { numbers, deep: kept["deep"].as_bool().ok_or_else(wrong)?, places: Places { fine: [fine[0] as usize, fine[1] as usize], held, paint, hidden, veil, vertices } })
+        Ok(OurLips { numbers, deep: kept["deep"].as_bool().ok_or_else(wrong)?, places: Places { fine: [fine[0] as usize, fine[1] as usize], held, paint, hidden, vertices } })
     }
 
     /// Keeps the lips in `path`.
@@ -2051,7 +2030,7 @@ impl OurLips {
         let held: Vec<Vec<f64>> = (self.places.held.iter()).map(|((point, lip), p)| [vec![*point as f64, match lip { None => 0.0, Some(false) => 1.0, Some(true) => 2.0 }], place(p)].concat()).collect();
         let paint: Vec<Vec<f64>> = self.places.paint.iter().map(|corners| corners.iter().flat_map(place).collect()).collect();
         let kept = serde_json::json!({
-            "about": "Our own head's lips, found on the kit's own head by the game while KJK_HEAD_LIPS_OUT names this file (crates/game/src/lip_part.rs). numbers: the lip numbers fitted to our lips. held: for a point of the lip part and the lip it follows (0 the skin, 1 the upper lip, 2 the lower lip), three vertices of our skin and their shares, whose skin weights the point takes. paint: for each small triangle of the part, three such places per corner, whose place on the texture the corner takes. hidden: our skin's triangles that other skin hides from the front. veil: across the mouth, where the lower lip's skin that shows from the front begins on the texture.",
+            "about": "Our own head's lips, found on the kit's own head by the game while KJK_HEAD_LIPS_OUT names this file (crates/game/src/lip_part.rs). numbers: the lip numbers fitted to our lips. held: for a point of the lip part and the lip it follows (0 the skin, 1 the upper lip, 2 the lower lip), three vertices of our skin and their shares, whose skin weights the point takes. paint: for each small triangle of the part, three such places per corner, whose place on the texture the corner takes. hidden: our skin's triangles that other skin hides from the front.",
             "numbers": self.numbers.map(|n| (n * 1e4).round() / 1e4),
             "deep": self.deep,
             "fine": self.places.fine,
@@ -2059,7 +2038,6 @@ impl OurLips {
             "held": held,
             "paint": paint,
             "hidden": self.places.hidden,
-            "veil": self.places.veil,
         });
         std::fs::write(path, serde_json::to_string(&kept).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", path.display()))
     }
