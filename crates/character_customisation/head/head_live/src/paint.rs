@@ -436,16 +436,83 @@ fn paint_nose_band(skin: &mut [u8], kit: &Kit, world: &[[f64; 3]], points: &[[f6
 /// ears, green for the sockets round the eyes, blue for the lips and alpha for the jaw. kjk's head shader reads it to give each zone its
 /// own shadow colour. The layout keeps each part of the face in the same place on every head, so the map is made once, from the first
 /// head painted. It is empty on a mesh without the landmarks.
-fn zone_map(kit: &Kit, head: &head_paint_gpu::head::PreparedHead, points: Option<Vec<[f64; 3]>>) -> Vec<u8> {
+fn zone_map(kit: &Kit, head: &head_paint_gpu::head::PreparedHead, points: Option<Vec<[f64; 3]>>, lips: Option<&PaintedLips>) -> Vec<u8> {
     let Some(points) = points else {
         return vec![0u8; 4 * (ZONE_SIZE * ZONE_SIZE) as usize];
     };
     let mm = |v: u32| head.positions[kit.paint_to_head[v as usize] as usize].map(|x| 1000.0 * x);
+    let uv = kit.paint_uv.as_chunks::<2>().0;
     layout_map(kit, |t, w| {
         let p = t.map(mm);
-        zones_at([0, 1, 2].map(|k| w[0] * p[0][k] + w[1] * p[1][k] + w[2] * p[2][k]), &points)
+        let mut zones = zones_at([0, 1, 2].map(|k| w[0] * p[0][k] + w[1] * p[1][k] + w[2] * p[2][k]), &points);
+        if let Some(lips) = lips {
+            let at = t.map(|v| uv[v as usize]);
+            let u = w[0] * at[0][0] + w[1] * at[1][0] + w[2] * at[2][0];
+            let v = w[0] * at[0][1] + w[1] * at[1][1] + w[2] * at[2][1];
+            zones[2] = lips.cover([u * LIP_PIXELS, (1.0 - v) * LIP_PIXELS], LIP_EDGE);
+        }
+        zones
     })
 }
+
+/// How wide the face pictures are that `lip_outline.json` counts its pixels in.
+const LIP_PIXELS: f64 = 2048.0;
+
+/// The lips as the worn face's picture paints them (`lip_outline.json` in the kit's folder): its upper lip's ridge and its lower lip's
+/// border, from one corner to the other, in pixels of the picture. The lip part takes its lips' paint from between them, so the skin's
+/// lips zone is the same place and follows the part's shape.
+struct PaintedLips {
+    ridge: Vec<[f64; 2]>,
+    border: Vec<[f64; 2]>,
+}
+
+impl PaintedLips {
+    /// The lips of face `face` in the outlines at `path`, or their mean when that face's are not there.
+    fn read(path: &Path, face: &str) -> Option<PaintedLips> {
+        let kept: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+        let outline = kept["faces"].get(face).filter(|v| v["good"].as_bool() == Some(true)).unwrap_or(&kept["mean of the good faces"]);
+        let line = |key: &str| -> Option<Vec<[f64; 2]>> { outline[key].as_array()?.iter().map(|p| Some([p[0].as_f64()?, p[1].as_f64()?])).collect() };
+        Some(PaintedLips { ridge: line("ridge")?, border: line("border")? })
+    }
+
+    /// How much the place `at` of the picture lies on the lips: 1 between the ridge and the border, falling to 0 over `edge` pixels
+    /// outside them.
+    fn cover(&self, at: [f64; 2], edge: f64) -> f64 {
+        let height = |line: &[[f64; 2]]| {
+            line.windows(2).find(|w| w[0][0] <= at[0] && at[0] <= w[1][0]).map(|w| {
+                let t = (at[0] - w[0][0]) / (w[1][0] - w[0][0]).max(1e-9);
+                w[0][1] + (w[1][1] - w[0][1]) * t
+            })
+        };
+        let (Some(top), Some(bottom)) = (height(&self.ridge), height(&self.border)) else {
+            return 0.0;
+        };
+        let outside = (top - at[1]).max(at[1] - bottom).max(0.0);
+        1.0 - (outside / edge).min(1.0)
+    }
+
+    /// The lips of `other`, a picture `size` texels square, put in place of those of `picture`. Both are painted at these lips, on
+    /// lipless skin, so only the lips change.
+    fn wear(&self, picture: &mut [u8], other: &[u8], size: u32) {
+        let scale = f64::from(size) / LIP_PIXELS;
+        let points = self.ridge.iter().chain(&self.border);
+        let (low, high) = points.fold(([f64::MAX; 2], [f64::MIN; 2]), |(lo, hi), p| ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])]));
+        let texel = |v: f64| ((v * scale).max(0.0) as usize).min(size as usize - 1);
+        for y in texel(low[1] - 2.0)..=texel(high[1] + 2.0) {
+            for x in texel(low[0] - 2.0)..=texel(high[0] + 2.0) {
+                let share = self.cover([(x as f64 + 0.5) / scale, (y as f64 + 0.5) / scale], 1.0);
+                let at = 4 * (y * size as usize + x);
+                for k in 0..3 {
+                    let (a, b) = (f64::from(picture[at + k]), f64::from(other[at + k]));
+                    picture[at + k] = (a + (b - a) * share).round() as u8;
+                }
+            }
+        }
+    }
+}
+
+/// Over how many pixels of the face picture the lips zone fades out past the painted lips.
+const LIP_EDGE: f64 = 6.0;
 
 /// The ear's vertices: where the Ears tab's "Position (down / up)" sliders move the skin up or down by at least 98% of their farthest,
 /// the flap and the bowl. MakeHuman's targets for those sliders move the whole ear by one length.
@@ -709,6 +776,8 @@ pub struct Painter {
     oklab_loaded: bool,
     /// How much of the painted face's blush and eye shadow shows (`painted_face`).
     flush: f32,
+    /// The worn face's painted lips, which the zone map's lips follow when the painted skin is on.
+    painted_lips: Option<PaintedLips>,
 }
 
 fn rgba(path: &Path) -> Result<(Vec<u8>, u32), String> {
@@ -752,7 +821,18 @@ impl Painter {
             let medium = tone("medium").or_else(|| dark.clone()).unwrap_or_else(|| light.clone());
             let (plain, dark) = (tone("plain").unwrap_or_else(|| light.clone()), dark.unwrap_or_else(|| light.clone()));
             let [l, p, md, d, w, m] = [&light, &plain, &medium, &dark, &p_w, &p_m].map(|path| rgba(path));
-            let ((l, ln), (p, pn), (md, mdn), (d, dn), (w, wn), (m, mn)) = (l?, p?, md?, d?, w?, m?);
+            let ((mut l, ln), (mut p, pn), (mut md, mdn), (mut d, dn), (w, wn), (m, mn)) = (l?, p?, md?, d?, w?, m?);
+            // KJK_HEAD_LIPS names a face whose lips this face wears, as a test: both must be baked at the mean of the faces' lips, and
+            // a face whose picture is missing leaves the face its own
+            if let (Some(other), Some(lips)) = (settings::var("KJK_HEAD_LIPS"), PaintedLips::read(&folder.join("lip_outline.json"), "")) {
+                for (picture, size, name) in [(&mut l, ln, "light"), (&mut p, pn, "plain"), (&mut md, mdn, "medium"), (&mut d, dn, "dark")] {
+                    if let Ok((theirs, n)) = rgba(&folder.join(format!("face_{other}_{name}.png")))
+                        && n == size
+                    {
+                        lips.wear(picture, &theirs, size);
+                    }
+                }
+            }
             painter.set_oklab_skin_pack(&head_paint_gpu::painter::OklabPack {
                 light: (&l, ln),
                 plain: (&p, pn),
@@ -785,6 +865,7 @@ impl Painter {
             pores: None,
             oklab_loaded,
             flush,
+            painted_lips: oklab_loaded.then(|| PaintedLips::read(&folder.join("lip_outline.json"), &face)).flatten(),
         };
         painter.follow_overrides();
         if settings::var("KJK_HEAD_BROWS").as_deref() != Some("painted") {
@@ -929,10 +1010,11 @@ impl Painter {
                 mesh_triangles: kit.head_triangles.as_chunks::<3>().0.to_vec(),
             };
             let painter = &self.painter;
+            let lips = self.painted_lips.as_ref();
             let zones = self.zones.get_or_insert_with(|| {
                 let head = painter.head().expect("the head was set");
                 let input = LayerInput { recipe: &recipe, layers: &layers, head, new_head: true, hair_edit: None, hair_groups: &Default::default() };
-                zone_map(kit, head, zone_points(&input))
+                zone_map(kit, head, zone_points(&input), lips)
             });
             let (z, s) = (ZONE_SIZE as usize, SIZE as usize);
             let lips = |x: usize, y: usize| zones[4 * ((y * z / s) * z + x * z / s) + 2] as f64 / 255.0;
@@ -969,10 +1051,11 @@ impl Painter {
         self.balls.paint(&self.gpu, &recipe.eyes.ball, centres, head_paint::eyes::eyeball_radii(&world));
         let eyes = pollster::block_on(self.balls.read_rgba(&self.gpu));
         let painter = &self.painter;
+        let lips = self.painted_lips.as_ref();
         let zones = self.zones.get_or_insert_with(|| {
             let head = painter.head().expect("the head was set");
             let input = LayerInput { recipe: &recipe, layers: &layers, head, new_head: true, hair_edit: None, hair_groups: &Default::default() };
-            zone_map(kit, head, zone_points(&input))
+            zone_map(kit, head, zone_points(&input), lips)
         });
         let zones = zones.clone();
         let mut thin = self.thin.get_or_insert_with(|| thin_map(kit)).clone();
