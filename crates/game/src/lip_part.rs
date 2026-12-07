@@ -1053,7 +1053,7 @@ const DEEP: f64 = 1.5;
 const ROUND_BY: f64 = 0.75;
 
 /// How far the head's skin laps under a lip part's rim, in millimetres.
-const LAP: f64 = 0.3;
+const LAP: f64 = 0.6;
 /// How far behind the line between the lips, in millimetres, the inside of the head's mouth follows a moved line in full, and from
 /// how far behind it stays where it is.
 const FOLLOWS: [f64; 2] = [6.0, 16.0];
@@ -1488,49 +1488,64 @@ fn places(mouth: &Mouth, fitted: &Part, fine: [usize; 2], one_patch: bool) -> Pl
     Places { fine, held, paint, hidden: hidden.into_iter().filter(|(_, hidden)| *hidden).map(|(t, _)| t).collect(), veil, vertices: count }
 }
 
+/// The head's skin that shows from the front: its triangles that face the front and that `hidden` does not list.
+struct Shown<'a> {
+    mouth: &'a Mouth,
+    /// The place of the skin mesh's first vertex among the mouth's points.
+    first: usize,
+    triangles: Vec<[usize; 3]>,
+}
+
+impl Shown<'_> {
+    fn of<'a>(mouth: &'a Mouth, hidden: &std::collections::BTreeSet<[usize; 3]>) -> Shown<'a> {
+        let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
+        for (mesh, _) in &mouth.source {
+            *counts.entry(*mesh).or_default() += 1;
+        }
+        let main = *counts.iter().max_by_key(|(_, n)| **n).expect("a skin mesh").0;
+        let first = mouth.source.iter().position(|(mesh, _)| *mesh == main).unwrap();
+        let count = mouth.model.meshes[main].positions.len();
+        let triangles = mouth
+            .triangles
+            .iter()
+            .filter(|t| t.iter().all(|i| (first..first + count).contains(i)))
+            .map(|t| t.map(|i| i - first))
+            .filter(|t| !hidden.contains(t) && t.iter().map(|&i| mouth.normals[first + i][2]).sum::<f64>() > 0.15 && t.iter().any(|&i| mouth.points[first + i][2] > -30.0))
+            .collect();
+        Shown { mouth, first, triangles }
+    }
+
+    /// The skin a ray from the front meets first at `p`.
+    fn at(&self, p: [f64; 2]) -> Option<Place> {
+        let mut met: Option<(f64, Place)> = None;
+        for t in &self.triangles {
+            let c = t.map(|i| self.mouth.points[self.first + i]);
+            if c.iter().all(|c| c[0] < p[0]) || c.iter().all(|c| c[0] > p[0]) || c.iter().all(|c| c[1] < p[1]) || c.iter().all(|c| c[1] > p[1]) {
+                continue;
+            }
+            let den = (c[1][1] - c[2][1]) * (c[0][0] - c[2][0]) + (c[2][0] - c[1][0]) * (c[0][1] - c[2][1]);
+            if den.abs() < 1e-9 {
+                continue;
+            }
+            let u = ((c[1][1] - c[2][1]) * (p[0] - c[2][0]) + (c[2][0] - c[1][0]) * (p[1] - c[2][1])) / den;
+            let v = ((c[2][1] - c[0][1]) * (p[0] - c[2][0]) + (c[0][0] - c[2][0]) * (p[1] - c[2][1])) / den;
+            let w = 1.0 - u - v;
+            let z = u * c[0][2] + v * c[1][2] + w * c[2][2];
+            if u >= -1e-9 && v >= -1e-9 && w >= -1e-9 && met.as_ref().is_none_or(|(front, _)| z > *front) {
+                met = Some((z, [(t[0], u), (t[1], v), (t[2], w)]));
+            }
+        }
+        met.map(|(_, place)| place)
+    }
+}
+
 /// Where the points of `part` that lie on the head's skin are on it now: the two rows over the lips, the rim under them and the
 /// two points past the corners. A part whose zone is not the one its kept places were found with takes these places for those
 /// points. Each is the skin a ray from the front meets first, of the skin that `hidden` does not list.
 fn found_on_skin(mouth: &Mouth, hidden: &std::collections::BTreeSet<[usize; 3]>, part: &Part) -> BTreeMap<usize, Place> {
-    let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
-    for (mesh, _) in &mouth.source {
-        *counts.entry(*mesh).or_default() += 1;
-    }
-    let main = *counts.iter().max_by_key(|(_, n)| **n).expect("a skin mesh").0;
-    let first = mouth.source.iter().position(|(mesh, _)| *mesh == main).unwrap();
-    let count = mouth.model.meshes[main].positions.len();
-    let shown: Vec<[usize; 3]> = mouth
-        .triangles
-        .iter()
-        .filter(|t| t.iter().all(|i| (first..first + count).contains(i)))
-        .map(|t| t.map(|i| i - first))
-        .filter(|t| !hidden.contains(t) && t.iter().map(|&i| mouth.normals[first + i][2]).sum::<f64>() > 0.15 && t.iter().any(|&i| mouth.points[first + i][2] > -30.0))
-        .collect();
+    let shown = Shown::of(mouth, hidden);
     let points = part.rows[0].iter().chain(&part.rows[1]).chain(&part.rows[8]).copied().chain([part.points.len() - 2, part.points.len() - 1]);
-    points
-        .filter_map(|point| {
-            let p = part.points[point];
-            let mut met: Option<(f64, Place)> = None;
-            for t in &shown {
-                let c = t.map(|i| mouth.points[first + i]);
-                if c.iter().all(|c| c[0] < p[0]) || c.iter().all(|c| c[0] > p[0]) || c.iter().all(|c| c[1] < p[1]) || c.iter().all(|c| c[1] > p[1]) {
-                    continue;
-                }
-                let den = (c[1][1] - c[2][1]) * (c[0][0] - c[2][0]) + (c[2][0] - c[1][0]) * (c[0][1] - c[2][1]);
-                if den.abs() < 1e-9 {
-                    continue;
-                }
-                let u = ((c[1][1] - c[2][1]) * (p[0] - c[2][0]) + (c[2][0] - c[1][0]) * (p[1] - c[2][1])) / den;
-                let v = ((c[2][1] - c[0][1]) * (p[0] - c[2][0]) + (c[0][0] - c[2][0]) * (p[1] - c[2][1])) / den;
-                let w = 1.0 - u - v;
-                let z = u * c[0][2] + v * c[1][2] + w * c[2][2];
-                if u >= -1e-9 && v >= -1e-9 && w >= -1e-9 && met.as_ref().is_none_or(|(front, _)| z > *front) {
-                    met = Some((z, [(t[0], u), (t[1], v), (t[2], w)]));
-                }
-            }
-            met.map(|(_, place)| (point, place))
-        })
-        .collect()
+    points.filter_map(|point| shown.at([part.points[point][0], part.points[point][1]]).map(|place| (point, place))).collect()
 }
 
 /// The head's skin cut open for the part `worn`, and the part, which takes its paint and its skin weights from `places`. With
@@ -1877,6 +1892,12 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
         }
     }
     let facing: Vec<V3> = facing.into_iter().map(unit).collect();
+    // Along the part's rim, each small corner is the head's own skin at its place: where it lies, how it faces and the bones it
+    // follows. The head's skin laps under the rim by `LAP` only, and a rim that followed its few points' bones came off the skin
+    // when the mouth opened.
+    let shown = Shown::of(mouth, &places.hidden);
+    let on_rim: Vec<bool> = worn.points.iter().map(|p| worn.outline.iter().any(|o| (o[0] - p[0]).abs() < 1e-6 && (o[1] - p[1]).abs() < 1e-6)).collect();
+    let mut seats: BTreeMap<[i64; 2], Option<Place>> = BTreeMap::new();
     let mut lips = Arrays::default();
     let mut painted: Vec<usize> = Vec::new();
     let mut paint = places.paint.iter();
@@ -1885,10 +1906,11 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
         let finer = finer(places.fine, strip);
         // the lips' own paint, which the skin's two outer strips do not take, unless their places were found for this part
         let own = point_uv.as_ref().filter(|_| (1..=6).contains(&strip) || found.is_some());
-        let step = |(i, j): (usize, usize)| -> (V3, V3, Vec<(usize, f64)>, Option<[f32; 2]>, [f32; 2]) {
+        let mut step = |(i, j): (usize, usize)| -> (V3, V3, Vec<(usize, f64)>, Option<[f32; 2]>, [f32; 2], Option<Place>) {
             let (a, b) = (i as f64 / finer as f64, j as f64 / finer as f64);
             let share = [1.0 - a - b, a, b];
             let flat = (0..3).fold([0.0; 3], |s, c| add(s, scale(worn.points[t[order[c]]], share[c])));
+            let seat = (0..3).all(|c| share[c] < 1e-9 || on_rim[t[order[c]]]).then(|| *seats.entry([flat[0], flat[1]].map(|x| (x * 1000.0).round() as i64)).or_insert_with(|| shown.at([flat[0], flat[1]]))).flatten();
             // A place inside a triangle is drawn toward the three planes that pass through the triangle's corners and face as
             // the corners do. The part's few flat triangles then make a round surface, and a full lip is no tent.
             let p = (0..3).fold(flat, |p, c| {
@@ -1903,18 +1925,27 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
             });
             // the strips of skin keep the paint of their places, moved as far as the paint of their points is
             let moved = [0, 1].map(|k| (0..3).map(|c| share[c] * f64::from(moved.get(&t[order[c]]).map_or(0.0, |by| by[k]))).sum::<f64>() as f32);
-            (p, unit(normal), follows, uv, moved)
+            (p, unit(normal), follows, uv, moved, seat)
         };
         for corners in small(finer) {
             let taken = paint.next().expect("a place for each small triangle");
-            for ((p, normal, follows, own, moved), place) in corners.map(step).into_iter().zip(taken) {
+            for ((p, normal, follows, own, moved, seat), place) in corners.map(&mut step).into_iter().zip(taken) {
                 let uv = own.unwrap_or_else(|| {
                     let uv = mixed(place).2;
                     [uv[0] + moved[0], uv[1] + moved[1]]
                 });
-                let (_, _, _, joints, weights) = mixed(&follows);
-                lips.positions.push(place_in_node(p).map(|x| x as f32));
-                lips.normals.push(unit(direction(normal)).map(|x| x as f32));
+                let (position, normal, joints, weights) = match seat {
+                    Some(seat) => {
+                        let (position, normal, _, joints, weights) = mixed(&seat);
+                        (position, normal, joints, weights)
+                    }
+                    None => {
+                        let (_, _, _, joints, weights) = mixed(&follows);
+                        (place_in_node(p).map(|x| x as f32), unit(direction(normal)).map(|x| x as f32), joints, weights)
+                    }
+                };
+                lips.positions.push(position);
+                lips.normals.push(normal);
                 lips.uv1.push(uv);
                 lips.joints.push(joints);
                 lips.weights.push(weights);
