@@ -232,6 +232,7 @@ pub fn wear(
     let mut look =
         creature::resolve_appearance(&dressed, u32::from(appearance), armour, tables).ok()?;
     creature::align(&source, &mut look, aligned, tables);
+    let dark_step = aligned.step;
     let strides = creature::strides(&source, u32::from(appearance), tables);
     let head_arc_v = creature::head_arc_v(&source, u32::from(appearance), tables);
     Some(crate::play::Wear {
@@ -245,5 +246,6 @@ pub fn wear(
         head_arc_v,
         envmap: look.envmap,
         our_head: None,
+        dark_step,
     })
 }

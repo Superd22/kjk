@@ -337,16 +337,18 @@ fn cache_thread(asks: &Receiver<Ask>, answer: &Sender<(Seat, Record, Outcome)>) 
         let started = std::time::Instant::now();
         let outcome = cached_or_built(&cache, &record, |record| {
             let kit = crate::our_head::kit().ok_or("the head data is not read")?;
-            if let Some(painted) = designer.take() {
-                let values = record.values(&kit.meta);
-                let built = crate::our_head::built(kit, &values);
-                let record = Record { data: kit.meta.version, ..record.clone() };
-                return Ok(Bake { record, built, painted });
-            }
             if painter.is_none() {
                 painter = Some(head_live::paint::Painter::new(kit, &crate::our_head::folder())?);
             }
             let painter = painter.as_mut().ok_or("no painter")?;
+            if let Some(painted) = designer.take() {
+                let values = record.values(&kit.meta);
+                let built = crate::our_head::built(kit, &values);
+                Bake::dress(record, kit, painter);
+                let dark = Bake::dark_skins(kit, &built, painter);
+                let record = Record { data: kit.meta.version, ..record.clone() };
+                return Ok(Bake { record, built, painted, dark });
+            }
             Ok(Bake::build(record, kit, crate::our_head::face_rig(), painter))
         });
         let Some(seat) = seat else {

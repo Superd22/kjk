@@ -1012,7 +1012,7 @@ fn dressed(
     let mut textures = BTreeMap::new();
     match ours {
         Some(HeadSource::Kit) => crate::our_head::put_on(&crate::our_head::folder(), &mut models, &mut textures)?,
-        Some(HeadSource::Baked(bake)) => crate::our_head::put_on_baked(&bake, &mut models, &mut textures)?,
+        Some(HeadSource::Baked(bake)) => crate::our_head::put_on_baked(&bake, 0, &mut models, &mut textures)?,
         None => {}
     }
     Ok(Dressed { models, textures, eye, half, lights, pivot })

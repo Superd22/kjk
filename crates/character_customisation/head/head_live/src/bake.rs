@@ -6,7 +6,8 @@
 //! - `bake.json`: the bake's format version (`FORMAT`), the record it was built from, and the eyeballs' picture's size;
 //! - `mesh.bin`: the built head (`Built`) as named arrays (`Arrays`), with the skin's shading zones and thin map;
 //! - `skin.png` and `eyes.png`: the painted skin and eyeballs;
-//! - `skin_classic.png`, the skin for Classic lighting, when the paint made one.
+//! - `skin_classic.png`, the skin for Classic lighting, when the paint made one;
+//! - `skin_dark<step>.png` and `skin_dark<step>_classic.png`, the skin at each of KOTOR's four dark steps of alignment (`DARK_STEPS`).
 //!
 //! The format version changes when the bake's contents change, for example when a new bone for lip sync or a new picture is added.
 //! A bake of another format is not read, and the game builds the head again from its record. That is the one case where a face changes
@@ -22,13 +23,22 @@ use crate::mouth::{Mouth, MouthPart};
 use crate::{Arrays, Built, Kit, Lashed, lash::Band, lids::Lids};
 
 /// The bake's format version. Version 2 added the teeth and the tongue, and version 3 the tongue's places on its picture.
-pub const FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;
 
 const ABOUT: &str = "bake.json";
 const MESH: &str = "mesh.bin";
 const SKIN: &str = "skin.png";
 const EYES: &str = "eyes.png";
 const SKIN_CLASSIC: &str = "skin_classic.png";
+
+/// KOTOR's dark steps of alignment, from 1 to 4: the darker head textures the main character wears as their alignment falls
+/// (`asset_odyssey::creature::Aligned::step`). Our head wears its skin painted at a Dark Side of a quarter per step.
+pub const DARK_STEPS: u8 = 4;
+
+/// The name of the skin's picture at dark step `step`, for Classic lighting when `classic`.
+fn dark_name(step: u8, classic: bool) -> String {
+    format!("skin_dark{step}{}.png", if classic { "_classic" } else { "" })
+}
 
 #[derive(Serialize, Deserialize)]
 struct About {
@@ -42,17 +52,30 @@ pub struct Bake {
     pub record: Record,
     pub built: Built,
     pub painted: Painted,
+    /// The skin at each dark step from 1 to `DARK_STEPS`, and its Classic lighting skin when the paint made one. Empty on a bake read
+    /// back, whose dark skins stay in their files (`dark_skin`).
+    pub dark: Vec<(std::sync::Arc<Vec<u8>>, Option<std::sync::Arc<Vec<u8>>>)>,
 }
 
 impl Bake {
-    /// The head `record` describes, built from `kit` with the face rig `rig` when there is one and painted by `painter`. The record's
-    /// paint controls, hair groups and skin look are set on the painter first. The bake's record takes the kit's data version, which built it.
+    /// The head `record` describes, built from `kit` with the face rig `rig` when there is one and painted by `painter`, with its skin at
+    /// each dark step. The bake's record takes the kit's data version, which built it.
     pub fn build(record: &Record, kit: &Kit, rig: Option<&crate::rig::FaceRig>, painter: &mut Painter) -> Bake {
         let values = record.values(&kit.meta);
         let built = match rig {
             Some(rig) => kit.build_rigged(&values, rig),
             None => kit.build(&values),
         };
+        Bake::dress(record, kit, painter);
+        let painted = painter.paint(kit, built.world.clone());
+        let dark = Bake::dark_skins(kit, &built, painter);
+        let mut record = record.clone();
+        record.data = kit.meta.version;
+        Bake { record, built, painted, dark }
+    }
+
+    /// Sets `record`'s paint controls, hair groups, hair colour and skin look on `painter`.
+    pub fn dress(record: &Record, kit: &Kit, painter: &mut Painter) {
         for (id, value) in record.paint() {
             painter.set_control(id, value);
         }
@@ -61,10 +84,27 @@ impl Bake {
         }
         painter.set_hair_colour(record.hair_colour());
         painter.set_skin_look(Some(&crate::skin_look::SkinLook::of_record(record, &kit.meta)));
-        let painted = painter.paint(kit, built.world.clone());
-        let mut record = record.clone();
-        record.data = kit.meta.version;
-        Bake { record, built, painted }
+    }
+
+    /// The skin of `built` at each dark step from 1 to `DARK_STEPS`, painted by `painter` as it is dressed (`dress`).
+    pub fn dark_skins(kit: &Kit, built: &Built, painter: &mut Painter) -> Vec<(std::sync::Arc<Vec<u8>>, Option<std::sync::Arc<Vec<u8>>>)> {
+        let dark = (1..=DARK_STEPS)
+            .map(|step| {
+                painter.set_dark_side(Some(f32::from(step) / f32::from(DARK_STEPS)));
+                let painted = painter.paint(kit, built.world.clone());
+                (painted.skin, painted.skin_classic)
+            })
+            .collect();
+        painter.set_dark_side(None);
+        dark
+    }
+
+    /// The skin of the bake in `folder` at dark step `step`, for Classic lighting when `classic`, as RGBA bytes. None at step 0, or when
+    /// the bake has no such skin.
+    pub fn dark_skin(folder: &Path, step: u8, classic: bool) -> Option<Vec<u8>> {
+        (step > 0).then_some(())?;
+        let picture = image::open(folder.join(dark_name(step.min(DARK_STEPS), classic))).ok()?.to_rgba8();
+        (picture.width() == SIZE).then(|| picture.into_raw())
     }
 
     /// Writes the bake into `folder`, made if needed. The files go in under other names first and are renamed into place, the about
@@ -92,6 +132,22 @@ impl Bake {
             picture(classic, SIZE, SIZE, SKIN_CLASSIC)?;
             names.push(SKIN_CLASSIC);
         }
+        let dark_names: Vec<String> = (1..=DARK_STEPS).flat_map(|step| [dark_name(step, false), dark_name(step, true)]).collect();
+        for name in &dark_names {
+            let _ = std::fs::remove_file(folder.join(name));
+        }
+        let mut written = Vec::new();
+        for ((skin, classic), step) in self.dark.iter().zip(1..) {
+            let name = dark_name(step, false);
+            picture(skin, SIZE, SIZE, &name)?;
+            written.push(name);
+            if let Some(classic) = classic {
+                let name = dark_name(step, true);
+                picture(classic, SIZE, SIZE, &name)?;
+                written.push(name);
+            }
+        }
+        names.extend(written.iter().map(String::as_str));
         let about = About { format: FORMAT, record: self.record.clone(), eye_size: eye };
         std::fs::write(fresh(ABOUT), serde_json::to_vec(&about).map_err(|e| e.to_string())?).map_err(|e| format!("{ABOUT}: {e}"))?;
         names.push(ABOUT);
@@ -120,7 +176,7 @@ impl Bake {
         if painted.skin.len() != (SIZE * SIZE * 4) as usize || painted.zones.len() != (ZONE_SIZE * ZONE_SIZE * 4) as usize {
             return Err("the bake's pictures are not of this build's sizes".into());
         }
-        Ok(Bake { record: about.record, built, painted })
+        Ok(Bake { record: about.record, built, painted, dark: Vec::new() })
     }
 
     /// The record of the bake in `folder`, without its mesh and pictures, when the bake is whole and of this build's format.

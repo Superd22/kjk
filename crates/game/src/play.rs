@@ -232,6 +232,10 @@ pub struct Wear {
     /// The folder of the seat's head in the cache of built heads, worn in
     /// place of the KOTOR head (`head_record`, `our_head::put_on_baked`).
     pub our_head: Option<std::path::PathBuf>,
+    /// How far to the dark side its alignment has taken it, from 0 to 4
+    /// (`creature::Aligned::step`): the KOTOR head's darker texture, and
+    /// our head's skin at that step.
+    pub dark_step: u8,
 }
 
 /// The strides of a body `appearance.2da` does not give: a man's.
@@ -263,6 +267,7 @@ fn wears(
                 head_arc_v: None,
                 envmap: Default::default(),
                 our_head: None,
+                dark_step: 0,
             })
             .collect());
     }
@@ -292,6 +297,7 @@ fn wears(
                     head_arc_v: None,
                     envmap: Default::default(),
                     our_head: None,
+                    dark_step: 0,
                 }
             }))
         })
@@ -1433,7 +1439,7 @@ pub(crate) fn dress(
     // The seat's own head in place of the KOTOR head, once it is cached.
     // A head that does not read leaves the KOTOR head on.
     if let Some(folder) = &wear.our_head {
-        match crate::our_head::put_on_baked(folder, &mut models, &mut textures) {
+        match crate::our_head::put_on_baked(folder, wear.dark_step, &mut models, &mut textures) {
             Ok(()) => missing.retain(|name| !textures.contains_key(name)),
             Err(why) => {
                 bevy::log::warn!(target: "heads", folder = %folder.display(), %why, "the cached head is not worn: the character keeps its KOTOR head")

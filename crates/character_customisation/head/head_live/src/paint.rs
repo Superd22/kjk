@@ -752,6 +752,8 @@ pub struct Painter {
     mapped: Vec<[f64; 3]>,
     /// The head at the kit's own values, the shape the painted face pictures were painted on (`eye_follow`).
     reference: Option<Vec<[f64; 3]>>,
+    /// The Dark Side the next paints are at, from 0 to 1, which `KJK_HEAD_DARK_SIDE` replaces for a test (`set_dark_side`).
+    dark_side: Option<f32>,
     /// The marks worn, each its id and strength (`wear_marks`), and the mark layers read so far, by id.
     marks: Vec<(String, f32)>,
     mark_layers: std::collections::HashMap<String, Option<(Vec<u8>, u32)>>,
@@ -928,6 +930,7 @@ impl Painter {
             prepared: false,
             mapped: Vec::new(),
             reference: None,
+            dark_side: None,
             marks: Vec::new(),
             mark_layers: std::collections::HashMap::new(),
             zones: None,
@@ -1019,6 +1022,11 @@ impl Painter {
             self.zones = None;
             self.worn = worn;
         }
+    }
+
+    /// The Dark Side of the next paints, from 0 to 1, or none with None. The main character's alignment sets it (`bake::DARK_STEPS`).
+    pub fn set_dark_side(&mut self, dark_side: Option<f32>) {
+        self.dark_side = dark_side;
     }
 
     /// The Dark Side's stages at `dark_side` as mark layers, each its id and strength: the sex's second stage up to half way, then on to
@@ -1114,7 +1122,7 @@ impl Painter {
                     }
                 })
                 .clamp(0.0, 1.0);
-            let dark_side = settings::var("KJK_HEAD_DARK_SIDE").and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0).clamp(0.0, 1.0);
+            let dark_side = settings::var("KJK_HEAD_DARK_SIDE").and_then(|s| s.parse::<f32>().ok()).or(self.dark_side).unwrap_or(0.0).clamp(0.0, 1.0);
             stages = self.dark_side_stages(dark_side);
             let mut oklab = head_paint::skin::OklabSkin {
                 enabled: true,

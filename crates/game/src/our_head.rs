@@ -272,9 +272,12 @@ pub fn put_on(
 /// so that each seat's head keeps its own: the skin (the one baked for
 /// Classic lighting when that lighting is on and the bake has it), the
 /// eyeballs, and the skin's zone map and thin skin's map, which the skin's
-/// material binds (`maps_of`). The lash's pictures are the kit's.
+/// material binds (`maps_of`). The lash's pictures are the kit's. At
+/// `dark_step` above 0 the skin is the bake's skin at that dark step of
+/// alignment, when the bake has it (`head_live::bake::DARK_STEPS`).
 pub fn put_on_baked(
     folder: &Path,
+    dark_step: u8,
     models: &mut [Placed],
     textures: &mut BTreeMap<String, TextureIr>,
 ) -> Result<(), String> {
@@ -284,6 +287,11 @@ pub fn put_on_baked(
         .and_then(|name| name.to_str())
         .ok_or("the bake's folder has no name")?
         .to_string();
+    // Each dark step's pictures take names of their own, so a body dressed again for a new step does not keep the step before's.
+    let key = match dark_step {
+        0 => key,
+        step => format!("{key}d{step}"),
+    };
     let worn = (models.iter_mut())
         .find(|model| model.hook.is_some())
         .ok_or("the body wears no head")?;
@@ -304,7 +312,9 @@ pub fn put_on_baked(
         Some(skin) if classic => skin,
         _ => painted.skin,
     };
-    let skin = Arc::unwrap_or_clone(skin);
+    let skin = head_live::bake::Bake::dark_skin(folder, dark_step, classic)
+        .or_else(|| head_live::bake::Bake::dark_skin(folder, dark_step, false))
+        .unwrap_or_else(|| Arc::unwrap_or_clone(skin));
     let size = head_live::paint::SIZE;
     let mut pictures = BTreeMap::from([
         ("skin", texture(size, size, skin)),
