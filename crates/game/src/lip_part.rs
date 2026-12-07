@@ -542,6 +542,8 @@ const FLAT: f64 = 0.25;
 /// How much narrower than the head's own a mouth must be, from its middle to a corner and in millimetres, for the pit of the
 /// head's own mouth corner to be gone from the skin beside it.
 const CORNER_GONE: f64 = 4.0;
+/// How far over and under the head's own mouth corner its skin lies clear of the corner's pit, in millimetres.
+const PIT: f64 = 4.0;
 
 fn part(n: &[f64; N], skin: &Field, edge: Edge, sharp: [bool; 4]) -> Part {
     part_on(n, n, skin, edge, sharp)
@@ -620,13 +622,14 @@ fn part_on(n: &[f64; N], own: &[f64; N], skin: &Field, edge: Edge, sharp: [bool;
             points.push(inner[2]);
             if matches!(edge, Edge::Zone(_)) {
                 // Beside a narrower mouth, the fold's corner rises out of the pit of the head's own mouth corner, to the skin
-                // over and under it.
+                // over and under its own place. The skin over and under the zone's corner lay 3 mm further back, and the fold's
+                // corner sank into a crease there.
                 let own = depth - curve * (fold_width / width).powf(style_curve);
-                let (over, under) = (points[rows[1][i]], bottom);
-                let level = over[2] + (under[2] - over[2]) * (over[1] - lip_line) / (over[1] - under[1]).max(1e-9);
+                let fold_x = fold_width * u;
+                let level = (skin.at([fold_x, lip_line + PIT]) + skin.at([fold_x, lip_line - PIT])) / 2.0;
                 let out = ((fold_width - width) / CORNER_GONE).clamp(0.0, 1.0);
                 rows[9][i] = points.len();
-                points.push([fold_width * u, lip_line, own + (level - own) * out]);
+                points.push([fold_x, lip_line, own + (level - own) * out]);
             }
         }
         rows[10][i] = points.len();
