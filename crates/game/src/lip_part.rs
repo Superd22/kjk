@@ -421,7 +421,7 @@ enum Edge {
 }
 
 /// A lip part: rows of points across the mouth (the skin above the upper lip, its ridge, its lower edge, the line between the lips,
-/// the lower lip's furthest forward row, its lower border, the fold under it), which meet in one point at each corner.
+/// a row round the lower lip's top, the lower lip's furthest forward row, a row round its front, its lower border, the fold under it), which meet in one point at each corner.
 struct Part {
     points: Vec<V3>,
     /// The normal at each corner of each triangle: the head's own where the corner lies on the head's skin, and elsewhere the mean
@@ -524,14 +524,20 @@ impl Marks {
 
 /// The places across the mouth that have a column of points, from -1 at one corner to 1 at the other: the middle, the two peaks of
 /// the Cupid's bow, and seven more between each peak and its corner, so that the lips' outline bends smoothly toward the corners.
+/// One more lies half way between the middle and each peak. The middle follows both lower lip bones half each and the peaks one
+/// each, and with nothing between them a smile pulled the lower lip's top edge into a V.
 fn stations(bow_width: f64) -> Vec<f64> {
-    let mut half = vec![bow_width];
+    let mut half = vec![bow_width / 2.0, bow_width];
     half.extend((1..=7).map(|k| bow_width + (1.0 - bow_width) * f64::from(k) / 8.0));
     half.push(1.0);
     half.iter().rev().map(|s| -s).chain([0.0]).chain(half.iter().copied()).collect()
 }
 
-const ROWS: usize = 9;
+const ROWS: usize = 11;
+/// How far round each half of the lower lip, from the line between the lips to its crest and from its crest to its border, the
+/// row between them lies: the point at 45° on a quarter ellipse. With the crest as its only row in front, a full lower lip was a
+/// tent, and its creases bent into chevrons at the crest.
+const LIP_ROUND: f64 = std::f64::consts::FRAC_1_SQRT_2;
 const FLAT: f64 = 0.25;
 /// How much narrower than the head's own a mouth must be, from its middle to a corner and in millimetres, for the pit of the
 /// head's own mouth corner to be gone from the skin beside it.
@@ -568,7 +574,9 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
             [x, ridge, base + upper_full * upper_thin],
             [x, lip_line + 0.01 + line * (1.0 - s * s), base + style_edge * upper_full * upper_thin],
             [x, lip_line, base],
+            [x, lip_line - (1.0 - LIP_ROUND) * style_crest * lower * thin, base + LIP_ROUND * lower_full * thin],
             [x, lip_line - style_crest * lower * thin, base + lower_full * thin],
+            [x, lip_line - (style_crest + LIP_ROUND * (1.0 - style_crest)) * lower * thin, base + (style_border + LIP_ROUND * (1.0 - style_border)) * lower_full * thin],
             [x, border, base + style_border * lower_full * thin],
             [fold_width * u, border - fold_drop * thin, depth - curve * (fold_width * s / width).powf(style_curve) + fold_depth * thin],
         ];
@@ -588,7 +596,7 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
         rows[1][i] = points.len() + outer.len() - 1;
         points.extend(outer);
         if s < 1.0 {
-            let kept = if matches!(edge, Edge::Tight) { 5 } else { 6 };
+            let kept = if matches!(edge, Edge::Tight) { 7 } else { 8 };
             for (r, p) in inner.iter().enumerate() {
                 rows[r + 2][i] = points.len() - usize::from(r >= kept);
                 if r < kept {
@@ -596,7 +604,7 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
                 }
             }
         } else {
-            for row in &mut rows[2..=7] {
+            for row in &mut rows[2..=9] {
                 row[i] = points.len();
             }
             points.push(inner[2]);
@@ -607,11 +615,11 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
                 let (over, under) = (points[rows[1][i]], bottom);
                 let level = over[2] + (under[2] - over[2]) * (over[1] - lip_line) / (over[1] - under[1]).max(1e-9);
                 let out = ((fold_width - width) / CORNER_GONE).clamp(0.0, 1.0);
-                rows[7][i] = points.len();
+                rows[9][i] = points.len();
                 points.push([fold_width * u, lip_line, own + (level - own) * out]);
             }
         }
-        rows[8][i] = points.len();
+        rows[10][i] = points.len();
         points.push(bottom);
     }
     let mut triangles = Vec::new();
@@ -624,7 +632,7 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
         0..=1 => 0,
         2 => sharp[..1].iter().filter(|s| **s).count(),
         3 => sharp[..2].iter().filter(|s| **s).count(),
-        4..=5 => sharp[..3].iter().filter(|s| **s).count(),
+        4..=7 => sharp[..3].iter().filter(|s| **s).count(),
         _ => sharp.iter().filter(|s| **s).count(),
     };
     for r in 0..ROWS - 1 {
@@ -644,13 +652,13 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
     // further out than where the rim's upper and lower rows, drawn on, would meet its height.
     let ends_at = |i: usize, side: f64| {
         let next = if i == 0 { 1 } else { i - 1 };
-        let middle = (points[rows[0][i]][1] + points[rows[8][i]][1]) / 2.0;
+        let middle = (points[rows[0][i]][1] + points[rows[10][i]][1]) / 2.0;
         let reach = |row: usize| {
             let (end, before) = (points[rows[row][i]], points[rows[row][next]]);
             (end[1] - middle) * (end[0] - before[0]) / (before[1] - end[1])
         };
         let past = match edge {
-            Edge::Zone(_) => 4.0f64.min(0.9 * reach(0).abs().min(reach(8).abs())),
+            Edge::Zone(_) => 4.0f64.min(0.9 * reach(0).abs().min(reach(10).abs())),
             Edge::Tight => 2.5,
         };
         [points[rows[0][i]][0] + side * past, middle]
@@ -658,7 +666,7 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
     let (left, right) = (ends_at(0, -1.0), ends_at(columns - 1, 1.0));
     // a tight part's rim bulges nowhere inward, so that a head's skin can be cut along it
     if matches!(edge, Edge::Tight) {
-        for (row, sign) in [(0, 1.0), (8, -1.0)] {
+        for (row, sign) in [(0, 1.0), (10, -1.0)] {
             let along: Vec<[f64; 2]> = [left].into_iter().chain(rows[row].iter().map(|&p| [points[p][0], points[p][1]])).chain([right]).collect();
             let mut chain: Vec<[f64; 2]> = Vec::new();
             for p in &along {
@@ -679,13 +687,13 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
             }
         }
     }
-    let mut on_skin: Vec<usize> = rows[0].iter().chain(&rows[1]).chain(&rows[8]).copied().collect();
+    let mut on_skin: Vec<usize> = rows[0].iter().chain(&rows[1]).chain(&rows[10]).copied().collect();
     for (i, end) in [(0, left), (columns - 1, right)] {
         let at = points.len();
         on_skin.push(at);
         points.push([end[0], end[1], skin.at(end)]);
         // the skin past the mouth's corner reaches the fold's corner, and the skin over the lips closes what lies between the two
-        let (corner, fold) = (rows[6][i], rows[7][i]);
+        let (corner, fold) = (rows[8][i], rows[9][i]);
         for r in 0..ROWS - 1 {
             let (above, below) = (rows[r][i], if rows[r + 1][i] == corner { fold } else { rows[r + 1][i] });
             if above == below || (above == corner && fold != corner) {
@@ -725,10 +733,10 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
         // wall under it within a fraction of a millimetre, which reads as a hard edge. Without a hard edge there, the border and
         // the fold both face half way between the two, so that the turn is spread over the lip and over the skin under it.
         if !sharp[3] {
-            let side = side_of(6);
+            let side = side_of(8);
             for i in 0..columns {
-                let (border, fold) = (rows[6][i], rows[7][i]);
-                if border != fold && rows[5][i] != border {
+                let (border, fold) = (rows[8][i], rows[9][i]);
+                if border != fold && rows[7][i] != border {
                     let between = add(unit(sums[border][side]), unit(sums[fold][side]));
                     (sums[border][side], sums[fold][side]) = (between, between);
                 }
@@ -739,7 +747,7 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
         }
         // no hard edge passes the mouth's corners, nor the fold's corners in the skin beside them
         for i in [0, columns - 1] {
-            for corner in [rows[6][i], rows[7][i]] {
+            for corner in [rows[8][i], rows[9][i]] {
                 sums[corner] = [sums[corner].iter().fold([0.0; 3], |sum, side| add(sum, *side)); 5];
             }
         }
@@ -748,7 +756,7 @@ fn part_on(n: &[f64; N], own_width: f64, skin: &Field, edge: Edge, sharp: [bool;
     outline.push(left);
     outline.extend(rows[0].iter().map(|&p| [points[p][0], points[p][1]]));
     outline.push(right);
-    outline.extend(rows[8].iter().rev().map(|&p| [points[p][0], points[p][1]]));
+    outline.extend(rows[10].iter().rev().map(|&p| [points[p][0], points[p][1]]));
     Part { points, normals, triangles, outline, rows, strips }
 }
 
@@ -797,7 +805,7 @@ fn gaps(n: &[f64; N], skin: &Field, edge: Edge, squares: &[usize], marks: &Marks
         let own = built.points[built.rows[4][built.rows[4].len() - 1]];
         slopes.extend([0, 1, 2].map(|k| MARK * (own[k] - corner[k])));
     }
-    for (row, points) in [(2, &marks.ridge), (3, &marks.edge), (4, &marks.line), (6, &marks.border)] {
+    for (row, points) in [(2, &marks.ridge), (3, &marks.edge), (4, &marks.line), (8, &marks.border)] {
         for p in points {
             let at = built.row_at(row, p[0]);
             slopes.extend([MARK * (at[0] - p[1]), MARK * (at[1] - p[2])]);
@@ -1098,10 +1106,10 @@ fn line_of(part: &Part, x: f64) -> [f64; 2] {
 fn lip_of(part: &Part, point: usize, strip: usize) -> Option<bool> {
     let on = |row: usize| part.rows[row].contains(&point);
     match () {
-        () if on(2) && on(6) => None,
+        () if on(2) && on(8) => None,
         () if on(4) => Some(strip >= 4),
         () if on(2) || on(3) => Some(false),
-        () if on(5) || on(6) => Some(true),
+        () if (5..=8).any(on) => Some(true),
         () => None,
     }
 }
@@ -1445,7 +1453,7 @@ fn places(mouth: &Mouth, fitted: &Part, fine: [usize; 2], one_patch: bool) -> Pl
             }
             by.into_iter().filter(|(_, w)| *w > 0.02).map(|(name, w)| format!("{name} {w:.2}")).collect::<Vec<_>>().join(", ")
         };
-        for (row, lip) in [(3, Some(false)), (4, Some(false)), (4, Some(true)), (5, Some(true)), (6, Some(true))] {
+        for (row, lip) in [(3, Some(false)), (4, Some(false)), (4, Some(true)), (5, Some(true)), (6, Some(true)), (7, Some(true)), (8, Some(true))] {
             for &point in &fitted.rows[row] {
                 if let Some(shares) = held.get(&(point, lip)) {
                     let p = fitted.points[point];
@@ -1459,7 +1467,7 @@ fn places(mouth: &Mouth, fitted: &Part, fine: [usize; 2], one_patch: bool) -> Pl
     let mut paint = Vec::new();
     for (t, &strip) in fitted.triangles.iter().zip(&fitted.strips) {
         // the lips' own strips keep to their lip; the skin over the ridge and under the border is the head's skin as it lies there
-        let lower = (2..=5).contains(&strip).then_some(strip >= 4);
+        let lower = (2..=7).contains(&strip).then_some(strip >= 4);
         let finer = finer(fine, strip);
         let was = |(i, j): (usize, usize)| -> V3 {
             let (a, b) = (i as f64 / finer as f64, j as f64 / finer as f64);
@@ -1532,7 +1540,7 @@ impl Shown<'_> {
 /// points. Each is the skin a ray from the front meets first, of the skin that `hidden` does not list.
 fn found_on_skin(mouth: &Mouth, hidden: &std::collections::BTreeSet<[usize; 3]>, part: &Part) -> BTreeMap<usize, Place> {
     let shown = Shown::of(mouth, hidden);
-    let points = part.rows[0].iter().chain(&part.rows[1]).chain(&part.rows[8]).copied().chain([part.points.len() - 2, part.points.len() - 1]);
+    let points = part.rows[0].iter().chain(&part.rows[1]).chain(&part.rows[10]).copied().chain([part.points.len() - 2, part.points.len() - 1]);
     points.filter_map(|point| shown.at([part.points[point][0], part.points[point][1]]).map(|place| (point, place))).collect()
 }
 
@@ -1625,7 +1633,7 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
     let (mut dropped, mut split) = (0, 0);
     // the front of a part's lips alone: under the strips of skin round them, the head's skin has no inner side to keep
     let front_of = |part: &Part| {
-        let of_lips: Vec<[usize; 3]> = part.triangles.iter().zip(&part.strips).filter(|(_, strip)| (2..=5).contains(*strip)).map(|(t, _)| *t).collect();
+        let of_lips: Vec<[usize; 3]> = part.triangles.iter().zip(&part.strips).filter(|(_, strip)| (2..=7).contains(*strip)).map(|(t, _)| *t).collect();
         Field::of(&part.points, &of_lips, None)
     };
     let front = front_of(worn);
@@ -1805,7 +1813,7 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
         let turned = matches!(ends, (Some(a), Some(b)) if a[0] > b[0]);
         let mut all: Vec<[f32; 2]> = (0..worn.points.len()).map(|point| on_skin(point).unwrap_or_default()).collect();
         let mut under = BTreeMap::new();
-        for row in 2..=6 {
+        for row in 2..=8 {
             for (i, &point) in worn.rows[row].iter().enumerate() {
                 let across = painted.across.get(i).copied().unwrap_or(0.5);
                 let along = painted.outline.along(if turned { 1.0 - across } else { across }, painted.bow);
@@ -1815,13 +1823,24 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
                 if row == 4 {
                     under.insert(point, top.map(|x| x as f32));
                 }
+                // The lower lip's paint is laid over its rows by the distance along the lip's surface. Laid by height, a full lower
+                // lip's long top took too little of it and its front too much, and the creases bent into chevrons at the crest.
+                let down = |to: usize| -> f64 {
+                    let steps = |end: usize| (4..end).map(|r| sub(worn.points[worn.rows[r + 1][i]], worn.points[worn.rows[r][i]])).map(|d| dot(d, d).sqrt()).sum::<f64>();
+                    let whole = steps(8);
+                    let fixed = [(1.0 - LIP_ROUND) * painted.crest, painted.crest, painted.crest + LIP_ROUND * (1.0 - painted.crest)];
+                    if whole > 1e-6 { steps(to) / whole } else { fixed[to - 5] }
+                };
                 let uv = match row {
                     2 => ridge,
                     // what lies under the upper lip, between its lower edge and the line, takes the dark crease that a picture
                     // paints just above the line
                     3 => [0, 1].map(|k| line[k] + (ridge[k] - line[k]) * (CREASE / rise).min(0.5)),
                     4 => line,
-                    5 => [0, 1].map(|k| top[k] + (border[k] - top[k]) * painted.crest),
+                    5..=7 => {
+                        let share = down(row);
+                        [0, 1].map(|k| top[k] + (border[k] - top[k]) * share)
+                    }
                     _ => border,
                 };
                 all[point] = uv.map(|x| x as f32);
@@ -1830,7 +1849,7 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
         // A face paints its lips a little higher or lower, wider or narrower than the mean of the faces, which the part's
         // places on our skin were found with. So the skin next to the lips, over the ridge and at the fold under the lower
         // lip, takes its paint as far from its place as the face's painted lips lie from the mean's there.
-        for (row, face, mean) in [(1, &painted.outline.ridge, &painted.mean.ridge), (7, &painted.outline.border, &painted.mean.border)] {
+        for (row, face, mean) in [(1, &painted.outline.ridge, &painted.mean.ridge), (9, &painted.outline.border, &painted.mean.border)] {
             for (i, &point) in worn.rows[row].iter().enumerate() {
                 let across = painted.across.get(i).copied().unwrap_or(0.5);
                 let across = if turned { 1.0 - across } else { across };
@@ -1857,8 +1876,8 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
         // lower, clear of the crease that a picture draws on from the corner.
         let ends = (painted.outline.line[0], painted.outline.line[painted.outline.line.len() - 1]);
         let across = [ends.1[0] - ends.0[0], ends.1[1] - ends.0[1]];
-        for (i, &fold) in worn.rows[7].iter().enumerate() {
-            let out = (worn.points[fold][0] - worn.points[worn.rows[6][i]][0]) / (2.0 * painted.own_width) * if turned { -1.0 } else { 1.0 };
+        for (i, &fold) in worn.rows[9].iter().enumerate() {
+            let out = (worn.points[fold][0] - worn.points[worn.rows[8][i]][0]) / (2.0 * painted.own_width) * if turned { -1.0 } else { 1.0 };
             if out.abs() > 1e-9 {
                 let by = [across[0] * out - across[1] * out.abs() * UNDER_CREASE, across[1] * out + across[0] * out.abs() * UNDER_CREASE].map(|x| x as f32);
                 all[fold] = [all[fold][0] + by[0], all[fold][1] + by[1]];
@@ -1900,7 +1919,7 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
         let strip = worn.strips[k];
         let finer = finer(places.fine, strip);
         // the lips' own paint, which the skin's two outer strips do not take, unless their places were found for this part
-        let own = point_uv.as_ref().filter(|_| (1..=6).contains(&strip) || found.is_some());
+        let own = point_uv.as_ref().filter(|_| (1..=8).contains(&strip) || found.is_some());
         let mut step = |(i, j): (usize, usize)| -> (V3, V3, Vec<(usize, f64)>, Option<[f32; 2]>, [f32; 2], Option<Place>) {
             let (a, b) = (i as f64 / finer as f64, j as f64 / finer as f64);
             let share = [1.0 - a - b, a, b];
@@ -1982,7 +2001,7 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
                 stroke(mesh.uv1[t[k]], mesh.uv1[t[(k + 1) % 3]], [90, 90, 90]);
             }
         }
-        const TINTS: [[u8; 3]; 8] = [[255, 255, 255], [255, 255, 255], [255, 220, 0], [255, 0, 255], [0, 255, 255], [0, 255, 0], [60, 120, 255], [255, 255, 255]];
+        const TINTS: [[u8; 3]; 10] = [[255, 255, 255], [255, 255, 255], [255, 220, 0], [255, 0, 255], [0, 255, 255], [0, 160, 255], [0, 255, 0], [0, 160, 0], [60, 120, 255], [255, 255, 255]];
         for (k, &strip) in painted.iter().enumerate() {
             for c in 0..3 {
                 stroke(lips.uv1[3 * k + c], lips.uv1[3 * k + (c + 1) % 3], TINTS[strip]);
