@@ -457,27 +457,28 @@ fn dress(
             ..template.clone()
         });
     }
+    let grafted = graft.is_some();
     dressed.extend(graft.into_iter().flat_map(|graft| graft.patch));
-    // While `KJK_HEAD_LIP_PART` names a file of lip numbers, as a test: our skin's own lips cut out and the lip part built from
-    // those numbers in their place (`lip_part::on_our_head`).
-    if let (Some(at), Ok(numbers)) = (our_skin, std::env::var("KJK_HEAD_LIP_PART")) {
-        let read = |path: PathBuf| -> Result<serde_json::Value, String> {
-            serde_json::from_slice(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| format!("{}: {e}", path.display()))
-        };
-        let (landmarks, wanted) = (read(folder().join("rig_lips.json"))?, read(numbers.into())?);
-        let (kept, mut patch) = crate::lip_part::on_our_head(&worn.ir, &dressed[at], &landmarks, &wanted)?;
-        // the part wears the skin's picture under a name of its own, so that it is not taken for the skin
-        let named = name_of(PATCH, key);
-        if let Some(picture) = dressed[at].texture.as_ref().and_then(|skin| textures.get(skin)).cloned() {
-            textures.insert(named.clone(), picture);
+    // Our skin's own lips are cut out, and the lip part is drawn in their place (`lip_part::on_our_head`). A head whose part
+    // cannot be built keeps its skin whole.
+    if let (Some(at), false) = (our_skin, grafted) {
+        match lips_of(&worn.ir, &dressed[at]) {
+            Ok((kept, mut patch, source)) => {
+                // the part wears the skin's picture under a name of its own, so that it is not taken for the skin
+                let named = name_of(PATCH, key);
+                if let Some(picture) = dressed[at].texture.as_ref().and_then(|skin| textures.get(skin)).cloned() {
+                    textures.insert(named.clone(), picture);
+                }
+                patch.texture = Some(named);
+                // `follow` builds the designer's head's part again on each new shape, from what is kept here
+                if let (None, Ok(mut kept)) = (key, LIP_SOURCE.lock()) {
+                    *kept = Some(source);
+                }
+                dressed[at].indices = kept;
+                dressed.push(patch);
+            }
+            Err(why) => warn!(target: "ui", %why, "the lip part is not built, so our head keeps its own lips"),
         }
-        patch.texture = Some(named);
-        // `follow` builds the part again on each new shape of the head, from what is kept here
-        if let Ok(mut source) = LIP_SOURCE.lock() {
-            *source = Some((ModelIr { meshes: Vec::new(), animations: Vec::new(), ..worn.ir.clone() }, dressed[at].clone(), landmarks, wanted));
-        }
-        dressed[at].indices = kept;
-        dressed.push(patch);
     }
     worn.ir.meshes = dressed;
     worn.ir.folded.clear();
@@ -698,14 +699,35 @@ pub fn is_skin(texture: &str) -> bool {
     kind_of(texture).is_some_and(|(kind, _)| kind == "skin" || kind == PATCH)
 }
 
-/// The kind of the lip part test's mesh (`lip_part::on_our_head`): the lip part and the skin along its rim.
+/// The kind of the lip part's mesh (`lip_part::on_our_head`): the lip part and the skin along its rim.
 const PATCH: &str = "patch";
 
-/// What the lip part test's mesh is built from again when the head's shape changes: the head model, our skin's mesh as it was
-/// dressed, the lips' landmarks and the numbers asked for.
-static LIP_SOURCE: Mutex<Option<(ModelIr, MeshIr, serde_json::Value, serde_json::Value)>> = Mutex::new(None);
+/// What a lip part is built from: the head model, our skin's mesh on it, the lips' landmarks (`rig_lips.json`) and the lip
+/// numbers asked for.
+type LipSource = (ModelIr, MeshIr, serde_json::Value, serde_json::Value);
 
-/// The lip part of the head `head`, when the test has one: our skin's triangles to keep and the part's mesh.
+/// What the designer's head's lip part is built from again when the head's shape changes.
+static LIP_SOURCE: Mutex<Option<LipSource>> = Mutex::new(None);
+
+/// The lip part of our skin's mesh `skin` on the head model `worn`: our skin's triangles to keep, the part's mesh, and what both
+/// were built from. The lip numbers are the ones fitted to our own lips. A picture can ask for other numbers with
+/// `KJK_VIEW_LIPS`, which names a file of them.
+fn lips_of(worn: &ModelIr, skin: &MeshIr) -> Result<(Vec<u32>, MeshIr, LipSource), String> {
+    let read = |path: PathBuf| -> Result<serde_json::Value, String> {
+        serde_json::from_slice(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let landmarks = read(folder().join("rig_lips.json"))?;
+    let wanted = match std::env::var_os("KJK_VIEW_LIPS") {
+        Some(numbers) => read(numbers.into())?,
+        None => serde_json::Value::Null,
+    };
+    let started = Instant::now();
+    let (kept, patch) = crate::lip_part::on_our_head(worn, skin, &landmarks, &wanted)?;
+    debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head's lip part built");
+    Ok((kept, patch, (ModelIr { meshes: Vec::new(), animations: Vec::new(), ..worn.clone() }, skin.clone(), landmarks, wanted)))
+}
+
+/// The lip part of the designer's head in the shape `head`: our skin's triangles to keep and the part's mesh.
 fn lip_part_of(head: &head_live::Built) -> Option<(Vec<u32>, MeshIr)> {
     let source = LIP_SOURCE.lock().ok()?;
     let (model, dressed, landmarks, wanted) = source.as_ref()?;
@@ -713,7 +735,10 @@ fn lip_part_of(head: &head_live::Built) -> Option<(Vec<u32>, MeshIr)> {
     (skin.positions, skin.normals) = (head.skin.clone(), head.skin_normals.clone());
     let bound = skin.skin.as_mut()?;
     (bound.vertex_joints, bound.vertex_weights) = (head.joints.clone(), head.weights.clone());
-    crate::lip_part::on_our_head(model, &skin, landmarks, wanted).inspect_err(|why| warn!(target: "ui", %why, "the lip part is not built")).ok()
+    let started = Instant::now();
+    let built = crate::lip_part::on_our_head(model, &skin, landmarks, wanted).inspect_err(|why| warn!(target: "ui", %why, "the lip part is not built")).ok();
+    debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head's lip part built again");
+    built
 }
 
 /// Whether `texture` is the name of our head's lash's strands' picture.

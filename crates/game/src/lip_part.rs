@@ -1,5 +1,5 @@
-//! A lip part built from numbers, as a test (https://github.com/Superd22/kjk/issues/59). Nothing here ships. The example `lip_part`
-//! runs the commands below, and `on_our_head` puts the part on our own head while `KJK_HEAD_LIP_PART` is set.
+//! A lip part built from numbers (https://github.com/Superd22/kjk/issues/59). `on_our_head` puts the part on our own head. The
+//! example `lip_part` runs the commands below, which test the part on KOTOR's heads.
 //!
 //! `lip_part look <out folder> [head…]` draws the mouth of each of KOTOR's heads as its mesh has it, from the front, from three
 //! quarters and from the side, with the mesh's edges and each vertex in the colour of the bone it follows.
@@ -1129,7 +1129,7 @@ fn baked(mouth: &Mouth, worn: &Part, fitted: &Part) -> Baked {
     for (entry, inside) in near.iter_mut().zip(inside_mouth) {
         entry.inside = inside;
     }
-    eprintln!("{}: {} of the {} triangles round the mouth lie inside it", mouth.name, near.iter().filter(|n| n.inside).count(), near.len());
+    bevy::log::debug!(target: "ui", head = %mouth.name, inside = near.iter().filter(|n| n.inside).count(), near = near.len(), "triangles round the mouth that lie inside it");
     let mut patch_size: BTreeMap<usize, usize> = BTreeMap::new();
     for n in &near {
         *patch_size.entry(n.patch).or_default() += 1;
@@ -1283,7 +1283,7 @@ fn baked(mouth: &Mouth, worn: &Part, fitted: &Part) -> Baked {
             }
         }
     }
-    eprintln!("{}: the hole drops {dropped} of the skin's {} triangles and cuts {split}; {mended} more take a vertex from a cut one beside them", mouth.name, triangles.len());
+    bevy::log::debug!(target: "ui", head = %mouth.name, dropped, cut = split, mended, of = triangles.len(), "the skin's triangles at the lip part's hole");
 
     // the part's points go back into the mesh's own space: out of the mouth's frame, then out of the mesh's node
     let [origin, across, up, forward] = mouth.frame;
@@ -1432,13 +1432,12 @@ fn baked(mouth: &Mouth, worn: &Part, fitted: &Part) -> Baked {
         }
         picture.save(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     }
-    eprintln!("{}: the part has {} triangles and {} points, painted as {} small triangles", mouth.name, worn.triangles.len(), worn.points.len(), painted.len());
+    bevy::log::debug!(target: "ui", head = %mouth.name, triangles = worn.triangles.len(), points = worn.points.len(), painted = painted.len(), "the lip part's triangles");
     let seam = std::mem::take(&mut cut_skin.indices);
     Baked { skin: cut_skin, untouched, seam, part: lips, node: model.nodes[mesh.node].name.clone(), vertices: count }
 }
 
-/// Our own head's skin with the lip part on it, as a test (`KJK_HEAD_LIP_PART`): the triangles of `skin` to keep, and the meshes to
-/// draw with it. `worn` is the head model our head hangs from and `skin` our skin's mesh on it. `landmarks` is `rig_lips.json`,
+/// Our own head's skin with the lip part on it: the triangles of `skin` to keep, and the mesh to draw with it. `worn` is the head model our head hangs from and `skin` our skin's mesh on it. `landmarks` is `rig_lips.json`,
 /// which lists our skin's vertices at the mouth's corners and along each lip's edge at the opening. The numbers are first fitted
 /// to our own lips, so that the part carries our skin's paint and weights from the right places. Then each number that `wanted`
 /// names takes its value there.
@@ -1460,7 +1459,7 @@ pub(crate) fn on_our_head(worn: &asset_odyssey::model::ModelIr, skin: &asset_ody
     };
     let free: Vec<usize> = (0..N).filter(|k| !FIXED.contains(k)).collect();
     let (own, left, deep) = fit(&field, half, &free, &marks);
-    eprintln!("our head: {left:.2} mm over the zone, {}", names().zip(&own).map(|(name, v)| format!("{name} {v:.2}")).collect::<Vec<_>>().join(", "));
+    bevy::log::debug!(target: "ui", left, numbers = %names().zip(&own).map(|(name, v)| format!("{name} {v:.2}")).collect::<Vec<_>>().join(", "), "the lip numbers fitted to our head");
     let mut changed = own;
     for (k, name) in names().enumerate() {
         if let Some(value) = wanted[name].as_f64() {
