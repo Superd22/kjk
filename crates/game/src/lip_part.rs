@@ -1651,6 +1651,11 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
     };
     let front = front_of(worn);
     let own_front = own.map(front_of);
+    // The whole part, with its strips of skin. A piece of the head's own mouth that stands in front of it, inside its outline, is
+    // dropped. Under a small lower lip, a piece of the head's inner lower lip beside a corner stood there and showed as a dash of
+    // lip colour.
+    let all_of_it = Field::of(&worn.points, &worn.triangles, None);
+    let in_front = |p: V3| all_of_it.covers([p[0], p[1]]) && p[2] > all_of_it.at([p[0], p[1]]);
     let deep = |front: &Field, p: V3| front.covers([p[0], p[1]]) && p[2] < front.at([p[0], p[1]]) - DEEP;
     // The head's own lips have their line where `own`'s is. Behind a part whose line lies elsewhere, the inside of the head's mouth
     // follows the line: each place moves as the line does at the same share of the way across the mouth. What lies deeper, or
@@ -1689,7 +1694,8 @@ fn baked(mouth: &Mouth, worn: &Part, own: Option<&Part>, places: &Places, painte
         if hidden || deep(own_front.as_ref().unwrap_or(&front), centre) {
             let by = t.map(|v| follows(at(v)));
             let centre = add(centre, scale(by.iter().fold([0.0; 3], |sum, by| add(sum, *by)), 1.0 / 3.0));
-            if hidden && inside(&hole, [centre[0], centre[1]]) && centre[2] > line_of(worn, centre[0])[1] && !deep(&front, centre) {
+            let inside_hole = inside(&hole, [centre[0], centre[1]]);
+            if inside_hole && in_front(centre) || hidden && inside_hole && centre[2] > line_of(worn, centre[0])[1] && !deep(&front, centre) {
                 dropped += 1;
             } else if by.iter().any(|by| dot(*by, *by) > 1e-4) {
                 for (v, by) in t.iter().zip(by) {
