@@ -938,14 +938,16 @@ impl Painter {
     }
 
     /// The skin's look from the next paint on, or the kit's own with None. A new face or new lips read their pictures at once; a face
-    /// whose pictures are missing leaves the skin as it was.
+    /// whose pictures are missing leaves the skin as it was. `KJK_HEAD_FACE` and `KJK_HEAD_LIPS` win over the look's face and lips.
     pub fn set_skin_look(&mut self, look: Option<&crate::skin_look::SkinLook>) {
         if self.look.as_ref() == look {
             return;
         }
         self.look = look.cloned();
         let Some(look) = look else { return };
-        let worn = (look.face.clone(), look.lips.clone().filter(|lips| *lips != look.face));
+        let face = settings::var("KJK_HEAD_FACE").unwrap_or_else(|| look.face.clone());
+        let lips = settings::var("KJK_HEAD_LIPS").or_else(|| look.lips.clone());
+        let worn = (face.clone(), lips.filter(|lips| *lips != face));
         if worn == self.worn {
             return;
         }
