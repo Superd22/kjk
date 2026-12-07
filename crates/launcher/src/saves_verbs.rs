@@ -420,6 +420,8 @@ fn as_loaded(save: &Save, level: &Level) -> Save {
             snapshot: world.snapshot(),
             script: world.script_state().clone(),
             stances: world.stance_ids(),
+            power_labels: world.power_labels(),
+            feat_labels: world.feat_labels(),
         },
         Err(_) => save.clone(),
     }
@@ -475,6 +477,8 @@ fn story_round_trip(
         snapshot: world.snapshot(),
         script: world.script_state().clone(),
         stances: world.stance_ids(),
+        power_labels: world.power_labels(),
+        feat_labels: world.feat_labels(),
     };
     let (differ, off) = story.compare(&Story::of(&again, level));
     let far = off > PLACE_SLACK_M;

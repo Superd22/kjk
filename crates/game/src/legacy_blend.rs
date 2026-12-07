@@ -52,7 +52,7 @@ use bevy::render::render_resource::{
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy::render::sync_world::MainEntity;
 use bevy::render::texture::{CachedTexture, TextureCache};
-use bevy::render::view::{ExtractedView, RetainedViewEntity, ViewDepthTexture, ViewTarget};
+use bevy::render::view::{ExtractedView, RetainedViewEntity, ViewDepthStencilTexture, ViewTarget};
 use bevy::render::{Extract, ExtractSchedule, RenderApp, RenderStartup};
 use bevy::shader::ShaderDefVal;
 
@@ -62,6 +62,7 @@ const TARGET_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 /// Marks a single-sample linear HDR scene camera that routes legacy
 /// non-depth-writing transparents through the two-texture composite pass.
 #[derive(Component, ExtractComponent, Clone, Copy)]
+#[extract_app(bevy::render::RenderApp)]
 pub(crate) struct LinearLegacyBlend;
 
 /// Optional tight local-space bounds for dynamic `NoFrustumCulling` meshes
@@ -94,11 +95,47 @@ pub(crate) fn aabb_from_positions(positions: &[[f32; 3]]) -> Option<Aabb> {
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct LegacyBlendDrawn;
 
+/// Exact render-resolution coverage mask (`R8Unorm`, `ViewTarget` extent) of
+/// legacy non-depth-writing transparents drawn this frame, published for
+/// temporal upscalers (FSR 3.1 `transparency_and_composition`).
+///
+/// Absent for a view on frames where no legacy transparents were drawn, so
+/// callers fall back to a zero mask at zero bandwidth cost.
+#[derive(Resource, Default)]
+pub(crate) struct LegacyTransparencyMasks(
+    std::sync::Mutex<HashMap<RetainedViewEntity, bevy::render::render_resource::Texture>>,
+);
+
+impl LegacyTransparencyMasks {
+    fn clear_view(&self, key: RetainedViewEntity) {
+        self.0
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .remove(&key);
+    }
+
+    fn set_view(&self, key: RetainedViewEntity, tex: bevy::render::render_resource::Texture) {
+        self.0
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .insert(key, tex);
+    }
+
+    #[cfg_attr(not(feature = "fsr"), allow(dead_code))]
+    pub(crate) fn get(&self, key: RetainedViewEntity) -> Option<wgpu::Texture> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .get(&key)
+            .map(|t| wgpu::Texture::clone(t))
+    }
+}
+
 pub(crate) struct LegacyBlendPlugin;
 
 impl Plugin for LegacyBlendPlugin {
     fn build(&self, app: &mut App) {
-        load_internal_asset!(app, SHADER, "legacy_blend.wgsl", crate::shader_checks::wgsl);
+        load_internal_asset!(app, SHADER, "legacy_blend.wesl", crate::shader_checks::wesl);
         app.add_plugins(ExtractComponentPlugin::<LinearLegacyBlend>::default());
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;
@@ -107,6 +144,7 @@ impl Plugin for LegacyBlendPlugin {
             .init_resource::<Held>()
             .init_resource::<Variants>()
             .init_resource::<LegacyBounds>()
+            .init_resource::<LegacyTransparencyMasks>()
             .add_systems(RenderStartup, queue_composite)
             .add_systems(ExtractSchedule, extract_bounds)
             .add_systems(
@@ -190,9 +228,9 @@ fn mrt_copy(original: &RenderPipelineDescriptor) -> Option<RenderPipelineDescrip
     let fragment = original.fragment.as_ref()?;
     let sid = fragment.shader.id();
     let known_shader = sid == crate::material::SHADER.id()
-        || sid == crate::material::RAYS_SHADER.id()
         || sid == crate::glow_shell::SHADER.id()
-        || sid == crate::shell::SHADER.id();
+        || sid == crate::shell::SHADER.id()
+        || sid == crate::saber_capsule::SHADER.id();
     if !known_shader {
         return None;
     }
@@ -314,9 +352,11 @@ fn extract_bounds(
 struct CompositePass {
     layout: BindGroupLayoutDescriptor,
     pipeline: CachedRenderPipelineId,
+    pipeline_reactive: CachedRenderPipelineId,
     clear_mrt: CachedRenderPipelineId,
     copy_touched: CachedRenderPipelineId,
     inplace: CachedRenderPipelineId,
+    inplace_reactive: CachedRenderPipelineId,
 }
 
 #[derive(Resource, Default)]
@@ -422,7 +462,49 @@ fn make_composite(
             ..default()
         })
     };
+    let make_reactive = |label: &'static str, entry: &'static str, target_format: TextureFormat| {
+        let max_blend = BlendState {
+            color: BlendComponent {
+                src_factor: BlendFactor::One,
+                dst_factor: BlendFactor::One,
+                operation: BlendOperation::Max,
+            },
+            alpha: BlendComponent {
+                src_factor: BlendFactor::One,
+                dst_factor: BlendFactor::One,
+                operation: BlendOperation::Max,
+            },
+        };
+        cache.queue_render_pipeline(RenderPipelineDescriptor {
+            label: Some(label.into()),
+            layout: vec![layout.clone()],
+            vertex: fullscreen.to_vertex_state(),
+            fragment: Some(FragmentState {
+                shader: SHADER,
+                entry_point: Some(entry.into()),
+                targets: vec![
+                    Some(ColorTargetState {
+                        format: target_format,
+                        blend: None,
+                        write_mask: ColorWrites::ALL,
+                    }),
+                    Some(ColorTargetState {
+                        format: TextureFormat::R8Unorm,
+                        blend: Some(max_blend),
+                        write_mask: ColorWrites::RED,
+                    }),
+                ],
+                ..default()
+            }),
+            ..default()
+        })
+    };
     let pipeline = make("legacy_blend_composite", "fragment", format);
+    let pipeline_reactive = make_reactive(
+        "legacy_blend_composite_reactive",
+        "fragment_reactive",
+        format,
+    );
     let clear_mrt = cache.queue_render_pipeline(RenderPipelineDescriptor {
         label: Some("legacy_blend_clear_mrt".into()),
         layout: vec![],
@@ -459,12 +541,19 @@ fn make_composite(
         "composite_inplace",
         format,
     );
+    let inplace_reactive = make_reactive(
+        "legacy_blend_composite_inplace_reactive",
+        "composite_inplace_reactive",
+        format,
+    );
     CompositePass {
         layout,
         pipeline,
+        pipeline_reactive,
         clear_mrt,
         copy_touched,
         inplace,
+        inplace_reactive,
     }
 }
 
@@ -472,6 +561,7 @@ struct LegacyFrame {
     accum: CachedTexture,
     trans: CachedTexture,
     bg_copy: CachedTexture,
+    reactive: Option<CachedTexture>,
     bounds: [u32; 4],
     composite: CompositePass,
 }
@@ -503,6 +593,7 @@ type HeldView = (
     &'static ExtractedCamera,
     &'static ViewTarget,
     Option<&'static MainPassResolutionOverride>,
+    Has<crate::exposure::MeteredExposureEnabled>,
 );
 
 fn drawn_extent(
@@ -528,14 +619,20 @@ fn hold_back(
     mut phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
     mut held: ResMut<Held>,
     mut variants: ResMut<Variants>,
+    masks: Res<LegacyTransparencyMasks>,
+    exposure: Option<Res<crate::exposure::ExposureFrame>>,
     compiled: Res<crate::warmup::Compiled>,
     cache: Res<PipelineCache>,
     fullscreen: Res<FullscreenShader>,
     mut textures: ResMut<TextureCache>,
     device: Res<RenderDevice>,
 ) {
-    let (extracted, camera, target, resolution) = view.into_inner();
+    let (extracted, camera, target, resolution, metered_enabled) = view.into_inner();
     held.frame = None;
+    masks.clear_view(extracted.retained_view_entity);
+    if crate::material::overdraw_debug() != 0 {
+        return;
+    }
     let Some(phase) = phases.get_mut(&extracted.retained_view_entity) else {
         return;
     };
@@ -549,10 +646,18 @@ fn hold_back(
     // in view, so the scene must show before they can be asked for.
     let format = target.main_texture_format();
     let composite = variants.composite(&cache, &fullscreen, format).clone();
+    let wants_mask = metered_enabled && exposure.as_ref().is_some_and(|frame| frame.reactive_mask);
     let composite_ready = compiled.render(&cache, composite.pipeline).is_some()
         && compiled.render(&cache, composite.clear_mrt).is_some()
         && compiled.render(&cache, composite.copy_touched).is_some()
-        && compiled.render(&cache, composite.inplace).is_some();
+        && compiled.render(&cache, composite.inplace).is_some()
+        && (!wants_mask
+            || (compiled
+                .render(&cache, composite.pipeline_reactive)
+                .is_some()
+                && compiled
+                    .render(&cache, composite.inplace_reactive)
+                    .is_some()));
 
     let held = &mut *held;
     held.is_legacy.clear();
@@ -606,6 +711,12 @@ fn hold_back(
         make_tex("legacy_blend_transmittance", TARGET_FORMAT),
     );
     let bg_copy = textures.get(&device, make_tex("legacy_blend_bg_copy", format));
+    let reactive = wants_mask.then(|| {
+        textures.get(
+            &device,
+            make_tex("legacy_blend_transparency_mask", TextureFormat::R8Unorm),
+        )
+    });
 
     held.order.clear();
     held.items.items.clear();
@@ -643,6 +754,7 @@ fn hold_back(
         accum,
         trans,
         bg_copy,
+        reactive,
         bounds,
         composite,
     });
@@ -656,10 +768,12 @@ enum RunRect {
 
 fn project_run_rect(
     clip_from_world: Mat4,
+    cam_world: Vec3,
     vp: [u32; 4],
     entities: &[MainEntity],
     bounds: &LegacyBounds,
 ) -> RunRect {
+    const NEAR_W: f32 = 1e-4;
     let vp_x = vp[0] as f32;
     let vp_y = vp[1] as f32;
     let vp_w = vp[2].saturating_sub(vp[0]) as f32;
@@ -679,35 +793,59 @@ fn project_run_rect(
             continue;
         };
         let clip_from_local = clip_from_world * world_from_local;
+        let mut clips = [Vec4::ZERO; 8];
         let mut behind = 0u32;
         let mut ent_min_x = f32::INFINITY;
         let mut ent_min_y = f32::INFINITY;
         let mut ent_max_x = f32::NEG_INFINITY;
         let mut ent_max_y = f32::NEG_INFINITY;
-        for sx in [-1.0_f32, 1.0] {
-            for sy in [-1.0_f32, 1.0] {
-                for sz in [-1.0_f32, 1.0] {
-                    let local = center + Vec3::new(sx * half.x, sy * half.y, sz * half.z);
-                    let clip = clip_from_local * local.extend(1.0);
-                    if clip.w <= 1e-4 {
-                        behind += 1;
-                    } else {
-                        let inv_w = 1.0 / clip.w;
-                        let px = vp_x + (clip.x * inv_w * 0.5 + 0.5) * vp_w;
-                        let py = vp_y + (0.5 - clip.y * inv_w * 0.5) * vp_h;
-                        ent_min_x = ent_min_x.min(px);
-                        ent_min_y = ent_min_y.min(py);
-                        ent_max_x = ent_max_x.max(px);
-                        ent_max_y = ent_max_y.max(py);
-                    }
-                }
+        let mut include_clip = |clip: Vec4| {
+            let inv_w = 1.0 / clip.w.max(NEAR_W);
+            let px = vp_x + (clip.x * inv_w * 0.5 + 0.5) * vp_w;
+            let py = vp_y + (0.5 - clip.y * inv_w * 0.5) * vp_h;
+            ent_min_x = ent_min_x.min(px);
+            ent_min_y = ent_min_y.min(py);
+            ent_max_x = ent_max_x.max(px);
+            ent_max_y = ent_max_y.max(py);
+        };
+        for (idx, clip) in clips.iter_mut().enumerate() {
+            let sx = if (idx & 1) != 0 { 1.0_f32 } else { -1.0 };
+            let sy = if (idx & 2) != 0 { 1.0_f32 } else { -1.0 };
+            let sz = if (idx & 4) != 0 { 1.0_f32 } else { -1.0 };
+            let local = center + Vec3::new(sx * half.x, sy * half.y, sz * half.z);
+            *clip = clip_from_local * local.extend(1.0);
+            if clip.w <= NEAR_W {
+                behind += 1;
+            } else {
+                include_clip(*clip);
             }
         }
         if behind == 8 {
             continue;
         }
         if behind > 0 {
-            return RunRect::Full;
+            let local_cam = if world_from_local == Mat4::IDENTITY {
+                cam_world
+            } else {
+                world_from_local.inverse().transform_point3(cam_world)
+            };
+            if (local_cam - center).abs().cmple(half).all() {
+                return RunRect::Full;
+            }
+            for axis in 0..3 {
+                let bit = 1usize << axis;
+                for i in 0..8 {
+                    if (i & bit) != 0 {
+                        continue;
+                    }
+                    let a = clips[i];
+                    let b = clips[i | bit];
+                    if (a.w > NEAR_W) != (b.w > NEAR_W) {
+                        let t = ((NEAR_W - a.w) / (b.w - a.w)).clamp(0.0, 1.0);
+                        include_clip(a.lerp(b, t));
+                    }
+                }
+            }
         }
         min_x = min_x.min(ent_min_x);
         min_y = min_y.min(ent_min_y);
@@ -732,7 +870,7 @@ type DrawnView = (
     &'static ExtractedView,
     &'static ExtractedCamera,
     &'static ViewTarget,
-    &'static ViewDepthTexture,
+    &'static ViewDepthStencilTexture,
     Option<&'static MainPassResolutionOverride>,
 );
 
@@ -783,6 +921,7 @@ fn draw_legacy_blend(
     view: ViewQuery<DrawnView, With<LinearLegacyBlend>>,
     held: Res<Held>,
     bounds: Res<LegacyBounds>,
+    masks: Res<LegacyTransparencyMasks>,
     cache: Res<PipelineCache>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
@@ -802,6 +941,14 @@ fn draw_legacy_blend(
     ) else {
         return;
     };
+    let reactive_pipelines = frame.reactive.as_ref().and_then(|mask_tex| {
+        Some((
+            mask_tex,
+            cache.get_render_pipeline(frame.composite.pipeline_reactive)?,
+            cache.get_render_pipeline(frame.composite.inplace_reactive)?,
+        ))
+    });
+    let mut mask_written = false;
     let viewport = Viewport::from_viewport_and_override(camera.viewport.as_ref(), resolution);
     let clip_from_world =
         extracted.clip_from_view * extracted.world_from_view.to_matrix().inverse();
@@ -855,6 +1002,7 @@ fn draw_legacy_blend(
 
         let rect = project_run_rect(
             clip_from_world,
+            extracted.world_from_view.translation(),
             frame.bounds,
             &held.item_entities[run.range.clone()],
             &bounds,
@@ -943,24 +1091,58 @@ fn draw_legacy_blend(
                 &frame.accum.default_view,
                 &frame.trans.default_view,
             );
-            let mut pass = ctx
-                .command_encoder()
-                .begin_render_pass(&RenderPassDescriptor {
-                    label: Some("legacy_blend_composite"),
-                    color_attachments: &[Some(RenderPassColorAttachment {
-                        view: post.destination,
-                        depth_slice: None,
-                        resolve_target: None,
-                        ops: Operations::default(),
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                    multiview_mask: None,
-                });
-            pass.set_pipeline(composite);
-            pass.set_bind_group(0, bindings, &[]);
-            pass.draw(0..3, 0..1);
+            let main_attachment = Some(RenderPassColorAttachment {
+                view: post.destination,
+                depth_slice: None,
+                resolve_target: None,
+                ops: Operations::default(),
+            });
+            if let Some((mask_tex, composite_reactive, _)) = reactive_pipelines {
+                let mask_load = if mask_written {
+                    LoadOp::Load
+                } else {
+                    mask_written = true;
+                    LoadOp::Clear(LinearRgba::BLACK.into())
+                };
+                let mut pass = ctx
+                    .command_encoder()
+                    .begin_render_pass(&RenderPassDescriptor {
+                        label: Some("legacy_blend_composite_reactive"),
+                        color_attachments: &[
+                            main_attachment,
+                            Some(RenderPassColorAttachment {
+                                view: &mask_tex.default_view,
+                                depth_slice: None,
+                                resolve_target: None,
+                                ops: Operations {
+                                    load: mask_load,
+                                    store: StoreOp::Store,
+                                },
+                            }),
+                        ],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                pass.set_pipeline(composite_reactive);
+                pass.set_bind_group(0, bindings, &[]);
+                pass.draw(0..3, 0..1);
+            } else {
+                let mut pass = ctx
+                    .command_encoder()
+                    .begin_render_pass(&RenderPassDescriptor {
+                        label: Some("legacy_blend_composite"),
+                        color_attachments: &[main_attachment],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: None,
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                pass.set_pipeline(composite);
+                pass.set_bind_group(0, bindings, &[]);
+                pass.draw(0..3, 0..1);
+            }
         } else {
             let [sx0, sy0, sx1, sy1] = scissor.unwrap_or(frame.bounds);
             let sw = sx1 - sx0;
@@ -1009,30 +1191,68 @@ fn draw_legacy_blend(
                     &frame.accum.default_view,
                     &frame.trans.default_view,
                 );
-                let mut pass = ctx
-                    .command_encoder()
-                    .begin_render_pass(&RenderPassDescriptor {
-                        label: Some("legacy_blend_composite_inplace"),
-                        color_attachments: &[Some(RenderPassColorAttachment {
-                            view: main_view,
-                            depth_slice: None,
-                            resolve_target: None,
-                            ops: Operations {
-                                load: LoadOp::Load,
-                                store: StoreOp::Store,
-                            },
-                        })],
-                        depth_stencil_attachment: None,
-                        timestamp_writes: None,
-                        occlusion_query_set: None,
-                        multiview_mask: None,
-                    });
-                pass.set_scissor_rect(sx0, sy0, sw, sh);
-                pass.set_pipeline(inplace);
-                pass.set_bind_group(0, comp_bindings, &[]);
-                pass.draw(0..3, 0..1);
+                let main_attachment = Some(RenderPassColorAttachment {
+                    view: main_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Load,
+                        store: StoreOp::Store,
+                    },
+                });
+                if let Some((mask_tex, _, inplace_reactive)) = reactive_pipelines {
+                    let mask_load = if mask_written {
+                        LoadOp::Load
+                    } else {
+                        mask_written = true;
+                        LoadOp::Clear(LinearRgba::BLACK.into())
+                    };
+                    let mut pass = ctx
+                        .command_encoder()
+                        .begin_render_pass(&RenderPassDescriptor {
+                            label: Some("legacy_blend_composite_inplace_reactive"),
+                            color_attachments: &[
+                                main_attachment,
+                                Some(RenderPassColorAttachment {
+                                    view: &mask_tex.default_view,
+                                    depth_slice: None,
+                                    resolve_target: None,
+                                    ops: Operations {
+                                        load: mask_load,
+                                        store: StoreOp::Store,
+                                    },
+                                }),
+                            ],
+                            depth_stencil_attachment: None,
+                            timestamp_writes: None,
+                            occlusion_query_set: None,
+                            multiview_mask: None,
+                        });
+                    pass.set_scissor_rect(sx0, sy0, sw, sh);
+                    pass.set_pipeline(inplace_reactive);
+                    pass.set_bind_group(0, comp_bindings, &[]);
+                    pass.draw(0..3, 0..1);
+                } else {
+                    let mut pass = ctx
+                        .command_encoder()
+                        .begin_render_pass(&RenderPassDescriptor {
+                            label: Some("legacy_blend_composite_inplace"),
+                            color_attachments: &[main_attachment],
+                            depth_stencil_attachment: None,
+                            timestamp_writes: None,
+                            occlusion_query_set: None,
+                            multiview_mask: None,
+                        });
+                    pass.set_scissor_rect(sx0, sy0, sw, sh);
+                    pass.set_pipeline(inplace);
+                    pass.set_bind_group(0, comp_bindings, &[]);
+                    pass.draw(0..3, 0..1);
+                }
             }
         }
+    }
+    if mask_written && let Some((mask_tex, _, _)) = reactive_pipelines {
+        masks.set_view(extracted.retained_view_entity, mask_tex.texture.clone());
     }
     time_span.end(ctx.command_encoder());
 }

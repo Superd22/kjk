@@ -1521,11 +1521,11 @@ impl Screen for DesignerModern {
             self.turn = turn;
             self.turn_by((at[0] - from) * TURN_PER_PIXEL);
         }
-        if pointer.wheel != 0.0 {
+        if pointer.notches != 0.0 {
             if on_head {
-                self.step_zoom(-pointer.wheel.signum() as isize);
+                self.step_zoom(-pointer.notches.signum() as isize);
             } else if inside(self.rows_rect, at) {
-                self.scroll(-pointer.wheel as isize);
+                self.scroll(-pointer.notches as isize);
             }
         }
     }

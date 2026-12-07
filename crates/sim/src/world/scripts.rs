@@ -141,6 +141,13 @@ pub(crate) struct SpellsAt(pub Vec<SpellAt>);
 #[derive(Resource, Default)]
 pub(crate) struct Casts(pub Vec<script::Cast>);
 
+/// The powers cast this step whose rows a mod gave a shape
+/// (`powers/*.toml`) and no impact script. No script runs for them, so only
+/// the power hooks read them (`crate::hooks::run_power`). A first-party row
+/// is never one of them. Authority only.
+#[derive(Resource, Default)]
+pub(crate) struct ShapedCasts(pub Vec<script::Cast>);
+
 /// The scripted grips let go this step while their impact's deferred code
 /// still waited (caster, `spells.2da` row, victim): that code goes with
 /// them, so a choke's damage is the grip's while it holds (K1's choke, kill
@@ -541,10 +548,12 @@ pub(super) fn scripts(
         Res<LetGo>,
         ResMut<super::traps::Shot>,
     ),
-    (area, mut cheats, rulebook): (
+    (area, mut cheats, rulebook, hooks, shaped): (
         Res<super::Module>,
         ResMut<super::CheatState>,
         Res<super::RuleBookRes>,
+        Res<crate::hooks::Hooks>,
+        Res<ShapedCasts>,
     ),
     mut next_id: ResMut<super::NextId>,
     mut streams: ResMut<Streams>,
@@ -1163,6 +1172,9 @@ pub(super) fn scripts(
         held: held.world,
     };
     let state = &mut scripts.state;
+    if std::mem::take(&mut state.seed_seen_datapads) {
+        state.record_party_seen_templates(library.items());
+    }
     // What players did with items: taken from containers (before the
     // containers' scripts hear of it), traded, worn.
     let mut out = Out::default();
@@ -1212,11 +1224,12 @@ pub(super) fn scripts(
         .collect();
     super::remains::closed_empty(&view, state, &mut out, &closed_now);
     let taken = super::item_uses::spend(state, library.items(), &view, &mut out, &spent.0);
+    let blacked_out = super::movement::screen_blacked_out(&area, now);
     let (acted, used_items) = seat_actions(
         state,
         library,
         &view,
-        &inputs.0,
+        (&inputs.0, blacked_out),
         &seats,
         &mut scripts.notices,
         &mut out,
@@ -1828,7 +1841,8 @@ pub(super) fn scripts(
         || state.summary_owed
         || !talk.released.is_empty()
         || !talk.barks.is_empty()
-        || !state.levelling.is_empty();
+        || !state.levelling.is_empty()
+        || script::presentation::level_up_dlg_due(library, state, &view);
     if busy {
         move_meter.swap_into(&mut scripts.report);
         script::run_due_with_rules(
@@ -1841,6 +1855,12 @@ pub(super) fn scripts(
             &mut out,
             book,
         );
+        // The power hooks, after every cast's impact script has run, on the
+        // casts of rows a Force power menu offers (`crate::hooks`).
+        if !hooks.power.is_empty() {
+            let is_power = |row| library.spell(row).menu != script::Menu::None;
+            crate::hooks::run_power(&hooks.power, &casts, is_power, &mut scripts.state, now);
+        }
         move_meter.finish(&mut scripts.report, &scripts.state);
         door_speaks(&view, &mut scripts.state, &out.changes, &doors);
         super::traps::forget(&mut scripts.state, &out.changes);
@@ -1882,6 +1902,11 @@ pub(super) fn scripts(
         scripts.state.goals.clear();
         move_meter.swap_into(&mut scripts.report);
         move_meter.finish(&mut scripts.report, &scripts.state);
+    }
+    // The power hooks on the casts of mod rows that have a shape and no
+    // impact script. Each such row is a Force power, since its shape is one.
+    if !hooks.power.is_empty() && !shaped.0.is_empty() {
+        crate::hooks::run_power(&hooks.power, &shaped.0, |_| true, &mut scripts.state, now);
     }
     // A co-op race leaves once its runs have finished, or the first long
     // enough ago (M10).
@@ -1943,6 +1968,14 @@ pub(super) fn scripts(
                 |(id, avatar, object, player, placed, fighting, sheet, ..)| {
                     let fighter = &fighting?.0;
                     (fighter.alive() && (player.is_some() || placed.is_some())).then(|| {
+                        let persona =
+                            avatar.and_then(|avatar| crate::persona::of(&personas.0, avatar.0));
+                        let hands_locked = crate::script::body_hands_locked(
+                            Some(library),
+                            fighter.look,
+                            object.and_then(|o| o.facts.as_deref()),
+                            persona,
+                        );
                         super::item_uses::Character {
                             id: ObjectId(id.0.0),
                             holder: if in_party(avatar, fighter) {
@@ -1952,6 +1985,7 @@ pub(super) fn scripts(
                             },
                             sheet: sheet_of(sheet, object),
                             used: fighter.pack.used,
+                            hands_locked,
                         }
                     })
                 },
@@ -2117,11 +2151,13 @@ fn show_progress(state: &State, now_ms: u64, progressed: &mut super::Progressed)
         .iter()
         .filter_map(|(&npc, slot)| Some((slot.object?, npc)))
         .collect();
+    let unjoined_switch = state.is_object_switch();
     let differs = current.xp != xp
         || current.journal != state.journal
         || current.careers != state.careers
         || current.unspent != state.unspent
-        || current.companions != companions;
+        || current.companions != companions
+        || current.unjoined_switch != unjoined_switch;
     if !expired && !differs {
         return;
     }
@@ -2143,6 +2179,7 @@ fn show_progress(state: &State, now_ms: u64, progressed: &mut super::Progressed)
         shown.careers.clone_from(&state.careers);
         shown.unspent.clone_from(&state.unspent);
         shown.companions = companions;
+        shown.unjoined_switch = unjoined_switch;
     }
 }
 
@@ -2413,13 +2450,36 @@ impl SimWorld {
         self.world.resource_mut::<Scripts>().state.hints = hints;
     }
 
-    /// The scripts' state from a save.
-    pub fn set_script_state(&mut self, state: State) {
-        let mut scripts = self.world.resource_mut::<Scripts>();
-        scripts.state = state;
-        // The goods are gathered from it again on the next step.
-        scripts.members.clear();
-        scripts.gathered = None;
+    /// The scripts' state from a save or a recording.
+    ///
+    /// The reply last picked (`Talk::picked`) is not in the script state's
+    /// bytes. The snapshot carries it (`Told::picked`), so the world keeps
+    /// the one its snapshot shows. A state read back from bytes would
+    /// otherwise forget the reply, the next step would show none, and the
+    /// world would no longer hash as the world that was saved or recorded.
+    pub fn set_script_state(&mut self, mut state: State) {
+        if let Some(talking) = self.world.get_resource::<super::Talking>() {
+            state.talk.picked = talking.0.picked.clone();
+        }
+        let factions = state.factions.clone();
+        {
+            let mut scripts = self.world.resource_mut::<Scripts>();
+            scripts.state = state;
+            // The goods are gathered from it again on the next step.
+            scripts.members.clear();
+            scripts.gathered = None;
+        }
+        // Pre-bump saves only kept script-changed object factions in script state.
+        if !factions.is_empty() {
+            let mut objects = self.world.query::<(&super::Id, &mut super::Object)>();
+            for (id, mut object) in objects.iter_mut(&mut self.world) {
+                if object.state.faction.is_none()
+                    && let Some(&faction) = factions.get(&id.0.0)
+                {
+                    object.state.faction = Some(faction);
+                }
+            }
+        }
     }
 
     /// Where scripted moves route objects now (units), by id.
@@ -2521,6 +2581,7 @@ impl SimWorld {
         state.talk.conversations.clear();
         state.talk.asked.clear();
         state.talk.barks.clear();
+        state.talk.picked = None;
         // Trades end with the module left (its stores stay in it), and
         // matches (an exit's: a script's ended as it asked).
         state.trades.clear();

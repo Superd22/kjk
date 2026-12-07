@@ -294,6 +294,7 @@ pub fn proving_ground_named(name: &str) -> Level {
         opens: Opens::Never,
         state: 0,
         ways: crate::module::Ways::One,
+        open_ms: 0,
         scripts: Vec::new(),
         conversation: String::new(),
         sheet: None,
@@ -319,6 +320,7 @@ pub fn proving_ground_named(name: &str) -> Level {
         trap: None,
         interruptable: true,
         not_reorienting: false,
+        will_not_render: false,
         pitch_variation: 0.0,
         encounter: None,
         spared_locks: Vec::new(),
@@ -581,7 +583,7 @@ pub fn run(setup: &Setup, ticks: u64) -> Report {
     let mut recorder = Recorder::new(
         hz,
         a.last.clone(),
-        levels.arena.id(),
+        &levels.arena,
         RECORD_EVERY,
         a.world.stance_ids(),
     );
@@ -647,6 +649,8 @@ pub fn run(setup: &Setup, ticks: u64) -> Report {
                 snapshot: snapshot.clone(),
                 script: a.world.script_state().clone(),
                 stances: a.world.stance_ids(),
+                power_labels: a.world.power_labels(),
+                feat_labels: a.world.feat_labels(),
             }
             .encode();
         }

@@ -170,6 +170,8 @@ pub struct CharacterView {
     pub saves: [i32; 3],
     /// Good and evil, 0 (dark) to 100 (light); 50 is neutral.
     pub alignment: u8,
+    /// Active alignment mastery summary for `LBL_FORCEMASTERY`, when earned.
+    pub mastery: Option<String>,
     /// Right hand, left hand.
     pub weapons: [Option<Entry>; 2],
     /// Damage range ("3-8") and attack bonus, by hand. A hand that shows
@@ -1602,7 +1604,8 @@ impl PazaakView {
     }
 }
 
-/// A way the game's window may be shown (`optresolution`): its mode
+/// A way the game's window may be shown (the graphics menu's Window Mode
+/// and Resolution rows): its mode
 /// (`window`, `borderless` or `fullscreen`), its size in the screen's
 /// pixels (`1920x1080`; none for borderless, the screen's own), how the
 /// list says it, and whether the window is shown so now.
@@ -1613,6 +1616,15 @@ pub struct DisplayChoice {
     pub size: String,
     pub label: String,
     pub current: bool,
+}
+
+/// Whether the area being played has water and grass, which the graphics
+/// menu's Modern Water and Grass rows only change where there is some.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AreaHas {
+    pub water: bool,
+    pub grass: bool,
 }
 
 /// The name of the duel rules, the Advanced rules, as
@@ -1679,6 +1691,22 @@ pub struct ViewModel {
     /// Lighting at Enhanced Lightmaps is offered: a lighting download is
     /// installed for the game being played (`display.lighting`).
     pub baked_lighting: bool,
+    /// FSR failed in this run, so the game draws with kjk's own upscaler
+    /// instead. The anti-aliasing row says so beside each FSR choice.
+    pub fsr_failed: bool,
+    /// What the area being played has of what some graphics settings show
+    /// on, for the graphics menu's descriptions. None outside play.
+    pub area_has: Option<AreaHas>,
+    /// The seconds left before a graphics change that slowed the game down
+    /// goes back, while the game asks whether to keep it. None otherwise.
+    pub keep_graphics: Option<f32>,
+    /// The last graphics change went back, because it slowed the game down
+    /// and the player did not keep it. The graphics menu says so until the
+    /// next change.
+    pub graphics_reverted: bool,
+    /// The box asks, or last asked, about a new window mode or resolution
+    /// rather than a change that slowed the game down.
+    pub keep_display: bool,
     pub session: SessionView,
     /// The saved games found, the latest first.
     pub saves: Vec<SaveView>,

@@ -315,6 +315,8 @@ pub struct LoadedScene {
     /// (`fitted_lights::level`), whichever lightmap the rooms show. Empty
     /// for an area that shows no bake.
     pub stored_lightmaps: BTreeMap<String, TextureIr>,
+    /// What a viewer draws over the first model to show its loose parts.
+    pub loose: Option<crate::loose_view::Loose>,
     /// The fitted lights GPU grid and volumetric lights prebuilt off the main thread.
     pub fitted_lights: Option<crate::fitted_lights::Prebuilt>,
     /// The area water SDF texture and params prebuilt off the main thread.
@@ -510,6 +512,9 @@ pub struct CreatureClips {
     /// A creature model (type S or L, `creature::creature_model`): its own
     /// `c…` names, and no wield's ready stance in a fight.
     pub creature: bool,
+    /// The solver of a humanoid body's robe skirts and capes, where the
+    /// solver moves them (`loose_parts::worn`).
+    pub(crate) loose: Option<Arc<crate::loose_parts::Model>>,
 }
 
 /// Effects the scene draws each frame, facing the camera: JA's FX
@@ -877,49 +882,8 @@ fn texture_byte_size(tex: &TextureIr) -> usize {
         + tex.frame_mips.iter().flatten().map(Vec::len).sum::<usize>()
 }
 
-/// Maps `f` over `items` in parallel using `std::thread::scope` and
-/// work-stealing `AtomicUsize`, preserving the exact slice order.
-pub(crate) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    if items.len() <= 1 {
-        return items.iter().map(f).collect();
-    }
-    let workers = std::thread::available_parallelism()
-        .map(std::num::NonZeroUsize::get)
-        .unwrap_or(4)
-        .min(items.len())
-        .min(12);
-    if workers <= 1 {
-        return items.iter().map(f).collect();
-    }
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let mut out: Vec<Option<R>> = std::iter::repeat_with(|| None).take(items.len()).collect();
-    std::thread::scope(|scope| {
-        let f = &f;
-        let next = &next;
-        let mut handles = Vec::with_capacity(workers);
-        for _ in 0..workers {
-            handles.push(scope.spawn(move || {
-                let mut local = Vec::new();
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if i >= items.len() {
-                        break;
-                    }
-                    local.push((i, f(&items[i])));
-                }
-                local
-            }));
-        }
-        for handle in handles {
-            for (i, value) in handle.join().expect("par_map worker panicked") {
-                out[i] = Some(value);
-            }
-        }
-    });
-    out.into_iter()
-        .map(|slot| slot.expect("par_map filled every slot"))
-        .collect()
-}
+/// The session crate's parallel map, which keeps the results in order.
+pub(crate) use session::par_map;
 
 pub fn texture(resolver: &Resolver, name: &str) -> Option<TextureIr> {
     let key = resolver.texture_cache_key(name);
@@ -1803,12 +1767,15 @@ fn baked_probes(
     }
 }
 
+const DEAD_KLM_FLOOR: f32 = 0.85;
+
 /// Where an area's load finds its stored lightmaps: the resolver, and the
 /// stored lightmaps that baked ones replaced (`baked_lightmaps`).
 #[derive(Clone, Copy)]
 struct Stored<'a> {
     resolver: &'a Resolver,
     lightmaps: &'a BTreeMap<String, TextureIr>,
+    dead_klms: &'a BTreeSet<String>,
 }
 
 /// The stored lightmaps that the probes and placeables of a bake's set read
@@ -1841,7 +1808,12 @@ impl<'a> StoredFills<'a> {
         texel: usize,
     ) -> Option<(Vec3, Option<f32>, Option<f32>)> {
         let fill = self.folder.fills.get(&map.name).copied();
-        let floor = self.folder.floors.get(&map.name).copied();
+        let floor = self.folder.floors.get(&map.name).copied().or_else(|| {
+            self.stored
+                .dead_klms
+                .contains(&map.name)
+                .then_some(DEAD_KLM_FLOOR)
+        });
         if fill.is_none() && floor.is_none() {
             return None;
         }
@@ -1849,6 +1821,7 @@ impl<'a> StoredFills<'a> {
         let Stored {
             resolver,
             lightmaps,
+            ..
         } = self.stored;
         let texels = self.texels.entry(map.name.clone()).or_insert_with(|| {
             // The rooms' lightmaps have loaded by now (`baked_lightmaps`).
@@ -2080,19 +2053,72 @@ fn add_stored_fill_klm(
     }
 }
 
+/// True when a decoded `.klm` lightmap has near-zero linear brightness while
+/// the vanilla stored lightmap it replaces has usable illumination.
+pub(crate) fn klm_is_dead(klm: &TextureIr, stored: &TextureIr) -> bool {
+    let Some(mip) = klm.mips.first() else {
+        return false;
+    };
+    let Some(total) = (klm.width as usize).checked_mul(klm.height as usize) else {
+        return false;
+    };
+    let Some(byte_len) = total.checked_mul(8) else {
+        return false;
+    };
+    if total == 0 || mip.len() < byte_len {
+        return false;
+    }
+    let luma_limit = 0.003 * total as f32;
+    let lit_limit = ((total as f32) * 0.02).ceil() as usize;
+    let (mut sum_luma, mut lit_count) = (0.0f32, 0usize);
+    for px in mip[..byte_len].as_chunks::<8>().0 {
+        let r = asset_odyssey::lightmap::f16_to_f32(u16::from_le_bytes([px[0], px[1]]));
+        let g = asset_odyssey::lightmap::f16_to_f32(u16::from_le_bytes([px[2], px[3]]));
+        let b = asset_odyssey::lightmap::f16_to_f32(u16::from_le_bytes([px[4], px[5]]));
+        let luma = (0.2126 * r + 0.7152 * g + 0.0722 * b).max(0.0);
+        sum_luma += luma;
+        if luma > 0.01 {
+            lit_count += 1;
+        }
+        if sum_luma >= luma_limit || lit_count >= lit_limit {
+            return false;
+        }
+    }
+    let klm_mean = sum_luma / total as f32;
+    let Some(texels) = crate::stored_fill::StoredTexels::of(stored) else {
+        return false;
+    };
+    let (w, h) = (stored.width.max(1) as usize, stored.height.max(1) as usize);
+    let (mut stored_sum, mut stored_max) = (0.0f32, 0.0f32);
+    for y in 0..h {
+        let v = (y as f32 + 0.5) / h as f32;
+        for x in 0..w {
+            let u = (x as f32 + 0.5) / w as f32;
+            let lin = texels.at(u, v).powf(crate::stored_fill::GAMMA);
+            let luma = 0.2126 * lin.x + 0.7152 * lin.y + 0.0722 * lin.z;
+            stored_sum += luma;
+            stored_max = stored_max.max(luma);
+        }
+    }
+    let stored_mean = stored_sum / (w * h) as f32;
+    stored_mean > (klm_mean * 8.0).max(0.002) && stored_max > 0.015
+}
+
 /// Puts each baked lightmap of the folders `used` in the place of the
 /// stored lightmap of its name in `textures` (`detail_baked`), and gives
-/// back the stored lightmaps it replaced, by name in lower case.
+/// back the stored lightmaps it replaced along with any dead-`.klm` lightmap
+/// names that fell back to stored floor, by name in lower case.
 /// `room_lightmaps` names, in lower case, the lightmaps that the area's
 /// room meshes draw.
 fn baked_lightmaps(
     used: &[Used],
     room_lightmaps: &BTreeSet<String>,
     textures: &mut BTreeMap<String, TextureIr>,
-) -> BTreeMap<String, TextureIr> {
+) -> (BTreeMap<String, TextureIr>, BTreeSet<String>) {
     let mut stored = BTreeMap::new();
+    let mut dead_klms = BTreeSet::new();
     if used.is_empty() {
-        return stored;
+        return (stored, dead_klms);
     }
     let entries: Vec<(String, TextureIr)> = textures
         .iter()
@@ -2102,19 +2128,23 @@ fn baked_lightmaps(
         .map(|(name, tex)| (name.clone(), tex.clone()))
         .collect();
     let decoded = par_map(&entries, |(name, tex)| {
-        let (baked, dir_path) = detail_baked(used, room_lightmaps, name, tex)?;
+        let (baked, dir_path, dead) = detail_baked_with_fill(used, room_lightmaps, name, tex)?;
         let baked = crate::scene::fit_to_gpu(&baked, Some(name)).unwrap_or(baked);
         let dir = dir_path.and_then(|path| {
             let dir_ir = load_dir_lightmap(path)?;
             Some(crate::scene::fit_to_gpu(&dir_ir, None).unwrap_or(dir_ir))
         });
-        Some((name.clone(), baked, dir))
+        Some((name.clone(), baked, dir, dead))
     });
     let mut dir_maps = Vec::new();
     for item in decoded.into_iter().flatten() {
-        let (name, baked, dir) = item;
+        let (name, baked, dir, dead) = item;
+        let key = name.to_ascii_lowercase();
         if let Some(slot) = textures.get_mut(&name) {
-            stored.insert(name.to_ascii_lowercase(), std::mem::replace(slot, baked));
+            stored.insert(key.clone(), std::mem::replace(slot, baked));
+            if dead {
+                dead_klms.insert(key);
+            }
             if let Some(dir_ir) = dir {
                 dir_maps.push((format!("{name}{DIR_LIGHTMAP_SUFFIX}"), dir_ir));
             }
@@ -2123,7 +2153,7 @@ fn baked_lightmaps(
     for (key, dir_ir) in dir_maps {
         textures.insert(key, dir_ir);
     }
-    stored
+    (stored, dead_klms)
 }
 
 fn load_dir_lightmap(path: &std::path::Path) -> Option<TextureIr> {
@@ -2223,12 +2253,23 @@ fn lightmap_source<'a>(
 /// The picture keeps the stored one's facts and has one level, because a
 /// smaller level would mix the light of faces that lie side by side on the
 /// lightmap.
+#[cfg(feature = "probes")]
 fn detail_baked<'a>(
     used: &'a [Used],
     room_lightmaps: &BTreeSet<String>,
     name: &str,
     texture: &TextureIr,
 ) -> Option<(TextureIr, Option<&'a std::path::PathBuf>)> {
+    let (baked, dir, _) = detail_baked_with_fill(used, room_lightmaps, name, texture)?;
+    Some((baked, dir))
+}
+
+fn detail_baked_with_fill<'a>(
+    used: &'a [Used],
+    room_lightmaps: &BTreeSet<String>,
+    name: &str,
+    texture: &TextureIr,
+) -> Option<(TextureIr, Option<&'a std::path::PathBuf>, bool)> {
     let key = name.to_ascii_lowercase();
     let (folder, source) = lightmap_source(used, room_lightmaps, &key)?;
     if texture.cube || texture.frames > 1 {
@@ -2242,7 +2283,11 @@ fn detail_baked<'a>(
         {
             Some(mut klm) => {
                 let fill = folder.fills.get(&key).copied();
-                let floor = folder.floors.get(&key).copied();
+                let mut floor = folder.floors.get(&key).copied();
+                let dead = fill.is_none() && floor.is_none() && klm_is_dead(&klm, texture);
+                if dead {
+                    floor = Some(DEAD_KLM_FLOOR);
+                }
                 if fill.is_some() || floor.is_some() {
                     add_stored_fill_klm(&mut klm, texture, fill, floor);
                 }
@@ -2252,6 +2297,7 @@ fn detail_baked<'a>(
                         ..klm
                     },
                     dir_path,
+                    dead,
                 ))
             }
             None => {
@@ -2298,6 +2344,7 @@ fn detail_baked<'a>(
                     ..texture.clone()
                 },
                 dir,
+                false,
             ))
         }
         Err(why) => {
@@ -2794,9 +2841,44 @@ pub fn load_model(
     name: &str,
     module: Option<&str>,
 ) -> Result<LoadedScene, String> {
+    load_model_playing(discovery, game, name, module, None, None)
+}
+
+/// `load_model`, with one clip looping on it: the clip's name, and the
+/// model whose chain holds it (the viewed model's own when none). What is
+/// drawn over the model is `loose` (`loose_view`).
+pub fn load_model_playing(
+    discovery: &Discovery,
+    game: &str,
+    name: &str,
+    module: Option<&str>,
+    clip_name: Option<(&str, Option<&str>)>,
+    loose: Option<crate::loose_view::Loose>,
+) -> Result<LoadedScene, String> {
     let game = game_of(game)?;
     let resolver = resolver(discovery, game, module)?;
+    crate::loose_parts::solve_in_viewer(loose.as_ref());
     let ir = model(&resolver, name)?.ok_or(format!("{name}.mdl: not found"))?;
+    let playing = match clip_name {
+        Some((wanted, from)) => {
+            let holder = match from {
+                Some(from) => model(&resolver, from)?.ok_or(format!("{from}.mdl: not found"))?,
+                None => ir.clone(),
+            };
+            let holder_name = from.unwrap_or(name);
+            let found = find_clip(&resolver, game, &holder, wanted)?.ok_or_else(|| {
+                let names: Vec<&str> = holder.animations.iter().map(|a| a.name.as_str()).collect();
+                format!(
+                    "{wanted}: in no model of {holder_name}'s chain. {holder_name} itself has {} clips: {}",
+                    names.len(),
+                    names.join(", ")
+                )
+            })?;
+            Some(found)
+        }
+        None => None,
+    };
+    let loose = crate::loose_parts::viewed(loose.as_ref(), &mut BTreeMap::new(), &resolver, &ir)?;
     let models = vec![Placed {
         ir,
         offset: [0.0; 3],
@@ -2805,7 +2887,7 @@ pub fn load_model(
         attach: None,
         hook: None,
         hook_local: None,
-        clip: None,
+        clip: playing,
         envmap: None,
     }];
     let (textures, missing) = textures(&resolver, &models);
@@ -2840,8 +2922,24 @@ pub fn load_model(
         instance_models: BTreeMap::new(),
         creature_views: Vec::new(),
         arms: BTreeMap::new(),
+        loose,
         ..LoadedScene::default()
     })
+}
+
+/// The clip named `wanted` (in any letter case) of `ir` or its supermodels.
+pub fn find_clip(
+    resolver: &Resolver,
+    game: Game,
+    ir: &ModelIr,
+    wanted: &str,
+) -> Result<Option<Arc<AnimationIr>>, String> {
+    let mut cache = BTreeMap::new();
+    if let Some(found) = clip(&mut cache, resolver, game, ir, wanted)? {
+        return Ok(Some(found));
+    }
+    let lower = wanted.to_ascii_lowercase();
+    clip(&mut cache, resolver, game, ir, &lower)
 }
 
 pub struct ResolverSource<'a>(pub &'a Resolver);
@@ -2863,6 +2961,14 @@ impl Source for ResolverSource<'_> {
         self.0.lent_icon_map()
     }
 
+    fn power_shapes(&self) -> Vec<(String, String, u8)> {
+        self.0.power_shape_rows()
+    }
+
+    fn saber_styles(&self) -> Vec<asset_odyssey::module::StyleRow> {
+        self.0.saber_style_rows()
+    }
+
     fn exists(&self, resref: &str, restype: ResType) -> bool {
         self.0.find(resref, restype).is_some()
     }
@@ -2876,6 +2982,11 @@ impl Source for ResolverSource<'_> {
 /// The archives of the modules that hold a creature's armour and its
 /// headgear, when each is a module's own (`fmt_odyssey::module_of`).
 pub type Owners<'a> = (Option<&'a Resolver>, Option<&'a Resolver>);
+
+/// The archives of the modules that hold a kept creature's armour, its
+/// headgear, and the items in its right and left hands (`Kept::items`),
+/// each when it is a module's own.
+pub type KeptOwners<'a> = [Option<&'a Resolver>; 4];
 
 /// The scene's source, with one module's own item templates behind it. A
 /// party member may wear a module's own armour far from that module (Echoes
@@ -3155,21 +3266,91 @@ pub fn module_scene(
         }
         loaded.insert(name, ir);
     }
-    for (name, (fx, chunks)) in placeable_fx_parts {
-        if let Some(Some(ir)) = loaded.get(&name).cloned() {
-            let clips = crate::placeable_light::clips(loaded, resolver, game, &ir);
-            let own = (!clips.is_empty() || !fx.emitters.is_empty()).then_some(OwnFx {
-                model: 0,
-                plays: Plays::Look {
-                    object: 0,
-                    placed: sim::look::DEFAULT,
-                    clips,
-                },
-                chunks,
-                fx,
-            });
-            fx_of.insert(name, own);
+    // Each placeable model's clips, read once per model. A job looks up a
+    // supermodel's clip in `loaded`, keeps a supermodel it had to read in
+    // its own map, and those maps join `loaded` once every job is done.
+    let fx_entries: Vec<_> = placeable_fx_parts
+        .into_iter()
+        .filter_map(|(name, (fx, chunks))| {
+            loaded.get(&name)?.as_ref()?;
+            Some((name, fx, chunks))
+        })
+        .collect();
+    let resolved_fx = session::load_map(&fx_entries, |(name, fx, chunks)| {
+        let ir = loaded[name].as_ref().expect("checked above");
+        let mut extra = BTreeMap::new();
+        let mut lookup = ModelCache::Shared {
+            base: loaded,
+            extra: &mut extra,
+        };
+        let clips = crate::placeable_light::clips_in(&mut lookup, resolver, game, ir);
+        let own = (!clips.is_empty() || !fx.emitters.is_empty()).then_some(OwnFx {
+            model: 0,
+            plays: Plays::Look {
+                object: 0,
+                placed: sim::look::DEFAULT,
+                clips,
+            },
+            chunks: chunks.clone(),
+            fx: fx.clone(),
+        });
+        (name.clone(), own, extra)
+    });
+    for (name, own, extra) in resolved_fx {
+        for (k, v) in extra {
+            loaded.entry(k).or_insert(v);
         }
+        fx_of.insert(name, own);
+    }
+    // Each door model's clips, read once per model in the same way: its
+    // two opening and two closing clips, and its busted clip when a door of
+    // that model is busted.
+    type DoorClips = (
+        [Option<Arc<AnimationIr>>; 2],
+        [Option<Arc<AnimationIr>>; 2],
+        Option<Arc<AnimationIr>>,
+    );
+    let mut door_models: BTreeMap<String, bool> = BTreeMap::new();
+    for instance in &area.instances {
+        if instance.kind == Kind::Door
+            && let Some(name) = &instance.model
+            && loaded.get(name).and_then(Option::as_ref).is_some()
+        {
+            *door_models.entry(name.clone()).or_insert(false) |= instance.busted;
+        }
+    }
+    let door_models: Vec<(String, bool)> = door_models.into_iter().collect();
+    let resolved_doors = session::load_map(&door_models, |(name, need_busted)| {
+        let ir = loaded[name].as_ref().expect("checked above");
+        let mut extra = BTreeMap::new();
+        let mut lookup = ModelCache::Shared {
+            base: loaded,
+            extra: &mut extra,
+        };
+        let result = (|| -> Result<DoorClips, String> {
+            let opening = [
+                clip_in(&mut lookup, resolver, game, ir, "opening1", true)?,
+                clip_in(&mut lookup, resolver, game, ir, "opening2", true)?,
+            ];
+            let closing = [
+                clip_in(&mut lookup, resolver, game, ir, "closing1", true)?,
+                clip_in(&mut lookup, resolver, game, ir, "closing2", true)?,
+            ];
+            let busted = if *need_busted {
+                clip_in(&mut lookup, resolver, game, ir, "busted", true)?
+            } else {
+                None
+            };
+            Ok((opening, closing, busted))
+        })();
+        (name.clone(), result, extra)
+    });
+    let mut door_clips: BTreeMap<String, DoorClips> = BTreeMap::new();
+    for (name, result, extra) in resolved_doors {
+        for (k, v) in extra {
+            loaded.entry(k).or_insert(v);
+        }
+        door_clips.insert(name, result?);
     }
     for (object, instance) in area.instances.iter().enumerate() {
         let Some(name) = &instance.model else {
@@ -3182,22 +3363,17 @@ pub fn module_scene(
             own_fx.push(own.placed_as(models.len(), (object as u32, placed)));
         }
         if instance.kind == Kind::Door
-            && let Some(ir) = loaded[name].clone()
+            && let Some((opening, closing, busted)) = door_clips.get(name)
         {
-            let mut clips = |names: [&str; 2]| -> Result<[Option<Arc<AnimationIr>>; 2], String> {
-                Ok([
-                    clip(loaded, resolver, game, &ir, names[0])?,
-                    clip(loaded, resolver, game, &ir, names[1])?,
-                ])
-            };
             doors.push(DoorView {
                 object: object as u32,
                 model: models.len(),
-                opening: clips(["opening1", "opening2"])?,
-                closing: clips(["closing1", "closing2"])?,
-                busted: match instance.busted {
-                    true => clip(loaded, resolver, game, &ir, "busted")?,
-                    false => None,
+                opening: opening.clone(),
+                closing: closing.clone(),
+                busted: if instance.busted {
+                    busted.clone()
+                } else {
+                    None
                 },
                 fx: door_fx.get(name).cloned(),
             });
@@ -3448,7 +3624,7 @@ pub fn module_scene(
         }
     }
     let lm_names = room_lightmaps(&rooms, &models);
-    let stored_lightmaps = baked_lightmaps(&used, &lm_names, &mut textures);
+    let (stored_lightmaps, dead_klms) = baked_lightmaps(&used, &lm_names, &mut textures);
     for (name, tex) in &mut textures {
         if lm_names.contains(&name.to_ascii_lowercase()) {
             tex.facts.clamp = true;
@@ -3458,6 +3634,7 @@ pub fn module_scene(
     let stored = Stored {
         resolver,
         lightmaps: &stored_lightmaps,
+        dead_klms: &dead_klms,
     };
     let baked = baked_probes((stored, &used), &rooms, area_baked);
     let mut probes = crate::light_probes::bake_cached(
@@ -3476,6 +3653,7 @@ pub fn module_scene(
     laps.lap("light probes");
     missing.extend(creatures.missing_body_textures.iter().cloned());
     let mut scene = LoadedScene {
+        loose: None,
         probes: Arc::new(probes),
         lightmaps,
         baked: area_baked,
@@ -3607,7 +3785,7 @@ impl Kept {
                 .inventory
                 .iter()
                 .find(|held| held.slot == Some(slot))
-                .map(|held| sim::inventory::resref_of(&held.template).to_ascii_lowercase())
+                .map(|held| held.template.to_ascii_lowercase())
         };
         Some(Kept {
             appearance: u32::from(facts.body?.appearance),
@@ -3616,6 +3794,13 @@ impl Kept {
             weapons: [worn(slots::RIGHT_WEAPON), worn(slots::LEFT_WEAPON)],
             good_evil: facts.sheet.map(|sheet| sheet.good_evil),
         })
+    }
+
+    /// Its armour, its headgear, and the items in its right and left hands,
+    /// in that order (`KeptOwners` follows the same order).
+    pub fn items(&self) -> [Option<&str>; 4] {
+        let [right, left] = &self.weapons;
+        [&self.armour, &self.headgear, right, left].map(Option::as_deref)
     }
 }
 
@@ -3632,6 +3817,8 @@ pub(crate) struct CreatureLoad {
     /// and the creature clip's name), looked up once.
     named: BTreeMap<(String, bool, &'static str), Option<Arc<AnimationIr>>>,
     acted: BTreeMap<String, Vec<(u16, Arc<AnimationIr>)>>,
+    /// The robe and cape solvers made for the bodies (`loose_parts::worn`).
+    loose: crate::loose_parts::Wearables,
     /// Each body's emitters (`None`: it has none), read once.
     emitters: BTreeMap<String, Option<OwnFx>>,
     /// Death lines' clips by sound, read once (`None`: not in the install).
@@ -3769,38 +3956,58 @@ impl CreatureLoad {
 
     /// A creature whose template no module of the session ships, placed as
     /// `place` places one of a template. Its look is built from what the
-    /// party table keeps of it (`Kept`). Its sound set is not kept, so it
-    /// has none.
+    /// party table keeps of it (`Kept`). `owners` are the archives of the
+    /// modules that hold its armour, its headgear and its weapons when they
+    /// are a module's own (`OwnItems`, `worn_model`). Its sound set is not
+    /// kept, so it has none.
     pub fn place_kept(
         &mut self,
         (resolver, game): (&Resolver, Game),
         (object, template, kept): (u32, &str, &Kept),
+        [armour_owner, headgear_owner, right_owner, left_owner]: KeptOwners<'_>,
         (position, facing): ([f32; 3], f32),
         models: &mut Vec<Placed>,
     ) -> Result<Option<CreatureView>, String> {
         let source = ResolverSource(resolver);
         let tables = &mut self.tables;
-        let mut look = match creature::resolve_appearance(
-            &source,
-            kept.appearance,
-            kept.armour.clone(),
-            tables,
-        ) {
+        let own = |owner: Option<_>| OwnItems {
+            scene: &source,
+            owner: owner.map(ResolverSource),
+        };
+        let dressed = own(armour_owner);
+        let armour = kept
+            .armour
+            .as_deref()
+            .map(|item| sim::inventory::resref_of(item).to_string());
+        let mut look = match creature::resolve_appearance(&dressed, kept.appearance, armour, tables)
+        {
             Ok(look) => look,
             Err(refusal) => {
                 self.refusals.push(format!("{template}: {refusal:?}"));
                 return Ok(None);
             }
         };
-        let mut model = |item: &Option<String>| {
-            item.as_deref()
-                .and_then(|item| creature::item_model_with(&source, item, tables))
-        };
-        look.headgear = model(&kept.headgear);
-        look.right_weapon = model(&kept.weapons[0]);
-        look.left_weapon = model(&kept.weapons[1]);
-        look.weapon_sabers = (kept.weapons.each_ref())
-            .map(|item| creature::lightsaber(&source, item.as_deref()?, tables));
+        look.headgear = kept.headgear.as_deref().and_then(|item| {
+            worn_model(
+                headgear_owner,
+                &source,
+                tables,
+                sim::inventory::resref_of(item),
+            )
+        });
+        // Each hand's model and whether it is a lightsaber, a module's own
+        // weapon read from that module.
+        let hands = [right_owner, left_owner];
+        let [(right, right_saber), (left, left_saber)] = std::array::from_fn(|nth| {
+            let Some(item) = kept.weapons[nth].as_deref() else {
+                return (None, None);
+            };
+            let (item, held) = (sim::inventory::resref_of(item), own(hands[nth]));
+            let model = creature::item_model_with(&held, item, tables);
+            (model, creature::lightsaber(&held, item, tables))
+        });
+        (look.right_weapon, look.left_weapon) = (right, left);
+        look.weapon_sabers = [right_saber, left_saber];
         let aligned = aligned_of(game, kept.good_evil);
         self.place_look(
             (resolver, game),
@@ -3915,6 +4122,11 @@ impl CreatureLoad {
                 acted,
                 strides,
                 creature: creature_type,
+                loose: crate::loose_parts::worn(
+                    (loaded, &mut self.loose),
+                    resolver,
+                    (&body, look.head.as_deref()),
+                )?,
                 ..CreatureClips::default()
             }
         } else {
@@ -3928,6 +4140,7 @@ impl CreatureLoad {
                 acted,
                 strides,
                 creature: creature_type,
+                loose: None,
             }
         };
         let body_index = models.len();
@@ -3985,7 +4198,7 @@ impl CreatureLoad {
         }
         let mut held = [None; 2];
         for (slot, weapon, node, world) in weapons {
-            match cached(loaded, resolver, &weapon)? {
+            match load_weapon_model(loaded, resolver, &weapon)? {
                 Some(ir) => {
                     held[slot] = Some(models.len());
                     models.push(Placed {
@@ -4176,6 +4389,49 @@ pub fn hang_headgear(
     Ok(None)
 }
 
+/// Derives the default variation-1 model name (e.g. `w_hvyblstr_006` ->
+/// `w_hvyblstr_001`) when an equipped weapon model is missing or has no meshes.
+pub(crate) fn weapon_fallback_name(name: &str) -> Option<String> {
+    if name.len() <= 4 || name.to_ascii_lowercase().starts_with("g_w_null") {
+        return None;
+    }
+    let split = name.len() - 4;
+    let (prefix, suffix) = name.split_at(split);
+    if !suffix.starts_with('_') || !suffix[1..].bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if &suffix[1..] == "001" {
+        return None;
+    }
+    Some(format!("{prefix}_001"))
+}
+
+/// Loads a creature's equipped weapon model (`name`), falling back to variation
+/// `_001` when a variation model is missing or has zero meshes (such as K1's
+/// `w_hvyblstr_006` used by heavy blaster pistols).
+pub(crate) fn load_weapon_model(
+    loaded: &mut BTreeMap<String, Option<ModelIr>>,
+    resolver: &Resolver,
+    name: &str,
+) -> Result<Option<ModelIr>, String> {
+    let explicit_null = name.to_ascii_lowercase().starts_with("g_w_null");
+    if let Some(ir) = cached(loaded, resolver, name)?
+        && (!ir.meshes.is_empty() || explicit_null)
+    {
+        return Ok(Some(ir));
+    }
+    let Some(fallback) = weapon_fallback_name(name) else {
+        return Ok(None);
+    };
+    warn!(
+        target: "viewer",
+        model = %name,
+        fallback = %fallback,
+        "equipped weapon model missing or has no meshes; falling back to default variation"
+    );
+    Ok(cached(loaded, resolver, &fallback)?.filter(|ir| !ir.meshes.is_empty()))
+}
+
 pub fn cached(
     cache: &mut BTreeMap<String, Option<ModelIr>>,
     resolver: &Resolver,
@@ -4197,7 +4453,7 @@ fn read_into<'c>(
     Ok(cache[name].as_ref())
 }
 
-enum ModelCache<'a, 'b> {
+pub(crate) enum ModelCache<'a, 'b> {
     Owned(&'a mut BTreeMap<String, Option<ModelIr>>),
     Shared {
         base: &'a BTreeMap<String, Option<ModelIr>>,
@@ -4275,7 +4531,7 @@ fn clips_for(game: Game, model: &ModelIr) -> Arc<HashMap<String, Arc<AnimationIr
     arc
 }
 
-fn clip_in(
+pub(crate) fn clip_in(
     cache: &mut ModelCache<'_, '_>,
     resolver: &Resolver,
     game: Game,
@@ -4448,6 +4704,26 @@ fn creature_clip_in(
         return Ok(Some(found));
     }
     clip_in(cache, resolver, game, model, shared, true)
+}
+
+/// Every clip of `model`'s supermodel chain, its own first. A supermodel
+/// that does not load ends the chain.
+pub(crate) fn chain_clips(
+    cache: &mut BTreeMap<String, Option<ModelIr>>,
+    resolver: &Resolver,
+    model: &ModelIr,
+) -> Result<Vec<AnimationIr>, String> {
+    let mut clips = model.animations.clone();
+    let mut seen = vec![model.name.to_ascii_lowercase()];
+    let mut next = next_supermodel(model, &mut seen);
+    while let Some(super_name) = next {
+        let Some(parent) = read_into(cache, resolver, &super_name)? else {
+            break;
+        };
+        clips.extend(parent.animations.iter().cloned());
+        next = next_supermodel(parent, &mut seen);
+    }
+    Ok(clips)
 }
 
 /// The first supermodel in a model's chain that does not load, if any.

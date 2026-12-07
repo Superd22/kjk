@@ -931,7 +931,8 @@ impl Page for Character {
                 Some(_) => ControlState::default(),
                 None => hidden(),
             },
-            "BTN_LEVELUP" | "BTN_AUTO" | "LBL_FORCEMASTERY" | "BTN_3DCHAR" => hidden(),
+            "LBL_FORCEMASTERY" => me.mastery.as_deref().map(text).unwrap_or_else(hidden),
+            "BTN_LEVELUP" | "BTN_AUTO" | "BTN_3DCHAR" => hidden(),
             "LBL_3DCHAR" => ControlState {
                 scene: Some(SceneView::Member {
                     nth: vm.viewed,
@@ -1080,6 +1081,10 @@ impl Page for Abilities {
         let told = || description(&chosen.map_or(Vec::new(), |entry| entry.description.clone()));
         let pick = |kind: Kind| ControlState {
             selected: self.kind == kind,
+            look: Look {
+                tab: true,
+                ..Look::default()
+            },
             ..ControlState::default()
         };
         match control.tag.as_str() {
@@ -1215,6 +1220,10 @@ impl Page for Messages {
         if let Some((_, _, log)) = LOGS.iter().find(|(button, ..)| *button == tag) {
             return ControlState {
                 selected: *log == self.log,
+                look: Look {
+                    tab: true,
+                    ..Look::default()
+                },
                 ..ControlState::default()
             };
         }

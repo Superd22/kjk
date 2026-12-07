@@ -28,6 +28,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 
 pub use script::{CameraPose, Command, Frames, ParseError, Video, WaitFor, parse};
 pub use video::AUDIO;
+pub use vitals::{RecentFrames, Spread, frames_spanning, recent_frames};
 
 /// Frames in a row with no pipeline waiting before a screenshot is taken.
 const SETTLED_FRAMES: u32 = 3;
@@ -205,7 +206,11 @@ impl Plugin for ConsolePlugin {
         .init_resource::<Captures>()
         .init_resource::<Appended>()
         .init_resource::<CameraRequest>()
-        .init_resource::<AnimationTime>()
+        .insert_resource(AnimationTime(
+            std::env::var("KJK_ANIM_HOLD")
+                .ok()
+                .and_then(|value| value.trim().parse::<f32>().ok()),
+        ))
         .init_resource::<HeldTick>()
         .init_resource::<WorldTick>()
         .init_resource::<FrameMinimized>()
