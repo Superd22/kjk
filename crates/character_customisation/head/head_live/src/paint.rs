@@ -858,8 +858,9 @@ impl Painter {
         let layers = layers();
         let mut recipe = fresh(&recipe_from(&self.values));
         if self.oklab_loaded && settings::var("KJK_HEAD_LEGACY_SKIN").is_none() {
-            let mel = ((recipe.base_tone.melanin - 0.02) / 0.30).clamp(0.0, 1.0) as f32;
-            let under = (recipe.base_tone.undertone_degrees / 15.0).clamp(-1.0, 1.0) as f32;
+            let test = |name: &str| settings::var(name).and_then(|s| s.parse::<f32>().ok());
+            let mel = test("KJK_HEAD_MELANIN").unwrap_or(((recipe.base_tone.melanin - 0.02) / 0.30) as f32).clamp(0.0, 1.0);
+            let under = test("KJK_HEAD_UNDERTONE").unwrap_or((recipe.base_tone.undertone_degrees / 15.0) as f32).clamp(-1.0, 1.0);
             let age = settings::var("KJK_HEAD_AGE")
                 .and_then(|s| s.parse::<f32>().ok())
                 .unwrap_or_else(|| {
