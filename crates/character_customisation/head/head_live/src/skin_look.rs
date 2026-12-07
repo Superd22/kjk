@@ -78,6 +78,8 @@ pub struct SkinLook {
     pub age: f32,
     /// The kind of teeth, a place in `TEETH`.
     pub teeth: usize,
+    /// How strongly each mark of `MARKS` shows, from 0 to 1.
+    pub marks: [f32; 5],
 }
 
 impl SkinLook {
@@ -110,6 +112,7 @@ impl SkinLook {
             eye_shadow: flush,
             age: 0.0,
             teeth: 0,
+            marks: [0.0; 5],
         }
     }
 }
@@ -121,7 +124,7 @@ pub const LIPS_ID: &str = "look.lips";
 /// The id a head record stores the kind of teeth by, a place in `TEETH`.
 pub const TEETH_ID: &str = "look.teeth";
 /// The ids of the look's sliders, in the order of `SkinLook::sliders`.
-pub const SLIDER_IDS: [&str; 7] = [
+pub const SLIDER_IDS: [&str; 12] = [
     "look.skin_tone",
     "look.undertone",
     "look.skin_hue",
@@ -129,12 +132,48 @@ pub const SLIDER_IDS: [&str; 7] = [
     "look.flush",
     "look.eye_shadow",
     "look.age",
+    "look.freckles",
+    "look.moles",
+    "look.pockmarks",
+    "look.sunspots",
+    "look.broken_veins",
 ];
 
+/// The marks on the skin that the designer sets, each its id and the name the designer shows. A mark's id names its mark layer
+/// `mark_<id>.png`, but the freckles go from the light layer through `mark_freckles.png` to the heavy one (`SkinLook::mark_layers`).
+pub const MARKS: [(&str, &str); 5] =
+    [("freckles", "Freckles"), ("moles", "Moles"), ("pockmarks", "Pockmarks"), ("sunspots", "Sunspots"), ("broken_veins", "Broken veins")];
+
 impl SkinLook {
-    /// The look's sliders: the skin tone, the undertone, the hue, the colour, the flush, the eye shadow and the age.
-    pub fn sliders(&self) -> [f32; 7] {
-        [self.tone, self.undertone, self.hue, self.colour, self.flush, self.eye_shadow, self.age]
+    /// The look's sliders: the skin tone, the undertone, the hue, the colour, the flush, the eye shadow, the age and the marks.
+    pub fn sliders(&self) -> [f32; 12] {
+        let [freckles, moles, pockmarks, sunspots, veins] = self.marks;
+        [self.tone, self.undertone, self.hue, self.colour, self.flush, self.eye_shadow, self.age, freckles, moles, pockmarks, sunspots, veins]
+    }
+
+    /// The look's sliders set to `sliders`, in the order of `sliders`.
+    pub fn set_sliders(&mut self, sliders: [f32; 12]) {
+        let [tone, undertone, hue, colour, flush, eye_shadow, age, freckles, moles, pockmarks, sunspots, veins] = sliders;
+        [self.tone, self.undertone, self.hue, self.colour, self.flush, self.eye_shadow, self.age] = [tone, undertone, hue, colour, flush, eye_shadow, age];
+        self.marks = [freckles, moles, pockmarks, sunspots, veins];
+    }
+
+    /// The mark layers the look wears, each its id and strength. The freckles take the light layer up to a third of their slider, then
+    /// pass to `mark_freckles.png` by two thirds, then to the heavy layer at the top.
+    pub fn mark_layers(&self) -> Vec<(String, f32)> {
+        let mut out = Vec::new();
+        let f = self.marks[0].clamp(0.0, 1.0);
+        let (light, middle, heavy) = if f <= 1.0 / 3.0 {
+            (3.0 * f, 0.0, 0.0)
+        } else if f <= 2.0 / 3.0 {
+            (2.0 - 3.0 * f, 3.0 * f - 1.0, 0.0)
+        } else {
+            (0.0, 3.0 - 3.0 * f, 3.0 * f - 2.0)
+        };
+        out.extend([("freckles_light", light), ("freckles", middle), ("freckles_heavy", heavy)].map(|(id, v)| (id.to_string(), v)));
+        out.extend(MARKS.iter().zip(self.marks).skip(1).map(|((id, _), v)| (id.to_string(), v)));
+        out.retain(|(_, v)| *v > 0.0);
+        out
     }
 
     /// The look `record` keeps, over the look of the head data `meta` for what it does not keep. A record made before the designer had
@@ -152,7 +191,7 @@ impl SkinLook {
                 *value = kept as f32;
             }
         }
-        [look.tone, look.undertone, look.hue, look.colour, look.flush, look.eye_shadow, look.age] = sliders;
+        look.set_sliders(sliders);
         look
     }
 }

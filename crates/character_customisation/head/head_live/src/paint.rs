@@ -1128,7 +1128,8 @@ impl Painter {
             None
         };
         self.painter.set_head_following(world.clone(), follow.as_ref());
-        self.wear_marks(settings::var("KJK_HEAD_MARKS").map_or_else(Vec::new, |text| marks_of(&text)));
+        let marks = settings::var("KJK_HEAD_MARKS").map(|text| marks_of(&text)).or_else(|| self.look.as_ref().map(|l| l.mark_layers()));
+        self.wear_marks(marks.unwrap_or_default());
         if !self.prepared {
             pollster::block_on(self.painter.prepare(SIZE));
             self.prepared = true;

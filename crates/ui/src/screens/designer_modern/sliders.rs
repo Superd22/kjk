@@ -259,7 +259,7 @@ pub const LIPS_CHOICE: usize = 1;
 pub const TEETH_CHOICE: usize = 5;
 
 /// The colouring group's sliders, after its choices.
-pub const SKIN_SLIDERS: [Slider; 7] = [
+pub const SKIN_SLIDERS: [Slider; 12] = [
     Slider {
         label: "Skin tone",
         low: 0.0,
@@ -295,6 +295,31 @@ pub const SKIN_SLIDERS: [Slider; 7] = [
         low: 0.0,
         high: 1.0,
     },
+    Slider {
+        label: "Freckles",
+        low: 0.0,
+        high: 1.0,
+    },
+    Slider {
+        label: "Moles",
+        low: 0.0,
+        high: 1.0,
+    },
+    Slider {
+        label: "Pockmarks",
+        low: 0.0,
+        high: 1.0,
+    },
+    Slider {
+        label: "Sunspots",
+        low: 0.0,
+        high: 1.0,
+    },
+    Slider {
+        label: "Broken veins",
+        low: 0.0,
+        high: 1.0,
+    },
 ];
 /// The places of the undertone and of the skin colour's hue among the
 /// skin sliders, which show other words than a share.
@@ -310,8 +335,8 @@ pub const CHOICE_IDS: [&str; 6] = [
     head_live::hair_colour::LOOK_ID,
     head_live::skin_look::TEETH_ID,
 ];
-pub const SKIN_IDS: [&str; 7] = head_live::skin_look::SLIDER_IDS;
-pub const SKIN_ABOUT: [&str; 7] = [
+pub const SKIN_IDS: [&str; 12] = head_live::skin_look::SLIDER_IDS;
+pub const SKIN_ABOUT: [&str; 12] = [
     "How light or dark the skin is, from the complexion's lightest picture to its darkest.",
     "The skin's undertone, from cool and rosy at the left end to warm and golden at the right end.",
     "The colour the skin turns toward, round the colour wheel. Colour strength sets how far it \
@@ -321,6 +346,12 @@ pub const SKIN_ABOUT: [&str; 7] = [
     "How much of the complexion's painted shading shows round the eyes.",
     "The skin's age, from young at 0% through 45 years at 50% to 70 years at 100%. The face's \
      shape stays as it is.",
+    "Freckles on the cheeks, the nose and the forehead. Low values give a few light freckles, and \
+     high values give many dark ones.",
+    "A few moles on the face.",
+    "Small pits on the cheeks, as acne leaves them.",
+    "Brown sun spots on the forehead and the cheeks.",
+    "Thin red veins on the cheeks and beside the nose.",
 ];
 
 /// How far Random moves a slider from the KOTOR head's value, as a share
@@ -332,7 +363,7 @@ pub const RANDOM_REACH: f32 = 0.35;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Values {
     pub sliders: Vec<Vec<[f32; 2]>>,
-    pub skin: [f32; 7],
+    pub skin: [f32; 12],
     pub choices: [usize; 6],
     /// The head's hair groups, with its brow.
     pub hair: HairGroups,
@@ -367,19 +398,21 @@ impl Values {
     /// The skin's look the colouring group's values set.
     pub fn skin_look(&self) -> head_live::skin_look::SkinLook {
         let faces = &head_live::skin_look::FACES;
-        let [tone, undertone, hue, colour, flush, eye_shadow, age] = self.skin;
-        head_live::skin_look::SkinLook {
+        let mut look = head_live::skin_look::SkinLook {
             face: faces[self.choices[COMPLEXION]].0.to_string(),
             lips: (self.choices[LIPS_CHOICE].checked_sub(1)).map(|k| faces[k].0.to_string()),
-            tone,
-            undertone,
-            hue,
-            colour,
-            flush,
-            eye_shadow,
-            age,
+            tone: 0.0,
+            undertone: 0.0,
+            hue: 0.0,
+            colour: 0.0,
+            flush: 0.0,
+            eye_shadow: 0.0,
+            age: 0.0,
             teeth: self.choices[TEETH_CHOICE],
-        }
+            marks: [0.0; 5],
+        };
+        look.set_sliders(self.skin);
+        look
     }
 
     /// The values of `tabs` from the kit's `start`, or 0 without a kit.
@@ -396,7 +429,7 @@ impl Values {
                         .collect()
                 })
                 .collect(),
-            skin: [0.0, 0.0, head_live::skin_look::START_HUE, 0.0, 1.0, 1.0, 0.0],
+            skin: [0.0, 0.0, head_live::skin_look::START_HUE, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
             choices: [0, 0, 0, 0, 1, 0],
             hair: HairGroups::default(),
             portrait: head_live::portrait::Choice::default(),
