@@ -972,6 +972,9 @@ fn bake(out: &Path, mouth: &Mouth, worn: &Part, fitted: &Part) {
     std::fs::write(out, serde_json::to_string(&patch).unwrap()).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
 }
 
+/// How far behind a part's front a triangle of the skin inside the part's outline must lie to be kept, in millimetres.
+const DEEP: f64 = 1.5;
+
 /// A head's skin cut open for a part, and the part.
 struct Baked {
     /// The skin's own vertices, then those the cut added.
@@ -1426,16 +1429,24 @@ fn baked(mouth: &Mouth, worn: &Part, places: &Places, painted: Option<&Painted>)
 
     let mut cut_skin = Arrays { positions: mesh.positions.clone(), normals: mesh.normals.clone(), uv1: mesh.uv1.clone(), indices: Vec::new(), joints: skin.vertex_joints.clone(), weights: skin.vertex_weights.clone() };
     let (mut dropped, mut split) = (0, 0);
+    let front = Field::of(&worn.points, &worn.triangles, None);
+    let deep = |p: V3| front.at([p[0], p[1]]) > f64::MIN && p[2] < front.at([p[0], p[1]]) - DEEP;
     for t in &triangles {
         let corners = t.map(at);
         if corners.iter().all(|p| p[2] < -30.0) || corners.iter().all(|p| !inside(&hole, [p[0], p[1]]) && (p[0].abs() > 45.0 || p[1].abs() > 35.0)) {
             whole.push(*t);
             continue;
         }
+        // what lies well behind the part's front stays whole: the lips' inner sides and the walls of the mouth, which show when
+        // the mouth opens and close the gap between the part's lips and the inside of the mouth
+        let centre = scale(corners.iter().fold([0.0; 3], |c, p| add(c, *p)), 1.0 / 3.0);
+        if !places.hidden.contains(t) && inside(&hole, [centre[0], centre[1]]) && deep(centre) {
+            whole.push(*t);
+            continue;
+        }
         // what is hidden behind the lips stays whole behind the part, but for what stands in front of the part's line
         if places.hidden.contains(t) {
-            let centre = scale(corners.iter().fold([0.0; 3], |c, p| add(c, *p)), 1.0 / 3.0);
-            if inside(&hole, [centre[0], centre[1]]) && centre[2] > line_of(worn, centre[0])[1] {
+            if inside(&hole, [centre[0], centre[1]]) && centre[2] > line_of(worn, centre[0])[1] && !deep(centre) {
                 dropped += 1;
             } else {
                 whole.push(*t);
