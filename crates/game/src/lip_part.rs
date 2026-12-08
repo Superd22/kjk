@@ -2297,8 +2297,7 @@ pub(crate) fn on_our_head(
         let at = *moved.entry(i).or_insert_with(|| {
             let v = i as usize;
             // A piece of the inside of the head's mouth that follows a moved line lies close behind the part's lips. It darkens from
-            // the line on, or the skin's own mouth corner shows as a light sliver across a mouth made wider, and as spikes at the far
-            // corner of an open mouth.
+            // the line on, or the skin's own mouth corner shows as a light sliver across a mouth made wider.
             let followed = v >= baked.vertices && baked.from[v].len() == 1;
             let shade = |of: usize| if followed && inside[of] { smoothstep(0.0, FOLLOWED_DARK, baked.behind[of]) } else { dark(of) };
             patch_tints.push(tint(baked.from[v].iter().map(|(of, share)| share * shade(*of)).sum()));
