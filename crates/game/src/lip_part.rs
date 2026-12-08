@@ -2260,7 +2260,8 @@ pub(crate) fn on_our_head(
     let mut moved: BTreeMap<u32, u32> = BTreeMap::new();
     // The rig's list leaves out the back of the mouth. Inside the part's outline the face's own skin is cut away, so what is left
     // there behind the line between the lips is the inside of the mouth too. So is all the skin joined to either across vertices
-    // that lie deeper than where the darkening starts: the floor of the mouth under the tongue and the throat.
+    // that lie deeper than where the darkening starts and are hidden behind the skin's own front: the floor of the mouth under the
+    // tongue and the throat. The cheeks beside a mouth made wider lie behind its line too, but they are the skin's front.
     let mut inside: Vec<bool> = baked.in_hole.clone();
     for v in landmarks["inside"].as_array().into_iter().flatten().filter_map(|v| v.as_u64()) {
         if let Some(inside) = inside.get_mut(v as usize) {
@@ -2278,7 +2279,9 @@ pub(crate) fn on_our_head(
     let mut todo: Vec<usize> = (0..baked.vertices).filter(|&v| inside[v]).collect();
     while let Some(v) = todo.pop() {
         for &w in &next[v] {
-            if !inside[w] && baked.behind[w] > MOUTH_DARK[0] {
+            let p = mouth.points[w];
+            let hidden = field.covers([p[0], p[1]]) && field.at([p[0], p[1]]) - p[2] > HIDDEN;
+            if !inside[w] && baked.behind[w] > MOUTH_DARK[0] && hidden {
                 inside[w] = true;
                 todo.push(w);
             }
@@ -2293,7 +2296,12 @@ pub(crate) fn on_our_head(
     for i in baked.seam {
         let at = *moved.entry(i).or_insert_with(|| {
             let v = i as usize;
-            patch_tints.push(tint(baked.from[v].iter().map(|(of, share)| share * dark(*of)).sum()));
+            // A piece of the inside of the head's mouth that follows a moved line lies close behind the part's lips. It darkens from
+            // the line on, or the skin's own mouth corner shows as a light sliver across a mouth made wider, and as spikes at the far
+            // corner of an open mouth.
+            let followed = v >= baked.vertices && baked.from[v].len() == 1;
+            let shade = |of: usize| if followed && inside[of] { smoothstep(0.0, FOLLOWED_DARK, baked.behind[of]) } else { dark(of) };
+            patch_tints.push(tint(baked.from[v].iter().map(|(of, share)| share * shade(*of)).sum()));
             arrays.positions.push(baked.skin.positions[v]);
             arrays.normals.push(baked.skin.normals[v]);
             arrays.uv1.push(baked.skin.uv1[v]);
@@ -2334,9 +2342,15 @@ pub(crate) struct MouthShade {
 /// darken and where it is fully dark, in millimetres. They are `head_rig::shade`'s.
 const MOUTH_DEEP: [f64; 3] = [0.16, 0.06, 0.06];
 const MOUTH_DARK: [f64; 2] = [2.0, 9.0];
+/// The depth behind the line between the lips at which a piece of the inside of the mouth that follows a moved line is fully dark,
+/// in millimetres. It starts to darken at the line.
+const FOLLOWED_DARK: f64 = 2.5;
 /// How far behind the part a vertex of the skin inside the part's outline must lie to be the inside of the mouth, in millimetres.
 /// The skin under the part's rim lies within about 1 mm of it.
 const IN_MOUTH: f64 = 3.0;
+/// How far behind the skin's front, seen from the front, a vertex of the skin must lie to be taken into the inside of the mouth
+/// from the inside next to it, in millimetres.
+const HIDDEN: f64 = 1.5;
 
 fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
     let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
