@@ -1,17 +1,25 @@
 //! The tongue. 51 of KOTOR's 57 test heads have one: a sheet of about 30 triangles, about 45 mm wide, lying at the height of the lip line
 //! from about 14 to 50 mm behind the lips. Its bone, `f_tonguetip_g`, sits at the sheet's back end and is a child of the jaw, so the talk
-//! clip lifts the front of the tongue by turning the bone up to 49 degrees. Our tongue is a domed sheet from the tongue bone to 4 mm
-//! behind the lower front teeth, as wide as the lower teeth. Its back follows the jaw and its front the tongue bone, as on Bastila's
-//! KOTOR head.
+//! clip lifts the front of the tongue by turning the bone up to 49 degrees. Our tongue runs from the tongue bone to 4 mm behind the
+//! lower front teeth, as wide as the lower teeth. Its top is a domed sheet. Under it the tongue has a body as deep as `THICK`, closed
+//! at its tip and its back, so that a view from under the lip line meets the tongue and not the throat behind it. Its back follows
+//! the jaw and its front the tongue bone, as on Bastila's KOTOR head.
 
 use crate::V3;
 use crate::shade::DEEP;
 
 /// The gap between the tip of the tongue and the back of the lower front teeth, in metres.
 const BEHIND_TEETH: f64 = 0.004;
-/// How far the tongue's middle stands above its sides, and how far its top lies below the lower teeth's top, in metres.
+/// How far the tongue's middle stands above its sides, and how far its top lies below the lower teeth's top, in metres. The middle
+/// of its top lies 2 mm under the lower teeth's top, so that the lower teeth stand in front of it.
 const DOME: f64 = 0.003;
-const BELOW_TEETH: f64 = 0.002;
+const BELOW_TEETH: f64 = 0.005;
+/// How far the tongue's back falls toward the throat, in metres. A flat tongue seen from above the lips filled the open mouth up to
+/// the upper lip, and the dark throat behind it did not show.
+const FALL: f64 = 0.012;
+/// How far the tongue's underside lies below the top of its sides, and how much narrower it is than its top, in metres and as a share.
+const THICK: f64 = 0.006;
+const UNDER_WIDTH: f64 = 0.85;
 /// The tongue's own colour before the mouth's darkness: a muted pink.
 const PINK: V3 = [0.78, 0.45, 0.43];
 /// How far the back of the tongue goes toward the mouth's darkness, so that the whole tongue still reads as pink when the mouth opens.
@@ -53,14 +61,21 @@ pub fn tongue(bone: V3, lower_teeth_tops: &[V3], lip_front_z: f64) -> Tongue {
     let front = middle[2] - BEHIND_TEETH;
     let back = bone[2].min(front - 0.02);
     let top = middle[1] - BELOW_TEETH;
-    let point = |i: usize, j: usize| -> V3 {
+    let point = |i: usize, j: usize, under: bool| -> V3 {
         let u = 2.0 * i as f64 / (ACROSS - 1) as f64 - 1.0;
         let v = j as f64 / (ALONG - 1) as f64;
         let tip = ((v - 0.6) / 0.4).max(0.0);
-        let x = centre_x + u * half_width * (1.0 - 0.6 * tip * tip);
-        let y = top + DOME * (1.0 - u * u) - 0.004 * u.powi(4)
-            + (bone[1] - top).min(0.0) * (1.0 - v) * 0.5;
-        [x, y, back + (front - back) * v]
+        let narrow = if under { UNDER_WIDTH } else { 1.0 };
+        let x = centre_x + u * half_width * (1.0 - 0.6 * tip * tip) * narrow;
+        let follow = (bone[1] - top).min(0.0) * (1.0 - v) * 0.5 - FALL * (1.0 - v).powi(2);
+        let y = if under { top - 0.004 - THICK } else { top + DOME * (1.0 - u * u) - 0.004 * u.powi(4) };
+        [x, y + follow, back + (front - back) * v]
+    };
+    // Each cross-section of the tongue is a ring: the top from its left side to its right, then the underside from right to left.
+    let ring = |j: usize| -> Vec<(V3, f32)> {
+        let top = (0..ACROSS).map(|i| (point(i, j, false), i as f32 / (ACROSS - 1) as f32));
+        let under = (0..ACROSS).rev().map(|i| (point(i, j, true), i as f32 / (ACROSS - 1) as f32));
+        top.chain(under).collect()
     };
     let mut out = Tongue {
         positions: Vec::new(),
@@ -69,24 +84,35 @@ pub fn tongue(bone: V3, lower_teeth_tops: &[V3], lip_front_z: f64) -> Tongue {
         dark: Vec::new(),
         uv: Vec::new(),
     };
+    let corner = |out: &mut Tongue, p: V3, uv: [f32; 2]| {
+        out.uv.extend(uv);
+        out.positions.extend(p.map(|x| x as f32));
+        out.weight.push(smoothstep(back, back + 0.6 * (front - back), p[2]) as f32);
+        let dark = SHADOW * smoothstep(0.01, 0.045, lip_front_z - p[2]);
+        out.colour.extend(colour(dark).map(|c| c as f32));
+        out.dark.push(dark as f32);
+    };
+    let along = |j: usize| j as f32 / (ALONG - 1) as f32;
     for j in 0..ALONG - 1 {
-        for i in 0..ACROSS - 1 {
-            let (a, b, c, d) = (
-                point(i, j),
-                point(i + 1, j),
-                point(i + 1, j + 1),
-                point(i, j + 1),
-            );
-            let places = [(i, j), (i + 1, j + 1), (i + 1, j), (i, j), (i, j + 1), (i + 1, j + 1)];
-            for (p, (pi, pj)) in [a, c, b, a, d, c].into_iter().zip(places) {
-                out.uv.extend([pi as f32 / (ACROSS - 1) as f32, pj as f32 / (ALONG - 1) as f32]);
-                out.positions.extend(p.map(|x| x as f32));
-                out.weight
-                    .push(smoothstep(back, back + 0.6 * (front - back), p[2]) as f32);
-                let dark = SHADOW * smoothstep(0.01, 0.045, lip_front_z - p[2]);
-                out.colour.extend(colour(dark).map(|c| c as f32));
-                out.dark.push(dark as f32);
+        let (near, far) = (ring(j), ring(j + 1));
+        for k in 0..near.len() {
+            let l = (k + 1) % near.len();
+            let (a, b, c, d) = ((near[k], along(j)), (near[l], along(j)), (far[l], along(j + 1)), (far[k], along(j + 1)));
+            for ((p, u), v) in [a, c, b, a, d, c] {
+                corner(&mut out, p, [u, v]);
             }
+        }
+    }
+    // the tip and the back, each closed by a fan round the middle of its ring, wound to face away from the tongue
+    for (j, outward) in [(ALONG - 1, true), (0, false)] {
+        let edge = ring(j);
+        let middle = edge.iter().fold([0.0; 3], |m, (p, _)| [0, 1, 2].map(|k| m[k] + p[k] / edge.len() as f64));
+        for k in 0..edge.len() {
+            let l = (k + 1) % edge.len();
+            let (b, c) = if outward { (edge[l], edge[k]) } else { (edge[k], edge[l]) };
+            corner(&mut out, middle, [0.5, along(j)]);
+            corner(&mut out, b.0, [b.1, along(j)]);
+            corner(&mut out, c.0, [c.1, along(j)]);
         }
     }
     out

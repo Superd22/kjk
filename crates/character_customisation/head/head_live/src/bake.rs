@@ -22,8 +22,9 @@ use crate::record::Record;
 use crate::mouth::{Mouth, MouthPart};
 use crate::{Arrays, Built, Kit, Lashed, lash::Band, lids::Lids};
 
-/// The bake's format version. Version 2 added the teeth and the tongue, and version 3 the tongue's places on its picture.
-pub const FORMAT: u32 = 4;
+/// The bake's format version. Version 2 added the teeth and the tongue, version 3 the tongue's places on its picture, and version 5
+/// the tongue's body under its top.
+pub const FORMAT: u32 = 5;
 
 const ABOUT: &str = "bake.json";
 const MESH: &str = "mesh.bin";

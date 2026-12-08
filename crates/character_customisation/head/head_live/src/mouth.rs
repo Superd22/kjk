@@ -39,15 +39,16 @@ pub struct Rigged {
     pub tongue: Option<(Vec<[f64; 3]>, Vec<f32>, Vec<[f32; 2]>)>,
 }
 
-/// The normals of a mesh of unshared triangle corners, smooth across corners at the same place, each turned to the side of `facing`.
-fn normals(corners: &[[f64; 3]], facing: [f64; 3]) -> Vec<[f64; 3]> {
+/// The normals of a mesh of unshared triangle corners, smooth across corners at the same place, each turned to the side of `facing`
+/// when there is one, and otherwise to the side its corners' order gives.
+fn normals(corners: &[[f64; 3]], facing: Option<[f64; 3]>) -> Vec<[f64; 3]> {
     let key = |p: &[f64; 3]| p.map(|x| (x * 1e6).round() as i64);
     let mut sum: BTreeMap<[i64; 3], [f64; 3]> = BTreeMap::new();
     for t in corners.as_chunks::<3>().0 {
         let [a, b, c] = *t;
         let (e, f) = ([0, 1, 2].map(|k| b[k] - a[k]), [0, 1, 2].map(|k| c[k] - a[k]));
         let mut n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
-        if (0..3).map(|k| n[k] * facing[k]).sum::<f64>() < 0.0 {
+        if facing.is_some_and(|facing| (0..3).map(|k| n[k] * facing[k]).sum::<f64>() < 0.0) {
             n = n.map(|x| -x);
         }
         for p in t {
@@ -78,7 +79,7 @@ pub fn mouth(
         let b = bone(name)?;
         let first = teeth.positions.len() as u32;
         teeth.positions.extend(corners.iter().map(|&p| point(p)));
-        teeth.normals.extend(normals(corners, [0.0, 0.0, 1.0]).into_iter().map(&normal));
+        teeth.normals.extend(normals(corners, Some([0.0, 0.0, 1.0])).into_iter().map(&normal));
         teeth.uv.extend(uv);
         teeth.triangles.extend(first..first + corners.len() as u32);
         teeth.joints.extend(std::iter::repeat_n([b, 0, 0, 0], corners.len()));
@@ -92,7 +93,7 @@ pub fn mouth(
             let (tip, jaw) = (bone("f_tonguetip_g")?, bone("f_jaw_g")?);
             Some(MouthPart {
                 positions: corners.iter().map(|&p| point(p)).collect(),
-                normals: normals(corners, [0.0, 1.0, 0.0]).into_iter().map(&normal).collect(),
+                normals: normals(corners, None).into_iter().map(&normal).collect(),
                 uv: uv.clone(),
                 triangles: (0..corners.len() as u32).collect(),
                 joints: vec![[tip, jaw, 0, 0]; corners.len()],

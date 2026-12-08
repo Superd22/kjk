@@ -2258,10 +2258,33 @@ pub(crate) fn on_our_head(
     let bound = made.skin.as_mut().expect("a skinned mesh");
     let mut arrays = Arrays::default();
     let mut moved: BTreeMap<u32, u32> = BTreeMap::new();
-    let inside: std::collections::BTreeSet<usize> = landmarks["inside"].as_array().into_iter().flatten().filter_map(|v| v.as_u64()).map(|v| v as usize).collect();
     // The rig's list leaves out the back of the mouth. Inside the part's outline the face's own skin is cut away, so what is left
-    // there behind the line between the lips is the inside of the mouth too.
-    let dark = |v: usize| if inside.contains(&v) || baked.in_hole[v] { smoothstep(MOUTH_DARK[0], MOUTH_DARK[1], baked.behind[v]) } else { 0.0 };
+    // there behind the line between the lips is the inside of the mouth too. So is all the skin joined to either across vertices
+    // that lie deeper than where the darkening starts: the floor of the mouth under the tongue and the throat.
+    let mut inside: Vec<bool> = baked.in_hole.clone();
+    for v in landmarks["inside"].as_array().into_iter().flatten().filter_map(|v| v.as_u64()) {
+        if let Some(inside) = inside.get_mut(v as usize) {
+            *inside = true;
+        }
+    }
+    let mut next: Vec<Vec<usize>> = vec![Vec::new(); baked.vertices];
+    for t in skin.indices.as_chunks::<3>().0 {
+        for k in 0..3 {
+            let (a, b) = (t[k] as usize, t[(k + 1) % 3] as usize);
+            next[a].push(b);
+            next[b].push(a);
+        }
+    }
+    let mut todo: Vec<usize> = (0..baked.vertices).filter(|&v| inside[v]).collect();
+    while let Some(v) = todo.pop() {
+        for &w in &next[v] {
+            if !inside[w] && baked.behind[w] > MOUTH_DARK[0] {
+                inside[w] = true;
+                todo.push(w);
+            }
+        }
+    }
+    let dark = |v: usize| if inside[v] { smoothstep(MOUTH_DARK[0], MOUTH_DARK[1], baked.behind[v]) } else { 0.0 };
     let tint = |dark: f64| -> [f32; 4] {
         let [r, g, b] = MOUTH_DEEP.map(|deep| (1.0 + (deep - 1.0) * dark) as f32);
         [r, g, b, 1.0]
@@ -2298,8 +2321,9 @@ pub(crate) fn on_our_head(
 }
 
 /// The colour each vertex of our skin and of the lip part's mesh is multiplied by, so that the inside of the mouth is dark, as
-/// KOTOR's mouths are painted. A vertex of the inside of the mouth (`inside` in `rig_lips.json`, or any vertex inside the part's
-/// outline) darkens with its depth behind the part's line between the lips, as viewer 2 darkened it (`head_rig::shade`).
+/// KOTOR's mouths are painted. A vertex of the inside of the mouth (`inside` in `rig_lips.json`, any vertex inside the part's
+/// outline, and the skin joined to them deeper in the mouth) darkens with its depth behind the part's line between the lips, as
+/// viewer 2 darkened it (`head_rig::shade`).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct MouthShade {
     pub(crate) skin: Vec<[f32; 4]>,
