@@ -2,7 +2,7 @@
 //! upright RGBA), bitmap fonts and the talk table. The same assets feed
 //! `kjk gui`'s pictures, the sweep and the game's screens.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::draw::{Sizing, TextureId, Textures};
@@ -291,6 +291,9 @@ pub struct FontSheet {
 
 pub struct GuiAssets {
     pub game: Game,
+    /// What the datapad keeps of its body while the options pages are open
+    /// during play (`components::datapad::Cache`).
+    datapad: crate::components::datapad::Cache,
     skin: Option<Skin>,
     /// The install's files, its resolver without a module, and the module
     /// whose own files count too.
@@ -305,6 +308,9 @@ pub struct GuiAssets {
     /// The module whose own archives hold each item template the shared
     /// data lacks (`Resolver::module_owners`), listed at the first ask.
     item_owners: Option<BTreeMap<String, String>>,
+    /// The module whose own archives hold each creature template the shared
+    /// data lacks (`Resolver::module_owners`), listed at the first ask.
+    creature_owners: Option<BTreeMap<String, String>>,
     /// Templates' names looked up so far, by resref and type.
     template_names: BTreeMap<(String, ResType), Option<Vec<u8>>>,
     /// Placeable templates looked up so far: whether their appearance's
@@ -314,6 +320,8 @@ pub struct GuiAssets {
     portraits: BTreeMap<String, Option<usize>>,
     /// The 3D views screens asked for, by id from `TextureId::SCENES`.
     scenes: Vec<SceneView>,
+    /// The seats whose portrait is the game's picture of their custom head (`pictures`).
+    pictured: BTreeSet<u8>,
     /// 2DAs read so far, by name.
     tables: asset_odyssey::tables::Tables,
     resolver: Resolver,
@@ -410,10 +418,12 @@ impl GuiAssets {
             items: BTreeMap::new(),
             item_words: None,
             item_owners: None,
+            creature_owners: None,
             template_names: BTreeMap::new(),
             searched: BTreeMap::new(),
             portraits: BTreeMap::new(),
             scenes: Vec::new(),
+            pictured: BTreeSet::new(),
             tables: asset_odyssey::tables::Tables::default(),
             resolver: base.clone(),
             tlk: base.talk.get(),
@@ -427,6 +437,7 @@ impl GuiAssets {
             font_faults: Default::default(),
             sizing: Sizing::default(),
             overrides: false,
+            datapad: crate::components::datapad::Cache::default(),
         }
     }
 
@@ -459,6 +470,7 @@ impl GuiAssets {
         self.module = None;
         self.items.clear();
         self.item_owners = None;
+        self.creature_owners = None;
         self.template_names.clear();
         self.searched.clear();
         self.portraits.clear();
@@ -685,17 +697,28 @@ impl GuiAssets {
     /// for one of the campaign's own world (`skin::own`), which a KOTOR 2
     /// campaign names as KOTOR 2 does (`skin::moved`).
     pub fn screen_layout(&self, name: &str) -> Result<(Gui, Source), String> {
-        if let Some(path) = layout_files::standalone_path(name) {
-            return Ok((self.standalone_layout(name, &path)?, Source::Skin));
+        self.placed_screen_layout(name)
+            .map(|(gui, source, _)| (gui, source))
+    }
+
+    /// `screen_layout`, with where a standalone layout is placed in the
+    /// window when its file says (`layout_files::Dock`).
+    pub fn placed_screen_layout(
+        &self,
+        name: &str,
+    ) -> Result<(Gui, Source, Option<layout_files::Dock>), String> {
+        if let Some(read) = layout_files::standalone_text(name) {
+            let (gui, dock) = self.standalone_layout(read?)?;
+            return Ok((gui, Source::Skin, dock));
         }
         if skin::own(name) {
             let mut gui = GuiAssets::layout(self, &self.own_layout_name(name))?;
             self.override_layout(name, &mut gui)?;
-            return Ok((gui, Source::Campaign));
+            return Ok((gui, Source::Campaign, None));
         }
         let mut gui = self.skin_layout(name)?;
         self.override_layout(name, &mut gui)?;
-        Ok((gui, Source::Skin))
+        Ok((gui, Source::Skin, None))
     }
 
     /// Whether kjk's overrides of KOTOR's layouts are applied from now on.
@@ -763,16 +786,24 @@ impl GuiAssets {
         Ok(())
     }
 
-    /// The layout of the standalone file `path`, built from KOTOR 2's parts.
-    fn standalone_layout(&self, name: &str, path: &std::path::Path) -> Result<Gui, String> {
+    /// The layout of the standalone file `label` of text `text`
+    /// (`layout_files::standalone_text`), built from KOTOR 2's parts, and
+    /// where the file places it in the window.
+    fn standalone_layout(
+        &self,
+        (label, text): (String, String),
+    ) -> Result<(Gui, Option<layout_files::Dock>), String> {
         let tokens = layout_files::Tokens::read()?;
-        let file = layout_files::read(path, &tokens)?;
-        let label = format!("{}.toml", name.trim_start_matches(layout_files::PREFIX));
+        let file = layout_files::parse(&label, &text, &tokens)?;
         let gui = layout_files::standalone_gui(&label, &file, &tokens, &mut |part| {
             self.skin_layout(part)
         })?;
         self.check_fonts(&label, &gui, &tokens, None)?;
-        Ok(gui)
+        let dock = match &file {
+            layout_files::File::Standalone { root, .. } => root.dock,
+            layout_files::File::Override { .. } => None,
+        };
+        Ok((gui, dock))
     }
 
     /// The name the campaign's own layout for `name` has: `name` where the
@@ -889,6 +920,45 @@ impl GuiAssets {
                 *slot = None;
             }
             !art
+        });
+        self.released += 1;
+    }
+
+    /// Makes the datapad's body for a window `high` physical pixels high
+    /// ahead of its first frame (`components::datapad::prepare`).
+    pub fn prepare_datapad(&self, high: u32) {
+        self.datapad.prepare(self.recoloured(Source::Skin), high);
+    }
+
+    /// The datapad's bodies let go. Each is a few megabytes, made for one
+    /// window height, and the game draws none once the options pages close.
+    pub fn release_datapad(&mut self) {
+        self.release_made(is_datapad_sized);
+        self.datapad.release();
+    }
+
+    /// The datapad's bodies made so far let go, as `release_datapad` does,
+    /// with the render they are made from kept.
+    /// Whether the texture `id` is drawn at its own size and never smaller,
+    /// so it needs no mipmaps: the datapad's body, made for the window's
+    /// height.
+    pub fn drawn_at_own_size(&self, id: TextureId) -> bool {
+        (self.names.iter()).any(|((.., name), known)| *known == Some(id) && is_datapad_body(name))
+    }
+
+    fn release_datapad_bodies(&mut self) {
+        self.release_made(is_datapad_body);
+    }
+
+    /// The made textures `named` picks let go.
+    fn release_made(&mut self, named: fn(&str) -> bool) {
+        let loaded = &mut self.loaded;
+        self.names.retain(|(_, _, _, name), id| {
+            let made = named(name);
+            if made && let Some(slot) = id.and_then(|id| loaded.get_mut(id.0 as usize - 1)) {
+                *slot = None;
+            }
+            !made
         });
         self.released += 1;
     }
@@ -1022,7 +1092,7 @@ impl GuiAssets {
             Some(known) => *known,
             None => {
                 let row = self
-                    .gff(template, ResType::UTC)
+                    .utc(template)
                     .and_then(|utc| usize::try_from(utc.root.int("PortraitId")?).ok());
                 self.portraits.insert(template.to_string(), row);
                 row
@@ -1031,23 +1101,58 @@ impl GuiAssets {
         self.portrait(row?, step)
     }
 
+    /// Seat `seat`'s portrait: the game's picture of its custom head when it has one (`set_pictured`), else `portraits.2da` row
+    /// `row`'s at dark step `step`. The custom portrait stays the same at every alignment until the dark side changes a custom head
+    /// (Superd22/kjk issue 95).
+    pub fn seat_portrait(&mut self, seat: u8, row: usize, step: u8) -> Option<String> {
+        self.picture(seat).or_else(|| self.portrait(row, step))
+    }
+
+    /// The game's picture of seat `seat`'s custom head, when it has one (`set_pictured`).
+    pub fn picture(&self, seat: u8) -> Option<String> {
+        self.pictured.contains(&seat).then(|| crate::pictures::portrait(seat))
+    }
+
+    /// The seats whose portrait is the game's picture of their custom head from now on. Whether that changed anything.
+    pub fn set_pictured(&mut self, seats: BTreeSet<u8>) -> bool {
+        let changed = self.pictured != seats;
+        self.pictured = seats;
+        changed
+    }
+
     /// `portraits.2da` row `row`'s portrait at dark step `step`
-    /// (`creature::portrait_at`).
+    /// (`creature::portrait_at`). If the dark step's texture is missing
+    /// from the install while the base portrait exists, falls back to the
+    /// base portrait.
     pub fn portrait(&mut self, row: usize, step: u8) -> Option<String> {
         let portraits = self.table("portraits")?;
-        asset_odyssey::creature::portrait_at(&portraits, row, step)
+        let chosen = asset_odyssey::creature::portrait_at(&portraits, row, step)?;
+        if step > 0
+            && self
+                .resolver
+                .find_any(&chosen, &[ResType::TPC, ResType::TGA])
+                .is_none()
+            && let Some(base) = asset_odyssey::creature::portrait_at(&portraits, row, 0)
+            && self
+                .resolver
+                .find_any(&base, &[ResType::TPC, ResType::TGA])
+                .is_some()
+        {
+            return Some(base);
+        }
+        Some(chosen)
     }
 
     /// The `appearance.2da` row of creature template `template`.
-    pub fn appearance_of(&self, template: &str) -> Option<u16> {
-        let utc = self.gff(template, ResType::UTC)?;
+    pub fn appearance_of(&mut self, template: &str) -> Option<u16> {
+        let utc = self.utc(template)?;
         u16::try_from(utc.root.int("Appearance_Type")?).ok()
     }
 
     /// The armour creature template `template` starts with on its body
     /// (`creature::template_armour`).
-    pub fn armour_of(&self, template: &str) -> Option<String> {
-        asset_odyssey::creature::template_armour(&self.gff(template, ResType::UTC)?)
+    pub fn armour_of(&mut self, template: &str) -> Option<String> {
+        asset_odyssey::creature::template_armour(&self.utc(template)?)
     }
 
     /// A GFF resource, read and parsed.
@@ -1067,8 +1172,12 @@ impl GuiAssets {
         }
     }
 
-    fn read_name(&self, resref: &str, kind: ResType) -> Option<Vec<u8>> {
-        let gff = self.gff(resref, kind)?;
+    fn read_name(&mut self, resref: &str, kind: ResType) -> Option<Vec<u8>> {
+        let gff = if kind == ResType::UTC {
+            self.utc(resref)?
+        } else {
+            self.gff(resref, kind)?
+        };
         if let Some(mut first) = self.localized(gff.root.get("FirstName")) {
             if let Some(last) = self
                 .localized(gff.root.get("LastName"))
@@ -1080,6 +1189,29 @@ impl GuiAssets {
             return Some(first);
         }
         self.localized(gff.root.get("LocName").or(gff.root.get("Name")))
+    }
+
+    /// Creature template `template`'s UTC: the module entered's or the shared
+    /// data's, else the one of the module whose own archives hold its resref.
+    /// KOTOR keeps a companion whole in its party table, so one made from a
+    /// module's own template (dark side Bastila's `p_bastilla00N` from the
+    /// Temple Summit, on the Star Forge) keeps its portrait, appearance,
+    /// armour and name in every other module.
+    fn utc(&mut self, template: &str) -> Option<fmt_odyssey::gff::Gff> {
+        if let Some(utc) = self.gff(template, ResType::UTC) {
+            return Some(utc);
+        }
+        let (base, index) = (&self.base, &self.index);
+        let owners = self
+            .creature_owners
+            .get_or_insert_with(|| base.module_owners(index, ResType::UTC));
+        let module = owners.get(&template.to_ascii_lowercase())?;
+        let bytes = self
+            .base
+            .with_module(index, module)
+            .ok()?
+            .read(template, ResType::UTC)?;
+        fmt_odyssey::gff::Gff::parse(&bytes).ok()
     }
 
     /// Item template `template`'s UTI: a module's own template's from that
@@ -1584,11 +1716,39 @@ impl GuiAssets {
         Some((texture, txi, modded))
     }
 
+    /// A mod's own picture for the datapad's made texture `name`, from the
+    /// override folder: a texture of the same name, or for a body of one
+    /// window height, the mod's render of the body (`datapad::MOD_BODY`).
+    fn datapad_mod(&self, source: Source, name: &str) -> Option<crate::icons::Drawn> {
+        use crate::components::datapad::{BODY_NAME, MOD_BODY, PREFIX, body_from};
+        let made = name.strip_prefix(PREFIX)?;
+        let body_high = made
+            .strip_prefix(BODY_NAME)
+            .and_then(|high| high.parse::<u32>().ok())
+            .filter(|high| (16..=8640).contains(high));
+        let file = if body_high.is_some() { MOD_BODY } else { name };
+        let (texture, _, modded) = self.read(source, file)?;
+        if !modded {
+            return None;
+        }
+        let (width, height) = (texture.width() as u32, texture.height() as u32);
+        let rgba = texture.rgba(0, 0)?;
+        Some(match body_high {
+            Some(high) => body_from(width, height, rgba, high),
+            None => (width, height, rgba),
+        })
+    }
+
     /// `name` read from `source`; a font's sheet is a shape (`Pixels`).
     fn decode(&self, source: Source, name: &str, font: bool) -> Option<(Loaded, Txi)> {
         // A pad's buttons and the headgear eye are drawn here, not read
-        // (`icons::MADE`).
-        let drawn = crate::icons::made(name, self.recoloured(Source::Skin));
+        // (`icons::MADE`). A mod's own picture of the datapad wins over
+        // kjk's.
+        let recoloured = self.recoloured(Source::Skin);
+        let drawn = self
+            .datapad_mod(source, name)
+            .or_else(|| self.datapad.made(name, recoloured))
+            .or_else(|| crate::icons::made(name, recoloured));
         if let Some((width, height, rgba)) = drawn {
             return Some((
                 Loaded {
@@ -1634,6 +1794,22 @@ impl GuiAssets {
         self.loaded.push(Some(loaded));
         Some((TextureId(self.loaded.len() as u32), txi))
     }
+}
+
+/// Whether the texture `name` is a body of the datapad, made for one
+/// window height (`components::datapad`).
+fn is_datapad_body(name: &str) -> bool {
+    name.strip_prefix(crate::components::datapad::PREFIX)
+        .is_some_and(|name| name.starts_with(crate::components::datapad::BODY_NAME))
+}
+
+/// Whether the texture `name` is one the datapad makes for one window
+/// height: a body or the screen's scan lines (`components::datapad`).
+fn is_datapad_sized(name: &str) -> bool {
+    is_datapad_body(name)
+        || name
+            .strip_prefix(crate::components::datapad::PREFIX)
+            .is_some_and(|name| name.starts_with(crate::components::datapad::LINES))
 }
 
 /// Whether `font`'s upper-byte glyphs (`0xC0..=0xFF`, used for Cyrillic and
@@ -1695,11 +1871,38 @@ pub trait Assets: Textures {
     fn layout_is_mod(&self, _name: &str, _source: Source) -> bool {
         false
     }
+    /// `layout`, with where the layout is placed in the window when a
+    /// standalone layout's file says (`layout_files::Dock`). The game's
+    /// assets read both in one parse. Others read the place from the file
+    /// on its own.
+    fn placed_layout(
+        &mut self,
+        name: &str,
+    ) -> Result<(Gui, Source, Option<layout_files::Dock>), String> {
+        let (gui, source) = self.layout(name)?;
+        let dock = layout_files::standalone_text(name)
+            .and_then(Result::ok)
+            .and_then(|(label, text)| {
+                let tokens = layout_files::Tokens::read().ok()?;
+                match layout_files::parse(&label, &text, &tokens).ok()? {
+                    layout_files::File::Standalone { root, .. } => root.dock,
+                    layout_files::File::Override { .. } => None,
+                }
+            });
+        Ok((gui, source, dock))
+    }
 }
 
 impl Assets for GuiAssets {
     fn layout(&mut self, name: &str) -> Result<(Gui, Source), String> {
         self.screen_layout(name)
+    }
+
+    fn placed_layout(
+        &mut self,
+        name: &str,
+    ) -> Result<(Gui, Source, Option<layout_files::Dock>), String> {
+        self.placed_screen_layout(name)
     }
 
     /// The skin reads `name` by its KOTOR 2 name alone; the campaign reads
@@ -1751,6 +1954,9 @@ impl Textures for GuiAssets {
     }
 
     fn texture(&mut self, source: Source, name: &str) -> Option<TextureId> {
+        if let Some(id) = crate::pictures::id_of(name) {
+            return Some(id);
+        }
         let side = self.side(source);
         let key = (
             side,
@@ -1760,6 +1966,10 @@ impl Textures for GuiAssets {
         );
         if let Some(known) = self.names.get(&key) {
             return *known;
+        }
+        // One body of the datapad is kept, that of the window's height now.
+        if is_datapad_body(&key.3) {
+            self.release_datapad_bodies();
         }
         let id = self.load(key.0, &key.3, false).map(|(id, _)| id);
         self.names.insert(key, id);

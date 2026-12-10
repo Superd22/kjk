@@ -414,11 +414,14 @@ fn caught<T>(what: &str, step: impl FnOnce() -> T) -> Result<T, String> {
 fn as_loaded(save: &Save, level: &Level) -> Save {
     match save.world(level, 1, None) {
         Ok(mut world) => Save {
+            sections: world.sections().clone(),
             hz: save.hz,
             level: level.id(),
             snapshot: world.snapshot(),
             script: world.script_state().clone(),
             stances: world.stance_ids(),
+            power_labels: world.power_labels(),
+            feat_labels: world.feat_labels(),
         },
         Err(_) => save.clone(),
     }
@@ -468,11 +471,14 @@ fn story_round_trip(
         .restore(level, 1, items)
         .map_err(|error| ("restore failed".to_string(), format!("story: {error}")))?;
     let again = Save {
+        sections: world.sections().clone(),
         hz: sim::TICK_HZ,
         level: level.id(),
         snapshot: world.snapshot(),
         script: world.script_state().clone(),
         stances: world.stance_ids(),
+        power_labels: world.power_labels(),
+        feat_labels: world.feat_labels(),
     };
     let (differ, off) = story.compare(&Story::of(&again, level));
     let far = off > PLACE_SLACK_M;

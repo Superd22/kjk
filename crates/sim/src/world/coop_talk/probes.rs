@@ -925,11 +925,14 @@ impl Run {
     fn reloaded(&self) -> Result<Run, String> {
         let level = self.world.level();
         let save = crate::Save {
+            sections: Default::default(),
             hz: crate::TICK_HZ,
             level: level.id(),
             snapshot: self.last.clone(),
             script: self.world.script_state().clone(),
             stances: self.world.stance_ids(),
+            power_labels: self.world.power_labels(),
+            feat_labels: self.world.feat_labels(),
         };
         let save = crate::Save::decode(&save.encode()).map_err(|why| why.to_string())?;
         Ok(Run {

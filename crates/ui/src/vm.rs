@@ -170,6 +170,8 @@ pub struct CharacterView {
     pub saves: [i32; 3],
     /// Good and evil, 0 (dark) to 100 (light); 50 is neutral.
     pub alignment: u8,
+    /// Active alignment mastery summary for `LBL_FORCEMASTERY`, when earned.
+    pub mastery: Option<String>,
     /// Right hand, left hand.
     pub weapons: [Option<Entry>; 2],
     /// Damage range ("3-8") and attack bonus, by hand. A hand that shows
@@ -275,12 +277,28 @@ pub enum SceneView {
     Class { portrait: String, class: u8 },
     /// The character being made: the body player portrait `portrait` (its
     /// texture) gives `class`, in plain clothes, whole (`head` false) or its
-    /// head close up (the portrait picker's).
+    /// head close up (the portrait picker's). A centred head sits in the
+    /// middle of the view (the character designer's). Otherwise it sits
+    /// where KOTOR 2's portrait picker shows it, right of the middle, beside
+    /// the portrait. With `ours`, the head is our own head in place of the
+    /// KOTOR head (`kjk_game::our_head`), when one has been written. With
+    /// `clip`, the head plays that clip of its model's chain in place of
+    /// the body's idle (the designer's expressions: `talk` moves the mouth).
+    /// With `posed`, the figure holds the portrait's pose, expression and
+    /// head turn in place of `clip` and the idle.
     Made {
         portrait: String,
         class: u8,
         head: bool,
+        centred: bool,
+        ours: bool,
+        clip: Option<String>,
+        posed: Option<head_live::portrait::Choice>,
     },
+    /// A still picture of the 3D view `of`, taken once as it is drawn when
+    /// this is first asked for (the designer's portrait, as the picture is
+    /// taken). Each `shot` is a picture of its own.
+    Still { of: Box<SceneView>, shot: u32 },
     /// A model by name, looping its `default` clip (the galaxy map's
     /// planet, and its galaxy behind the planets).
     Model(String),
@@ -293,6 +311,22 @@ pub enum SceneView {
         armour: Option<String>,
         good_evil: Option<u8>,
     },
+}
+
+/// How a 3D view of the character being made is turned and zoomed
+/// (`ControlState::pose`): the character turned about its upright axis
+/// through its head, and the view showing more or less around the head.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pose {
+    /// Degrees, the character's left side coming into view as it grows.
+    pub turn: f32,
+    /// The height the view shows, as a share of the height it shows
+    /// unposed: 2 shows twice as much, the head half as large.
+    pub span: f32,
+    /// How far the view looks down from the head, as a share of the height
+    /// it shows unposed (the shoulders, when it shows more). Below 0 it
+    /// looks up, to the top of the skull.
+    pub lower: f32,
 }
 
 /// One running effect's icon on a portrait: its `effecticon.2da` row's
@@ -1570,7 +1604,8 @@ impl PazaakView {
     }
 }
 
-/// A way the game's window may be shown (`optresolution`): its mode
+/// A way the game's window may be shown (the graphics menu's Window Mode
+/// and Resolution rows): its mode
 /// (`window`, `borderless` or `fullscreen`), its size in the screen's
 /// pixels (`1920x1080`; none for borderless, the screen's own), how the
 /// list says it, and whether the window is shown so now.
@@ -1581,6 +1616,15 @@ pub struct DisplayChoice {
     pub size: String,
     pub label: String,
     pub current: bool,
+}
+
+/// Whether the area being played has water and grass, which the graphics
+/// menu's Modern Water and Grass rows only change where there is some.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AreaHas {
+    pub water: bool,
+    pub grass: bool,
 }
 
 /// The name of the duel rules, the Advanced rules, as
@@ -1647,6 +1691,22 @@ pub struct ViewModel {
     /// Lighting at Enhanced Lightmaps is offered: a lighting download is
     /// installed for the game being played (`display.lighting`).
     pub baked_lighting: bool,
+    /// FSR failed in this run, so the game draws with kjk's own upscaler
+    /// instead. The anti-aliasing row says so beside each FSR choice.
+    pub fsr_failed: bool,
+    /// What the area being played has of what some graphics settings show
+    /// on, for the graphics menu's descriptions. None outside play.
+    pub area_has: Option<AreaHas>,
+    /// The seconds left before a graphics change that slowed the game down
+    /// goes back, while the game asks whether to keep it. None otherwise.
+    pub keep_graphics: Option<f32>,
+    /// The last graphics change went back, because it slowed the game down
+    /// and the player did not keep it. The graphics menu says so until the
+    /// next change.
+    pub graphics_reverted: bool,
+    /// The box asks, or last asked, about a new window mode or resolution
+    /// rather than a change that slowed the game down.
+    pub keep_display: bool,
     pub session: SessionView,
     /// The saved games found, the latest first.
     pub saves: Vec<SaveView>,

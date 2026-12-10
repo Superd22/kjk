@@ -440,11 +440,14 @@ fn save(level: &Level) -> Result<(Save, Before), String> {
     let mut world = SimWorld::new(crate::WorldConfig::one_seat(), level.clone())
         .map_err(|error| error.to_string())?;
     let mut save = Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: world.snapshot(),
         script: world.script_state().clone(),
         stances: world.stance_ids(),
+        power_labels: world.power_labels(),
+        feat_labels: world.feat_labels(),
     };
     let numbered = |number: u32| {
         save.snapshot

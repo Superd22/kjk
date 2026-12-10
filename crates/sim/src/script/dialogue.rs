@@ -63,6 +63,9 @@ const WAIT_VOICE: u32 = 2;
 const WAIT_ANIMS: u32 = 4;
 /// `WaitFlags`: the line waits until its own fade (`FadeType`) is done.
 const WAIT_FADE: u32 = 8;
+/// `CameraAngle`: the line is filmed by one of the area's placed cameras
+/// (its `CameraID`).
+const PLACED_CAMERA: u32 = 6;
 /// How long a line shows before a skip may end it (ms): a skip meant for
 /// the line before, arriving late, does not end this one unseen.
 pub const SKIP_AFTER_MS: u64 = rules::dialogue::lines::SKIP_AFTER_MS;
@@ -468,6 +471,13 @@ pub struct Talk {
     /// The asker of the conversation whose end script runs now (not saved:
     /// within a step).
     pub(super) ending: Option<ObjectId>,
+    /// The entry a reply queued behind `ActionPauseConversation`: opened
+    /// once the conversation is no longer on hold (`pass::advance`).
+    pub(super) pending_entry: BTreeMap<u32, u32>,
+    /// Conversations that tried to run a missing action script
+    /// (`Step::call_action`), with its resref: on normal end, an unlocked
+    /// covering fade left up is lifted.
+    pub(super) missed_script: BTreeMap<u32, String>,
     /// Bodies standing in a conversation or playing a match that took
     /// damage this step (`world::scripts`, R7), and those whose seat let
     /// them go, and why (`world::drivers`, R12): the step's pazaak pass
@@ -475,6 +485,11 @@ pub struct Talk {
     /// conversations (not saved: within a step).
     pub(crate) hurt: Vec<ObjectId>,
     pub(crate) released: Vec<(ObjectId, Release)>,
+    /// The non-silent reply last chosen via `Step::pick`, mirrored into
+    /// `Told::picked` for live dialog logging. The script state's bytes do
+    /// not carry it. The snapshot does, and `SimWorld::set_script_state`
+    /// takes it from there.
+    pub picked: Option<PickedReply>,
 }
 
 /// Why a seat let go of the body it drove (`world::drivers`), for the
@@ -950,6 +965,7 @@ impl Talk {
             conversations: self.conversations.clone(),
             barks: self.barks.clone(),
             tokens: self.tokens.clone(),
+            picked: self.picked.clone(),
         }
     }
 
@@ -978,6 +994,16 @@ impl Talk {
             out.u8(*seat);
         }
         out.u8(u8::from(self.hide_replies));
+        out.u32(self.pending_entry.len() as u32);
+        for (id, entry) in &self.pending_entry {
+            out.u32(*id);
+            out.u32(*entry);
+        }
+        out.u32(self.missed_script.len() as u32);
+        for (id, script) in &self.missed_script {
+            out.u32(*id);
+            out.string(script);
+        }
     }
 
     pub(super) fn decode(input: &mut Reader) -> Result<Talk, DecodeError> {
@@ -1022,6 +1048,14 @@ impl Talk {
                 }
             }
             talk.hide_replies = input.u8()? != 0;
+        }
+        if input.since(crate::since::save::FIX_MANAAN_BUGS) {
+            for _ in 0..input.u32()? {
+                talk.pending_entry.insert(input.u32()?, input.u32()?);
+            }
+            for _ in 0..input.u32()? {
+                talk.missed_script.insert(input.u32()?, input.string()?);
+            }
         }
         Ok(talk)
     }
@@ -1450,6 +1484,25 @@ impl Step<'_> {
         returned
     }
 
+    /// Runs a DLG action script (`Script`, `Script2`, `EndConversation`,
+    /// `EndConverAbort`), remembering on `id` if the module library lacked
+    /// that script so `finish` can recover a covering fade left up.
+    pub(super) fn call_action(&mut self, call: &Call, id: u32, owner: ObjectId, pc: ObjectId) {
+        if call.script.is_empty() {
+            return;
+        }
+        let missing_before: usize = self.report.missing.values().sum();
+        let uncompiled = self.library.program(&call.script).is_none();
+        self.call(call, id, owner, pc);
+        let missing_after: usize = self.report.missing.values().sum();
+        if uncompiled && missing_after > missing_before {
+            self.state
+                .talk
+                .missed_script
+                .insert(id, call.script.clone());
+        }
+    }
+
     /// Whether a link may be taken: its condition, and TSL's second one
     /// joined by `Logic`, each turned by its `Not`. A script that is
     /// missing or returns no int does not hold, `Not` or not (xoreos; reone
@@ -1514,12 +1567,30 @@ impl Step<'_> {
         // script, which may play its own.
         let player = self.player(&self.state.talk.conversations[at]);
         let owner = self.state.talk.conversations[at].owner;
+        let staged_or_cut = self
+            .library
+            .dialogue(&self.state.talk.conversations[at].dialog)
+            .is_some_and(|dlg| dlg.animated_cut || dlg.staged());
+        if !staged_or_cut {
+            let pair = self.state.talk.conversations[at].pair;
+            if pair.0 != ObjectId::INVALID {
+                self.out
+                    .changes
+                    .push(super::Change::ResetDialogPose { who: pair.0 });
+            }
+            if pair.1 != ObjectId::INVALID && pair.1 != pair.0 {
+                self.out
+                    .changes
+                    .push(super::Change::ResetDialogPose { who: pair.1 });
+            }
+        }
         for (who, animation) in self.held_gestures(at, (owner, player)) {
             self.out
                 .changes
                 .push(super::Change::StopAnimating { who, animation });
         }
         let c = self.state.talk.conversations.remove(at);
+        self.state.talk.pending_entry.remove(&id);
         // The screen goes back with it: TSL's `CGuiInGame::CloseDialog`
         // disables the video effect, whoever enabled it.
         self.out.video_effect = Some(None);
@@ -1554,6 +1625,7 @@ impl Step<'_> {
         }
         let library = self.library;
         let Some(dlg) = library.dialogue(dialog) else {
+            self.state.talk.missed_script.remove(&id);
             return;
         };
         let script = if aborted { &dlg.on_abort } else { &dlg.on_end };
@@ -1561,9 +1633,24 @@ impl Step<'_> {
             script: script.clone(),
             ..Call::default()
         };
-        self.call(&call, id, owner, pc);
+        self.call_action(&call, id, owner, pc);
         if !aborted {
             self.heard_end(owner, heard);
+        }
+        if let Some(script) = self.state.talk.missed_script.remove(&id)
+            && !self.out.lost
+            && self.out.new_module.is_none()
+            && self.state.talk.conversations.is_empty()
+            && self.state.talk.asked.is_empty()
+            && let Some(fade) = self
+                .out
+                .fade(self.view)
+                .filter(|fade| fade.out && !fade.locked)
+        {
+            self.out.fade = Some(fade.lifted(now));
+            self.report.line(format!(
+                "dialogue {dialog}: lifted fade after missing script {script}"
+            ));
         }
     }
 

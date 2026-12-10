@@ -3,6 +3,16 @@
 
 use super::*;
 
+/// Whether entry link `link` of `dlg` leads to a reply that is always
+/// offered and has words. The link has no condition, so `Step::holds`
+/// always takes it, and the reply's text is more than developer notes
+/// (`says_nothing`).
+fn always_worded(library: &crate::script::Library, dlg: &Dlg, link: &Link) -> bool {
+    link.active.script.is_empty()
+        && link.active2.script.is_empty()
+        && (dlg.replies.get(link.index as usize)).is_some_and(|reply| !says_nothing(library, reply))
+}
+
 impl Step<'_> {
     /// The replies an entry offers now, in order.
     pub(super) fn offer(
@@ -171,13 +181,35 @@ impl Step<'_> {
                 gestures.iter().filter_map(played).max()
             })
             .flatten();
-        let timed = line_ms_with_rules(
-            library,
-            node,
-            (voice.as_ref().map(|(_, ms)| *ms), voiced),
-            (dlg.animated_cut, clip.is_some()),
-            self.book,
-        );
+        // A line on a computer screen (`ConversationType` 1) can show its
+        // replies at once. That happens when the line has no delay, no
+        // voice, no wait flag and no placed camera, and when at least one of
+        // its worded replies has no condition. Such a reply is always
+        // offered, so the line stays on screen until the player picks.
+        // Without this, an unvoiced prompt with a long text waits out its
+        // whole reading time with no replies shown (the bounty boards and
+        // the Yavin shuttle in Echoes of the Republic). A line whose worded
+        // replies all have conditions keeps its reading time. Those
+        // conditions run only after the line has played, and they may leave
+        // just a silent reply, which is taken at once. A line with only a
+        // silent reply, such as "[Searching...]", keeps its reading time too.
+        let at_once = is_computer(dlg)
+            && node.delay.is_none()
+            && !voiced
+            && node.wait_flags == 0
+            && node.camera_angle != PLACED_CAMERA
+            && (node.links.iter()).any(|link| always_worded(library, dlg, link));
+        let timed = if at_once {
+            self.book.dialogue.lines.least_line_ms
+        } else {
+            line_ms_with_rules(
+                library,
+                node,
+                (voice.as_ref().map(|(_, ms)| *ms), voiced),
+                (dlg.animated_cut, clip.is_some()),
+                self.book,
+            )
+        };
         let length = timed
             .max(clip.unwrap_or(0))
             .max(gestured.map_or(0, u64::from));
@@ -196,6 +228,7 @@ impl Step<'_> {
             c.locked |= story_line(library, dlg, entry);
             c.angle = c.entry_angle(entry, node);
         }
+        let prev_pair = self.state.talk.conversations[at].pair;
         let listener = self.listener_for(node, speaker, &self.state.talk.conversations[at], player);
         self.says(at, speaker, listener);
         self.line(Line::Entry {
@@ -208,6 +241,22 @@ impl Step<'_> {
         });
         self.progress(node);
         self.node_fade(&node.fade);
+        if !dlg.animated_cut && !dlg.staged() {
+            let mut seen = [ObjectId::INVALID; 4];
+            let mut count = 0;
+            for who in [prev_pair.0, prev_pair.1, speaker, listener] {
+                if who == ObjectId::INVALID || seen[..count].contains(&who) {
+                    continue;
+                }
+                seen[count] = who;
+                count += 1;
+                if !gestures.iter().any(|&(g, _)| g == who) {
+                    self.out
+                        .changes
+                        .push(crate::script::Change::ResetDialogPose { who });
+                }
+            }
+        }
         for (who, animation) in before {
             if !gestures.contains(&(who, animation)) {
                 self.out
@@ -236,7 +285,7 @@ impl Step<'_> {
             self.out.changes.push(change);
         }
         for call in [&node.script, &node.script2] {
-            self.call(call, id, owner, pc);
+            self.call_action(call, id, owner, pc);
         }
     }
 

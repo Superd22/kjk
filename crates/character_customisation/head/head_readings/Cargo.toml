@@ -1,0 +1,20 @@
+[package]
+name = "head_readings"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The standing readings of the head scorecard (compare_catalog/scorecard.py), one binary per reading, each giving the same numbers as the Python script it replaces."
+
+[lints]
+workspace = true
+
+[dependencies]
+nalgebra.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+head_eyes = { path = "../head_eyes" }
+head_paint = { path = "../head_paint" }
+image.workspace = true
+base64.workspace = true

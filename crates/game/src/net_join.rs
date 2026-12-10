@@ -310,7 +310,7 @@ fn attempt(
     rules: Arc<rules::RuleBook>,
 ) -> Result<Joining, Attempt> {
     let joined = attempt_through_lobby(host, credentials, key, conditions, rules);
-    crate::lobby_guest::ended();
+    crate::lobby_guest::ended(joined.is_ok());
     joined
 }
 
@@ -370,6 +370,7 @@ fn attempt_through_lobby(
                     in_lobby = true;
                     crate::lobby_guest::received(slot, *lobby);
                 }
+                ClientEvent::Section(section) => crate::lobby_guest::section(section),
                 ClientEvent::Starting => {
                     info!(target: "net", "the host started the game");
                     crate::lobby_guest::starting();
@@ -782,6 +783,11 @@ pub(crate) fn advance(
                 if let Some(copies) = copies.as_deref_mut() {
                     copies.0.push(kept);
                 }
+            }
+            // A section the host shares, such as a seat's head record,
+            // whose head this machine finds in its own cache or builds.
+            ClientEvent::Section(section) => {
+                commands.queue(move |world: &mut World| crate::save_sections::deliver(world, &section));
             }
             ClientEvent::Installed { epoch, agreed } => {
                 info!(target: "net", epoch, agreed, "installed");

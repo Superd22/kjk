@@ -1,0 +1,81 @@
+--- /Users/david/.claude/tools/likeness-fit/hq/viewer2/sliders.js	2026-11-25 21:41:01
++++ /Users/david/.claude/tools/likeness-fit/hq/mhtest-src/viewer2/sliders.js	2026-11-25 23:17:12
+@@ -44,6 +44,24 @@
+   // ?ears=<name>, temporary until David judges it: a step after the build replaces the crumpled ears with a simple ear, an oval plate
+   // attached at its front edge with a rim, a bowl and a lobe, raised from the skull under the old ear (ears/ears_<name>.json, written
+   // by the ear session's package.py). Its four sliders (ears/sliders_<name>.json) have no moves of their own: the step reads them.
++  // the MakeHuman slider test: MakeHuman's 180 sliders, one tab per zone (makehuman_test/package_mh.py). ?mh=nose,mouth shows only those tabs.
++  const MH_TABS = [
++    { key: "mh_nose", title: "MakeHuman nose", sliders: "mhtest/sliders_mh_nose.json", page: "mhtest/page_mh_nose.json" },
++    { key: "mh_mouth", title: "MakeHuman mouth", sliders: "mhtest/sliders_mh_mouth.json", page: "mhtest/page_mh_mouth.json" },
++    { key: "mh_head", title: "MakeHuman head shape", sliders: "mhtest/sliders_mh_head.json", page: "mhtest/page_mh_head.json" },
++    { key: "mh_brow", title: "MakeHuman forehead and brows", sliders: "mhtest/sliders_mh_brow.json", page: "mhtest/page_mh_brow.json" },
++    { key: "mh_eyes", title: "MakeHuman eyes", sliders: "mhtest/sliders_mh_eyes.json", page: "mhtest/page_mh_eyes.json" },
++    { key: "mh_cheeks", title: "MakeHuman cheeks", sliders: "mhtest/sliders_mh_cheeks.json", page: "mhtest/page_mh_cheeks.json" },
++    { key: "mh_chin", title: "MakeHuman chin and jaw", sliders: "mhtest/sliders_mh_chin.json", page: "mhtest/page_mh_chin.json" },
++    { key: "mh_ears", title: "MakeHuman ears", sliders: "mhtest/sliders_mh_ears.json", page: "mhtest/page_mh_ears.json" },
++    { key: "mh_neck", title: "MakeHuman neck", sliders: "mhtest/sliders_mh_neck.json", page: "mhtest/page_mh_neck.json" },
++    { key: "mh_asym", title: "MakeHuman asymmetry", sliders: "mhtest/sliders_mh_asym.json", page: "mhtest/page_mh_asym.json" }
++  ];
++  // the new nose sliders made from what MakeHuman's nose leaves over (makehuman_test/nose_add.py): a fixed base and the new sliders
++  // ?nadd=1 loads them, so the earlier links of the test still show the heads without the fixed base
++  if (new URLSearchParams(location.search).get("nadd")) FEATURES.push({ key: "nose_add", title: "New nose sliders", sliders: "mhtest/sliders_nose_add.json", page: "mhtest/page_nose_add.json" });
++  const MH_ONLY = new URLSearchParams(location.search).get("mh");
++  for (const f of MH_TABS) if (!MH_ONLY || MH_ONLY.split(",").includes(f.key.slice(3))) FEATURES.push(f);
+   const EARS_SET = new URLSearchParams(location.search).get("ears");
+   if (EARS_SET) FEATURES.push({ key: "ears", title: "Ears", sliders: `ears/sliders_${EARS_SET}.json`, page: `ears/page_${EARS_SET}.json` });
+   // the ear's height over the skull in mm at (x back, y up) in mm from the old ear canal; the oval is turned by the tilt round the
+@@ -257,6 +275,11 @@
+         Promise.all(FEATURES.map(async (f) => ({ ...f, text: await getText(D + f.sliders + fileVer(f.sliders)), page: await getJSON(D + f.page + fileVer(f.page)) }))),
+         typed(D + "fold_hidden.bin" + VER, Uint8Array), getJSON(D + "page.json" + VER), typed(D + "eyes/starts.bin" + VER, Float32Array),
+       ]);
++      // ?starts=base (the MakeHuman slider test): every head is built on the shared base, with no start shape of its own (decision 82)
++      if (new URLSearchParams(location.search).get("starts") === "base") {
++        for (let i = 0; i < starts.length / base.length; i++) starts.set(base, i * base.length);
++        for (let i = 0; i < eyeStarts.length / base.length; i++) eyeStarts.set(base, i * base.length);
++      }
+       // the rebuilt jaw carries the throat itself, so the throat construction is left out with it: its sliders leave the skull's set
+       for (const p of parts) if (p.key === "skull") { const s = JSON.parse(p.text); s.sliders = s.sliders.filter((x) => x.kind !== "throat"); p.text = JSON.stringify(s); }
+       const VC = base.length / 3;
+@@ -394,7 +417,7 @@
+       if (JSON.parse(merged).sliders.length !== meta.length) console.warn(`the merged set has ${JSON.parse(merged).sliders.length} sliders, the feature sets have ${meta.length}`);
+       const index = Object.fromEntries(heads.map((h, i) => [h.name, i]));
+       // the values solved for a head with the most sliders, ranges set from all heads ("full"), as the slider page's "Load this head's solved values"
+-      function solved(name) {
++      let solved = function (name) {
+         const out = new Float64Array(meta.length);
+         let any = false;
+         for (const p of parts) {
+@@ -406,6 +429,22 @@
+         }
+         return any ? out : null;
+       }
++      // the MakeHuman slider test: ?values=<file under /nose/data/mhtest/> replaces each head's preset values of the sliders the file names,
++      // and sets every other slider of those sliders' features to rest, so a set solved from the shared base shows as the presets
++      const valuesFile = new URLSearchParams(location.search).get("values");
++      const override = valuesFile ? await getJSON(D + "mhtest/" + valuesFile + VER) : null;
++      if (override) {
++        const at = Object.fromEntries(meta.map((m, k) => [m.feature + ":" + m.name, k]));
++        const solved0 = solved;
++        solved = (name) => {
++          const o = override[name], out = solved0(name) || Float64Array.from(meta, (m) => m.zero || 0);
++          if (!o) return out;
++          const feats = new Set(Object.keys(o).map((k) => k.split(":")[0]));
++          meta.forEach((m, k) => { if (feats.has(m.feature)) out[k] = m.zero || 0; });
++          for (const [key, v] of Object.entries(o)) { if (!(key in at)) throw new Error(`values file names ${key}, which the kit does not have`); out[at[key]] = v; }
++          return out;
++        };
++      }
+       let lastValues = null;
+       let lastName = null;
+       // a fixed movement (the jaw's base) is part of the head, not a slider: it is always applied at 1 and the panel does not list it
+@@ -1272,6 +1311,9 @@
+     for (const b of o.tabs.querySelectorAll("[data-panel-tab]")) b.addEventListener("click", () => show(b.dataset.panelTab));
+     let start = "look";
+     try { start = localStorage.getItem("viewer2.panelTab") || "look"; } catch (e) { /* storage may be blocked */ }
++    // the MakeHuman slider test: ?tab=<feature key> opens that tab, such as ?tab=mh_nose
++    const askedTab = new URLSearchParams(location.search).get("tab");
++    if (askedTab) start = askedTab;
+     show(start);
+     relabel();
+     return {

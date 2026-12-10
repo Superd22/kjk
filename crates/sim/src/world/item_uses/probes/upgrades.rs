@@ -316,11 +316,14 @@ pub(super) fn remade_on_load() -> Result<String, String> {
         .ok_or("the host holds no weapon")?;
     body.attack_bonus = 3;
     let save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: world.level().id(),
         snapshot: old,
         script: world.script_state().clone(),
         stances: world.stance_ids(),
+        power_labels: world.power_labels(),
+        feat_labels: world.feat_labels(),
     };
     let loaded = attack(&save.world(world.level(), 1, None)?.snapshot());
     let shown = format!("fitted {now:?} to hit, saved as +3, loaded {loaded:?}");

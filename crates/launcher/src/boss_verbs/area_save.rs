@@ -53,11 +53,14 @@ pub(super) fn write(
     let items = |template: &str| search.facts(template);
     let (mut world, lost) = story.restore(&level, 1, &items)?;
     let save = Save {
+        sections: Default::default(),
         hz: sim::TICK_HZ,
         level: level.id(),
         snapshot: world.snapshot(),
         script: world.script_state().clone(),
         stances: world.stance_ids(),
+        power_labels: world.power_labels(),
+        feat_labels: world.feat_labels(),
     };
     let written = Story::of(&save, &level);
     let meta = Meta {

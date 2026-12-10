@@ -473,6 +473,10 @@ struct Connection {
     name: String,
     /// Welcome sent; level and keyframe sent (`joined`).
     joined: bool,
+    /// The lobby-level sections sent in the lobby (`share_lobby`): the
+    /// digest last sent for each id and seat, as the guest keeps one
+    /// section for each.
+    lobby_sections: Vec<sim::sections::Tag>,
     loaded: Option<u16>,
     confirmed: Confirmed,
     confirmed_mask: u8,
@@ -604,6 +608,9 @@ pub struct Server {
     actions: Vec<(Seat, sim::action::Action)>,
     /// The next save copy's number.
     next_copy: u32,
+    /// The save sections shared with every player (`share`): each player
+    /// gets them all when they join.
+    sections: sim::sections::Sections,
     /// The co-op lobby, while there is one (`Server::lobby`).
     lobby: Option<Lobby>,
     /// The seat the host's own player (`in_process`) takes when it
@@ -646,6 +653,7 @@ impl Server {
             reserved: Vec::new(),
             actions: Vec::new(),
             next_copy: 0,
+            sections: sim::sections::Sections::default(),
             lobby: None,
             host_seat: 0,
         }
@@ -698,6 +706,37 @@ impl Server {
                 lobby: lobby.clone(),
             };
             let _ = slot.conn.link.send_reliable(&message.to_bytes());
+        }
+    }
+
+    /// Sends each lobby player every section of `sections`, the chosen
+    /// save's lobby-level ones (`sim::sections::Sections::lobby`), unless
+    /// the last bytes it received for the same id and seat are the same. A
+    /// lobby sent again on every change therefore does not carry them, and
+    /// a save chosen again after another sends its sections again. Call it
+    /// before `send_lobby`, so a guest holds a section's bytes before the
+    /// lobby that lists it arrives. The host's own player is in the host's
+    /// process and gets none.
+    pub fn share_lobby(&mut self, sections: &[sim::sections::Section]) {
+        if self.lobby.is_none() {
+            return;
+        }
+        let tagged: Vec<(sim::sections::Tag, &sim::sections::Section)> =
+            sections.iter().map(|section| (section.tag(), section)).collect();
+        for slot in self.connections.iter_mut().flatten() {
+            if self.in_process.contains(&slot.peer) {
+                continue;
+            }
+            for (tag, section) in &tagged {
+                let sent = &mut slot.conn.lobby_sections;
+                if sent.contains(tag) {
+                    continue;
+                }
+                sent.retain(|held| (&held.id, held.seat) != (&tag.id, tag.seat));
+                sent.push(tag.clone());
+                let message = Message::Section((*section).clone()).to_bytes();
+                let _ = slot.conn.link.send_reliable(&message);
+            }
         }
     }
 
@@ -904,6 +943,22 @@ impl Server {
             .and_then(Option::as_mut)
         {
             let _ = slot.conn.link.send_reliable(&message);
+        }
+    }
+
+    /// Shares `section` with every player: those who joined get it now,
+    /// and those who join later get it as they join (`join_waiting`). A section that
+    /// is not shared (`Section::shared`) goes to no one.
+    pub fn share(&mut self, section: sim::sections::Section) {
+        if !section.shared() {
+            return;
+        }
+        let message = Message::Section(section.clone()).to_bytes();
+        self.sections.set(section);
+        for slot in self.connections.iter_mut().flatten() {
+            if slot.conn.joined {
+                let _ = slot.conn.link.send_reliable(&message);
+            }
         }
     }
 
@@ -1214,6 +1269,7 @@ impl Server {
                 token,
                 name: name.clone(),
                 joined: false,
+                lobby_sections: Vec::new(),
                 loaded: None,
                 confirmed: Confirmed::default(),
                 confirmed_mask: 0,
@@ -1259,6 +1315,9 @@ impl Server {
         }
         self.idle_ticks = 0;
         let level = Message::Level(self.level.clone()).to_bytes();
+        let sections: Vec<Vec<u8>> = (self.sections.iter())
+            .map(|section| Message::Section(section.clone()).to_bytes())
+            .collect();
         for slot in self
             .connections
             .iter_mut()
@@ -1266,6 +1325,11 @@ impl Server {
             .filter(|slot| !slot.conn.joined)
         {
             slot.conn.joined = true;
+            // The shared sections as they stand: `share` sends each later
+            // change to every joined player.
+            for section in &sections {
+                let _ = slot.conn.link.send_reliable(section);
+            }
             slot.conn.confirmed = Confirmed::default();
             slot.conn.confirmed_mask = 0;
             slot.conn.paced_fragments.clear();

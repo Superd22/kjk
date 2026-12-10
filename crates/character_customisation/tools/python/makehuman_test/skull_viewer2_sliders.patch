@@ -1,0 +1,35 @@
+--- sliders.js.orig	2026-11-26 10:47:28
++++ sliders.js	2026-11-26 10:47:28
+@@ -55,6 +55,15 @@
+   FEATURES.push({ key: "mh_brow", title: "MakeHuman forehead and brows", sliders: "mh/sliders_mh_brow.json", page: "mh/page_mh_brow.json" });
+   FEATURES.push({ key: "mh_eyes", title: "MakeHuman eyes", sliders: "mh/sliders_mh_eyes.json", page: "mh/page_mh_eyes.json" });
+   const SPLITS = [["jaw", JAW_SET], ["brow", BROW_SET]];
++  // the skull's test stack (head-notes/kjk-makehuman-slider-test-2026-11-25.md, "The skull, the cheeks and the back of the head"):
++  // ?mh=head,cheeks shows those MakeHuman tabs (skulltest/sliders_mh_<tab>.json), ?skullset=<name> the skull's fixed base and local sliders
++  // (skulltest/sliders_<name>.json and page_<name>.json), ?values=<file>,<file> under skulltest/ replace each head's preset values of the
++  // sliders each file names (the other sliders of those features rest), and ?tab=<feature key> opens that tab
++  const Q = new URLSearchParams(location.search);
++  const MH_TABS = { head: "MakeHuman head shape", cheeks: "MakeHuman cheeks" };
++  for (const k of (Q.get("mh") || "").split(",").filter(Boolean)) FEATURES.push({ key: "mh_" + k, title: MH_TABS[k], sliders: `skulltest/sliders_mh_${k}.json`, page: `skulltest/page_mh_${k}.json` });
++  if (Q.get("skullset")) FEATURES.push({ key: "skull_add", title: "Skull and cheeks", sliders: `skulltest/sliders_${Q.get("skullset")}.json`, page: `skulltest/page_${Q.get("skullset")}.json` });
++  const EXTRA_VALUES = (Q.get("values") || "").split(",").filter(Boolean).map((f) => "skulltest/" + f);
+   // ?ears=<name>, temporary until David judges it: a step after the build replaces the crumpled ears with a simple ear, an oval plate
+   // attached at its front edge with a rim, a bowl and a lobe, raised from the skull under the old ear (ears/ears_<name>.json, written
+   // by the ear session's package.py). Its four sliders (ears/sliders_<name>.json) have no moves of their own: the step reads them.
+@@ -427,7 +436,7 @@
+       }
+       // a feature with a values file ({ head: { "feature:slider": value } }) takes each head's preset values from it, and the feature's
+       // other sliders rest
+-      const overrides = await Promise.all(parts.filter((p) => p.values).map((p) => getJSON(D + p.values + VER)));
++      const overrides = await Promise.all(parts.filter((p) => p.values).map((p) => p.values).concat(EXTRA_VALUES).map((f) => getJSON(D + f + VER)));
+       if (overrides.length) {
+         const at = Object.fromEntries(meta.map((m, k) => [m.feature + ":" + m.name, k]));
+         const solved0 = solved;
+@@ -1314,6 +1323,7 @@
+     for (const b of o.tabs.querySelectorAll("[data-panel-tab]")) b.addEventListener("click", () => show(b.dataset.panelTab));
+     let start = "look";
+     try { start = localStorage.getItem("viewer2.panelTab") || "look"; } catch (e) { /* storage may be blocked */ }
++    if (Q.get("tab")) start = Q.get("tab");
+     show(start);
+     relabel();
+     return {

@@ -9,7 +9,11 @@
 //! **Each frame** (`frame`) the host's game applies what the guests asked
 //! (the server's lobby events) and what its own player did (`LobbyIntent`)
 //! to the lobby's state (`session::lobby::Lobby`), sends the state to every
-//! guest when it changed, and shows it (`ViewModel::lobby`).
+//! guest when it changed, and shows it (`ViewModel::lobby`). The chosen
+//! save's lobby-level sections (`save_sections::lobby`) go to each guest
+//! once, before the state that lists them, and are delivered on the host
+//! too (`save_sections::lobby_phase`), so the host and its guests build the
+//! main character's head while the lobby gathers.
 //!
 //! **Start** fixes the collision and saber rules the lobby chose (both are
 //! the host's settings), writes the chosen party into the save as party
@@ -52,6 +56,8 @@ pub struct Chosen {
     pub companions: Vec<Companion>,
     /// The companions in the save's party now.
     pub current: Vec<u8>,
+    /// The save's lobby-level sections, which the summary lists.
+    pub sections: Vec<sim::sections::Section>,
 }
 
 /// The host's lobby: its state, the save, and the network open for it.
@@ -131,6 +137,7 @@ pub fn choose(
     let save = read.as_ref().map(|(save, _)| save);
     let (summary, companions, current) =
         summarize(save, meta, character.as_ref(), game, assets.as_mut());
+    let sections = crate::save_sections::lobby(&sections_of(save, character.as_ref()));
     Ok(Chosen {
         id,
         save: read.map(|(save, _)| save),
@@ -139,6 +146,7 @@ pub fn choose(
         summary,
         companions,
         current,
+        sections,
     })
 }
 
@@ -189,8 +197,22 @@ pub fn summarize(
         hero_class: hero.class,
         hero_level: hero.level,
         hero_portrait: hero.portrait,
+        sections: crate::save_sections::lobby(&sections_of(save, character))
+            .iter()
+            .map(sim::sections::Section::tag)
+            .collect(),
     };
     (summary, companions, current)
+}
+
+/// The save sections of the game a lobby plays: `save`'s, or for a new game
+/// (no save) those the session will write for `character`, the main
+/// character the player made (`persona::sections`).
+fn sections_of(save: Option<&sim::Save>, character: Option<&CharacterDesc>) -> sim::sections::Sections {
+    match save {
+        Some(save) => save.sections.clone(),
+        None => character.map_or_else(sim::sections::Sections::default, crate::persona::sections),
+    }
 }
 
 /// Whether `save`'s main character can be played: its avatar is in the
@@ -483,15 +505,28 @@ impl LobbyHost {
         }
     }
 
-    /// Sends the lobby to the guests when it changed since it was last sent.
+    /// Sends the lobby to the guests when it changed since it was last
+    /// sent, after the sections of the chosen save a guest has not received.
     fn send(&mut self) {
         if self.sent.as_ref() == Some(&self.lobby) {
             return;
         }
         if let Some(net) = &self.net {
-            net.with_server(|server| server.send_lobby(&self.lobby));
+            net.with_server(|server| {
+                server.share_lobby(self.sections());
+                server.send_lobby(&self.lobby);
+            });
         }
         self.sent = Some(self.lobby.clone());
+    }
+
+    /// The sections the lobby sends to its guests and delivers on this
+    /// machine: the chosen save's, and none while another save is read.
+    fn sections(&self) -> &[sim::sections::Section] {
+        match self.lobby.summary {
+            Some(_) => &self.chosen.sections,
+            None => &[],
+        }
     }
 
     /// The lobby as this host's screen shows it.
@@ -688,6 +723,20 @@ pub fn view(lobby: &Lobby, own_slot: usize) -> LobbyView {
     }
 }
 
+/// `view` with the story's character's portrait as the HUD draws the first seat's (`GuiAssets::seat_portrait`): the game's picture
+/// of a custom head when the seat has one, on the host and on each guest alike.
+pub(crate) fn seat_portraits(view: &mut LobbyView, assets: Option<&ui::assets::GuiAssets>) {
+    let Some(picture) = assets.and_then(|assets| assets.picture(0)) else {
+        return;
+    };
+    if let Some(hero) = view.hero.as_mut() {
+        hero.portrait = Some(picture.clone());
+        if let Some(Some(slot)) = view.slots.get_mut(hero.slot) {
+            slot.portrait = Some(picture);
+        }
+    }
+}
+
 /// What the host's lobby does with its player's intent. `Start` and
 /// `Leave` end the lobby and are handled by `frame`.
 fn apply(host: &mut LobbyHost, intent: &LobbyIntent, intents: &mut Vec<Intent>) {
@@ -772,12 +821,17 @@ pub(crate) fn frame(world: &mut World) {
     }
     world.resource_mut::<UiIntents>().0 = rest;
     host.send();
+    if ended.is_none() {
+        crate::save_sections::lobby_phase(world, crate::save_sections::Phase::Gathering(host.sections()));
+    }
     match ended {
         Some(LobbyIntent::Start) => start(world, host),
         Some(_) => leave(world, host),
         None => {
+            let mut view = host.view();
             let mut ui = world.resource_mut::<Ui>();
-            ui.vm.lobby = Some(host.view());
+            seat_portraits(&mut view, ui.assets.as_ref());
+            ui.vm.lobby = Some(view);
             if let Some(why) = host.notice.take() {
                 ui.vm.feedback.push(why);
             }
@@ -796,6 +850,11 @@ fn change_save(
     character: Option<CharacterDesc>,
     campaign: Option<Install>,
 ) {
+    // The designer's head made for a new game is the lobby's until another save is chosen. The new game's own head record comes
+    // through the lobby's sections.
+    if let Some(mut portraits) = world.get_resource_mut::<crate::portrait::SeatPortraits>() {
+        portraits.forget_before_play();
+    }
     let mut ui = world.resource_mut::<Ui>();
     for screen in CHANGE_SAVE_SCREENS {
         ui.stack.close(screen);
@@ -822,6 +881,7 @@ const CHANGE_SAVE_SCREENS: [&str; 3] = ["host", "campaign", "chargen"];
 /// opens.
 fn leave(world: &mut World, mut host: LobbyHost) {
     info!(target: "lobby", "the host closed the lobby");
+    crate::save_sections::lobby_phase(world, crate::save_sections::Phase::Ended);
     if let Some(net) = host.net.take() {
         net.with_server(|server| server.close_lobby(crate::solo::now(), CLOSED));
         net.flush();
@@ -839,6 +899,7 @@ fn start(world: &mut World, mut host: LobbyHost) {
     let Some(mut net) = host.net.take() else {
         return;
     };
+    crate::save_sections::lobby_phase(world, crate::save_sections::Phase::Began);
     net.seat_slots(seat_slots(&host.lobby));
     net.with_server(net::session::Server::start);
     crate::settings::fix_session_collision();
@@ -882,6 +943,10 @@ pub struct Started {
     pub net: OpenNet,
 }
 
+/// How long a lobby with no player shows each save it changes to
+/// (`KJK_LOBBY_SAVES`).
+const SHOWN_FOR: std::time::Duration = std::time::Duration::from_secs(8);
+
 /// How long a lobby with no player waits for its guests.
 const GATHER_WAIT: std::time::Duration = std::time::Duration::from_secs(180);
 
@@ -900,14 +965,34 @@ pub fn headless(
     let mut host = open(discovery, chosen, port, status)?;
     outln!("lobby open on {}", host.address);
     let started = std::time::Instant::now();
+    // `KJK_LOBBY_SAVES`, for tests: the saves the lobby changes to in turn
+    // once its guests are in, as the host's Change Save does, each shown
+    // for `SHOWN_FOR`.
+    let mut changes: Vec<String> = std::env::var("KJK_LOBBY_SAVES").map_or_else(
+        |_| Vec::new(),
+        |ids| ids.split(',').rev().map(str::to_string).collect(),
+    );
+    let mut shown_at = None;
     loop {
         host.take_network();
         host.send();
         let joined: Vec<bool> = (host.lobby.slots[1..].iter().flatten())
             .map(|slot| slot.ready)
             .collect();
-        if joined.len() >= guests && joined.iter().all(|ready| *ready) {
-            break;
+        let settled = shown_at.is_none_or(|at: std::time::Instant| at.elapsed() > SHOWN_FOR);
+        if joined.len() >= guests && settled {
+            if let Some(id) = changes.pop() {
+                let (sender, receiver) = channel();
+                let _ = sender.send(choose(discovery, Some(id.clone()), None, None));
+                host.lobby.summary = None;
+                host.changing = Some(Mutex::new(receiver));
+                shown_at = Some(std::time::Instant::now());
+                outln!("lobby changes to save {id}");
+                continue;
+            }
+            if joined.iter().all(|ready| *ready) {
+                break;
+            }
         }
         if started.elapsed() > GATHER_WAIT {
             return Err(format!(
@@ -974,6 +1059,7 @@ mod probes {
             skills: [0; 8],
             name: "Dax Tyrell".into(),
             feats: Vec::new(),
+            head: None,
         }
     }
 

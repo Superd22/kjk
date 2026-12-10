@@ -281,6 +281,7 @@ pub(super) fn made() -> Option<CharacterDesc> {
         skills: [0, 2, 0, 0, 0, 0, 0, 0],
         name: "Revan".into(),
         feats: Vec::new(),
+        head: None,
     })
 }
 
@@ -872,7 +873,59 @@ pub(super) fn all() -> Vec<Check> {
         class_tiles(),
         class_tiles_turn_back(),
         k1_skill_points(),
+        designer_keeps_the_head(),
     ]
+}
+
+/// The quick way with the modern designer in the portrait step: Random,
+/// then Accept, keeps the head as a record that the game started carries.
+/// The record holds every kit slider by its id at the values the designer
+/// shows, and starts from the portrait the character takes.
+fn designer_keeps_the_head() -> Check {
+    let mut assets = Fake::new();
+    layouts(&mut assets);
+    (assets.layouts).insert("kjk:designer_modern", buttons(&["BTN_RANDOM", "BTN_ACCEPT", "BTN_BACK"]));
+    let mut vm = chargen_vm();
+    vm.settings
+        .insert("ui.character_designer".into(), "modern".into());
+    let mut stack = Stack::new(crate::screens::open);
+    stack.open("chargen:solo", &vm);
+    stack.step(&mut assets, &vm, &keys(&[]));
+    presses(
+        &mut stack,
+        &mut assets,
+        &vm,
+        &["BTN_SEL3", "QUICK_CHAR_BTN", "BTN_STEPNAME1"],
+    );
+    presses(&mut stack, &mut assets, &vm, &["BTN_RANDOM", "BTN_ACCEPT", "BTN_STEPNAME2"]);
+    stack.step(&mut assets, &vm, &typed("Revan"));
+    let raised = presses(&mut stack, &mut assets, &vm, &["END_BTN", "BTN_STEPNAME3"]);
+    let character = raised.iter().find_map(|intent| match intent {
+        Intent::Session(SessionIntent::Solo { character, .. }) => character.clone(),
+        _ => None,
+    });
+    let meta = head_live::Meta::read(&crate::catalogue::designer_head());
+    check("designer_keeps_the_head", (|| {
+        let character = character.ok_or(format!("no game started: {raised:?}"))?;
+        let meta = meta.map_err(|why| format!("the head data: {why}"))?;
+        let record = character.head.clone().ok_or("the character has no head record".to_string())?;
+        let values = record.values(&meta);
+        let moved = (meta.sliders.iter().zip(&values)).filter(|(s, v)| s.value != **v).count();
+        expect(
+            &format!("the record starts from the character's portrait: {} and {}", record.start, character.portrait),
+            record.start == character.portrait,
+        )
+        .and_then(|()| {
+            expect(
+                &format!("every kit slider is in the record: {} sliders, {} settings", meta.sliders.len(), record.settings.len()),
+                meta.sliders.iter().all(|s| record.settings.contains_key(&s.id)),
+            )
+        })
+        .and_then(|()| expect(&format!("Random moved sliders: {moved}"), moved > 0))
+        .and_then(|()| expect("the colouring group is in it", record.settings.contains_key("look.skin_tone")))
+        .and_then(|()| expect("the record names the head data's version", record.data == meta.version))
+        .map(|()| format!("{} settings, {moved} sliders moved, from {}", record.settings.len(), record.start))
+    })())
 }
 
 /// Level-1 KOTOR 1 skill points in creation halve only the class base

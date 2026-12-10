@@ -2,6 +2,7 @@
 //! in, a draw list and intents out. `probes` holds the checks the approved
 //! test `gui_layouts` runs.
 
+pub mod antialias;
 pub mod assets;
 pub mod catalogue;
 pub mod components;
@@ -14,8 +15,10 @@ pub mod icons;
 pub mod input;
 pub mod intent;
 pub mod layout_files;
+pub mod motion;
 pub mod over_play;
 pub mod paint;
+pub mod pictures;
 #[cfg(feature = "probes")]
 pub mod probes;
 pub mod raster;

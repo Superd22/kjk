@@ -10,8 +10,8 @@
 //! `kjk play`, `host` and `join` take the same way from their first frame
 //! (`launch`), the only way a session comes in: its
 //! session loads on a thread while the window already shows the loading
-//! screen, its script waits until the session is in (`console::Hold`), and
-//! a failure ends the run with why.
+//! screen, its script waits until the session is in (`console::Hold`)
+//! unless `KJK_CMDS_AT_ONCE` is set, and a failure ends the run with why.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -230,14 +230,55 @@ impl Plugin for SessionFlowPlugin {
                     launch: true,
                     ..Flow::default()
                 })
-            .insert_resource(console::Hold(true))
+            .insert_resource(console::Hold(std::env::var_os("KJK_CMDS_AT_ONCE").is_none()))
             .add_systems(Startup, move |mut ui: ResMut<Ui>| {
                 show_loading(&mut ui, module.as_ref().map(|module| format!("load_{module}")));
             })
             // After the screen's camera is made, which it draws into.
             .add_systems(PostStartup, crate::warmup::prewarm);
+        } else {
+            // Desktop launch into splash / main menu: wait until the main menu
+            // has shown (so we never delay `hold_menu`), then silently prewarm
+            // the last-played (or new-game) module's pipelines in the
+            // background while the player is in the menu.
+            app.insert_resource(crate::warmup::WarmupModule(menu_prewarm_module()))
+                .insert_resource(MenuPrewarmPending)
+                .add_systems(
+                    Update,
+                    (crate::warmup::prewarm, |mut commands: Commands| {
+                        commands.remove_resource::<MenuPrewarmPending>();
+                    })
+                        .chain()
+                        .run_if(resource_exists::<MenuPrewarmPending>)
+                        .run_if(|headless: Res<crate::scene::Headless>| !headless.0)
+                        .run_if(|scenes: Option<Res<crate::gui_scene::GuiScenes>>| {
+                            scenes.is_some_and(|scenes| scenes.menu_shown())
+                        })
+                        .run_if(
+                            |flow: Res<Flow>, warmup: Option<Res<crate::warmup::Warmup>>| {
+                                flow.job.is_none() && warmup.is_none()
+                            },
+                        ),
+                );
         }
     }
+}
+
+/// Marker cleared once desktop main-menu background pipeline prewarming has started.
+#[derive(Resource)]
+struct MenuPrewarmPending;
+
+/// Module whose remembered pipeline pairs should be prewarmed during the
+/// desktop splash / main menu: the last played module if recorded, else the
+/// default new-game module.
+fn menu_prewarm_module() -> Option<String> {
+    if let Some(root) = crate::save_view::folder()
+        && let Ok(Some(played)) = saves::read_played(&root)
+        && !played.module.is_empty()
+    {
+        return Some(played.module);
+    }
+    Some(new_game(None).to_string())
 }
 
 /// The loading screen alone, with `image`.
@@ -345,13 +386,17 @@ fn prepare(intent: SessionIntent, player: bool) -> Receiver<Progress> {
                 let inexact = |why: &str| offer(&id, why);
                 read(save).inspect_err(|why| inexact(why)).and_then(|save| {
                     let stage = new_game(campaign);
-                    if save.is_none() {
+                    let globals = if save.is_none() {
                         status(format!("Loading {stage}"));
-                    }
+                        crate::menu_figure::new_game_globals(campaign)
+                    } else {
+                        Vec::new()
+                    };
                     let options = play::Options {
                         save: save.as_ref(),
                         inexact: Some(&inexact),
                         made: character.as_ref().map(crate::persona::Made::Desc),
+                        globals: &globals,
                         ..solo_options(stage)?
                     };
                     play::load(&discovery, &options)
@@ -458,6 +503,11 @@ pub(crate) fn host_from_lobby(
             let _ = sender.send(Progress::Status(text));
         };
         status(ui::strings::LOBBY_LOADING_HOST.to_string());
+        let globals = if save.is_none() {
+            crate::menu_figure::new_game_globals(Some(game))
+        } else {
+            Vec::new()
+        };
         let result = crate::netem_conditions(None).and_then(|conditions| {
             crate::host_session(
                 &discovery,
@@ -476,7 +526,10 @@ pub(crate) fn host_from_lobby(
                     aim: None,
                     sim_blades: false,
                     save: save.as_ref(),
-                    party: crate::ByHandParty::default(),
+                    party: crate::ByHandParty {
+                        globals: &globals,
+                        ..crate::ByHandParty::default()
+                    },
                     password: None,
                     made: character.as_ref(),
                     steam: true,
@@ -525,9 +578,10 @@ fn start(
     mut ui: ResMut<Ui>,
     mut intents: ResMut<UiIntents>,
     mut flow: ResMut<Flow>,
-    (mut made, player): (
+    (mut made, player, mut portraits): (
         ResMut<crate::character::Made>,
         Option<Res<crate::crash::PlayerRun>>,
+        Option<ResMut<crate::portrait::SeatPortraits>>,
     ),
     mut exit: MessageWriter<AppExit>,
     (playing, here): (
@@ -596,6 +650,9 @@ fn start(
             }
             Intent::Session(session) if flow.job.is_none() => {
                 info!(target: "session", ?session, "starting");
+                if let Some(portraits) = portraits.as_deref_mut() {
+                    portraits.forget_before_play();
+                }
                 if !matches!(session, SessionIntent::Warp { .. })
                     && let Some(mark) = warp_mark.as_mut()
                 {
@@ -718,6 +775,7 @@ fn finish(world: &mut World) {
                 mark.0 = false;
             }
             info!(target: "session", "left the co-op lobby");
+            crate::save_sections::lobby_phase(world, crate::save_sections::Phase::Ended);
             let mut ui = world.resource_mut::<Ui>();
             let ui = &mut *ui;
             ui.vm.lobby = None;
@@ -729,6 +787,7 @@ fn finish(world: &mut World) {
                 mark.0 = false;
             }
             warn!(target: "session", %why, "the session did not start");
+            crate::save_sections::lobby_phase(world, crate::save_sections::Phase::Ended);
             let mut ui = world.resource_mut::<Ui>();
             let ui = &mut *ui;
             ui.vm.lobby = None;

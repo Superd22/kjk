@@ -1013,11 +1013,14 @@ fn save_drops_links() -> Result<String, String> {
         .map(|spawn| (spawn.list.len(), spawn.number_spawned));
     let level = run.world.level().clone();
     let save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: run.world.snapshot(),
         script: run.world.script_state().clone(),
         stances: run.world.stance_ids(),
+        power_labels: run.world.power_labels(),
+        feat_labels: run.world.feat_labels(),
     };
     let loaded = crate::Save::decode(&save.encode()).map_err(|error| error.to_string())?;
     let kept = loaded

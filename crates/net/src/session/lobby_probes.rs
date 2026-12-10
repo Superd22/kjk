@@ -274,6 +274,30 @@ impl Room {
     }
 }
 
+/// A section of the save, of `id`, shared as far as `net` says.
+fn section(id: &str, net: sim::sections::Net, data: &[u8]) -> sim::sections::Section {
+    sim::sections::Section {
+        id: id.into(),
+        seat: Some(Seat(0)),
+        net,
+        data: data.to_vec(),
+    }
+}
+
+/// The main character's head record, lobby-level.
+fn head(data: &[u8]) -> sim::sections::Section {
+    section("kjk:head", sim::sections::Net::Lobby, data)
+}
+
+/// The usual lobby of two guests on a save whose summary lists `head`.
+fn with_sections() -> ::session::lobby::Lobby {
+    let mut lobby = usual(2);
+    if let Some(summary) = lobby.summary.as_mut() {
+        summary.sections = vec![head(b"record").tag()];
+    }
+    lobby
+}
+
 /// Each message read back as it was written.
 fn round_trips(probes: &mut Probes) {
     let lobby = Box::new(usual(2));
@@ -297,6 +321,7 @@ fn round_trips(probes: &mut Probes) {
         ("not ready", Message::Ready(false)),
         ("start", Message::Start),
         ("closed", Message::Closed(CLOSED.to_string())),
+        ("with sections", Message::Lobby { slot: 1, lobby: Box::new(with_sections()) }),
     ];
     for (name, message) in messages {
         let bytes = message.to_bytes();
@@ -411,6 +436,91 @@ fn gathering(probes: &mut Probes) {
         "after Start a guest is welcomed into its seat once the host's world is loaded",
         start.is_some() && welcome.is_some() && start < welcome && !room.server().in_lobby(),
         format!("{order:?}"),
+    );
+}
+
+/// The chosen save's lobby-level sections reach each guest before the game
+/// starts, once each, and the save's other sections never do. A save chosen
+/// again after another sends its sections again.
+fn lobby_sections(probes: &mut Probes) {
+    use sim::sections::Net;
+    let mut room = Room::new();
+    let a = room.join("Mia", BUILD);
+    room.pump(20);
+    let mut sections = sim::sections::Sections::default();
+    for one in [
+        head(b"record"),
+        section("mod:peers", Net::AllPeers, b"in play"),
+        section("mod:host", Net::AuthorityOnly, b"the host's"),
+    ] {
+        sections.set(one);
+    }
+    let save = sections.lobby(&[]);
+    let lobby = with_sections();
+    room.server().share_lobby(&save);
+    room.server().send_lobby(&lobby);
+    room.pump(10);
+    let got = |room: &Room, index: usize| -> Vec<sim::sections::Section> {
+        (room.seen[index].iter())
+            .filter_map(|event| match event {
+                ClientEvent::Section(section) => Some(section.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let first = room.seen[a]
+        .iter()
+        .position(|event| matches!(event, ClientEvent::Section(_)));
+    let listed = room.seen[a]
+        .iter()
+        .position(|event| matches!(event, ClientEvent::LobbyState { .. }));
+    probes.check(
+        "lobby: a lobby-level section reaches a guest before the game",
+        "the guest receives the head record, before the lobby state that lists it and before any welcome; the save's other sections do not come",
+        got(&room, a) == [head(b"record")]
+            && first < listed
+            && room.welcome(a).is_none()
+            && room.last_lobby(a).is_some_and(|(_, seen)| seen == lobby),
+        format!("{:?}, {:?}", got(&room, a), room.names(a)),
+    );
+
+    let mut ready = lobby.clone();
+    ready.ready(1, true);
+    room.server().share_lobby(&save);
+    room.server().send_lobby(&ready);
+    let b = room.join("Kalle", BUILD);
+    room.pump(20);
+    room.server().share_lobby(&save);
+    room.server().send_lobby(&with_sections());
+    room.pump(10);
+    probes.check(
+        "lobby: a section goes once to each guest",
+        "a lobby sent again does not send the section again, and a guest who joins later receives it once",
+        got(&room, a).len() == 1 && got(&room, b) == [head(b"record")],
+        format!("{} and {}", got(&room, a).len(), got(&room, b).len()),
+    );
+
+    let changed = [head(b"another record")];
+    room.server().share_lobby(&changed);
+    room.pump(10);
+    let after_change = got(&room, a);
+    room.server().share_lobby(&save);
+    room.pump(10);
+    room.server().start();
+    room.pump(10);
+    room.begin();
+    room.pump(20);
+    probes.check(
+        "lobby: a changed section is sent again",
+        "the record's new bytes reach the guest, and no section of the save but the lobby-level one ever does",
+        after_change == [head(b"record"), head(b"another record")] && room.welcome(a).is_some(),
+        format!("{after_change:?}"),
+    );
+    probes.check(
+        "lobby: a save chosen again sends its section again",
+        "after save A, then save B, then save A again, the guest receives A's record a second time, since it keeps one record per seat",
+        got(&room, a) == [head(b"record"), head(b"another record"), head(b"record")],
+        format!("{:?}", got(&room, a)),
     );
 }
 
@@ -722,6 +832,7 @@ pub fn probes() -> Probes {
     let mut probes = Probes::default();
     round_trips(&mut probes);
     gathering(&mut probes);
+    lobby_sections(&mut probes);
     leaving(&mut probes);
     closing(&mut probes);
     arriving(&mut probes);

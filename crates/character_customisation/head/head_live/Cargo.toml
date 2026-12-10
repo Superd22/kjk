@@ -1,0 +1,77 @@
+[package]
+name = "head_live"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "A customized head built live from its slider values, for kjk: the kit the tool kjk_head writes, and the head built from it."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+blake3.workspace = true
+head_paint = { path = "../head_paint", optional = true }
+head_paint_gpu = { path = "../head_paint_gpu", optional = true }
+pollster = { version = "0.4", optional = true }
+image = { workspace = true, optional = true }
+head_eyes = { path = "../head_eyes" }
+head_readings = { path = "../head_readings", optional = true }
+base64 = { workspace = true, optional = true }
+head_rig = { path = "../head_rig", optional = true }
+head_shape = { path = "../head_shape", optional = true }
+
+[features]
+# Painting the head's skin and eyeballs from the kit, on a GPU device of its own (`paint`).
+paint = ["dep:head_paint", "dep:head_paint_gpu", "dep:pollster", "dep:image"]
+# The face rig of each new shape (`rig`).
+rig = ["dep:head_rig"]
+# The tool kjk_head, which writes the kit from viewer 2's files.
+export = ["paint", "rig", "dep:head_readings", "dep:head_shape", "dep:base64"]
+
+[[bin]]
+name = "kjk_head"
+required-features = ["export"]
+
+[[bin]]
+name = "paint_check"
+required-features = ["paint"]
+
+[[bin]]
+name = "brow_skin"
+required-features = ["paint"]
+
+[[bin]]
+name = "zone_map"
+required-features = ["paint"]
+
+[[bin]]
+name = "light_fit"
+required-features = ["paint"]
+
+[[bin]]
+name = "shade_measure"
+required-features = ["paint"]
+
+[[bin]]
+name = "brow_dump"
+required-features = ["paint"]
+
+[[bin]]
+name = "brow_refit"
+required-features = ["paint"]
+
+[[bin]]
+name = "mark_layers"
+required-features = ["paint"]
+
+[[bin]]
+name = "lip_bake"
+required-features = ["paint"]
+
+[[bin]]
+name = "starting_heads"
+required-features = ["export"]

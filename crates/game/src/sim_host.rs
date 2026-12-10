@@ -1045,7 +1045,7 @@ impl Slowed {
                     .seen
                     .is_some_and(|(was, before)| was == id && before != at)
         });
-        if on && snapshot.saber_rules.duel() && blocked {
+        if on && snapshot.saber_rules.perfect_blocks() && blocked {
             self.until = now + f64::from(slow_motion::MS) / 1000.0;
         }
         self.seen = seen;
@@ -1120,6 +1120,32 @@ fn script_music(mut authority: ResMut<Authority>, volumes: Option<ResMut<crate::
     }
 }
 
+/// The world's shared save sections that changed, sent to every player
+/// (`Solo::share`) and given to their owners on this machine
+/// (`save_sections::deliver`). A section its owner revised goes back into
+/// the world first (`save_sections::Revised`), so the next save holds it.
+/// The sections are read and written only while the world is home: they
+/// change only here and when a session starts, and a revision waits for the
+/// world to come home.
+fn share_sections(world: &mut World) {
+    if !world.resource::<Authority>().world.home() {
+        return;
+    }
+    let revised = (world.get_resource_mut::<crate::save_sections::Revised>())
+        .map_or_else(Vec::new, |mut revised| revised.take());
+    let mut authority = world.resource_mut::<Authority>();
+    for section in revised {
+        authority.world.set_section(section);
+    }
+    let changed = authority.world.take_changed_sections();
+    for section in &changed {
+        authority.solo.share(section.clone());
+    }
+    for section in &changed {
+        crate::save_sections::deliver(world, section);
+    }
+}
+
 impl Plugin for SimHostPlugin {
     fn build(&self, app: &mut App) {
         // The keys and the pads play reads (`pad::Actions`), with or
@@ -1144,7 +1170,7 @@ impl Plugin for SimHostPlugin {
                 (
                     crate::swallow::hold_up.after(bevy::input::InputSystems),
                     (
-                        (duel, advance, save_world, autosave, script_music)
+                        (duel, advance, save_world, autosave, script_music, share_sections)
                             .chain()
                             .run_if(resource_exists::<Authority>),
                         (crate::net_join::advance, crate::net_join::leave_ended)
@@ -1275,7 +1301,7 @@ pub fn install(app: &mut World, setup: SimSetup) -> Result<(), String> {
                     Recorder::new(
                         rate.hz(),
                         last.clone(),
-                        world.level().id(),
+                        world.level(),
                         RECORD_EVERY,
                         world.stance_ids(),
                     )
@@ -1730,7 +1756,7 @@ pub(crate) fn player_command(
         ]
         .iter()
         .filter(|(on, _)| *on)
-        .fold(0, |bits, (_, bit)| bits | bit),
+        .fold(bar.holds, |bits, (_, bit)| bits | bit),
     };
     let mut command = share_button(command, actions.block_shared, || *hand);
     let own_key = held(Action::DuelAltAttack);
@@ -1765,7 +1791,7 @@ pub(crate) struct InHand {
 impl InHand {
     /// Under the duel rules, with a lightsaber or a melee blade in hand.
     fn blocks(self) -> bool {
-        self.rules.duel() && self.blade
+        self.rules.block_button() && self.blade
     }
 
     /// What the body `seat` moves holds in `last` (`Snapshot::body`: its own
@@ -1881,7 +1907,7 @@ impl Authority {
                 Recorder::new(
                     self.setup.rate.hz(),
                     after.clone(),
-                    self.world.level().id(),
+                    self.world.level(),
                     RECORD_EVERY,
                     self.world.stance_ids(),
                 )
@@ -2221,11 +2247,14 @@ pub(crate) fn current_save(world: &mut World) -> Option<Vec<u8>> {
     authority.settle();
     let snapshot = authority.world.snapshot();
     let save = sim::Save {
+        sections: authority.world.sections().clone(),
         hz: authority.setup.rate.hz(),
         level: authority.world.level().id(),
         script: authority.world.script_state().clone(),
         snapshot,
         stances: authority.world.stance_ids(),
+        power_labels: authority.world.power_labels(),
+        feat_labels: authority.world.feat_labels(),
     };
     Some(save.encode())
 }
@@ -2289,11 +2318,14 @@ fn store(
     };
     let tick = snapshot.tick;
     let save = sim::Save {
+        sections: authority.world.sections().clone(),
         hz: authority.setup.rate.hz(),
         level: authority.world.level().id(),
         script: authority.world.script_state().clone(),
         snapshot,
         stances: authority.world.stance_ids(),
+        power_labels: authority.world.power_labels(),
+        feat_labels: authority.world.feat_labels(),
     };
     let world = save.encode();
     let story = saves::Story::of(&save, authority.world.level());
@@ -2757,10 +2789,14 @@ const LIVE_SCREENS: [&str; 5] = [
     "loading",
 ];
 
-fn holds_world(stack: &ui::screen::Stack) -> bool {
-    stack
-        .screens()
-        .any(|screen| !LIVE_SCREENS.contains(&screen.0))
+/// Whether the screens open in `stack` hold the world. They do in a game
+/// played alone while any screen is open that is not in `LIVE_SCREENS`,
+/// and never in a game others can join (`hosting`).
+pub(crate) fn menu_holds_world(hosting: bool, stack: &ui::screen::Stack) -> bool {
+    !hosting
+        && stack
+            .screens()
+            .any(|screen| !LIVE_SCREENS.contains(&screen.0))
 }
 
 struct Ingested {
@@ -3018,8 +3054,13 @@ fn advance(
                 Some(save) => {
                     let seats = authority.last.seats();
                     let tick = authority.last.tick;
-                    let (mut world, mut first) =
-                        crate::play::from_save(&save, &prepared.plan.level, seats, Some(tick))?;
+                    let (mut world, mut first) = crate::play::from_save(
+                        &save,
+                        &prepared.plan.level,
+                        seats,
+                        Some(tick),
+                        authority.world.rule_book(),
+                    )?;
                     // A headless session has no settings, so a save it
                     // loads takes targeted blocks from the environment.
                     let live = matches!(authority.source, Source::Live { .. });
@@ -3052,6 +3093,8 @@ fn advance(
                     if let Some(hints) = shown {
                         world.set_hints(hints);
                     }
+                    let sections: Vec<sim::sections::Section> = world.sections().shared().cloned().collect();
+                    commands.queue(move |world: &mut World| crate::save_sections::replace(world, &sections));
                     authority.world = WorldSlot::new(world);
                     info!(target: "saves", tick, "reloaded");
                     first
@@ -3240,9 +3283,10 @@ fn advance(
     let mut on_break = live && authority.on_break();
     let summary_up = live && input.summary_up() && !authority.solo.hosting();
     let menu_up = live
-        && !authority.solo.hosting()
         && matches!(authority.driver, Driver::Player(None))
-        && ui.as_deref().is_some_and(|ui| holds_world(&ui.stack))
+        && ui
+            .as_deref()
+            .is_some_and(|ui| menu_holds_world(authority.solo.hosting(), &ui.stack))
         && !authority.solo.action_waiting();
     let unseen = picture
         .as_deref()
@@ -4052,11 +4096,14 @@ fn write_session(
     };
     let recording = (*recorder).finish_encoded(&authority.last);
     let save = Save {
+        sections: authority.world.sections().clone(),
         hz: authority.setup.rate.hz(),
         level: authority.world.level().id(),
         snapshot: (*authority.last).clone(),
         script: authority.world.script_state().clone(),
         stances: authority.world.stance_ids(),
+        power_labels: authority.world.power_labels(),
+        feat_labels: authority.world.feat_labels(),
     };
     for (name, bytes) in [("inputs.kjkr", recording), ("end.kjkv", save.encode())] {
         let path = folder.0.join(name);

@@ -508,11 +508,14 @@ fn kept() -> Vec<(&'static str, Result<String, String>)> {
 fn hosted_save() -> Result<String, String> {
     let (mut alone, level, ids) = party_world(Guests::Avatars, 1)?;
     let save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: alone.snapshot(),
         script: alone.script_state().clone(),
         stances: alone.stance_ids(),
+        power_labels: alone.power_labels(),
+        feat_labels: alone.feat_labels(),
     };
     let mut hosted = save.world(&level, 3, None)?;
     let host = save

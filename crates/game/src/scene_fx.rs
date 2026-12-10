@@ -20,7 +20,8 @@ use std::collections::BTreeMap;
 
 use asset_ja::fx::{self, Kind, Rng};
 use bevy::asset::{RenderAssetUsages, load_internal_asset, uuid_handle};
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling};
 use bevy::mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology};
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
@@ -47,9 +48,8 @@ pub struct EffectsPlugin;
 
 impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
-        load_internal_asset!(app, SHADER, "refraction.wgsl", crate::shader_checks::wgsl);
+        load_internal_asset!(app, SHADER, "refraction.wesl", crate::shader_checks::wesl);
         app.add_plugins(MaterialPlugin::<RefractionMaterial>::default())
-            .add_systems(Startup, keep_transmission)
             .add_systems(
                 PostUpdate,
                 // Before the meshes' changes are sent on: after it, the
@@ -59,24 +59,6 @@ impl Plugin for EffectsPlugin {
                     .before(bevy::asset::AssetEventSystems),
             );
     }
-}
-
-/// An empty refraction batch kept for good: Bevy makes the view
-/// transmission texture, and `heat_haze` copies the scene into it, only
-/// while the transmissive phase has an item, and `speed_blur`, which reads
-/// it from the transparent phase, puts none there: without a distortion
-/// on screen it would show black.
-fn keep_transmission(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut refractions: ResMut<Assets<RefractionMaterial>>,
-) {
-    commands.spawn((
-        Mesh3d(meshes.add(Batch::default().into_mesh())),
-        MeshMaterial3d(refractions.add(RefractionMaterial::default())),
-        Transform::IDENTITY,
-        NoFrustumCulling,
-    ));
 }
 
 /// The screen copy a distortion shows (see the module docs).
@@ -177,7 +159,8 @@ impl ShaderMeshes {
                     MeshMaterial3d(material),
                     Transform::IDENTITY,
                     Visibility::Hidden,
-                    NoFrustumCulling,
+                    Aabb::default(),
+                    NoAutoAabb,
                     crate::legacy_blend::DynamicLegacyBounds::Empty,
                 ))
                 .id();
@@ -207,6 +190,7 @@ impl ShaderMeshes {
         assets: SprayAssets,
         vis: &mut Query<(
             &mut Visibility,
+            &mut Aabb,
             &mut crate::legacy_blend::DynamicLegacyBounds,
         )>,
     ) {
@@ -225,13 +209,18 @@ impl ShaderMeshes {
                     crate::legacy_blend::DynamicLegacyBounds::Box,
                 )
             };
+            let next_aabb = match bounds {
+                crate::legacy_blend::DynamicLegacyBounds::Box(aabb) => aabb,
+                _ => Aabb::default(),
+            };
             let next_vis = if empty {
                 Visibility::Hidden
             } else {
                 Visibility::Inherited
             };
-            if let Ok((mut visibility, mut dyn_bounds)) = vis.get_mut(*entity) {
+            if let Ok((mut visibility, mut aabb, mut dyn_bounds)) = vis.get_mut(*entity) {
                 visibility.set_if_neq(next_vis);
+                aabb.set_if_neq(next_aabb);
                 dyn_bounds.set_if_neq(bounds);
             }
             let material = list.drawn().1;
@@ -331,7 +320,8 @@ pub fn spawn(
                 MeshMaterial3d(material),
                 Transform::IDENTITY,
                 Visibility::Hidden,
-                NoFrustumCulling,
+                Aabb::default(),
+                NoAutoAabb,
                 crate::legacy_blend::DynamicLegacyBounds::Empty,
                 SceneEntity,
             ))
@@ -393,7 +383,7 @@ pub(crate) fn material(
 /// Quads being gathered for one shader's mesh.
 #[derive(Default)]
 pub(crate) struct Batch {
-    positions: Vec<[f32; 3]>,
+    pub(crate) positions: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
     colours: Vec<[f32; 4]>,
 }
@@ -622,6 +612,7 @@ fn draw_effects(
     room_light: ParticleLight,
     mut shader_vis: Query<(
         &mut Visibility,
+        &mut Aabb,
         &mut crate::legacy_blend::DynamicLegacyBounds,
     )>,
 ) {

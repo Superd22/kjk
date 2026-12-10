@@ -67,7 +67,61 @@ fn quick(
         skills,
         name: name.to_string(),
         feats: Vec::new(),
+        head: test_head(portrait),
     })
+}
+
+/// For a test, `KJK_PLAY_OUR_HEAD=1` gives the quick character our head at
+/// the head data's own values, in the hair colour `KJK_HEAD_HAIR_COLOUR`
+/// when it is set, with the look `KJK_PLAY_LOOK` keeps ("id=value" pairs
+/// separated by commas, as a head record stores the designer's rows, e.g.
+/// `look.complexion=9,look.skin_colour=0.8`) when it is set, and the
+/// portrait `KJK_PORTRAIT` ("expression,pose,turn", as `head_live::portrait`
+/// numbers them) when it is set.
+fn test_head(portrait: &str) -> Option<head_live::record::Record> {
+    std::env::var_os("KJK_PLAY_OUR_HEAD")?;
+    let kit = crate::our_head::kit()?;
+    let hair = head_live::paint::settings::var("KJK_HEAD_HAIR_COLOUR")
+        .and_then(|name| head_live::hair_colour::named(&name));
+    let asked = std::env::var("KJK_PLAY_LOOK").unwrap_or_default();
+    let look: Vec<(&str, f64)> = (hair.into_iter())
+        .map(|k| (head_live::hair_colour::LOOK_ID, k as f64))
+        .chain(asked.split(',').filter_map(|pair| {
+            let (id, value) = pair.split_once('=')?;
+            Some((id.trim(), value.trim().parse().ok()?))
+        }))
+        .collect();
+    let mut record = head_live::record::Record::of_kit(
+        &kit.meta,
+        &kit.meta.values(),
+        &look,
+        portrait.contains("pf"),
+        portrait,
+        serde_json::Value::Null,
+    );
+    if let Ok(asked) = std::env::var("KJK_PORTRAIT") {
+        let mut numbers = asked.split(',').map(|v| v.trim().parse::<f64>().ok());
+        let mut next = || numbers.next().flatten();
+        let choice = head_live::portrait::Choice {
+            expression: next().map_or(0, |v| v.max(0.0) as usize),
+            pose: next().map_or(0, |v| v.max(0.0) as usize),
+            turn: next().map_or(0, |v| v.round() as i8),
+            background: None,
+        };
+        choice.write(&mut record);
+    }
+    Some(record)
+}
+
+/// The save sections a session writes for the main character `made`
+/// (`start`): their head record, when they have a custom head. A co-op
+/// lobby on a new game reads them as it reads a save's.
+pub fn sections(made: &CharacterDesc) -> sim::sections::Sections {
+    let mut sections = sim::sections::Sections::default();
+    if let Some(record) = &made.head {
+        sections.set(crate::head_record::section(Seat(0), record));
+    }
+    sections
 }
 
 /// Every seat of `world` given its persona (the defaults; a seat drawn as a
@@ -118,6 +172,16 @@ pub fn start(
             "seat 0 made: {} (class {}, appearance {})",
             made.name, made.class, creation.persona.appearance
         ));
+        if let Some(record) = &made.head {
+            notes.push(format!(
+                "seat 0 head: {} settings, from {}",
+                record.settings.len(),
+                record.start
+            ));
+        }
+        for section in sections(made).iter() {
+            world.set_section(section.clone());
+        }
         if classes(world).is_some() {
             world.create(&creation)?;
         } else {
@@ -168,6 +232,7 @@ pub fn wear(
     let mut look =
         creature::resolve_appearance(&dressed, u32::from(appearance), armour, tables).ok()?;
     creature::align(&source, &mut look, aligned, tables);
+    let dark_step = aligned.step;
     let strides = creature::strides(&source, u32::from(appearance), tables);
     let head_arc_v = creature::head_arc_v(&source, u32::from(appearance), tables);
     Some(crate::play::Wear {
@@ -180,5 +245,7 @@ pub fn wear(
         strides: strides.unwrap_or(crate::play::STRIDES),
         head_arc_v,
         envmap: look.envmap,
+        our_head: None,
+        dark_step,
     })
 }

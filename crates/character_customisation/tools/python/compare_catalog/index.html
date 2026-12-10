@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Head comparison catalog</title>
+<style>
+  :root { --bg: #111317; --panel: #1b1e24; --line: #2c313a; --text: #e6e8eb; --dim: #9aa1ab; --red: #eb463c; --blue: #468cff; --green: #3cd25a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, system-ui, sans-serif; }
+  header { position: sticky; top: 0; z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 600; }
+  select, button { background: #262a32; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; font: inherit; cursor: pointer; }
+  button[aria-pressed="true"] { background: #3a4252; border-color: #5a6578; }
+  #heads { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  main { padding: 0 16px 60px; max-width: 1700px; margin: 0 auto; }
+  h2 { font-size: 16px; margin: 26px 0 8px; }
+  .about { color: var(--dim); max-width: 900px; margin: 4px 0 10px; }
+  .note { background: #2b2414; border: 1px solid #5c4a1c; color: #f0dcae; padding: 8px 12px; border-radius: 6px; margin: 10px 0; max-width: 900px; }
+  .grid { display: grid; gap: 8px; }
+  .row { display: grid; grid-template-columns: 130px repeat(var(--cols), minmax(0, 440px)); gap: 8px; align-items: center; margin-bottom: 8px; }
+  .row .label { color: var(--dim); }
+  .cols-head { display: grid; grid-template-columns: 130px repeat(var(--cols), minmax(0, 440px)); gap: 8px; font-weight: 600; position: sticky; top: 52px; background: var(--bg); padding: 6px 0; z-index: 2; }
+  img { width: 100%; display: block; border-radius: 4px; background: #000; cursor: zoom-in; }
+  .sil { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 1400px; }
+  .legend span { margin-right: 16px; }
+  .legend i { display: inline-block; width: 22px; height: 3px; vertical-align: middle; margin-right: 6px; }
+  table { border-collapse: collapse; margin: 6px 0 12px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 4px 12px; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  td.bad { color: #ffb4a8; }
+  pre { color: var(--dim); white-space: pre-wrap; font-size: 12px; max-width: 1100px; }
+  #zoom { position: fixed; inset: 0; background: rgba(0,0,0,.88); display: none; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; }
+  #zoom img { max-width: 96vw; max-height: 96vh; width: auto; }
+  @media (max-width: 700px) { .row, .cols-head { grid-template-columns: 70px repeat(var(--cols), minmax(0, 1fr)); } .sil { grid-template-columns: 1fr; } }
+img.wide{width:100%;height:auto;background:#fff}
+</style>
+</head>
+<body>
+<header>
+  <h1>Head comparison catalog</h1>
+  <label>Set <select id="set"></select></label>
+  <span><button data-kind="light">Game light</button> <button data-kind="clay">Clay</button></span>
+  <span id="setinfo" class="about" style="margin:0"></span>
+</header>
+<div id="heads"></div>
+<main id="main"></main>
+<div id="zoom"><img alt=""></div>
+<script>
+const LABELS = { pfhb04: "Female B4", pmba01: "Male B1", pmha01: "Male A1", pmha02: "Male A2", pmha04: "Male A4", pmha05: "Male A5", pmha06: "Male A6", pfha05: "Female A5", pfhc02: "Female C2",
+  pmhc04: "Male C4", p_bastilah: "Bastila", p_kreiah: "Kreia", p_joleeh: "Jolee", sith_app: "Sith apprentice", comm_w_m: "Commoner W, male",
+  comm_a_f: "Commoner A, female", p_carthh: "Carth" };
+const VIEWS = [["front", "Front"], ["left", "Left side"], ["right", "Right side"], ["three_left", "Three-quarter, left"], ["three_right", "Three-quarter, right"], ["top", "Top"], ["back", "Back"]];
+const CLOSE = [["eyes", "Eyes"], ["eyes_three", "Eyes, turned"], ["nose", "Nose"], ["nose_profile", "Nose in profile"], ["mouth", "Mouth"], ["mouth_profile", "Mouth in profile"], ["jaw", "Jaw and chin"], ["ear", "Ear"]];
+const NAMES = { "skull top": "Top of the skull", brow: "Brow", eyes: "Eyes", "nose tip": "Nose tip", "nose base": "Nose base", "lip line": "Line between the lips", "chin bottom": "Bottom of the chin" };
+const $ = (id) => document.getElementById(id);
+let sets = [], st = { set: null, head: null, kind: "light" };
+const label = (h) => LABELS[h] || h;
+const fmt = (x, d = 1) => (x === null || x === undefined ? "unread" : (x > 0 ? "+" : "") + x.toFixed(d));
+
+function readHash() { const p = new URLSearchParams(location.hash.slice(1)); for (const k of ["set", "head", "kind"]) if (p.get(k)) st[k] = p.get(k); }
+function writeHash() { history.replaceState(null, "", "#" + new URLSearchParams(st).toString()); }
+
+async function init() {
+  sets = await (await fetch("sets.json", { cache: "no-store" })).json();
+  readHash();
+  if (!sets.find((s) => s.name === st.set)) st.set = sets[0] && sets[0].name;
+  $("set").innerHTML = sets.map((s) => `<option value="${s.name}">${s.title} (${s.date})</option>`).join("");
+  $("set").onchange = (e) => { st.set = e.target.value; show(); };
+  for (const b of document.querySelectorAll("[data-kind]")) b.onclick = () => { st.kind = b.dataset.kind; show(); };
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") $("zoom").style.display = "none";
+    const s = sets.find((x) => x.name === st.set); if (!s) return;
+    const i = s.heads.indexOf(st.head);
+    if (e.key === "ArrowRight" && i < s.heads.length - 1) { st.head = s.heads[i + 1]; show(); }
+    if (e.key === "ArrowLeft" && i > 0) { st.head = s.heads[i - 1]; show(); }
+  });
+  $("zoom").onclick = () => { $("zoom").style.display = "none"; };
+  document.addEventListener("click", (e) => { if (e.target.tagName === "IMG" && !e.target.closest("#zoom")) { $("zoom").querySelector("img").src = e.target.src; $("zoom").style.display = "flex"; } });
+  show();
+}
+
+// The scorecard: every live reading of the registry, run on all 57 heads. Per head, the readings that call it broken, then the ones that
+// flag it off, in this set and in viewer 2; then, for the whole set, how many heads each reading flags, and per part of the outline readings
+// the median gap.
+const brokenOf = (sc, h) => (sc ? sc.readings.filter((r) => r.broken && r.broken[h]).length : 0);
+function scorecard(sc, ref, h, s) {
+  if (!sc) return `<h2>Scorecard</h2><p class="about">This set has no scorecard yet. Run scorecard.py on it.</p>`;
+  const refBy = {}; if (ref) for (const r of ref.readings) refBy[r.n] = r;
+  const esc = (t) => String(t).replace(/</g, "&lt;");
+  const mine = sc.readings.filter((r) => r.flags[h] || (r.broken && r.broken[h]));
+  mine.sort((x, y) => !!(y.broken && y.broken[h]) - !!(x.broken && x.broken[h]));
+  const fixed = ref ? ref.readings.filter((r) => r.flags[h] && !(sc.readings.find((x) => x.n === r.n) || { flags: {} }).flags[h]) : [];
+  let o = `<h2>Scorecard</h2><p class="about">Every live reading of the registry runs on all 57 heads of the set. The registry, docs/research/2026-11-27-head-measures-registry.md, says how each one was proven. A reading marks a head "off" when the head is further from its own KOTOR head than that KOTOR head is from its nearest other KOTOR head, so it looks more like another head. The four outline readings also mark a head "broken" when it is further from its own KOTOR head than half of all pairs of KOTOR heads are from each other. The height of the skull's top (reading 115) calls a head broken at 5 mm. A person sees a broken part as a different head. The head buttons above are sorted by how many readings call the head broken.</p>`;
+  const state = (r, x) => (r.broken && r.broken[x] ? "broken" : r.flags[x] ? "off" : "passes");
+  o += mine.length ? `<table><tr><th>Reading that marks ${label(h)}</th><th>Mark</th><th>What it says</th>${ref ? "<th>In viewer 2</th>" : ""}</tr>${mine.map((r) => `<tr><td title="${esc(r.see)}">${r.name}</td><td class="${state(r, h) === "broken" ? "bad" : ""}">${state(r, h)}</td><td style="text-align:left">${esc(r.broken && r.broken[h] ? r.broken[h] : r.flags[h])}${r.broken && r.broken[h] && r.flags[h] ? `<br><span class="about">Off: ${esc(r.flags[h])}</span>` : ""}</td>${ref ? `<td>${refBy[r.n] ? state(refBy[r.n], h) : ""}</td>` : ""}</tr>`).join("")}</table>` : `<p>No reading flags ${label(h)} in this set.</p>`;
+  if (fixed.length) o += `<p>Readings that flag ${label(h)} in viewer 2 but not in this set: ${fixed.map((r) => r.name).join(", ")}.</p>`;
+  const notRun = sc.readings.filter((r) => !r.ran);
+  if (notRun.length) o += `<p class="note">These readings did not run on this set: ${notRun.map((r) => r.name).join(", ")}.</p>`;
+  const n = (d) => Object.keys(d || {}).length;
+  const me = s.reference ? s.title : "Viewer 2";
+  const two = (r) => (r.broken ? `${n(r.broken)} broken, ${n(r.flags)} off` : `${n(r.flags)} flagged`);
+  o += `<details><summary>The whole set: heads marked per reading, out of 57</summary><table><tr><th>Reading</th><th>Zone</th>${ref ? "<th>Viewer 2</th>" : ""}<th>${me}</th><th>Mark</th></tr>${sc.readings.map((r) => `<tr><td title="${esc(r.see)}">${r.name}</td><td>${r.zone}</td>${ref ? `<td>${refBy[r.n] ? two(refBy[r.n]) : ""}</td>` : ""}<td title="${esc(Object.keys(r.broken || r.flags).join(", "))}">${r.ran ? two(r) : "did not run"}</td><td style="text-align:left">${esc(r.mark)}</td></tr>`).join("")}</table>`;
+  const parted = sc.readings.filter((r) => r.parts);
+  if (parted.length) {
+    const cell = (p) => (p ? `${p.median == null ? "unread" : p.median.toFixed(2) + " mm"}, ${p.broken} broken, ${p.off} off` : "");
+    o += `<p class="about">Per part of the outline readings: the median gap over the 57 heads, and how many heads are broken and off there.</p><table><tr><th>Reading</th><th>Part</th>${ref ? "<th>Viewer 2</th>" : ""}<th>${me}</th></tr>${parted.map((r) => Object.keys(r.parts).map((k) => `<tr><td>${r.name}</td><td>${k}</td>${ref ? `<td>${refBy[r.n] && refBy[r.n].parts ? cell(refBy[r.n].parts[k]) : ""}</td>` : ""}<td>${cell(r.parts[k])}</td></tr>`).join("")).join("")}</table>`;
+  }
+  const v2 = (ref || sc).readings.find((r) => r.n === 109);
+  const neck = v2 && v2.parts && v2.parts["neck from the side"];
+  if (neck) o += `<p>The neck from the side, in viewer 2: ${neck.broken} of 57 heads are over the broken mark. The median gap is ${neck.median.toFixed(1)} mm. This is an open finding about the shared base's neck, not about one set.</p>`;
+  return o + `</details>`;
+}
+
+async function show() {
+  const s = sets.find((x) => x.name === st.set);
+  if (!s) { $("main").textContent = "No set has been catalogued yet."; return; }
+  if (!s.heads.includes(st.head)) st.head = s.heads[0];
+  writeHash();
+  const card = async (name) => { try { const r = await fetch(`${name}/scorecard.json`, { cache: "no-store" }); return r.ok ? await r.json() : null; } catch { return null; } };
+  $("set").value = s.name;
+  for (const b of document.querySelectorAll("[data-kind]")) b.setAttribute("aria-pressed", b.dataset.kind === st.kind ? "true" : "false");
+  $("setinfo").textContent = s.reference ? `Shown next to viewer 2 from the set "${s.reference}".` : "This set is viewer 2 itself.";
+  const sc = await card(s.name), scRef = s.reference ? await card(s.reference) : null;
+  const order = [...s.heads].sort((x, y) => brokenOf(sc, y) - brokenOf(sc, x));
+  $("heads").innerHTML = order.map((h) => `<button data-h="${h}" aria-pressed="${h === st.head}">${label(h)}${brokenOf(sc, h) ? ` (${brokenOf(sc, h)} broken)` : ""}</button>`).join("");
+  for (const b of $("heads").children) b.onclick = () => { st.head = b.dataset.h; show(); };
+  const h = st.head, k = st.kind;
+  const num = await (await fetch(`${s.name}/${h}/numbers.json`, { cache: "no-store" })).json();
+  const ref = s.reference && sets.find((x) => x.name === s.reference);
+  const hasRef = ref && ref.heads.includes(h);
+  const cols = [["KOTOR", (v) => `${s.name}/${h}/${v}`.replace("WHO", "kotor")]];
+  if (hasRef) cols.push(["Viewer 2", (v) => `${ref.name}/${h}/${v}`.replace("WHO", "ours")]);
+  cols.push([s.reference ? s.title : "Viewer 2", (v) => `${s.name}/${h}/${v}`.replace("WHO", "ours")]);
+  const head = `<div class="cols-head" style="--cols:${cols.length}"><div></div>${cols.map((c) => `<div>${c[0]}</div>`).join("")}</div>`;
+  const rows = (list, dir) => list.map(([v, name]) => `<div class="row" style="--cols:${cols.length}"><div class="label">${name}</div>${cols.map((c) => `<div><img loading="lazy" src="${c[1](`${dir}/WHO_${v}_${k}.png`)}" alt="${c[0]}, ${name}"></div>`).join("")}</div>`).join("");
+  let notes = "";
+  if (!s.gpu) notes += `<div class="note">Chrome drew this set without a graphics card, so our eyeballs may show as dark ovals in the game-light pictures. The clay pictures are not affected.</div>`;
+  if (num.bald) notes += `<div class="note">KOTOR models hair or a cap on this head. The catalog removes KOTOR's triangles that stand more than 1.5 mm outside its bald reference (${num.bald.gone} of ${num.bald.gone + num.bald.kept} triangles) and draws the bald reference's skull in their place, in a flat grey-beige. Dark patches that remain near the hairline are KOTOR's hair painted on its skin, or hair kept within 30 mm of the ears so the ears stay KOTOR's own.</div>`;
+  const legend = `<div class="legend"><span><i style="background:var(--red)"></i>KOTOR</span><span><i style="background:var(--blue)"></i>Viewer 2</span>${hasRef ? `<span><i style="background:var(--green)"></i>${s.title}</span>` : ""}</div>`;
+  const hr = num.heights;
+  const table = `<table><tr><th>Height over the eyes' frame origin (mm)</th><th>KOTOR</th>${hasRef ? "<th>Viewer 2</th>" : ""}<th>${s.reference ? s.title : "Viewer 2"}</th><th>Ours minus KOTOR</th></tr>${hr.map((r) => `<tr><td>${NAMES[r.name] || r.name}</td><td>${r.kotor ?? "unread"}</td>${hasRef ? `<td>${r.reference ?? "unread"}</td>` : ""}<td>${r.ours ?? "unread"}</td><td class="${Math.abs(r["ours minus kotor"] || 0) >= 3 ? "bad" : ""}">${fmt(r["ours minus kotor"])}</td></tr>`).join("")}</table>`;
+  const sd = num.standing || {};
+  let stand = "";
+  if (sd["eye check"]) { const e = sd["eye check"]; stand += `<p>Eye check. The eye opening's centre against the eyeball's centre: left eye ${fmt(e.left.off_in, 2)} mm toward the nose and ${fmt(e.left.off_up, 2)} mm up, right eye ${fmt(e.right.off_in, 2)} mm toward the nose and ${fmt(e.right.off_up, 2)} mm up. Each eye's aim toward the nose: left ${fmt(e.left.aim_in)} degrees, right ${fmt(e.right.aim_in)} degrees.</p>`; }
+  if (sd.proportions) { const p = sd.proportions; stand += `<p>Proportions of the lower face. Each height below the eye line is divided by the distance between the eyes. KOTOR's eyes are ${p.kotor.apart.toFixed(1)} mm apart and ours ${p.ours.apart.toFixed(1)} mm.</p><table><tr><th>Below the eye line</th><th>KOTOR</th><th>Ours</th></tr>${["nose base", "lip line", "chin bottom"].map((n) => `<tr><td>${NAMES[n]}</td><td>${p.kotor[n] == null ? "unread" : p.kotor[n].toFixed(3)}</td><td>${p.ours[n] == null ? "unread" : p.ours[n].toFixed(3)}</td></tr>`).join("")}</table>`; }
+  if (sd["skin above the lip"]) { const m = sd["skin above the lip"]; stand += `<p>Skin between the nose and the upper lip. The roughness reads ${m.ours} degrees on this set against ${m.reference} on viewer 2.${m.flagged ? " This head is flagged as rougher than viewer 2." : ""}</p>`; }
+  const bh = (sc && sc.broken_heads) || [];
+  const esc = (t) => String(t).replace(/</g, "&lt;");
+  const brokenBox = sc ? `<details open class="broken"><summary><b>Broken heads in this set: ${bh.length} of 57.</b> The text summary is <a href="${s.name}/summary.txt">summary.txt</a>.</summary>
+    <table><tr><th>Head</th><th>Readings</th><th>What they say</th></tr>${bh.map((b) => `<tr><td>${label(b.head)} (${b.head})</td><td>${b.count}</td><td style="text-align:left">${b.readings.map((x) => `${x.n} ${esc(x.name)}: ${esc(x.why)}`).join("<br>")}</td></tr>`).join("")}</table></details>` : "";
+  $("main").innerHTML = `${brokenBox}
+    <h2>${label(h)} <span class="about">(${h})</span></h2>${notes}
+    <p class="about">Every picture uses one fixed camera in the world frame the page draws in. Nothing is lined up, so a head that sits lower than KOTOR's shows lower. The hair is off on every head.</p>
+    <h2>Silhouettes</h2>
+    <p class="about">The flat outlines from the front, the left side and the top, drawn with a near-orthographic camera. The lines mark the brow, the eyes, the nose tip, the nose's base, the line between the lips and the bottom of the chin. KOTOR's lines are solid and ours are dashed, each in its head's colour. In the top view the lines mark how far forward each landmark sits.</p>
+    ${legend}
+    <div class="sil">${["front", "left", "top"].map((v) => `<img src="${s.name}/${h}/overlay_${v}.png" alt="Silhouettes, ${v}">`).join("")}</div>
+    <h2>Coronal sections</h2>
+    <p class="about">Vertical cuts parallel to the face, seen from the front, at 7 depths set on KOTOR's own landmarks: from 5 mm behind the mouth's corners to the ear's centre. KOTOR is red${hasRef ? ", viewer 2 blue and this set green" : " and ours blue"}. The grey area at the back cuts is the ear's height, which is not read. Reading 124 scores these sections.</p>
+    <img class="wide" loading="lazy" src="${s.name}/${h}/coronal.png" alt="Coronal sections" onerror="this.replaceWith(document.createTextNode('This set has no coronal sections yet. Run gaps/coronal_strip.py on it.'))">
+    <h2>Numbers</h2>
+    <p class="about">Heights are in millimetres in the head frame, where 0 is the height of our base head's eyes. A difference of 3 mm or more is shown in red.</p>
+    ${table}${stand}
+    ${scorecard(sc, scRef, h, s)}
+    <h2>Views</h2>${head}${rows(VIEWS, "views")}
+    <h2>Close-ups</h2>
+    <p class="about">Each close-up is framed on KOTOR's own landmark, so the frame is the same in every set.</p>${head}${rows(CLOSE, "close")}
+    <h2>Page</h2><pre>${s.url}</pre>`;
+}
+init();
+</script>
+</body>
+</html>

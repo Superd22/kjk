@@ -15,7 +15,7 @@ pub const fn new_game_module(game: vfs::Game) -> &'static str {
 
 /// The character made in character creation (`classes.2da` row, sex,
 /// portrait texture, scores, skill ranks, name, feats picked: `feat.2da`
-/// rows, none for the game's picks).
+/// rows, none for the game's picks, and the head made in the designer).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CharacterDesc {
     pub class: u8,
@@ -27,6 +27,11 @@ pub struct CharacterDesc {
     /// A save from before feats were picked has none: the game's.
     #[serde(default)]
     pub feats: Vec<u16>,
+    /// The head made in the character designer, when one was
+    /// (`head_live::record`). A save keeps it in its world file's head
+    /// section (`sim::sections`), not in its meta.
+    #[serde(skip)]
+    pub head: Option<head_live::record::Record>,
 }
 
 /// Start a game, join one, or leave one.
@@ -350,6 +355,9 @@ pub enum Intent {
     Swap(&'static str),
     /// Close every screen.
     CloseAll,
+    /// What the player chose in this visit to the menus, kept until the
+    /// last screen closes (`screen::Visit`).
+    Remember(crate::screen::Remembered),
     Session(SessionIntent),
     /// Something a player did in the co-op lobby (`screens::lobby`).
     Lobby(LobbyIntent),
@@ -359,6 +367,10 @@ pub enum Intent {
     Game(GameAction),
     /// A setting changed: its key and value.
     Setting(String, String),
+    /// The player's answer to "Keep these settings?" after a graphics
+    /// change slowed the game down (`screens::keep_settings::KeepSettings`):
+    /// true keeps the change, false puts the settings back.
+    KeepGraphics(bool),
     /// Show the party's nth member on the in-game pages (`ViewModel::party`).
     View(usize),
     /// A conversation's answer: the nth reply offered (from 0), or none to
@@ -387,6 +399,9 @@ pub enum Intent {
     ReloadLatest,
     /// The catalogue's list picked a story: its screen module and its name.
     OpenStory(String, String),
+    /// The character designer's head accepted for the main character: the game bakes it into the head cache and renders its
+    /// portrait there, so that the first play finds both.
+    HeadMade(head_live::record::Record),
     /// Leave the program.
     Quit,
 }

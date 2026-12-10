@@ -10,6 +10,10 @@
 //! wears goes to the run's bodies (`play::Redressed`), so the next
 //! module's scene is composed with it.
 //!
+//! A seat whose head is cached (`head_record::Heads::baked`) wears it in
+//! place of its KOTOR head, so a head that the cache builds after the
+//! session starts dresses the seat again once it is built.
+//!
 //! The rule is every character's (`made::guise` dresses any other creature
 //! by it): its appearance's body by the item the snapshot says is in its
 //! body slot (`Snapshot::worn`, `creature::resolve_appearance`); a seat's
@@ -57,6 +61,8 @@ pub struct Redress {
     pub gait: crate::gait::GaitClips,
     /// What the engine plays on it (`acting::clips`).
     pub acted: Vec<(u16, std::sync::Arc<asset_odyssey::anim::AnimationIr>)>,
+    /// The solver of its robe skirts and capes (`loose_parts::worn`).
+    pub(crate) loose: Option<std::sync::Arc<crate::loose_parts::Model>>,
     pub head_arc_v: Option<f32>,
     /// The scene swap it was spawned in.
     pub generation: u32,
@@ -69,6 +75,8 @@ pub struct Wardrobe {
     looks: BTreeMap<crate::headgear::SeatLook, Option<Wear>>,
     tables: asset_odyssey::tables::Tables,
     cache: Arc<Mutex<BTreeMap<String, Option<ModelIr>>>>,
+    /// The robe and cape solvers made for those models.
+    loose: Arc<Mutex<crate::loose_parts::Wearables>>,
     loading: BTreeMap<u8, (Wear, Task<Result<Dressed, String>>)>,
     /// For `play_view`, until it hangs them.
     pub done: Vec<Redress>,
@@ -83,6 +91,7 @@ impl Wardrobe {
             looks: BTreeMap::new(),
             tables: asset_odyssey::tables::Tables::default(),
             cache: Arc::default(),
+            loose: Arc::default(),
             loading: BTreeMap::new(),
             done: Vec::new(),
             dressings: 0,
@@ -136,12 +145,14 @@ impl Wardrobe {
     ) -> Option<Task<Result<Dressed, String>>> {
         let resources = self.setup.resources.clone();
         let cache = self.cache.clone();
+        let loose = self.loose.clone();
         Some(AsyncComputeTaskPool::get().spawn(async move {
             let resolver = resources.get().ok_or("no resources")?;
             let mut cache = cache.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut loose = loose.lock().unwrap_or_else(PoisonError::into_inner);
             crate::play::dress(
                 &resolver,
-                &mut cache,
+                (&mut cache, &mut loose),
                 &wear,
                 ([0.0; 3], area_envmap.as_deref()),
             )
@@ -161,9 +172,10 @@ pub fn dress(
     mut assets: ModelAssets,
     mut commands: Commands,
     (mut facts, dump_due): (ResMut<DumpFacts>, Res<DumpDue>),
-    (settings, talk): (
+    (settings, talk, heads): (
         Option<Res<crate::settings::Settings>>,
         Res<crate::headgear::TalkHides>,
+        Option<Res<crate::head_record::Heads>>,
     ),
 ) {
     let wardrobe = &mut *wardrobe;
@@ -185,8 +197,12 @@ pub fn dress(
         .clone();
     for (seat, now) in worn.iter().enumerate() {
         let seat = seat as u8;
-        let Some(wanted) = wardrobe.wanted((snapshot, tsl), seat, &hidden) else {
+        let Some(mut wanted) = wardrobe.wanted((snapshot, tsl), seat, &hidden) else {
             continue;
+        };
+        wanted.our_head = match &heads {
+            Some(heads) => heads.worn(sim::Seat(seat), now.our_head.as_deref()),
+            None => now.our_head.clone(),
         };
         if wanted == *now {
             wardrobe.loading.remove(&seat);
@@ -259,6 +275,7 @@ fn spawn(
         hold,
         gait,
         acted,
+        loose,
         head_arc_v,
         ..
     } = read;
@@ -313,6 +330,7 @@ fn spawn(
         hold,
         gait,
         acted,
+        loose,
         head_arc_v,
         generation: 0,
     }

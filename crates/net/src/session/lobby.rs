@@ -8,7 +8,11 @@
 //!             slot*   (exactly SLOTS of them)
 //! summary   = save bytes, area bytes, game u8 (0 KOTOR, 1 KOTOR 2),
 //!             saved varint, hero bytes, class bytes, level u8,
-//!             portrait text
+//!             portrait text, count u8, section*
+//! section   = id text, seat u8 (255 for none), digest u64
+//!             (a lobby-level section of the save; the host sends its
+//!             bytes once in a `Section` message before the lobby that
+//!             lists it, `Server::share_lobby`)
 //! companion = npc u8, name bytes, portrait text, class bytes, level u8,
 //!             choice u8 (0 open, 1 not available, 2 required)
 //! slot      = 0 (empty), or 1, name text, playing u8 (0 the main
@@ -20,10 +24,14 @@
 use ::session::lobby::{Collision, Companion, Game, Lobby, Playing, SLOTS, Slot, Summary};
 use sim::script::party_choice::Choice;
 
-use crate::wire::{MAX_TEXT, Reader, WireError, put_text, put_u16, put_varint};
+use crate::wire::{MAX_TEXT, Reader, WireError, put_text, put_u16, put_u64, put_varint};
 
 /// The most companions a lobby lists (KOTOR 2 has 12).
 const MAX_COMPANIONS: usize = 16;
+/// The most lobby-level sections a summary lists.
+pub const MAX_SECTIONS: usize = 32;
+/// The seat byte of a section of the whole game.
+const NO_SEAT: u8 = u8::MAX;
 
 fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     let bytes = &bytes[..bytes.len().min(MAX_TEXT)];
@@ -63,6 +71,13 @@ pub fn put_lobby(out: &mut Vec<u8>, lobby: &Lobby) {
         put_bytes(out, &summary.hero_class);
         out.push(summary.hero_level);
         put_text(out, &summary.hero_portrait);
+        let sections = &summary.sections[..summary.sections.len().min(MAX_SECTIONS)];
+        out.push(sections.len() as u8);
+        for tag in sections {
+            put_text(out, &tag.id);
+            out.push(tag.seat.map_or(NO_SEAT, |seat| seat.0));
+            put_u64(out, tag.digest);
+        }
     }
     put_text(out, &lobby.saber_rules);
     out.push(lobby.collision.code());
@@ -118,6 +133,22 @@ pub fn read_lobby(input: &mut Reader<'_>) -> Result<Lobby, WireError> {
             hero_class: bytes(input, "hero class")?,
             hero_level: input.u8("hero level")?,
             hero_portrait: input.text("hero portrait")?,
+            sections: {
+                let count = input.count("lobby sections", MAX_SECTIONS)?;
+                (0..count)
+                    .map(|_| {
+                        Ok(sim::sections::Tag {
+                            id: input.text("section id")?,
+                            seat: match input.u8("section seat")? {
+                                NO_SEAT => None,
+                                seat if seat < sim::MAX_SEATS => Some(sim::Seat(seat)),
+                                _ => return Err(invalid("section seat")),
+                            },
+                            digest: input.u64("section digest")?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, WireError>>()?
+            },
         })
     } else {
         None

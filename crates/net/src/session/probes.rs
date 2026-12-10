@@ -463,14 +463,8 @@ pub fn run(scenario: &mut dyn Scenario, setup: &Setup) -> Report {
     );
     let mut last = world.snapshot();
     let recording_from = |world: &SimWorld, start: &Snapshot, level: &Level| {
-        Recorder::new(
-            rate.hz(),
-            start.clone(),
-            level.id(),
-            100,
-            world.stance_ids(),
-        )
-        .with_script(world.script_state().clone())
+        Recorder::new(rate.hz(), start.clone(), level, 100, world.stance_ids())
+            .with_script(world.script_state().clone())
     };
     let mut recorder = recording_from(&world, &last, &start_level);
     // A reload ends a recording (it does not replay) and starts the next:
@@ -1582,6 +1576,65 @@ pub fn copy_probes() -> crate::probes::Probes {
     probes
 }
 
+/// Save sections shared with every player (`Server::share`): a player who
+/// joins gets those shared before, and a joined player gets each change; a
+/// section kept by the host alone goes to no one, and the message reads
+/// back as sent.
+pub fn section_probes() -> crate::probes::Probes {
+    use sim::sections::{Net, Section};
+    let mut probes = crate::probes::Probes::default();
+    let head = |data: &[u8]| Section {
+        id: "kjk:head".into(),
+        seat: Some(Seat(0)),
+        net: Net::AllPeers,
+        data: data.to_vec(),
+    };
+    let bytes = Message::Section(head(b"record")).to_bytes();
+    probes.check(
+        "save sections: message",
+        "a section message reads back as sent",
+        matches!(Message::decode(&bytes), Ok(Message::Section(s)) if s == head(b"record")),
+        format!("{} bytes", bytes.len()),
+    );
+    let sections = |hand: &Hand| -> Vec<Section> {
+        (hand.heard.iter())
+            .filter_map(|bytes| match Message::decode(bytes) {
+                Ok(Message::Section(section)) => Some(section),
+                _ => None,
+            })
+            .collect()
+    };
+    let (mut server, _) = one_seat();
+    server.share(head(b"before the join"));
+    server.share(Section {
+        id: "mod:host".into(),
+        seat: None,
+        net: Net::AuthorityOnly,
+        data: vec![1],
+    });
+    let Ok(mut hand) = Hand::join(&mut server, NetTime(0), Peer::Local(1), None) else {
+        probes.check("save sections: join", "the player joins", false, "refused".into());
+        return probes;
+    };
+    let at_join = sections(&hand);
+    probes.check(
+        "save sections: at the join",
+        "a player who joins gets the shared section, and not the host's own",
+        at_join == [head(b"before the join")],
+        format!("{at_join:?}"),
+    );
+    server.share(head(b"changed"));
+    hand.pump(&mut server, NetTime(1_000));
+    let after = sections(&hand);
+    probes.check(
+        "save sections: a change",
+        "a joined player gets the section again when it changes",
+        after.last() == Some(&head(b"changed")) && after.len() == 2,
+        format!("{after:?}"),
+    );
+    probes
+}
+
 // ---------------------------------------------------------------------------
 // Seats and actions, by hand.
 
@@ -1596,6 +1649,8 @@ struct Hand {
     link: Link,
     seat: Option<Seat>,
     token: Option<u64>,
+    /// Every message the host sent it, in order.
+    heard: Vec<Vec<u8>>,
 }
 
 impl Hand {
@@ -1642,6 +1697,7 @@ impl Hand {
             link: Link::new(session, now),
             seat: None,
             token: None,
+            heard: Vec::new(),
         };
         for bytes in early {
             let _ = hand.link.receive(now, &bytes);
@@ -1663,6 +1719,7 @@ impl Hand {
                 self.seat = Some(welcome.seat);
                 self.token = Some(welcome.token);
             }
+            self.heard.push(message);
         }
     }
 
@@ -1800,6 +1857,47 @@ fn held_actions(probes: &mut crate::probes::Probes) {
             *early == take(1) && withheld.is_empty() && *told == take(3)
         }),
         format!("{seen:?}"),
+    );
+}
+
+/// An install the host abandons, as it does when the module fails to load,
+/// leaves the world as it was. The host's own player then switches the
+/// party's leader, and the host takes that action at once. Before, the
+/// client went on holding every action as if it had not loaded the world,
+/// and the main character could not switch characters or open doors.
+fn abandoned_install_actions(probes: &mut crate::probes::Probes) {
+    let ground = pinned::proving_ground();
+    let arena = Level::arena();
+    let at = Peer::Local(1);
+    let (mut server, _) = one_seat();
+    server.in_process(at);
+    let mut now = NetTime(0);
+    let client = Client::connect(credentials("own"), HOST, 5, now, ClientConfig::default());
+    let taken = client.ok().map(|mut client| {
+        client.in_process();
+        let levels = (&arena, &ground);
+        exchange((&mut server, &mut client, at), &mut now, levels, 20);
+        server.installing(InstallRequest {
+            game: "kjk".into(),
+            module: GROUND.into(),
+            arrival: String::new(),
+            seats: 1,
+            players: 1,
+        });
+        exchange((&mut server, &mut client, at), &mut now, levels, 5);
+        server.abandon_install(now);
+        exchange((&mut server, &mut client, at), &mut now, levels, 5);
+        client.act(sim::action::Action::SetLeader(1));
+        exchange((&mut server, &mut client, at), &mut now, levels, 5);
+        (server.actions().into_iter())
+            .map(|(_, action)| action)
+            .collect::<Vec<_>>()
+    });
+    probes.check(
+        "actions: taken again after an abandoned install",
+        "the host's own player's leader switch, made after the host abandoned an install, reaches the host",
+        taken.as_ref() == Some(&vec![sim::action::Action::SetLeader(1)]),
+        format!("{taken:?}"),
     );
 }
 
@@ -2087,6 +2185,7 @@ pub fn seat_probes() -> crate::probes::Probes {
         format!("{taken:?}"),
     );
     held_actions(&mut probes);
+    abandoned_install_actions(&mut probes);
 
     // A slow player still builds the level it joined in when the host
     // installs the next one.
@@ -3607,4 +3706,14 @@ pub fn bench(samples: &[Sample], ticks: usize, clock: &dyn Fn() -> f64) -> (f64,
     };
     pass();
     pass()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn save_sections_reach_players() {
+        let probes = super::section_probes();
+        let failed: Vec<_> = probes.list.iter().filter(|p| !p.pass).map(|p| (&p.name, &p.detail)).collect();
+        assert!(failed.is_empty(), "{failed:?}");
+    }
 }

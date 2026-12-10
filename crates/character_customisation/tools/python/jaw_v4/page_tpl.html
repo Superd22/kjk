@@ -1,0 +1,78 @@
+<title>Chin and jaw check</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+/* Layout: one column of cards, KOTOR's row above ours, five views each; the answers bar is fixed at the bottom. */
+:root {
+  --bg: #e9ebee; --card: #f7f8f9; --fg: #1b1d21; --muted: #626872; --line: #cfd3d9;
+  --pick: #2c5d8a; --pick-fg: #ffffff; --pass: #2f6b4f; --off: #9a6a1f; --fail: #9b3326;
+  --ui: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #141619; --card: #1d2024; --fg: #e8eaed; --muted: #9aa1ab; --line: #363a40;
+  --pick: #7fb0dc; --pick-fg: #0f1114; --pass: #72b896; --off: #d6a24c; --fail: #e2786a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #141619; --card: #1d2024; --fg: #e8eaed; --muted: #9aa1ab; --line: #363a40;
+  --pick: #7fb0dc; --pick-fg: #0f1114; --pass: #72b896; --off: #d6a24c; --fail: #e2786a; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--ui); font-size: 15px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 20px 140px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 18px; }
+h1 { font-size: 18px; font-weight: 700; margin: 0; text-wrap: balance; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 12px; display: grid; gap: 10px; }
+.letter { font-size: 20px; font-weight: 700; }
+.shots { display: grid; grid-template-columns: 64px repeat(5, minmax(0, 1fr)); gap: 6px; align-items: center; }
+.shots img { width: 100%; height: auto; display: block; border-radius: 3px; background: #000; }
+.lab { font-size: 12px; color: var(--muted); letter-spacing: .05em; text-transform: uppercase; }
+.q { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.q b { width: 64px; }
+button { font: inherit; padding: 6px 14px; border-radius: 4px; border: 1px solid var(--line); background: transparent; color: var(--fg); cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--pick); outline-offset: 2px; }
+button.broken { font-weight: 700; }
+button.broken[aria-pressed="true"] { background: var(--fail); border-color: var(--fail); color: var(--pick-fg); }
+button[aria-pressed="true"][data-v="Pass"] { background: var(--pass); border-color: var(--pass); color: var(--pick-fg); }
+button[aria-pressed="true"][data-v="A bit off"] { background: var(--off); border-color: var(--off); color: var(--pick-fg); }
+button[aria-pressed="true"][data-v="Fail"] { background: var(--fail); border-color: var(--fail); color: var(--pick-fg); }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid var(--line);
+  padding-block: 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bar #copy { font-weight: 700; border: 0; background: var(--pick); color: var(--pick-fg); }
+.bar output { color: var(--muted); font-variant-numeric: tabular-nums; }
+.bar textarea { flex: 1 1 100%; min-height: 60px; font: 12px ui-monospace, monospace; background: var(--bg); color: var(--fg); border: 1px solid var(--line); }
+@media (max-width: 640px) { .shots { grid-template-columns: 40px repeat(5, minmax(0, 1fr)); gap: 3px; } .lab { font-size: 10px; } }
+</style>
+<div class="wrap">
+  <h1>For each head, say first if anything is broken. Then say whether you would pass its chin, its jaw and its throat. KOTOR is the top row of each card, and ours is the bottom row.</h1>
+  <div id="cards"></div>
+</div>
+<div class="bar"><button id="copy" type="button">Copy answers</button><output id="count"></output><textarea id="out" hidden readonly></textarea></div>
+<script>
+const CARDS = __CARDS__, VIEWS = __VIEWS__, PARTS = ["chin", "jaw", "throat"], VALS = ["Pass", "A bit off", "Fail"];
+const ans = {};
+const root = document.getElementById("cards");
+for (const c of CARDS) {
+  ans[c.l] = { broken: false };
+  const el = document.createElement("section"); el.className = "card";
+  let h = `<div class="letter">${c.l}</div><div class="shots"><span></span>${VIEWS.map(v => `<span class="lab">${v}</span>`).join("")}`;
+  h += `<span class="lab">KOTOR</span>${c.k.map(s => `<img src="${s}" alt="KOTOR">`).join("")}`;
+  h += `<span class="lab">Ours</span>${c.o.map(s => `<img src="${s}" alt="Ours">`).join("")}</div>`;
+  h += `<div class="q"><button type="button" class="broken" id="b-${c.l}" aria-pressed="false">This is broken</button></div>`;
+  for (const p of PARTS) h += `<div class="q"><b>${p[0].toUpperCase() + p.slice(1)}</b>${VALS.map(v => `<button type="button" id="${c.l}-${p}-${v}" data-l="${c.l}" data-p="${p}" data-v="${v}" aria-pressed="false">${v}</button>`).join("")}</div>`;
+  el.innerHTML = h; root.appendChild(el);
+}
+root.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.classList.contains("broken")) { const l = b.id.slice(2); ans[l].broken = !ans[l].broken; b.setAttribute("aria-pressed", ans[l].broken); }
+  else { const { l, p, v } = b.dataset; ans[l][p] = v; for (const x of VALS) document.getElementById(`${l}-${p}-${x}`).setAttribute("aria-pressed", x === v); }
+  count();
+});
+function text() { return CARDS.map(c => `${c.l} broken=${ans[c.l].broken ? "yes" : "no"} ` + PARTS.map(p => `${p}=${ans[c.l][p] || "-"}`).join(" ")).join("\n"); }
+function count() { const n = CARDS.filter(c => PARTS.every(p => ans[c.l][p])).length; document.getElementById("count").value = `${n} of ${CARDS.length} cards answered`; }
+count();
+document.getElementById("copy").addEventListener("click", () => {
+  const t = text(), out = document.getElementById("out");
+  out.value = t; out.hidden = false;
+  navigator.clipboard.writeText(t).then(() => { document.getElementById("count").value = "Copied. Paste the answers into the chat."; }, () => { out.select(); });
+});
+</script>

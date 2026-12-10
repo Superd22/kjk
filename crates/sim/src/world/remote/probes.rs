@@ -166,11 +166,14 @@ fn not_saved() -> Result<String, String> {
     let flying = run(&mut world, &[(0, 0), (1, 0)]);
     let level = crate::determinism::proving_ground();
     let save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: flying.clone(),
         script: world.script_state().clone(),
         stances: world.stance_ids(),
+        power_labels: world.power_labels(),
+        feat_labels: world.feat_labels(),
     };
     let decoded = crate::Save::decode(&save.encode()).map_err(|why| why.to_string())?;
     let mut loaded = save.world(&level, 2, None)?;
@@ -224,11 +227,14 @@ type Seeded = (Vec<Option<SimId>>, Vec<u8>, [SimId; 2]);
 fn seeded(seeds: &[(u8, u8)], party: &[u8]) -> Result<Seeded, String> {
     let (mut alone, level, ids) = party_world(Guests::Avatars, 1)?;
     let mut save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: alone.snapshot(),
         script: alone.script_state().clone(),
         stances: alone.stance_ids(),
+        power_labels: alone.power_labels(),
+        feat_labels: alone.feat_labels(),
     };
     save.script.party.members.retain(|npc| party.contains(npc));
     let seats: Vec<(Seat, u8)> = seeds.iter().map(|&(seat, npc)| (Seat(seat), npc)).collect();
@@ -251,11 +257,14 @@ fn seeded(seeds: &[(u8, u8)], party: &[u8]) -> Result<Seeded, String> {
 fn queued(start: &[u8], wanted: &[u8]) -> Result<(crate::SimWorld, Vec<u8>, [SimId; 2]), String> {
     let (mut alone, level, ids) = party_world(Guests::Avatars, 1)?;
     let mut save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: alone.snapshot(),
         script: alone.script_state().clone(),
         stances: alone.stance_ids(),
+        power_labels: alone.power_labels(),
+        feat_labels: alone.feat_labels(),
     };
     for npc in 0..2u8 {
         if !start.contains(&npc) {
@@ -321,11 +330,14 @@ fn lobby_no_duplicate() -> Result<String, String> {
     let (_, level, ids) = party_world(Guests::Avatars, 1)?;
     let (mut world, _, _) = queued(&[0, 1], &[1])?;
     let mut save = crate::Save {
+        sections: Default::default(),
         hz: crate::TICK_HZ,
         level: level.id(),
         snapshot: world.snapshot(),
         script: world.script_state().clone(),
         stances: world.stance_ids(),
+        power_labels: world.power_labels(),
+        feat_labels: world.feat_labels(),
     };
     save.queue_party(&[0, 1])?;
     let mut reloaded = save.world(&level, 3, None)?;
