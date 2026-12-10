@@ -18,13 +18,20 @@ pub const LIPS: &str = "rig_lips.json";
 
 /// The rig's kit and the head's bones before the regressor places them.
 pub struct FaceRig {
-    kit: RigKit,
+    kit: std::sync::Arc<RigKit>,
     base: Vec<(V3, [f64; 4])>,
 }
 
 fn json<T: serde::de::DeserializeOwned>(folder: &Path, file: &str) -> Result<T, String> {
     let path = folder.join(file);
     serde_json::from_slice(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Each bone's place and turn in `kit` before the regressor moves it.
+fn bases(kit: &Kit) -> Vec<(V3, [f64; 4])> {
+    (kit.rig_base.as_chunks::<7>().0.iter())
+        .map(|b| ([b[0], b[1], b[2]].map(f64::from), [b[3], b[4], b[5], b[6]].map(f64::from)))
+        .collect()
 }
 
 impl FaceRig {
@@ -34,10 +41,14 @@ impl FaceRig {
         let regressor = json(folder, REGRESSOR)?;
         let lips: Lips = json(folder, LIPS)?;
         let parents = kit.meta.bone_parents.iter().map(|&p| usize::try_from(p).ok()).collect();
-        let base = (kit.rig_base.as_chunks::<7>().0.iter())
-            .map(|b| ([b[0], b[1], b[2]].map(f64::from), [b[3], b[4], b[5], b[6]].map(f64::from)))
-            .collect();
-        Ok(FaceRig { kit: RigKit::new(kit.meta.bones.clone(), parents, regressor, Some(Model::from_file(model)), Some(lips)), base })
+        let rig = RigKit::new(kit.meta.bones.clone(), parents, regressor, Some(Model::from_file(model)), Some(lips));
+        Ok(FaceRig { kit: rig.into(), base: bases(kit) })
+    }
+
+    /// The rig of `kit`, a kit with this rig's bones, such as a starting head's (`Kit::starting`): it shares this rig's calibration
+    /// and takes `kit`'s bones' places.
+    pub fn for_kit(&self, kit: &Kit) -> FaceRig {
+        FaceRig { kit: self.kit.clone(), base: bases(kit) }
     }
 
     /// The rig of the head whose drawn mesh's vertices, before their midpoints, are at `positions` in viewer 2's frame. None when the

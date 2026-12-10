@@ -71,10 +71,13 @@ pub fn panel(folder: &std::path::Path) -> (Vec<Tab>, Option<head_live::Meta>) {
 /// brow: the kit's own, or a new one of the Natural style that matches the
 /// hair.
 pub fn hair(folder: &std::path::Path) -> HairGroups {
-    let mut groups = std::fs::read_to_string(folder.join(head_live::HAIR_GROUPS))
-        .ok()
-        .and_then(|text| HairGroups::from_json(&text))
-        .unwrap_or_default();
+    hair_of(std::fs::read_to_string(folder.join(head_live::HAIR_GROUPS)).ok().as_deref())
+}
+
+/// The hair groups the JSON `text` holds, with a brow: their own, or a new
+/// one of the Natural style that matches the hair.
+pub fn hair_of(text: Option<&str>) -> HairGroups {
+    let mut groups = text.and_then(HairGroups::from_json).unwrap_or_default();
     if !groups.groups.iter().any(|g| g.kind == GroupKind::Brow) {
         groups.groups.push(HairGroup::natural_brow());
     }

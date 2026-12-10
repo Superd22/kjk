@@ -10,7 +10,9 @@
 //!   to the whole body. The face button plays one of KOTOR's expressions on
 //!   the head: still, talking, laughing or sad.
 //! - Under it, the KOTOR heads of the sex are presets, as portraits. The
-//!   design starts from the one chosen.
+//!   design starts from the one chosen: our own fitted version of that
+//!   head, with its sex, its shape and its painted skin
+//!   (`head_live::starting`), when there is one.
 //! - On the right, a row of icons names the groups of sliders. The bumpers
 //!   step through them. Typing anywhere searches every group's sliders by
 //!   name.
@@ -218,8 +220,13 @@ pub struct DesignerModern {
     first_preset: usize,
     /// The panel's tabs (`sliders::panel`).
     tabs: Vec<Tab>,
-    /// Our head's kit's words and numbers, when there is a kit.
+    /// Our head's kit's words and numbers at the values of the starting head
+    /// the design starts from, when there is a kit.
     kit: Option<head_live::Meta>,
+    /// The shipped kit's own words and numbers, and the starting heads
+    /// fitted to KOTOR's heads (`head_live::starting`).
+    own: Option<head_live::Meta>,
+    starts: Option<head_live::starting::Table>,
     /// The group the rows show: one of `tabs`, or `tabs.len()` for the
     /// colouring group. A search shows every group's.
     group: usize,
@@ -290,6 +297,8 @@ impl DesignerModern {
             values: values.clone(),
             start: values,
             tabs,
+            own: kit.clone(),
+            starts: head_live::starting::Table::read(&folder).ok(),
             kit,
             part: EYEBROWS,
             advanced: false,
@@ -426,8 +435,27 @@ impl DesignerModern {
             && let Some(start) = self.portraits(vm).get(self.head)
         {
             self.lips_of = Some(self.head);
+            self.start_head(start);
             self.start_lips(start);
         }
+    }
+
+    /// Starts the design again from the starting head of the portrait `start` (`head_live::starting`): the kit takes that head's
+    /// slider values and paint, and the rows, the skin's look and the hair groups with the brow start from them. A portrait with no
+    /// fitted head starts from the shipped kit's own head.
+    fn start_head(&mut self, start: &str) {
+        let Some(own) = &self.own else { return };
+        let fitted = self.starts.as_ref().and_then(|starts| starts.of_portrait(start));
+        let meta = fitted.map_or_else(|| own.clone(), |fitted| own.starting(fitted));
+        let mut values = Values::of(&self.tabs, Some(&meta.values()));
+        values.hair = match fitted.filter(|fitted| !fitted.hair.is_null()) {
+            Some(fitted) => sliders::hair_of(Some(&fitted.hair.to_string())),
+            None => sliders::hair(&crate::catalogue::designer_head()),
+        };
+        values.set_look(&head_live::skin_look::SkinLook::of_meta(&meta));
+        self.start = values.clone();
+        self.values = values;
+        self.kit = Some(meta);
     }
 
     /// Gives the head the lips of the KOTOR head of the portrait `start` (`head_live::lips::PRESETS`), or the kit's own lips when it
@@ -1101,8 +1129,10 @@ impl DesignerModern {
         }
         if let Some(at) = PRESETS.copy(focus) {
             return format!(
-                "KOTOR head {} of {}. Choosing a head starts the design again from it. \
-                 Every slider goes back to its start, and the lips take the shape of that KOTOR head's lips.",
+                "KOTOR head {} of {}. Choosing a head starts the design again from our version of it, \
+                 with its shape and its painted skin. Every slider goes back to that head's value, \
+                 and the lips take the shape of that KOTOR head's lips. A KOTOR head with no version of ours \
+                 starts from the default head.",
                 self.first_preset + at + 1,
                 self.portraits(vm).len().max(1)
             );
@@ -1280,6 +1310,7 @@ impl DesignerModern {
             scene: self.view(vm),
             pose: Some(self.pose()),
             design: (self.kit.as_ref()).map(|kit| head_live::Design {
+                head: kit.head.clone(),
                 sliders: self.values.kit(&self.tabs, &kit.values()),
                 hair_colour: self.values.choices[HAIR_COLOUR],
                 hair: self.values.hair.to_json(),

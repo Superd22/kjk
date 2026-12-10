@@ -4,7 +4,7 @@
 //! - two version numbers: the version of the record's format, and the version of the head data the head was built with
 //!   (`Meta::version`), which the cache of built heads uses;
 //! - the character's sex, which picks the shared base;
-//! - the starting head the player began from;
+//! - the starting head the player began from, and the head data's starting head its values apply to (`crate::starting`);
 //! - every setting as an id and a value: the kit's sliders by their ids (`Slider::id`), the paint's controls under `paint.`, and the
 //!   designer's own choices under `look.`;
 //! - the hair groups, as `head_paint::hair_groups::HairGroups` writes them, each group's slider values by id.
@@ -41,6 +41,11 @@ pub struct Record {
     /// The starting head the player began from: the KOTOR player portrait the design started from, such as `po_pmhc04`. The
     /// character's appearance and portrait come from it, so a build without the designer shows that KOTOR head.
     pub start: String,
+    /// The starting head whose kit the settings apply to (`Meta::head`, `crate::starting`), such as `pmha01`, which picks the sex's base
+    /// and the head's place. It is empty in a record made before the starting heads, whose head is built from the head data's own kit
+    /// as it was then.
+    #[serde(default)]
+    pub head: String,
     /// Every setting by its id.
     pub settings: BTreeMap<String, f64>,
     /// The hair groups as `head_paint::hair_groups::HairGroups` writes them, or null for none.
@@ -58,7 +63,7 @@ impl Record {
         let mut settings: BTreeMap<String, f64> = meta.sliders.iter().zip(values).map(|(s, v)| (s.id.clone(), f64::from(*v))).collect();
         settings.extend(meta.paint.iter().map(|(id, v)| (format!("{PAINT}{id}"), *v)));
         settings.extend(look.iter().map(|(id, v)| (id.to_string(), *v)));
-        Record { format: FORMAT, data: meta.version, female, start: start.to_string(), settings, hair }
+        Record { format: FORMAT, data: meta.version, female, start: start.to_string(), head: meta.head.clone(), settings, hair }
     }
 
     /// The kit's values for this record, one per slider: the record's value by the slider's id, or the head's own value for a slider
@@ -79,7 +84,8 @@ impl Record {
     }
 
     /// The key of the head built from this record in the cache: a hash of everything the head is built from (the head data's version,
-    /// the sex, the starting head, the settings and the hair), as 32 hex digits. The format's version is left out: it changes how the
+    /// the sex, the starting head, the kit's starting head when the record names one, the settings and the hair), as 32 hex digits. A
+    /// record made before the starting heads keeps its key. The format's version is left out: it changes how the
     /// record is written, not the head. So are the portrait's settings (`portrait::PREFIX`): a new portrait keeps the head. Each
     /// setting is hashed at the precision of the sliders, which are `f32`. A record read back from its save section's JSON can differ
     /// in the last digit of an `f64`, and it keeps its key.
@@ -89,6 +95,10 @@ impl Record {
         hasher.update(&[u8::from(self.female)]);
         hasher.update(&(self.start.len() as u64).to_le_bytes());
         hasher.update(self.start.as_bytes());
+        if !self.head.is_empty() {
+            hasher.update(&(self.head.len() as u64).to_le_bytes());
+            hasher.update(self.head.as_bytes());
+        }
         for (id, value) in self.settings.iter().filter(|(id, _)| !id.starts_with(crate::portrait::PREFIX)) {
             hasher.update(&(id.len() as u64).to_le_bytes());
             hasher.update(id.as_bytes());
@@ -188,6 +198,18 @@ mod tests {
         c.settings.insert("chin.width".into(), 0.26);
         assert_ne!(a.key(), c.key());
         assert_eq!(a.key().len(), 32);
+    }
+
+    #[test]
+    fn a_record_names_its_kits_head() {
+        let made = Record::of_kit(&meta(vec![]), &[], &[], false, "po_pmhc04", serde_json::Value::Null);
+        assert_eq!(made.head, "pmhc04");
+        let text = br#"{"format":1,"data":3,"female":true,"start":"po_pfhc01","settings":{},"hair":null}"#;
+        let older = Record::decode(text).expect("a record made before the starting heads");
+        assert_eq!(older.head, "", "a record made before the starting heads names no kit's head");
+        let mut named = older.clone();
+        named.head = "pfhc02".into();
+        assert_ne!(older.key(), named.key(), "the kit's head builds another head");
     }
 
     #[test]

@@ -85,3 +85,31 @@ fn the_lip_sliders_and_each_starting_heads_lips() {
     assert_eq!(head_live::lips::head_of_portrait("po_pmhc1"), "pmhc01");
     assert_eq!(head_live::lips::head_of_portrait("po_pfha02"), "pfha02");
 }
+
+/// Every fitted starting head is in the table of starting heads with its sex, its portrait finds it, and its kit is made from the
+/// shipped kit with the same mesh. A man and a woman build their meshes.
+#[test]
+fn every_starting_head_is_made_from_the_table() {
+    let folder = shipped();
+    let kit = head_live::Kit::read(&folder).unwrap_or_else(|e| panic!("{e}"));
+    let table = head_live::starting::Table::read(&folder).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(table.heads.len(), head_live::skin_look::PAINTED_FACES.len());
+    let ids: std::collections::BTreeSet<&str> = kit.meta.sliders.iter().map(|s| s.id.as_str()).collect();
+    for (head, _, _) in head_live::skin_look::PAINTED_FACES {
+        let start = table.head(head).unwrap_or_else(|| panic!("{head} is not in the table of starting heads"));
+        assert_eq!(start.female, head.starts_with("pf"), "{head} has the wrong sex");
+        assert!(start.sliders.keys().all(|id| ids.contains(id.as_str())), "{head} gives a value to a slider the kit lacks");
+        let portrait = format!("po_{}{}", head.trim_end_matches(|c: char| c.is_ascii_digit()), head.trim_start_matches(|c: char| !c.is_ascii_digit()).trim_start_matches('0'));
+        assert_eq!(table.of_portrait(&portrait).map(|s| s.head.as_str()), Some(head), "the portrait {portrait} does not find {head}");
+        let made = kit.starting(&table, start).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(made.meta.head, head);
+        assert_eq!((made.start.len(), made.eyes.len(), made.eye_uv.len()), (kit.start.len(), kit.eyes.len(), kit.eye_uv.len()), "{head}'s mesh");
+        assert!(made.start.iter().chain(made.eyes.iter().flatten()).all(|x| x.is_finite()), "{head} has a place that is not a number");
+    }
+    for head in ["pfhc02", "pmha02"] {
+        let made = kit.starting(&table, table.head(head).expect("the head")).unwrap_or_else(|e| panic!("{e}"));
+        let meshes = made.meshes().unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(meshes.iter().map(|m| m.name).collect::<Vec<_>>(), ["skin", "eyeballs", "lash", "lash_skirt"], "{head}");
+    }
+    assert!(table.of_portrait("po_pmhb01").is_none(), "a head with no fit has no starting head");
+}

@@ -18,6 +18,9 @@
 //! eyeballs again for the new shape (`head_live::paint`), on a GPU device
 //! of its own, and `repainted` puts the new pictures on our meshes. While
 //! the slider moves, the thread paints only the last shape asked for.
+//!
+//! Each fitted starting head has a kit of its own, made from the shipped kit and the table of starting heads
+//! (`head_live::starting`) the first time it is shown, and kept (`kit_of`). A portrait with no fitted head shows the shipped kit's.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -234,24 +237,26 @@ fn skin(mesh: &head_live::HeadMesh, joints: &[usize], ir: &ModelIr) -> SkinIr {
 /// from the body, in place of its own meshes, and their pictures added to
 /// `textures`. Each mesh keeps the first KOTOR mesh's material, sits in the
 /// space of the head model's root and hangs from the head's bones by name.
-/// The meshes are built from the kit (`kit`), and their pictures are read
-/// from `folder`. Nothing changes when the folder holds no kit.
+/// The meshes are built from the kit of the starting head `head`
+/// (`kit_of`), and their pictures are read from `folder`. Nothing changes
+/// when the folder holds no kit.
 pub fn put_on(
     folder: &Path,
+    head: &str,
     models: &mut [Placed],
     textures: &mut BTreeMap<String, TextureIr>,
 ) -> Result<(), String> {
     if !folder.join("kit.json").exists() {
         return Ok(());
     }
-    let kit = kit().ok_or("our head's kit is not read")?;
+    let kit = kit_of(head).ok_or("our head's kit is not read")?;
     let values = kit.meta.values();
     if let Some(worn) = models.iter().find(|model| model.hook.is_some()) {
         crate::headgear_fit::note_kotor(&worn.ir);
     }
     // Each view the designer asks for wears the kit's pictures, read once.
     static PICTURES: Mutex<BTreeMap<std::path::PathBuf, TextureIr>> = Mutex::new(BTreeMap::new());
-    dress(models, kit_meshes()?, (None, &values, None, 0), textures, |name| {
+    dress(models, kit, kit_meshes(head)?, (None, &values, None, 0), textures, |name| {
         let path = folder.join(name);
         if let Some(known) = PICTURES.lock().ok().and_then(|known| known.get(&path).cloned()) {
             return Ok(known);
@@ -281,8 +286,8 @@ pub fn put_on_baked(
     models: &mut [Placed],
     textures: &mut BTreeMap<String, TextureIr>,
 ) -> Result<(), String> {
-    let kit = kit().ok_or("our head's kit is not read")?;
     let bake = head_live::bake::Bake::read(folder)?;
+    let kit = kit_of(&bake.record.head).ok_or("our head's kit is not read")?;
     let key = (folder.file_name())
         .and_then(|name| name.to_str())
         .ok_or("the bake's folder has no name")?
@@ -334,7 +339,7 @@ pub fn put_on_baked(
         .or(bake.record.hair_colour());
     let meshes = kit.meshes_of(bake.built)?;
     let teeth = head_live::skin_look::SkinLook::of_record(&bake.record, &kit.meta).teeth;
-    dress(models, meshes, (Some(&key), &values, hair, teeth), textures, |name| match pictures
+    dress(models, kit, meshes, (Some(&key), &values, hair, teeth), textures, |name| match pictures
         .remove(name.trim_end_matches(".png"))
     {
         Some(picture) => Ok(picture),
@@ -372,12 +377,12 @@ fn moved_bones(ir: &mut ModelIr, places: &[(String, Vec3)]) {
 /// colours of the hair colour `hair` when there is one.
 fn dress(
     models: &mut [Placed],
+    kit: &head_live::Kit,
     meshes: Vec<head_live::HeadMesh>,
     (key, values, hair, teeth): (Option<&str>, &[f32], Option<usize>, usize),
     textures: &mut BTreeMap<String, TextureIr>,
     mut read: impl FnMut(&str) -> Result<TextureIr, String>,
 ) -> Result<(), String> {
-    let kit = kit().ok_or("our head's kit is not read")?;
     let style = kit.lash_style(values);
     let worn = (models.iter_mut())
         .find(|model| model.hook.is_some())
@@ -501,7 +506,7 @@ fn dress(
     // Our skin's own lips are cut out, and the lip part is drawn in their place (`lip_part::on_our_head`). A head whose part
     // cannot be built keeps its skin whole.
     if let (Some(at), false) = (our_skin, grafted) {
-        match lips_of(&worn.ir, &dressed[at], values) {
+        match lips_of(kit, &worn.ir, &dressed[at], values) {
             Ok((kept, mut patch, shade, source)) => {
                 // the part wears the skin's picture under a name of its own, so that it is not taken for the skin
                 let named = name_of(PATCH, key);
@@ -775,10 +780,10 @@ fn painted_lips() -> Option<&'static crate::lip_part::Outlines> {
     .as_ref()
 }
 
-/// The painted lips of the face that our head wears, and the mean of every face's.
-fn worn_lips() -> Option<(&'static crate::lip_part::Outline, &'static crate::lip_part::Outline)> {
+/// The painted lips of the face that our head of `kit` wears, and the mean of every face's.
+fn worn_lips(kit: &head_live::Kit) -> Option<(&'static crate::lip_part::Outline, &'static crate::lip_part::Outline)> {
     let all = painted_lips()?;
-    Some((all.of(&head_live::paint::face(kit()?)), all.mean()))
+    Some((all.of(&head_live::paint::face(kit)), all.mean()))
 }
 
 /// Our skin's mesh `dressed` in the shape and with the skin weights of `head`.
@@ -790,9 +795,9 @@ fn skin_of(dressed: &MeshIr, head: &head_live::Built) -> Option<MeshIr> {
     Some(skin)
 }
 
-/// The lip numbers the head's slider `values` ask for (`head_live::lips`), with the numbers of `asked` over them.
-fn wanted_lips(values: &[f32], asked: &serde_json::Value) -> serde_json::Value {
-    let mut wanted = kit().and_then(|kit| head_live::lips::of(&kit.meta, values)).map_or(serde_json::Value::Null, crate::lip_part::wanted_of);
+/// The lip numbers the head's slider `values` of `kit` ask for (`head_live::lips`), with the numbers of `asked` over them.
+fn wanted_lips(kit: &head_live::Kit, values: &[f32], asked: &serde_json::Value) -> serde_json::Value {
+    let mut wanted = head_live::lips::of(&kit.meta, values).map_or(serde_json::Value::Null, crate::lip_part::wanted_of);
     if let (Some(wanted), Some(asked)) = (wanted.as_object_mut(), asked.as_object()) {
         wanted.extend(asked.clone());
     }
@@ -804,7 +809,7 @@ fn wanted_lips(values: &[f32], asked: &serde_json::Value) -> serde_json::Value {
 /// file of them.
 /// While `KJK_HEAD_LIPS_OUT` names a file, our lips are found again on the kit's own head and kept there, which is how
 /// `lips.json` is made.
-fn lips_of(worn: &ModelIr, skin: &MeshIr, values: &[f32]) -> Result<(Vec<u32>, MeshIr, crate::lip_part::MouthShade, LipSource), String> {
+fn lips_of(kit: &head_live::Kit, worn: &ModelIr, skin: &MeshIr, values: &[f32]) -> Result<(Vec<u32>, MeshIr, crate::lip_part::MouthShade, LipSource), String> {
     let read = |path: PathBuf| -> Result<serde_json::Value, String> {
         serde_json::from_slice(&std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| format!("{}: {e}", path.display()))
     };
@@ -817,7 +822,6 @@ fn lips_of(worn: &ModelIr, skin: &MeshIr, values: &[f32]) -> Result<(Vec<u32>, M
     let lips = match kept_lips().filter(|_| out.is_none()) {
         Some(lips) => lips,
         None => {
-            let kit = kit().ok_or("our head's kit is not read")?;
             let own = skin_of(skin, &built(kit, &kit.meta.values())).ok_or("our skin follows no bones")?;
             let lips = crate::lip_part::our_lips(worn, &own, &landmarks, painted_lips().map(crate::lip_part::Outlines::mean))?;
             if let Some(out) = out {
@@ -827,19 +831,19 @@ fn lips_of(worn: &ModelIr, skin: &MeshIr, values: &[f32]) -> Result<(Vec<u32>, M
         }
     };
     let started = Instant::now();
-    let (kept, patch, shade) = crate::lip_part::on_our_head(worn, skin, &landmarks, &wanted_lips(values, &asked), &lips, worn_lips())?;
+    let (kept, patch, shade) = crate::lip_part::on_our_head(worn, skin, &landmarks, &wanted_lips(kit, values, &asked), &lips, worn_lips(kit))?;
     debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head's lip part built");
     Ok((kept, patch, shade, (ModelIr { meshes: Vec::new(), animations: Vec::new(), ..worn.clone() }, skin.clone(), landmarks, asked, lips)))
 }
 
-/// The lip part of the designer's head in the shape `head`, with the lips the slider `values` ask for: our skin's triangles to keep
-/// and the part's mesh.
-fn lip_part_of(head: &head_live::Built, values: &[f32]) -> Option<(Vec<u32>, MeshIr, crate::lip_part::MouthShade)> {
+/// The lip part of the designer's head of `kit` in the shape `head`, with the lips the slider `values` ask for: our skin's triangles
+/// to keep and the part's mesh.
+fn lip_part_of(kit: &head_live::Kit, head: &head_live::Built, values: &[f32]) -> Option<(Vec<u32>, MeshIr, crate::lip_part::MouthShade)> {
     let source = LIP_SOURCE.lock().ok()?;
     let (model, dressed, landmarks, asked, lips) = source.as_ref()?;
     let skin = skin_of(dressed, head)?;
     let started = Instant::now();
-    let built = crate::lip_part::on_our_head(model, &skin, landmarks, &wanted_lips(values, asked), lips, worn_lips()).inspect_err(|why| warn!(target: "ui", %why, "the lip part is not built")).ok();
+    let built = crate::lip_part::on_our_head(model, &skin, landmarks, &wanted_lips(kit, values, asked), lips, worn_lips(kit)).inspect_err(|why| warn!(target: "ui", %why, "the lip part is not built")).ok();
     debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head's lip part built again");
     built
 }
@@ -884,27 +888,89 @@ pub fn part_of(part: &MeshIr, model: Option<Entity>) -> Option<OurHeadPart> {
     })
 }
 
-/// The kit in `folder()`, read once.
-pub(crate) fn kit() -> Option<&'static head_live::Kit> {
-    static KIT: OnceLock<Option<head_live::Kit>> = OnceLock::new();
-    KIT.get_or_init(|| {
-        head_live::Kit::read(&folder())
-            .inspect_err(|why| warn!(target: "ui", %why, "our head's kit is not read, so its sliders do not move it"))
-            .ok()
-    })
-    .as_ref()
+/// A kit our heads are built from, with its face rig and its meshes at its own values.
+struct Started {
+    kit: head_live::Kit,
+    rig: Option<head_live::rig::FaceRig>,
+    meshes: OnceLock<Result<Vec<head_live::HeadMesh>, String>>,
 }
 
-/// The kit's meshes at its own values (`head_live::Kit::meshes`), and the
-/// teeth and the tongue of the head built at those values with its face
-/// rig, built once: each view the designer asks for puts them on.
-fn kit_meshes() -> Result<Vec<head_live::HeadMesh>, String> {
-    static MESHES: OnceLock<Result<Vec<head_live::HeadMesh>, String>> = OnceLock::new();
-    MESHES
+/// The kit in `folder()` and its face rig, read once.
+fn shipped() -> Option<&'static Started> {
+    static SHIPPED: OnceLock<Option<Started>> = OnceLock::new();
+    SHIPPED
         .get_or_init(|| {
-            let kit = kit().ok_or("our head's kit is not read".to_string())?;
+            let kit = head_live::Kit::read(&folder())
+                .inspect_err(|why| warn!(target: "ui", %why, "our head's kit is not read, so its sliders do not move it"))
+                .ok()?;
+            let rig = head_live::rig::FaceRig::read(&folder(), &kit)
+                .inspect_err(|why| warn!(target: "ui", %why, "our head's face rig is not read, so its face bones stay KOTOR's"))
+                .ok();
+            Some(Started { kit, rig, meshes: OnceLock::new() })
+        })
+        .as_ref()
+}
+
+/// The table of starting heads in `folder()`, read once.
+fn table() -> Option<&'static head_live::starting::Table> {
+    static TABLE: OnceLock<Option<head_live::starting::Table>> = OnceLock::new();
+    TABLE
+        .get_or_init(|| {
+            head_live::starting::Table::read(&folder())
+                .inspect_err(|why| warn!(target: "ui", %why, "the starting heads are not read, so every head starts from the shipped kit's"))
+                .ok()
+        })
+        .as_ref()
+}
+
+/// The kit of the starting head `head` (`head_live::starting`), made the first time it is asked for and kept, or the shipped kit for
+/// a head the table does not have, such as the shipped kit's own or none.
+fn started(head: &str) -> Option<&'static Started> {
+    let own = shipped()?;
+    let Some((table, start)) = table().and_then(|table| Some((table, table.head(head)?))) else {
+        return Some(own);
+    };
+    static STARTED: Mutex<BTreeMap<String, &'static Started>> = Mutex::new(BTreeMap::new());
+    let mut made = STARTED.lock().ok()?;
+    if let Some(started) = made.get(&start.head) {
+        return Some(started);
+    }
+    let begun = Instant::now();
+    let kit = own.kit.starting(table, start).inspect_err(|why| warn!(target: "ui", %why, "a starting head's kit is not made, so it shows the shipped kit's")).ok()?;
+    let rig = own.rig.as_ref().map(|rig| rig.for_kit(&kit));
+    info!(target: "ui", head = %start.head, female = start.female, ms = begun.elapsed().as_secs_f64() * 1000.0, "a starting head's kit made");
+    let started: &'static Started = Box::leak(Box::new(Started { kit, rig, meshes: OnceLock::new() }));
+    made.insert(start.head.clone(), started);
+    Some(started)
+}
+
+/// The shipped kit.
+pub(crate) fn kit() -> Option<&'static head_live::Kit> {
+    shipped().map(|own| &own.kit)
+}
+
+/// The kit of the starting head `head` (`started`).
+pub(crate) fn kit_of(head: &str) -> Option<&'static head_live::Kit> {
+    started(head).map(|started| &started.kit)
+}
+
+/// The starting head of the KOTOR player portrait `portrait`, or the shipped kit's own head when the portrait has no fitted head.
+pub fn head_of_portrait(portrait: &str) -> String {
+    (table().and_then(|table| table.of_portrait(portrait)).map(|start| start.head.clone()))
+        .or_else(|| kit().map(|kit| kit.meta.head.clone()))
+        .unwrap_or_default()
+}
+
+/// The meshes of the kit of `head` at its own values (`head_live::Kit::meshes`), and the teeth and the tongue of the head built at
+/// those values with its face rig, built once: each view the designer asks for puts them on.
+fn kit_meshes(head: &str) -> Result<Vec<head_live::HeadMesh>, String> {
+    let started = started(head).ok_or("our head's kit is not read".to_string())?;
+    started
+        .meshes
+        .get_or_init(|| {
+            let kit = &started.kit;
             let mut meshes = kit.meshes()?;
-            if face_rig().is_some() {
+            if started.rig.is_some() {
                 let rigged = kit.meshes_of(built(kit, &kit.meta.values()))?;
                 meshes.extend(
                     (rigged.into_iter())
@@ -916,23 +982,17 @@ fn kit_meshes() -> Result<Vec<head_live::HeadMesh>, String> {
         .clone()
 }
 
-/// Our head built from `kit` at slider values `values`, with the kit's face rig when it reads (`face_rig`).
+/// Our head built from `kit` at slider values `values`, with the kit's face rig when it reads (`face_rig_of`).
 pub(crate) fn built(kit: &head_live::Kit, values: &[f32]) -> head_live::Built {
-    match face_rig() {
+    match face_rig_of(&kit.meta.head) {
         Some(rig) => kit.build_rigged(values, rig),
         None => kit.build(values),
     }
 }
 
-/// The kit's face rig, read once.
-pub(crate) fn face_rig() -> Option<&'static head_live::rig::FaceRig> {
-    static RIG: OnceLock<Option<head_live::rig::FaceRig>> = OnceLock::new();
-    RIG.get_or_init(|| {
-        head_live::rig::FaceRig::read(&folder(), kit()?)
-            .inspect_err(|why| warn!(target: "ui", %why, "our head's face rig is not read, so its face bones stay KOTOR's"))
-            .ok()
-    })
-    .as_ref()
+/// The face rig of the kit of the starting head `head`.
+pub(crate) fn face_rig_of(head: &str) -> Option<&'static head_live::rig::FaceRig> {
+    started(head)?.rig.as_ref()
 }
 
 /// A mesh of our head: its mesh, its material, which part it is and its
@@ -1029,15 +1089,19 @@ struct Painted {
     ask: u64,
 }
 
+/// An ask of the paint's thread: its number, the starting head whose kit
+/// paints it (`kit_of`), the slider values and the hair.
+type Ask = (u64, String, Vec<f32>, Hair);
+
 /// The paint's thread: where to ask it for a paint, what it answers, the
 /// values last asked for, and the number of the last ask. Each ask takes
 /// the next number.
 #[derive(Resource)]
 pub struct Repaint {
-    ask: Sender<(u64, Vec<f32>, Hair)>,
+    ask: Sender<Ask>,
     answers: Mutex<Receiver<Painted>>,
-    /// The slider values and the hair last asked for.
-    asked: Option<(Vec<f32>, Hair)>,
+    /// The starting head, the slider values and the hair last asked for.
+    asked: Option<(String, Vec<f32>, Hair)>,
     asks: u64,
     shown: Mutex<Option<ShownSkin>>,
     /// The number of the ask whose paint is on our head, and how many
@@ -1047,9 +1111,10 @@ pub struct Repaint {
     /// Whether a head the view has just put on waits for the last paint's
     /// pictures (`follow`).
     dress: bool,
-    /// The head last built and the slider values it was built at, which a
-    /// head the view puts on again at those values takes without a build.
-    built: Option<(Vec<f32>, std::sync::Arc<head_live::Built>)>,
+    /// The head last built, its starting head and the slider values it was
+    /// built at, which a head the view puts on again at those values takes
+    /// without a build.
+    built: Option<(String, Vec<f32>, std::sync::Arc<head_live::Built>)>,
     /// The kind of teeth the designer's look asks for (`head_live::skin_look::TEETH`), and the kind our head wears, None until it is
     /// known.
     teeth: usize,
@@ -1092,7 +1157,7 @@ fn teeth_of(hair: &Hair) -> usize {
 
 impl Default for Repaint {
     fn default() -> Repaint {
-        let (ask, asks) = channel::<(u64, Vec<f32>, Hair)>();
+        let (ask, asks) = channel::<Ask>();
         let (answer, answers) = channel();
         std::thread::Builder::new()
             .name("our head's paint".into())
@@ -1114,24 +1179,30 @@ impl Default for Repaint {
 }
 
 impl Repaint {
-    /// Asks the paint's thread to paint the head at `values`, with `hair`.
-    fn send(&mut self, values: &[f32], hair: &Hair) {
+    /// Asks the paint's thread to paint the head of the starting head
+    /// `head` at `values`, with `hair`.
+    fn send(&mut self, head: &str, values: &[f32], hair: &Hair) {
         self.asks += 1;
-        self.asked = Some((values.to_vec(), hair.clone()));
-        let _ = self.ask.send((self.asks, values.to_vec(), hair.clone()));
+        self.asked = Some((head.to_string(), values.to_vec(), hair.clone()));
+        let _ = self.ask.send((self.asks, head.to_string(), values.to_vec(), hair.clone()));
+    }
+
+    /// Whether the last ask was of `head`, `values` and `hair`.
+    fn asked_for(&self, head: &str, values: &[f32], hair: &Hair) -> bool {
+        self.asked.as_ref().is_some_and(|(k, v, h)| k == head && v.as_slice() == values && h == hair)
     }
 
     /// Paints a head the view has just put on, which wears the kit's
-    /// pictures. When the last ask was of `values` and `hair`, the head
-    /// wears its paint, at once when it has come (`repainted`), else when it
-    /// comes. Otherwise this asks for a paint.
-    fn dress_new(&mut self, values: &[f32], hair: &Hair) {
+    /// pictures. When the last ask was of `head`, `values` and `hair`, the
+    /// head wears its paint, at once when it has come (`repainted`), else
+    /// when it comes. Otherwise this asks for a paint.
+    fn dress_new(&mut self, head: &str, values: &[f32], hair: &Hair) {
         // a head the view puts on wears the default teeth (`dress`)
         self.teeth_shown = Some(0);
         self.teeth = teeth_of(hair);
         let hair = &painted_look(hair);
-        if self.asked.as_ref().is_none_or(|(v, h)| v.as_slice() != values || h != hair) {
-            self.send(values, hair);
+        if !self.asked_for(head, values, hair) {
+            self.send(head, values, hair);
             return;
         }
         let asks = self.asks;
@@ -1140,12 +1211,13 @@ impl Repaint {
             .is_some_and(|shown| shown.ask == asks);
     }
 
-    /// Asks for a paint when `values` or `hair` differ from the last ask.
-    fn follow(&mut self, values: &[f32], hair: &Hair) {
+    /// Asks for a paint when `head`, `values` or `hair` differ from the
+    /// last ask.
+    fn follow(&mut self, head: &str, values: &[f32], hair: &Hair) {
         self.teeth = teeth_of(hair);
         let hair = &painted_look(hair);
-        if self.asked.as_ref().is_none_or(|(v, h)| v.as_slice() != values || h != hair) {
-            self.send(values, hair);
+        if !self.asked_for(head, values, hair) {
+            self.send(head, values, hair);
         }
     }
 
@@ -1153,8 +1225,8 @@ impl Repaint {
     /// as the head's test settings have changed
     /// (`head_live::paint::settings`).
     pub fn again(&mut self) {
-        if let Some((values, hair)) = self.asked.clone() {
-            self.send(&values, &hair);
+        if let Some((head, values, hair)) = self.asked.clone() {
+            self.send(&head, &values, &hair);
         }
     }
 
@@ -1170,18 +1242,19 @@ impl Repaint {
     }
 }
 
-/// The designer's last paint, with the slider values and the hair it was painted for, so that its Accept bakes the head it shows
-/// (`designer_paint`).
-static LAST_PAINT: Mutex<Option<(Vec<f32>, Hair, head_live::paint::Painted)>> = Mutex::new(None);
+/// The designer's last paint, with the starting head, the slider values and the hair it was painted for, so that its Accept bakes
+/// the head it shows (`designer_paint`).
+static LAST_PAINT: Mutex<Option<(String, Vec<f32>, Hair, head_live::paint::Painted)>> = Mutex::new(None);
 
-/// The designer's last paint, when it was painted for `record`'s head: its sliders, its hair colour and its hair groups, and the
-/// paint controls at the head data's own values, as the designer's paint sets none, and its skin's look.
+/// The designer's last paint, when it was painted for `record`'s head: its starting head, its sliders, its hair colour and its hair
+/// groups, and the paint controls at the starting head's own values, as the designer's paint sets none, and its skin's look.
 pub(crate) fn designer_paint(record: &head_live::record::Record) -> Option<head_live::paint::Painted> {
-    let kit = kit()?;
+    let kit = kit_of(&record.head)?;
     let last = LAST_PAINT.lock().ok()?.take()?;
-    let (values, (colour, groups, look), painted) = &last;
+    let (head, values, (colour, groups, look), painted) = &last;
     let hair = serde_json::from_str::<serde_json::Value>(groups).unwrap_or(serde_json::Value::Null);
-    let same = *values == record.values(&kit.meta)
+    let same = kit_of(head).is_some_and(|painted_by| std::ptr::eq(painted_by, kit))
+        && *values == record.values(&kit.meta)
         && record.hair_colour() == Some(*colour)
         && (groups.is_empty() || hair == record.hair)
         && record.paint().all(|(id, value)| kit.meta.paint.iter().any(|(own, v)| own == id && *v == value))
@@ -1197,23 +1270,26 @@ pub(crate) fn forget_designer_paint() {
 }
 
 /// Paints each shape asked for, the last of those waiting, until kjk ends.
-/// The painter is made at the first ask.
-fn paint_thread(asks: &Receiver<(u64, Vec<f32>, Hair)>, answer: &Sender<Painted>) {
-    let mut painter = None;
+/// The painter is made at the first ask, and made again for the kit of
+/// each other starting head asked for.
+fn paint_thread(asks: &Receiver<Ask>, answer: &Sender<Painted>) {
+    let mut painter: Option<(&'static head_live::Kit, head_live::paint::Painter)> = None;
     let mut groups = String::new();
-    while let Ok((mut ask, mut values, mut hair)) = asks.recv() {
+    while let Ok((mut ask, mut head, mut values, mut hair)) = asks.recv() {
         while let Ok(newer) = asks.try_recv() {
-            (ask, values, hair) = newer;
+            (ask, head, values, hair) = newer;
         }
-        let Some(kit) = kit() else {
+        let Some(kit) = kit_of(&head) else {
             continue;
         };
-        if painter.is_none() {
+        if painter.as_ref().is_none_or(|(painting, _)| !std::ptr::eq(*painting, kit)) {
+            groups.clear();
             painter = head_live::paint::Painter::new(kit, &folder())
                 .inspect_err(|why| warn!(target: "ui", %why, "our head's paint is not made, so it keeps its first paint"))
-                .ok();
+                .ok()
+                .map(|made| (kit, made));
         }
-        let Some(painter) = painter.as_mut() else {
+        let Some((_, painter)) = painter.as_mut() else {
             continue;
         };
         let started = Instant::now();
@@ -1225,7 +1301,7 @@ fn paint_thread(asks: &Receiver<(u64, Vec<f32>, Hair)>, answer: &Sender<Painted>
         let pictures = painter.paint(kit, kit.world(&values));
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         if let Ok(mut last) = LAST_PAINT.lock() {
-            *last = Some((values, hair, pictures.clone()));
+            *last = Some((head, values, hair, pictures.clone()));
         }
         if answer.send(Painted { pictures, ms, ask }).is_err() {
             return;
@@ -1242,6 +1318,7 @@ fn paint_thread(asks: &Receiver<(u64, Vec<f32>, Hair)>, answer: &Sender<Painted>
 /// new shape. A head the view has just put on wears the kit's pictures, so
 /// it takes the paint of the values last painted again (`dress_new`).
 pub fn follow(
+    head_of: &str,
     wanted: Option<&[f32]>,
     hair: &Hair,
     (parts, models, transforms): (
@@ -1252,24 +1329,24 @@ pub fn follow(
     (meshes, binds): (&mut Assets<Mesh>, &mut Assets<SkinnedMeshInverseBindposes>),
     repaint: &mut Repaint,
 ) {
-    let (Some(wanted), Some(kit)) = (wanted, kit()) else {
+    let (Some(wanted), Some(kit)) = (wanted, kit_of(head_of)) else {
         return;
     };
     if parts
         .iter()
         .all(|(_, _, part, _)| part.baked || part.shown.as_deref() == Some(wanted))
     {
-        repaint.follow(wanted, hair);
+        repaint.follow(head_of, wanted, hair);
         return;
     }
     let new = (parts.iter()).any(|(_, _, part, _)| !part.baked && part.shown.is_none());
-    let head = match repaint.built.as_ref().filter(|(values, _)| values.as_slice() == wanted) {
-        Some((_, head)) => head.clone(),
+    let head = match repaint.built.as_ref().filter(|(built_of, values, _)| built_of == head_of && values.as_slice() == wanted) {
+        Some((_, _, head)) => head.clone(),
         None => {
             let started = Instant::now();
             let head = std::sync::Arc::new(built(kit, wanted));
             debug!(target: "ui", ms = started.elapsed().as_secs_f64() * 1000.0, "our head built again");
-            repaint.built = Some((wanted.to_vec(), head.clone()));
+            repaint.built = Some((head_of.to_string(), wanted.to_vec(), head.clone()));
             head
         }
     };
@@ -1312,7 +1389,7 @@ pub fn follow(
             );
         }
     }
-    let lips = (parts.iter().any(|(_, _, part, _)| part.kind == Kind::Patch)).then(|| lip_part_of(&head, wanted)).flatten();
+    let lips = (parts.iter().any(|(_, _, part, _)| part.kind == Kind::Patch)).then(|| lip_part_of(kit, &head, wanted)).flatten();
     for (mesh, _, mut part, skinned) in parts.iter_mut() {
         if part.baked || part.shown.as_deref() == Some(wanted) {
             continue;
@@ -1451,9 +1528,9 @@ pub fn follow(
         part.shown = Some(wanted.to_vec());
     }
     if new {
-        repaint.dress_new(wanted, hair);
+        repaint.dress_new(head_of, wanted, hair);
     } else {
-        repaint.follow(wanted, hair);
+        repaint.follow(head_of, wanted, hair);
     }
 }
 

@@ -320,9 +320,11 @@ impl Heads {
 }
 
 /// Looks for or builds each record asked for, one at a time, until kjk
-/// ends. The painter is made at the first head that needs building.
+/// ends. Each record is built from the kit of its starting head
+/// (`our_head::kit_of`). The painter is made at the first head that needs
+/// building, and made again for each other kit.
 fn cache_thread(asks: &Receiver<Ask>, answer: &Sender<(Seat, Record, Outcome)>) {
-    let mut painter = None;
+    let mut painter: Option<(&'static head_live::Kit, head_live::paint::Painter)> = None;
     while let Ok(ask) = asks.recv() {
         let (seat, record, mut designer) = match ask {
             Ask::Seat(seat, record) => (Some(seat), record, None),
@@ -336,11 +338,11 @@ fn cache_thread(asks: &Receiver<Ask>, answer: &Sender<(Seat, Record, Outcome)>) 
         };
         let started = std::time::Instant::now();
         let outcome = cached_or_built(&cache, &record, |record| {
-            let kit = crate::our_head::kit().ok_or("the head data is not read")?;
-            if painter.is_none() {
-                painter = Some(head_live::paint::Painter::new(kit, &crate::our_head::folder())?);
+            let kit = crate::our_head::kit_of(&record.head).ok_or("the head data is not read")?;
+            if painter.as_ref().is_none_or(|(painting, _)| !std::ptr::eq(*painting, kit)) {
+                painter = Some((kit, head_live::paint::Painter::new(kit, &crate::our_head::folder())?));
             }
-            let painter = painter.as_mut().ok_or("no painter")?;
+            let (_, painter) = painter.as_mut().ok_or("no painter")?;
             if let Some(painted) = designer.take() {
                 let values = record.values(&kit.meta);
                 let built = crate::our_head::built(kit, &values);
@@ -349,7 +351,7 @@ fn cache_thread(asks: &Receiver<Ask>, answer: &Sender<(Seat, Record, Outcome)>) 
                 let record = Record { data: kit.meta.version, ..record.clone() };
                 return Ok(Bake { record, built, painted, dark });
             }
-            Ok(Bake::build(record, kit, crate::our_head::face_rig(), painter))
+            Ok(Bake::build(record, kit, crate::our_head::face_rig_of(&record.head), painter))
         });
         let Some(seat) = seat else {
             match outcome {
@@ -425,6 +427,7 @@ mod tests {
             data: 1,
             female: false,
             start: "po_pmhc04".into(),
+            head: String::new(),
             settings,
             hair: serde_json::Value::Null,
         }
