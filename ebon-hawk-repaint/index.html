@@ -1,0 +1,230 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Ebon Hawk Repaint 4K</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one dark viewing booth. Header, view picker, then a single big frame with a draggable wipe. Deliberately dark-only, like a game screen. */
+:root {
+  color-scheme: dark;
+  --bg: #0c0f10;
+  --panel: #151a1c;
+  --line: #273033;
+  --fg: #e4ebe8;
+  --muted: #8a9a96;
+  --orig: #a7b6c8;      /* original side: cold grey-blue */
+  --remaster: #ff5a3c;  /* remaster side: Nar Shaddaa chevron red */
+  --focus: #6fe3c8;
+  --display: "Oxanium", "Eurostile", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+html, body { background: var(--bg); color: var(--fg); }
+body {
+  font-family: var(--body);
+  font-size: 15px;
+  line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 32px;
+}
+.wrap { max-width: 1500px; margin: 0 auto; display: grid; gap: 16px; }
+
+header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; }
+h1 {
+  font-family: var(--display); font-weight: 700; font-size: clamp(22px, 3vw, 30px);
+  letter-spacing: 0.02em; margin: 0; text-wrap: balance;
+}
+h1 small { display: block; font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 4px; }
+
+.modes { display: flex; gap: 4px; padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.modes button {
+  font: 500 13px var(--body); color: var(--muted); background: transparent; border: 0;
+  padding: 7px 14px; border-radius: 6px; cursor: pointer;
+}
+.modes button[aria-pressed="true"] { background: var(--line); color: var(--fg); }
+
+.views { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.views button {
+  flex: 0 0 auto; display: grid; gap: 6px; width: 150px; padding: 0; background: none; border: 0;
+  color: var(--muted); font: 500 12px var(--mono); text-align: left; cursor: pointer;
+}
+.views img { width: 150px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; border: 2px solid transparent; opacity: 0.65; transition: opacity .15s; }
+.views button:hover img { opacity: 1; }
+.views button[aria-current="true"] { color: var(--fg); }
+.views button[aria-current="true"] img { border-color: var(--remaster); opacity: 1; }
+
+.stage { position: relative; width: 100%; aspect-ratio: 16 / 9; max-width: 100%; background: #000; border-radius: 6px; overflow: hidden; user-select: none; touch-action: none; }
+.stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.stage .top { clip-path: inset(0 calc(100% - var(--x, 50%)) 0 0); }
+.stage.flip .top { clip-path: none; }
+.stage.flip.showing-remaster .top { visibility: hidden; }
+.handle { position: absolute; top: 0; bottom: 0; left: var(--x, 50%); width: 2px; margin-left: -1px; background: var(--fg); box-shadow: 0 0 0 1px rgba(0,0,0,.5); cursor: ew-resize; }
+.handle::after {
+  content: "◂ ▸"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  font: 700 12px var(--mono); color: var(--bg); background: var(--fg); padding: 6px 8px; border-radius: 99px; white-space: nowrap;
+}
+.handle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.stage.flip .handle { display: none; }
+.tag {
+  position: absolute; top: 12px; font: 500 11px var(--mono); letter-spacing: 0.1em; text-transform: uppercase;
+  padding: 4px 8px; border-radius: 4px; background: rgba(0,0,0,.65); pointer-events: none;
+}
+.tag.o { left: 12px; color: var(--orig); }
+.tag.r { right: 12px; color: var(--remaster); }
+.stage.flip .tag.o { display: none; }
+.stage.flip .tag.r { display: none; }
+.flipTag { display: none; left: 12px; }
+.stage.flip .flipTag { display: block; }
+
+.side { display: none; grid-template-columns: 1fr 1fr; gap: 8px; }
+.side figure { margin: 0; display: grid; gap: 6px; min-width: 0; }
+.side img { width: 100%; max-width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #000; border-radius: 4px; }
+.side figcaption { font: 500 11px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; }
+.wrap.sbs .stage { display: none; }
+.wrap.sbs .side { display: grid; }
+@media (max-width: 700px) { .side { grid-template-columns: 1fr; } }
+
+.caption { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; justify-content: space-between; }
+.caption p { margin: 0; max-width: 70ch; }
+.caption code { font: 12px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.keys { font-size: 13px; color: var(--muted); margin: 0; }
+kbd { font: 12px var(--mono); padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); }
+.notes { font-size: 13px; color: var(--muted); max-width: 90ch; margin: 0; }
+button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap" id="wrap">
+  <header>
+    <h1><small>KOTOR 2 · 301NARA landing pad · kjk headless 3840×2160</small>The Ebon Hawk, slice remaster against our repaint</h1>
+    <div class="modes" role="group" aria-label="Compare mode">
+      <button id="m-wipe" aria-pressed="true">Wipe</button>
+      <button id="m-flip" aria-pressed="false">Flip</button>
+      <button id="m-sbs" aria-pressed="false">Side by side</button>
+    </div>
+  </header>
+
+  <nav class="views" id="views" aria-label="Views"></nav>
+
+  <div class="stage" id="stage">
+    <img id="img-r" alt="">
+    <img id="img-o" class="top" alt="">
+    <div class="handle" id="handle" tabindex="0" role="slider" aria-label="Wipe position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
+    <span class="tag o">Slice remaster</span>
+    <span class="tag r">Our repaint</span>
+    <span class="tag flipTag" id="flipTag">Slice remaster</span>
+  </div>
+
+  <div class="side">
+    <figure><img id="sbs-o" alt=""><figcaption style="color: var(--orig)">Slice remaster</figcaption></figure>
+    <figure><img id="sbs-r" alt=""><figcaption style="color: var(--remaster)">Our repaint</figcaption></figure>
+  </div>
+
+  <div class="caption">
+    <p id="note"></p>
+    <code id="cam"></code>
+  </div>
+  <p class="keys"><kbd>←</kbd> <kbd>→</kbd> change the view. <kbd>Space</kbd> switches between the two pictures in Flip mode. In Wipe mode, drag the line or click anywhere on the picture.</p>
+  <p class="notes">Both sides are drawn by kjk at 3840×2160 with Enhanced lighting and the slice's lighting, skybox and look file. Both sides use screen-space reflections and temporal anti-aliasing, drawn by the same build. The left side is the slice as it ships: its bevelled mesh and its AI-upscaled hull texture with its normal and shine maps. The right side is our work so far: the new UV layout, with all thirteen zones of the hull repainted. The first four (the nose, the front of the nose, the starboard mandible and the top of the central hull) also have their chips and grime. The other nine (the port mandible, the central and rear undersides, the rear hull top, both nacelles, the small parts, the ramp and the landing gear) are painted up to their greebles, with chips and grime to come in one pass over the whole ship, so they look cleaner for now. The first four are weathered and have dense greebles, with the panel seams laid back on top of the greebles. Each repainted zone also has its own height, normal and roughness-metal maps, made from the label map and the painting stages, and is drawn by the parallax build, with self-shadowing, screen-space reflections and temporal anti-aliasing. These renders come from a Mac, where kjk's ray tracing does not run, so they have no ray-traced reflections or shadows. The seams are 3 cm deep, the trenches up to 18 cm deep, the orange paint is worn enamel under a glossy clear coat and the white durasteel matte, the trench pipes have round profiles, and the orange and white meet along smooth curves with no groove. On the right side, the landing pad is redone too: its walls, the walkway under the main character, the machinery bands, lamp posts, pit walls, tower windows, the grate under the Hawk and the floodlights all have new textures. The landing pad's floor is also new: weathered ferrocrete slabs with cut joints and drain slots, made with Ideogram, with its own height map for parallax. Rain collects in its joints and slots first, and the puddles reflect the ship, the lights and the skyline. Where a screen-space reflection finds nothing on screen, the right side now falls back to a picture of the area's surroundings, so the clear coat and the metal rails also reflect the skyline faintly. The nose is the cockpit's long arm with the blocks above and below it. The front faces of those blocks are the cockpit zone. The starboard mandible is the big arm on the left of the Front view, between the nose and the ramp. The top of the central hull is the white deck between the two arms, seen best from above.</p>
+</div>
+
+<script>
+const VIEWS = [
+  { id: "hawk", name: "Front", cam: "-105 26 13 · yaw 180 · pitch -8", note: "The Hawk from the pad's entrance, at the distance a player sees it." },
+  { id: "hawk-close", name: "Three-quarter", cam: "-114 8 13.5 · yaw 139 · pitch -6", note: "A closer three-quarter view of the starboard side." },
+  { id: "cockpit-port", name: "Cockpit arm", cam: "-121.7 44.9 14.5 · yaw -94.4 · pitch -2", note: "The cockpit's arm from port, close up. Most of what is visible here is the repainted nose zone." },
+  { id: "isl-front-high", name: "Front, above", cam: "-109.1 42.4 24 · yaw 213.5 · pitch -25", note: "The front of the ship from above, with the top of the nose." },
+  { id: "hawk-high", name: "From above", cam: "-104 26 24 · yaw 180 · pitch -26", note: "The ship from above the pad's entrance." },
+  { id: "hawk-left", name: "Left side", cam: "-128 4 12 · yaw 90 · pitch 4", note: "The ship's side from low on the pad." },
+  { id: "hawk-right", name: "Right side", cam: "-128 48 12 · yaw -90 · pitch 4", note: "The other side, toward the mandibles." },
+  { id: "under-port", name: "Underside", cam: "-148 39.4 10.15 · yaw -56.5 · pitch 14", note: "The underside from port, low on the pad." },
+  { id: "port-mandible-close", name: "Port mandible", cam: "-111.5 40.5 15.2 · yaw 208 · pitch -12", note: "The nose head on, with the port mandible on the right. The port mandible is painted up to its greebles, with its height built by rule. Its chips and grime will come in one pass over the whole ship at the end, so it looks cleaner than the starboard mandible for now." },
+];
+
+const $ = (id) => document.getElementById(id);
+const wrap = $("wrap"), stage = $("stage"), handle = $("handle");
+let current = 0, mode = "wipe", flipShowsRemaster = false;
+
+const nav = $("views");
+VIEWS.forEach((v, i) => {
+  const b = document.createElement("button");
+  b.innerHTML = `<img src="latest/${v.id}.jpg" alt="" loading="lazy"><span>${v.name}</span>`;
+  b.addEventListener("click", () => show(i));
+  nav.appendChild(b);
+});
+// Warm the cache so switching views is instant.
+VIEWS.forEach((v) => { new Image().src = `remaster/${v.id}.jpg`; new Image().src = `latest/${v.id}.jpg`; });
+
+function show(i) {
+  current = (i + VIEWS.length) % VIEWS.length;
+  const v = VIEWS[current];
+  $("img-o").src = $("sbs-o").src = `remaster/${v.id}.jpg`;
+  $("img-r").src = $("sbs-r").src = `latest/${v.id}.jpg`;
+  $("img-o").alt = $("sbs-o").alt = `${v.name}, slice remaster`;
+  $("img-r").alt = $("sbs-r").alt = `${v.name}, our repaint`;
+  $("note").textContent = v.note;
+  $("cam").textContent = v.cam;
+  [...nav.children].forEach((b, j) => b.setAttribute("aria-current", j === current ? "true" : "false"));
+  nav.children[current].scrollIntoView({ block: "nearest", inline: "nearest" });
+  try { localStorage.setItem("view", v.id); } catch (e) {}
+  if (location.hash.slice(1) !== v.id) history.replaceState(null, "", "#" + v.id);
+}
+
+function setMode(m) {
+  mode = m;
+  ["wipe", "flip", "sbs"].forEach((k) => $("m-" + k).setAttribute("aria-pressed", k === m ? "true" : "false"));
+  stage.classList.toggle("flip", m === "flip");
+  wrap.classList.toggle("sbs", m === "sbs");
+}
+$("m-wipe").onclick = () => setMode("wipe");
+$("m-flip").onclick = () => setMode("flip");
+$("m-sbs").onclick = () => setMode("sbs");
+
+function flip() {
+  flipShowsRemaster = !flipShowsRemaster;
+  stage.classList.toggle("showing-remaster", flipShowsRemaster);
+  const t = $("flipTag");
+  t.textContent = flipShowsRemaster ? "Our repaint" : "Slice remaster";
+  t.style.color = flipShowsRemaster ? "var(--remaster)" : "var(--orig)";
+}
+$("flipTag").style.color = "var(--orig)";
+
+function setX(pct) {
+  pct = Math.max(0, Math.min(100, pct));
+  stage.style.setProperty("--x", pct + "%");
+  handle.setAttribute("aria-valuenow", Math.round(pct));
+}
+function fromEvent(e) {
+  const r = stage.getBoundingClientRect();
+  setX(((e.clientX - r.left) / r.width) * 100);
+}
+let dragging = false;
+stage.addEventListener("pointerdown", (e) => {
+  if (mode === "flip") { flip(); return; }
+  dragging = true; stage.setPointerCapture(e.pointerId); fromEvent(e);
+});
+stage.addEventListener("pointermove", (e) => { if (dragging) fromEvent(e); });
+stage.addEventListener("pointerup", () => { dragging = false; });
+stage.addEventListener("pointercancel", () => { dragging = false; });
+handle.addEventListener("keydown", (e) => {
+  const now = parseFloat(handle.getAttribute("aria-valuenow"));
+  if (e.key === "ArrowLeft") { setX(now - 5); e.preventDefault(); e.stopPropagation(); }
+  if (e.key === "ArrowRight") { setX(now + 5); e.preventDefault(); e.stopPropagation(); }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.closest && e.target.closest("input, textarea")) return;
+  if (e.key === "ArrowRight") show(current + 1);
+  else if (e.key === "ArrowLeft") show(current - 1);
+  else if (e.key === " ") { e.preventDefault(); if (mode !== "flip") setMode("flip"); flip(); }
+});
+
+let start = VIEWS.findIndex((v) => v.id === location.hash.slice(1));
+if (start < 0) { try { start = VIEWS.findIndex((v) => v.id === localStorage.getItem("view")); } catch (e) {} }
+show(start < 0 ? 0 : start);
+setX(50);
+</script>
+
+</body></html>
