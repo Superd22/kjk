@@ -22,6 +22,7 @@
 #[cfg(all(feature = "paint", feature = "rig"))]
 pub mod bake;
 pub mod expressions;
+pub mod eyeballs;
 pub mod hair_colour;
 pub mod lash;
 pub mod lids;
@@ -33,6 +34,7 @@ pub mod portrait;
 pub mod record;
 pub mod skin_lids;
 pub mod skin_look;
+pub mod starting;
 #[cfg(feature = "paint")]
 pub mod paint;
 #[cfg(feature = "rig")]
@@ -54,11 +56,12 @@ pub const SKIRT_PICTURE: &str = "lashskirt.png";
 /// The head's hair groups in the kit's folder (`head_paint::hair_groups::HairGroups`).
 pub const HAIR_GROUPS: &str = "paint_hair_groups.json";
 
-/// What the character designer asks our head to be: one value per slider of the kit, the hair colour, a place in
-/// `hair_colour::HAIR_COLOURS`, which a brow that matches the hair follows, and the hair groups with the brow, as the JSON of
-/// `HAIR_GROUPS`, and the look of the painted skin, or None for the kit's own.
+/// What the character designer asks our head to be: the starting head whose kit it is built from (`Meta::head`, `starting`), one
+/// value per slider of the kit, the hair colour, a place in `hair_colour::HAIR_COLOURS`, which a brow that matches the hair follows,
+/// and the hair groups with the brow, as the JSON of `HAIR_GROUPS`, and the look of the painted skin, or None for the kit's own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Design {
+    pub head: String,
     pub sliders: Vec<f32>,
     pub hair_colour: usize,
     pub hair: String,
@@ -357,11 +360,13 @@ fn between(a: ([u16; 4], [f32; 4]), b: ([u16; 4], [f32; 4])) -> ([u16; 4], [f32;
 }
 
 /// Everything kjk needs to build the head from its slider values.
+#[derive(Clone)]
 pub struct Kit {
     pub meta: Meta,
     /// The sex's base, three numbers per vertex, in metres in viewer 2's frame.
     pub start: Vec<f32>,
-    pub movements: Vec<Movement>,
+    /// Shared by the kits of the starting heads made from this one (`starting`).
+    pub movements: std::sync::Arc<Vec<Movement>>,
     /// Per ear group, its first vertex, its neighbours (a vertex of the head, or `EAR` and another ear group) and its vertices.
     pub ear_first: Vec<u32>,
     pub ear_neighbours: Vec<Vec<u32>>,
@@ -493,7 +498,7 @@ impl Kit {
         let mut a = Arrays::default();
         a.put_f32("start", &self.start);
         let (mut starts, mut at, mut by, mut downs) = (vec![0u32], Vec::new(), Vec::new(), Vec::new());
-        for m in &self.movements {
+        for m in self.movements.iter() {
             for (i, d) in m.up.iter().chain(m.down.iter().flatten()) {
                 at.push(*i);
                 by.push(*d);
@@ -555,7 +560,7 @@ impl Kit {
                     }
                 }
             })
-            .collect();
+            .collect::<Vec<Movement>>();
         // the lash sliders and the lip sliders, at the end, move no vertex
         let moving = meta.lash.or(meta.lips).unwrap_or(meta.sliders.len());
         if downs.len() != moving {
@@ -565,7 +570,7 @@ impl Kit {
         let mut kit = Kit {
             meta,
             start: a.f32s("start")?,
-            movements,
+            movements: movements.into(),
             ear_first: a.u32s("ear_first")?,
             ear_neighbours: unflatten(&a.u32s("ear_neighbour_starts")?, &a.u32s("ear_neighbours")?),
             ear_members: unflatten(&a.u32s("ear_member_starts")?, &a.u32s("ear_members")?),

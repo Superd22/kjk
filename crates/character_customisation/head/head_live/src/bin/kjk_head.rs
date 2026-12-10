@@ -16,7 +16,7 @@
 //!   at its edges' midpoints, the triangles below the neck's cut left out, with the viewer's texture coordinates and its weights on
 //!   KOTOR's 23 face bones. A midpoint takes the mean of its two ends' weights.
 //! - The eyeballs hang from the eyes' bones, `eyela` and `eyera`. They are the ellipsoids viewer 2 fits to each opening (`head_eyes::ellipsoid`), on every fourth ring and column of
-//!   `head_eyes::ball`'s grid, and they read their paint as viewer 2's `eyeballMesh` lays it out.
+//!   `head_eyes::ball`'s grid, and they read their paint as viewer 2's `eyeballMesh` lays it out (`head_live::eyeballs`).
 //! - The meshes are moved from the head's frame to the space of the KOTOR head model `--as` (the head's own by default), through that
 //!   model's `toFit` in viewer 2's data and the turn of axes between them. That space has +Y forward, +Z up and the character's left at -X.
 //!
@@ -51,8 +51,6 @@ const STRANDS_SIZE: [u32; 2] = [256, 64];
 /// values by its lighting, which left the band about 4 times brighter than viewer 2 lights it: at the full colours the Handmaiden's
 /// band read 40 of 255 in the game, and 11 in viewer 2.
 const STRANDS_SHOWN: f64 = 0.25;
-/// The eyeballs keep every this many rings of the front and columns of `head_eyes::ball`'s grid.
-const BALL_STEP: usize = 4;
 
 fn read(path: &Path) -> Vec<u8> {
     std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
@@ -137,7 +135,7 @@ fn hold_neck(kit: &mut head_live::Kit, mesh: &[u32], ring: &[V3]) {
     kit.seam = (0..n as u32).filter(|&d| on_rim.contains(&kit.viewer_map[d as usize])).collect();
     let shown: Vec<bool> = (0..vertex_count).map(|v| shown.contains(&v)).collect();
     let lean = head_shape::neck::lean_shares(&placed, &rim, &shown, &below);
-    for (m, slider) in kit.movements.iter_mut().zip(&kit.meta.sliders) {
+    for (m, slider) in std::sync::Arc::make_mut(&mut kit.movements).iter_mut().zip(&kit.meta.sliders) {
         for pairs in std::iter::once(&mut m.up).chain(m.down.as_mut()) {
             if LEANING.contains(&slider.id.as_str()) {
                 lean_neck(pairs, &lean, &shown, vertex_count as usize);
@@ -159,7 +157,7 @@ fn hold_neck(kit: &mut head_live::Kit, mesh: &[u32], ring: &[V3]) {
     let strength: Vec<f64> = (0..vertex_count as usize)
         .map(|v| if below[v] || on_rim.contains(&(v as u32)) { 0.0 } else { NECK_SMOOTH_STRENGTH * (1.0 - lean[v]) })
         .collect();
-    for m in &mut kit.movements {
+    for m in std::sync::Arc::make_mut(&mut kit.movements).iter_mut() {
         for pairs in std::iter::once(&mut m.up).chain(m.down.as_mut()) {
             if !pairs.iter().any(|&(i, _)| strength[i as usize / 3] > 0.0) {
                 continue;
@@ -211,7 +209,7 @@ fn drop_twins(kit: &mut head_live::Kit) {
         assert!(same(&mg.up, &mk.up) && downs_same, "{gone} no longer moves the head as {kept} does");
         kit.meta.sliders[k].value += kit.meta.sliders[g].value;
         kit.meta.sliders.remove(g);
-        kit.movements.remove(g);
+        std::sync::Arc::make_mut(&mut kit.movements).remove(g);
         for start in [&mut kit.meta.lash, &mut kit.meta.cards].into_iter().flatten() {
             if *start > g {
                 *start -= 1;
@@ -475,7 +473,7 @@ fn live_kit(
             lips: None,
         },
         start: kit.starts[usize::from(female)].clone(),
-        movements,
+        movements: movements.into(),
         ear_first: kit.ear.iter().map(|g| kit.first[*g as usize]).collect(),
         ear_neighbours: (kit.ear.iter())
             .map(|g| kit.ear_nb[g].iter().map(|nb| ear_at.get(nb).map_or(kit.first[*nb as usize], |i| head_live::Kit::ear_mark(*i))).collect())
@@ -618,47 +616,17 @@ fn main() {
     // The eyeballs: the fitted ellipsoids, each point reading the paint by its place seen from the front round its eye's 8 eyeball-centre
     // vertices.
     let ellipsoids = head_readings::eyeballs::ellipsoids(&world);
-    let rings: Vec<usize> = (0..head_eyes::ball::FRONT_RINGS).step_by(BALL_STEP).chain(head_eyes::ball::FRONT_RINGS..head_eyes::ball::rings()).collect();
-    let columns: Vec<usize> = (0..head_eyes::ball::COLUMNS).step_by(BALL_STEP).collect();
-    let (mut positions, mut normals_, mut uv, mut triangles) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for (e, ellipsoid) in ellipsoids.iter().enumerate() {
-        let ring = &kit.centres[e];
-        let c = ring.iter().fold([0.0; 3], |s, &v| [0, 1, 2].map(|k| s[k] + world[v][k] / ring.len() as f64));
-        let r = 0.0123 * (ring.iter().map(|&v| (0..3).map(|k| (world[v][k] - c[k]).powi(2)).sum::<f64>()).sum::<f64>() / ring.len() as f64).sqrt() / 0.006907;
-        let first = positions.len() as u32;
-        for &i in &rings {
-            for &j in &columns {
-                let u = head_eyes::ball::direction(i, j);
-                let p = ellipsoid.at(u);
-                let (mut x, mut y) = ((p[0] - c[0]) / r, (p[1] - c[1]) / r);
-                let q = x.hypot(y);
-                if q > 0.999 {
-                    (x, y) = (x * 0.999 / q, y * 0.999 / q);
-                }
-                positions.push(p);
-                normals_.push(ellipsoid.normal(u));
-                uv.push([x / 4.0 + 0.25 + 0.5 * e as f64, y / 2.0 + 0.5]);
-            }
-        }
-        let cols = columns.len() as u32;
-        for a in 0..rings.len() as u32 - 1 {
-            for b in 0..cols {
-                let (i0, i1) = (first + a * cols + b, first + a * cols + (b + 1) % cols);
-                triangles.push([i0, i0 + cols, i1 + cols]);
-                triangles.push([i0, i1 + cols, i1]);
-            }
-        }
-    }
-    let count = positions.len();
-    let eyes_kotor: Vec<[f32; 3]> = positions.iter().map(|p| to.point(*p).map(|x| x as f32)).collect();
+    let balls = head_live::eyeballs::eyeballs(&ellipsoids, &world, &kit.centres);
+    let count = balls.points.len();
+    let eyes_kotor: Vec<[f32; 3]> = balls.points.iter().map(|p| to.point(*p).map(|x| x as f32)).collect();
     let lids = LidInputs {
         frame: head_frame(),
-        eye_triangles: triangles.iter().flatten().copied().collect::<Vec<u32>>(),
+        eye_triangles: balls.triangles,
         eyeball_centres: ellipsoids.iter().flat_map(|e| to.point(e.centre).map(|x| x as f32)).collect(),
         eyeball_radii: ellipsoids.iter().flat_map(|e| e.radii.map(|x| x as f32)).collect(),
     };
-    let eye_uv: Vec<f32> = uv.iter().flatten().map(|x| *x as f32).collect();
-    let eye_normals: Vec<f32> = normals_.iter().flat_map(|n| to.direction(*n)).map(|x| x as f32).collect();
+    let eye_uv = balls.uv;
+    let eye_normals: Vec<f32> = balls.normals.iter().flat_map(|n| to.direction(*n)).map(|x| x as f32).collect();
 
     let paint = controls().iter().zip(&values).map(|(c, v)| (c.id.to_string(), *v)).collect();
     let mut kit_out = live_kit(&root, &kit, &name, (&common, &viewer_map, &layout, paint), (eyes_kotor, count / 2), &to, lids);
