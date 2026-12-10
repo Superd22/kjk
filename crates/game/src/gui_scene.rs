@@ -1011,7 +1011,11 @@ fn dressed(
     // Our head goes on before any clip is looked for, so that the clips are looked for on the head it is.
     let mut textures = BTreeMap::new();
     match ours {
-        Some(HeadSource::Kit) => crate::our_head::put_on(&crate::our_head::folder(), &mut models, &mut textures)?,
+        Some(HeadSource::Kit) => {
+            let head = crate::our_head::head_of_portrait(start);
+            debug!(target: "ui", portrait = start, head, "our head put on");
+            crate::our_head::put_on(&crate::our_head::folder(), &head, &mut models, &mut textures)?
+        }
         Some(HeadSource::Baked(bake)) => crate::our_head::put_on_baked(&bake, 0, &mut models, &mut textures)?,
         None => {}
     }
@@ -2606,6 +2610,7 @@ fn design_views(
         }
     }
     crate::our_head::follow(
+        &design.head,
         Some(&wanted),
         &(design.hair_colour, design.hair.clone(), design.skin.clone()),
         (&mut parts, &mut models, &mut transforms),

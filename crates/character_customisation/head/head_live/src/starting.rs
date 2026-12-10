@@ -6,7 +6,7 @@
 //! (`Table::man`).
 //!
 //! The table of starting heads is two files in the head data's folder:
-//! - `TABLE` gives each head its sex, its slider values and its paint's values by id;
+//! - `TABLE` gives each head its sex, its slider values and its paint's values by id, and its hair groups with its fitted brow;
 //! - `SHAPES` holds the man's base mesh, and each head's place on its KOTOR head model (`Kit::to_kotor`), its bones' places before the
 //!   face rig moves them (`Kit::rig_base`), the ellipsoids of its eyeballs fitted to its eye openings (`eyeballs`), and the vertices of
 //!   its base mesh that the neck's hold moved for it, so that the neck's end sits on its KOTOR head's ring (`kjk_head`'s `hold_neck`).
@@ -38,6 +38,9 @@ pub struct StartingHead {
     pub sliders: BTreeMap<String, f32>,
     /// Each paint control's value by the control's id (`Meta::paint`).
     pub paint: BTreeMap<String, f64>,
+    /// Its hair groups with its brow fitted to its KOTOR head's, as `crate::HAIR_GROUPS` holds them, or null for none.
+    #[serde(default)]
+    pub hair: serde_json::Value,
     /// The move from viewer 2's frame into its KOTOR head model's space, a point's and a normal's (`Kit::to_kotor`).
     #[serde(skip)]
     pub to_kotor: [f32; 12],

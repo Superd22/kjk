@@ -69,8 +69,9 @@ fn export(head: &str, set: &str, root: Option<&Path>, shipped: &Path, out: &Path
     assert!(status.success(), "kjk_head could not export {head}");
 }
 
-/// The row of the table of the head exported as `kit`, whose sex's base mesh is `base` and whose eyeballs are `eyeballs`.
-fn row(kit: &Kit, female: bool, base: &[f32], eyeballs: [Vec<f64>; 2]) -> StartingHead {
+/// The row of the table of the head exported as `kit` into `folder`, whose sex's base mesh is `base` and whose eyeballs are
+/// `eyeballs`. Its hair groups are the export's.
+fn row(kit: &Kit, folder: &Path, female: bool, base: &[f32], eyeballs: [Vec<f64>; 2]) -> StartingHead {
     let lips = kit.meta.lips.unwrap_or(kit.meta.sliders.len());
     assert_eq!(kit.start.len(), base.len(), "{} has another mesh than its base", kit.meta.head);
     StartingHead {
@@ -78,6 +79,7 @@ fn row(kit: &Kit, female: bool, base: &[f32], eyeballs: [Vec<f64>; 2]) -> Starti
         female,
         sliders: kit.meta.sliders[..lips].iter().map(|s| (s.id.clone(), s.value)).collect(),
         paint: kit.meta.paint.iter().cloned().collect(),
+        hair: std::fs::read(folder.join(head_live::HAIR_GROUPS)).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or(serde_json::Value::Null),
         to_kotor: kit.to_kotor,
         normal_to_kotor: kit.normal_to_kotor,
         rig_base: kit.rig_base.clone(),
@@ -163,7 +165,7 @@ fn main() {
         about: format!(
             "The starting heads of the designer, fitted from the set {set} (head_live::starting, written by the tool starting_heads). The man's base is {man}'s."
         ),
-        heads: heads.iter().map(|&(head, female)| row(&kits[head], female, if female { &shipped.start } else { &base.start }, eyeballs(head))).collect(),
+        heads: heads.iter().map(|&(head, female)| row(&kits[head], &exports.join(head), female, if female { &shipped.start } else { &base.start }, eyeballs(head))).collect(),
         man: base,
     };
     table.write(&out).unwrap_or_else(|e| panic!("{e}"));
