@@ -92,6 +92,12 @@ h1 small { display: block; font-family: var(--mono); font-size: 12px; font-weigh
 .keys { font-size: 13px; color: var(--muted); margin: 0; }
 kbd { font: 12px var(--mono); padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); }
 .notes { font-size: 13px; color: var(--muted); max-width: 90ch; margin: 0; }
+.rain { display: grid; gap: 10px; margin-top: 18px; }
+.rain h2 { font-size: 15px; margin: 0; }
+.rain .clips { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
+.rain video { width: 100%; border-radius: 6px; display: block; background: #000; }
+.rain figcaption { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.rain figure { margin: 0; min-width: 0; }
 button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -104,6 +110,10 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
       <button id="m-flip" aria-pressed="false">Flip</button>
       <button id="m-sbs" aria-pressed="false">Side by side</button>
     </div>
+    <div class="modes" role="group" aria-label="Left side">
+      <button id="l-remaster" aria-pressed="true">Slice remaster</button>
+      <button id="l-base" aria-pressed="false">kjk v0.25.0</button>
+    </div>
   </header>
 
   <nav class="views" id="views" aria-label="Views"></nav>
@@ -112,13 +122,13 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     <img id="img-r" alt="">
     <img id="img-o" class="top" alt="">
     <div class="handle" id="handle" tabindex="0" role="slider" aria-label="Wipe position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
-    <span class="tag o">Slice remaster</span>
+    <span class="tag o" id="tagO">Slice remaster</span>
     <span class="tag r">Our repaint</span>
     <span class="tag flipTag" id="flipTag">Slice remaster</span>
   </div>
 
   <div class="side">
-    <figure><img id="sbs-o" alt=""><figcaption style="color: var(--orig)">Slice remaster</figcaption></figure>
+    <figure><img id="sbs-o" alt=""><figcaption id="capO" style="color: var(--orig)">Slice remaster</figcaption></figure>
     <figure><img id="sbs-r" alt=""><figcaption style="color: var(--remaster)">Our repaint</figcaption></figure>
   </div>
 
@@ -127,7 +137,24 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     <code id="cam"></code>
   </div>
   <p class="keys"><kbd>←</kbd> <kbd>→</kbd> change the view. <kbd>Space</kbd> switches between the two pictures in Flip mode. In Wipe mode, drag the line or click anywhere on the picture.</p>
+  <p class="notes">The "kjk v0.25.0" button swaps the left side for a baseline: the released kjk v0.25.0 (downloaded from GitHub) on the unmodded game, with the released Enhanced Lightmaps download (the "New lighting 2" lighting for KOTOR II) installed and turned on. It uses the same cameras, size, temporal anti-aliasing, screen-space reflections and tone mapping, but none of the slice's textures, its own lighting bake, its skybox or its look file. It shows what a player gets today.</p>
   <p class="notes">Both sides are drawn by kjk at 3840×2160 with Enhanced lighting and the slice's lighting, skybox and look file. Both sides use screen-space reflections and temporal anti-aliasing, drawn by the same build. The left side is the slice as it ships: its bevelled mesh and its AI-upscaled hull texture with its normal and shine maps. The right side is our work so far: the new UV layout, with all thirteen zones of the hull repainted. The first four (the nose, the front of the nose, the starboard mandible and the top of the central hull) also have their chips and grime. The other nine (the port mandible, the central and rear undersides, the rear hull top, both nacelles, the small parts, the ramp and the landing gear) are painted up to their greebles, with chips and grime to come in one pass over the whole ship, so they look cleaner for now. The first four are weathered and have dense greebles, with the panel seams laid back on top of the greebles. Each repainted zone also has its own height, normal and roughness-metal maps, made from the label map and the painting stages, and is drawn by the parallax build, with self-shadowing, screen-space reflections and temporal anti-aliasing. These renders come from a Mac, where kjk's ray tracing does not run, so they have no ray-traced reflections or shadows. The seams are 3 cm deep, the trenches up to 18 cm deep, the orange paint is worn enamel under a glossy clear coat and the white durasteel matte, the trench pipes have round profiles, and the orange and white meet along smooth curves with no groove. On the right side, the landing pad is redone too: its walls, the walkway under the main character, the machinery bands, lamp posts, pit walls, tower windows, the grate under the Hawk and the floodlights all have new textures. The landing pad's floor is also new: weathered ferrocrete slabs with cut joints and drain slots, made with Ideogram, with its own height map for parallax. Rain collects in its joints and slots first, and the puddles reflect the ship, the lights and the skyline. Where a screen-space reflection finds nothing on screen, the right side now falls back to a picture of the area's surroundings, so the clear coat and the metal rails also reflect the skyline faintly. The nose is the cockpit's long arm with the blocks above and below it. The front faces of those blocks are the cockpit zone. The starboard mandible is the big arm on the left of the Front view, between the nose and the ramp. The top of the central hull is the white deck between the two arms, seen best from above.</p>
+  <section class="rain">
+    <h2>Rain, in motion</h2>
+    <p class="notes">The stills above cannot show the rain, which only reads in motion. These four clips of our side are 3 seconds each, recorded in real time at 1920×1080 with the same build and the rain at 0.8, between heavy rain and a downpour. They show the falling rain, the wet surfaces and puddles, the splashes and rings on the puddles, the dry patch under the Hawk, and water dripping off the Hawk's edges onto the floor. The splashes are clear water, with glints and see-through crowns on the concrete and crowns in the puddles. The water off the hull grows with the rain: single drops in light rain, beaded streams in heavy rain, and sheets of water in a downpour.</p>
+    <div class="clips">
+      <figure><video src="rain/hawk.mp4" autoplay muted loop playsinline></video><figcaption>Front view</figcaption></figure>
+      <figure><video src="rain/floor-hawk.mp4" autoplay muted loop playsinline></video><figcaption>The floor by the Hawk, low down</figcaption></figure>
+      <figure><video src="rain/flood-up.mp4" autoplay muted loop playsinline></video><figcaption>Looking up into a floodlight</figcaption></figure>
+      <figure><video src="rain/nose-runoff.mp4" autoplay muted loop playsinline></video><figcaption>Under the nose: water dripping off the hull edge onto the floor</figcaption></figure>
+    </div>
+    <h2>Downpour</h2>
+    <p class="notes">The same build with the rain at 1.0, a downpour. Only then do the sheets of water fully form. They pour whole off the wettest hull edges, then tear into holes, ropes and drops lower down. These two clips are the Front view and the view under the nose.</p>
+    <div class="clips">
+      <figure><video src="rain/down/hawk.mp4" autoplay muted loop playsinline></video><figcaption>Front view, downpour</figcaption></figure>
+      <figure><video src="rain/down/nose-runoff.mp4" autoplay muted loop playsinline></video><figcaption>Under the nose, downpour</figcaption></figure>
+    </div>
+  </section>
 </div>
 
 <script>
@@ -141,11 +168,14 @@ const VIEWS = [
   { id: "hawk-right", name: "Right side", cam: "-128 48 12 · yaw -90 · pitch 4", note: "The other side, toward the mandibles." },
   { id: "under-port", name: "Underside", cam: "-148 39.4 10.15 · yaw -56.5 · pitch 14", note: "The underside from port, low on the pad." },
   { id: "port-mandible-close", name: "Port mandible", cam: "-111.5 40.5 15.2 · yaw 208 · pitch -12", note: "The nose head on, with the port mandible on the right. The port mandible is painted up to its greebles, with its height built by rule. Its chips and grime will come in one pass over the whole ship at the end, so it looks cleaner than the starboard mandible for now." },
+  { id: "rear", name: "Rear", cam: "-152 14 15 · yaw 30 · pitch -10", note: "The back of the ship: the two engines and the rear hull top between them. The remaster side of this view was rendered later, with the current build." },
 ];
 
 const $ = (id) => document.getElementById(id);
 const wrap = $("wrap"), stage = $("stage"), handle = $("handle");
 let current = 0, mode = "wipe", flipShowsRemaster = false;
+const LEFT = { remaster: { dir: "remaster", name: "Slice remaster" }, base: { dir: "base", name: "kjk v0.25.0" } };
+let left = "remaster";
 
 const nav = $("views");
 VIEWS.forEach((v, i) => {
@@ -155,14 +185,14 @@ VIEWS.forEach((v, i) => {
   nav.appendChild(b);
 });
 // Warm the cache so switching views is instant.
-VIEWS.forEach((v) => { new Image().src = `remaster/${v.id}.jpg`; new Image().src = `latest/${v.id}.jpg`; });
+VIEWS.forEach((v) => { new Image().src = `remaster/${v.id}.jpg`; new Image().src = `base/${v.id}.jpg`; new Image().src = `latest/${v.id}.jpg`; });
 
 function show(i) {
   current = (i + VIEWS.length) % VIEWS.length;
   const v = VIEWS[current];
-  $("img-o").src = $("sbs-o").src = `remaster/${v.id}.jpg`;
+  $("img-o").src = $("sbs-o").src = `${LEFT[left].dir}/${v.id}.jpg`;
   $("img-r").src = $("sbs-r").src = `latest/${v.id}.jpg`;
-  $("img-o").alt = $("sbs-o").alt = `${v.name}, slice remaster`;
+  $("img-o").alt = $("sbs-o").alt = `${v.name}, ${LEFT[left].name}`;
   $("img-r").alt = $("sbs-r").alt = `${v.name}, our repaint`;
   $("note").textContent = v.note;
   $("cam").textContent = v.cam;
@@ -182,11 +212,22 @@ $("m-wipe").onclick = () => setMode("wipe");
 $("m-flip").onclick = () => setMode("flip");
 $("m-sbs").onclick = () => setMode("sbs");
 
+function setLeft(k) {
+  left = k;
+  ["remaster", "base"].forEach((j) => $("l-" + j).setAttribute("aria-pressed", j === k ? "true" : "false"));
+  $("tagO").textContent = $("capO").textContent = LEFT[k].name;
+  if (!flipShowsRemaster) $("flipTag").textContent = LEFT[k].name;
+  try { localStorage.setItem("left", k); } catch (e) {}
+  show(current);
+}
+$("l-remaster").onclick = () => setLeft("remaster");
+$("l-base").onclick = () => setLeft("base");
+
 function flip() {
   flipShowsRemaster = !flipShowsRemaster;
   stage.classList.toggle("showing-remaster", flipShowsRemaster);
   const t = $("flipTag");
-  t.textContent = flipShowsRemaster ? "Our repaint" : "Slice remaster";
+  t.textContent = flipShowsRemaster ? "Our repaint" : LEFT[left].name;
   t.style.color = flipShowsRemaster ? "var(--remaster)" : "var(--orig)";
 }
 $("flipTag").style.color = "var(--orig)";
