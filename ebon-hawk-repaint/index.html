@@ -1,5 +1,5 @@
 <!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
-<title>Ebon Hawk Repaint 4K</title>
+<title>Nar Shaddaa Slice 4K</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -104,7 +104,7 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 <div class="wrap" id="wrap">
   <header>
-    <h1><small>KOTOR 2 · 301NARA landing pad · kjk headless 3840×2160</small>The Ebon Hawk, slice remaster against our repaint</h1>
+    <h1><small>KOTOR 2 · 301NAR Refugee Landing Pad · kjk headless 3840×2160</small>The Nar Shaddaa slice, as shipped against today</h1>
     <div class="modes" role="group" aria-label="Compare mode">
       <button id="m-wipe" aria-pressed="true">Wipe</button>
       <button id="m-flip" aria-pressed="false">Flip</button>
@@ -123,13 +123,13 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
     <img id="img-o" class="top" alt="">
     <div class="handle" id="handle" tabindex="0" role="slider" aria-label="Wipe position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
     <span class="tag o" id="tagO">Slice remaster</span>
-    <span class="tag r">Our repaint</span>
+    <span class="tag r">Today's slice</span>
     <span class="tag flipTag" id="flipTag">Slice remaster</span>
   </div>
 
   <div class="side">
     <figure><img id="sbs-o" alt=""><figcaption id="capO" style="color: var(--orig)">Slice remaster</figcaption></figure>
-    <figure><img id="sbs-r" alt=""><figcaption style="color: var(--remaster)">Our repaint</figcaption></figure>
+    <figure><img id="sbs-r" alt=""><figcaption style="color: var(--remaster)">Today's slice</figcaption></figure>
   </div>
 
   <div class="caption">
@@ -138,10 +138,15 @@ button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   </div>
   <p class="keys"><kbd>←</kbd> <kbd>→</kbd> change the view. <kbd>Space</kbd> switches between the two pictures in Flip mode. In Wipe mode, drag the line or click anywhere on the picture.</p>
   <p class="notes">The "kjk v0.25.0" button swaps the left side for a baseline: the released kjk v0.25.0 (downloaded from GitHub) on the unmodded game, with the released Enhanced Lightmaps download (the "New lighting 2" lighting for KOTOR II) installed and turned on. It uses the same cameras, size, temporal anti-aliasing, screen-space reflections and tone mapping, but none of the slice's textures, its own lighting bake, its skybox or its look file. It shows what a player gets today.</p>
-  <p class="notes">Both sides are drawn by kjk at 3840×2160 with Enhanced lighting and the slice's lighting, skybox and look file. Both sides use screen-space reflections and temporal anti-aliasing, drawn by the same build. The left side is the slice as it ships: its bevelled mesh and its AI-upscaled hull texture with its normal and shine maps. The right side is our work so far: the new UV layout, with all thirteen zones of the hull repainted. The first four (the nose, the front of the nose, the starboard mandible and the top of the central hull) also have their chips and grime. The other nine (the port mandible, the central and rear undersides, the rear hull top, both nacelles, the small parts, the ramp and the landing gear) are painted up to their greebles, with chips and grime to come in one pass over the whole ship, so they look cleaner for now. The first four are weathered and have dense greebles, with the panel seams laid back on top of the greebles. Each repainted zone also has its own height, normal and roughness-metal maps, made from the label map and the painting stages, and is drawn by the parallax build, with self-shadowing, screen-space reflections and temporal anti-aliasing. These renders come from a Mac, where kjk's ray tracing does not run, so they have no ray-traced reflections or shadows. The seams are 3 cm deep, the trenches up to 18 cm deep, the orange paint is worn enamel under a glossy clear coat and the white durasteel matte, the trench pipes have round profiles, and the orange and white meet along smooth curves with no groove. On the right side, the landing pad is redone too: its walls, the walkway under the main character, the machinery bands, lamp posts, pit walls, tower windows, the grate under the Hawk and the floodlights all have new textures. The landing pad's floor is also new: weathered ferrocrete slabs with cut joints and drain slots, made with Ideogram, with its own height map for parallax. Rain collects in its joints and slots first, and the puddles reflect the ship, the lights and the skyline. Where a screen-space reflection finds nothing on screen, the right side now falls back to a picture of the area's surroundings, so the clear coat and the metal rails also reflect the skyline faintly. The nose is the cockpit's long arm with the blocks above and below it. The front faces of those blocks are the cockpit zone. The starboard mandible is the big arm on the left of the Front view, between the nose and the ramp. The top of the central hull is the white deck between the two arms, seen best from above.</p>
+  <p class="notes"><strong>The air.</strong> Every lamp now lights the rain around it. Today's side uses the new fog grid, which lets about 720 of the area's lamps light the air instead of the 32 nearest ones. The lamp posts on the deck and the walkways get halos, the city's lit windows glow in the rain, and the plaza gains depth. The rain, the runoff off the Hawk and the plaza's steam take their light from the lamps near them, so steam beside a green lamp turns green. The far city's own lights colour the distant haze, which is clearest in the view from above. The six floodlight banks around the pad throw wide walls of light into the rain, and the Hawk's hull cuts them.</p>
+  <p class="notes">Both sides are drawn by kjk at 3840×2160 on a Mac, with Enhanced lighting, screen-space reflections and temporal anti-aliasing. The left side is the slice as it ships in v0.1: its bevelled mesh, its AI-upscaled hull texture and its first lightmap bake. The right side is the slice as it stands on 11 December.</p>
+  <p class="notes"><strong>The hull.</strong> The Hawk has a new UV layout, and all thirteen zones of the hull are repainted at 8192×8192. The orange paint is worn enamel under a clear coat, and the white durasteel is matte. The seams are 3 cm deep and the trenches up to 18 cm, drawn with parallax and self-shadowing. Four zones have their chips and grime: the nose, the front of the nose, the starboard mandible and the top of the central hull. The other nine get theirs in one pass over the whole ship later, so they look cleaner for now.</p>
+  <p class="notes"><strong>The landing pad.</strong> The floor is new weathered ferrocrete with cut joints and drain slots. The walls, the walkway, the machinery bands, the lamp posts, the pit walls, the tower windows, the grate under the Hawk and the floodlights have new textures too.</p>
+  <p class="notes"><strong>The light.</strong> The slice's lights now come from one light file, tracked in the remaster repo and read by both the bake and the running game. The lightmaps are baked again from it. The floodlights around the pad no longer flood the Hawk's lower hull, so its underside is dark, as it should be at night. The pad keeps its warm sodium light. Each lamp post on the deck leaves a pool of light on the walkway. The chevron gate keeps its red glow.</p>
+  <p class="notes"><strong>Wet surfaces and reflections.</strong> Rain collects in the pad's joints and slots first, and the wet pad mirrors the Hawk, the floodlights and the skyline. Where a screen-space reflection finds nothing on screen, the right side falls back to a picture of the area's surroundings, so the clear coat and the metal rails still reflect the skyline faintly. Ray tracing now works on the Mac too, but it is off here, because its reflections dim the pad's mirror of the Hawk.</p>
   <section class="rain">
     <h2>Rain, in motion</h2>
-    <p class="notes">The stills above cannot show the rain, which only reads in motion. These four clips of our side are 3 seconds each, recorded in real time at 1920×1080 with the same build and the rain at 0.8, between heavy rain and a downpour. They show the falling rain, the wet surfaces and puddles, the splashes and rings on the puddles, the dry patch under the Hawk, and water dripping off the Hawk's edges onto the floor. The splashes are clear water, with glints and see-through crowns on the concrete and crowns in the puddles. The water off the hull grows with the rain: single drops in light rain, beaded streams in heavy rain, and sheets of water in a downpour.</p>
+    <p class="notes">The stills above cannot show the rain, which only reads in motion. These four clips of our side are 3 seconds each, recorded in real time at 1920×1080 with the rain at 0.8. Each drop takes its brightness and colour from the light around it. Rain under the neon, the lit walls and the floodlights is bright and takes their colour, and rain in the dark between lights almost vanishes. The clips show the wet surfaces and puddles, the splashes and rings on the puddles, the dry patch under the Hawk, and water dripping off the Hawk's edges onto the floor. The splashes are clear water. The water off the hull grows with the rain: single drops in light rain, beaded streams in heavy rain, and sheets of water in a downpour.</p>
     <div class="clips">
       <figure><video src="rain/hawk.mp4" autoplay muted loop playsinline></video><figcaption>Front view</figcaption></figure>
       <figure><video src="rain/floor-hawk.mp4" autoplay muted loop playsinline></video><figcaption>The floor by the Hawk, low down</figcaption></figure>
@@ -168,6 +173,13 @@ const VIEWS = [
   { id: "hawk-right", name: "Right side", cam: "-128 48 12 · yaw -90 · pitch 4", note: "The other side, toward the mandibles." },
   { id: "under-port", name: "Underside", cam: "-148 39.4 10.15 · yaw -56.5 · pitch 14", note: "The underside from port, low on the pad." },
   { id: "port-mandible-close", name: "Port mandible", cam: "-111.5 40.5 15.2 · yaw 208 · pitch -12", note: "The nose head on, with the port mandible on the right. The port mandible is painted up to its greebles, with its height built by rule. Its chips and grime will come in one pass over the whole ship at the end, so it looks cleaner than the starboard mandible for now." },
+  { id: "plaza-low", name: "Plaza", cam: "-26 -26 11 · yaw 50 · pitch 3", note: "The plaza from its corner, low down, toward the lit building and the chevron gate." },
+  { id: "plaza-back", name: "Plaza, looking back", cam: "-5 -5 13 · yaw 225 · pitch -5", note: "The plaza looking back toward the lit building on its far side." },
+  { id: "plaza", name: "Plaza stairs", cam: "-20 -20 13 · yaw 45 · pitch -5", note: "The plaza from the top of the stairs, between the two rails." },
+  { id: "deck", name: "Deck", cam: "-10 30 12 · yaw -60 · pitch -10", note: "The deck's walkway with its lamp posts, toward the chevron gate on the left." },
+  { id: "chevron", name: "Chevron gate", cam: "22 0 12 · yaw 0 · pitch 0", note: "The red chevron gate head on." },
+  { id: "skyline", name: "Skyline", cam: "0 0 20 · yaw 135 · pitch 8", note: "The towers around the plaza, looking up into the rain." },
+  { id: "pad-edge", name: "Pad edge", cam: "-95 40 12 · yaw -30 · pitch -4", note: "The edge of the landing pad, toward the floodlight banks." },
   { id: "rear", name: "Rear", cam: "-152 14 15 · yaw 30 · pitch -10", note: "The back of the ship: the two engines and the rear hull top between them. The remaster side of this view was rendered later, with the current build." },
 ];
 
@@ -193,7 +205,7 @@ function show(i) {
   $("img-o").src = $("sbs-o").src = `${LEFT[left].dir}/${v.id}.jpg`;
   $("img-r").src = $("sbs-r").src = `latest/${v.id}.jpg`;
   $("img-o").alt = $("sbs-o").alt = `${v.name}, ${LEFT[left].name}`;
-  $("img-r").alt = $("sbs-r").alt = `${v.name}, our repaint`;
+  $("img-r").alt = $("sbs-r").alt = `${v.name}, today's slice`;
   $("note").textContent = v.note;
   $("cam").textContent = v.cam;
   [...nav.children].forEach((b, j) => b.setAttribute("aria-current", j === current ? "true" : "false"));
@@ -227,7 +239,7 @@ function flip() {
   flipShowsRemaster = !flipShowsRemaster;
   stage.classList.toggle("showing-remaster", flipShowsRemaster);
   const t = $("flipTag");
-  t.textContent = flipShowsRemaster ? "Our repaint" : LEFT[left].name;
+  t.textContent = flipShowsRemaster ? "Today's slice" : LEFT[left].name;
   t.style.color = flipShowsRemaster ? "var(--remaster)" : "var(--orig)";
 }
 $("flipTag").style.color = "var(--orig)";
