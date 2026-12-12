@@ -2726,6 +2726,23 @@ pub(super) fn encode_render_pass(
     let encoder = &mut parent_state.raw_encoder;
     let tracker = &mut parent_state.tracker;
 
+    // On Metal, barriers and query resets record nothing, so a pre-pass with
+    // no discard fixups and no indirect validation would be an empty Metal
+    // command buffer. Each one costs a slot Metal blocks on while the GPU
+    // still runs the previous frame's buffers. The trackers are still updated.
+    if device.backend() == wgt::Backend::Metal
+        && pending_discard_init_fixups.is_empty()
+        && device.indirect_validation.is_none()
+    {
+        CommandEncoder::insert_barriers_from_scope(
+            encoder.raw.as_mut(),
+            tracker,
+            &scope,
+            parent_state.snatch_guard,
+        );
+        return Ok(());
+    }
+
     {
         let transit = encoder
             .open_pass(hal_label(
