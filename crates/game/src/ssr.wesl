@@ -664,7 +664,7 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, ign_xy: vec2<f32>, half_mod
     let jitter = ign_noise(ign_xy, f32(ssr.frame_debug.x & 63u));
     let is_rough = !is_water_ssr && roughness > 0.12;
     var cur_step = select(
-        select(select(0.13, 0.16, is_rough), select(0.14, 0.18, is_rough), half_mode),
+        select(0.10, select(0.14, 0.18, is_rough), half_mode),
         0.24,
         is_water_ssr,
     );
@@ -679,17 +679,17 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, ign_xy: vec2<f32>, half_mod
     // puddle), so it cannot see the area's surroundings either.
     var blocked = false;
     let max_steps = select(
-        select(select(13u, 9u, is_rough), select(11u, 8u, is_rough), half_mode),
+        select(18u, select(11u, 8u, is_rough), half_mode),
         select(22u, 14u, half_mode),
         is_water_ssr,
     );
     let max_dist = select(
-        select(select(18.0, 14.0, is_rough), select(14.0, 12.0, is_rough), half_mode),
+        select(18.0, select(14.0, 12.0, is_rough), half_mode),
         140.0,
         is_water_ssr,
     );
     let step_mult = select(
-        select(select(1.30, 1.42, is_rough), select(1.35, 1.45, is_rough), half_mode),
+        select(1.20, select(1.35, 1.45, is_rough), half_mode),
         select(1.24, 1.32, half_mode),
         is_water_ssr,
     );
@@ -788,7 +788,7 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, ign_xy: vec2<f32>, half_mod
     var hi_t = hit_t;
     let binary_thick = select(1.35, 4.0, is_water_ssr);
     let bin_steps = select(
-        select(select(3u, 1u, is_rough), select(2u, 1u, is_rough), half_mode),
+        select(3u, select(2u, 1u, is_rough), half_mode),
         select(3u, 2u, half_mode),
         is_water_ssr,
     );
