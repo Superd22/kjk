@@ -214,6 +214,8 @@ pub use loose_parts::probes as loose_turn_probes;
 pub mod particle_light;
 mod particle_surfaces;
 mod pass_times;
+mod perf_server;
+pub mod live_env;
 pub mod ray_structures;
 pub mod remaster;
 pub mod remaster_glb;

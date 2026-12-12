@@ -28,7 +28,6 @@
 //! look file's own rain it is the table's `density`.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
 
 use bevy::asset::{load_internal_asset, uuid_handle};
 use bevy::camera::{MainPassResolutionOverride, Viewport};
@@ -150,13 +149,13 @@ pub fn parse_look(table: &toml_edit::Table) -> Option<SkyHazeLook> {
 }
 
 fn enabled_by_env() -> bool {
-    static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| {
+    static ON: crate::live_env::Cached<bool> = crate::live_env::Cached::new();
+    ON.get(|| {
         !matches!(
-            std::env::var("KJK_SKY_HAZE")
+            crate::live_env::var("KJK_SKY_HAZE")
                 .map(|value| value.trim().to_ascii_lowercase())
                 .as_deref(),
-            Ok("off" | "0" | "false")
+            Some("off" | "0" | "false")
         )
     })
 }

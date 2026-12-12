@@ -1,0 +1,900 @@
+//! `perf-job`: the client of kjk's perf server (`SERVER.md` in the perf
+//! tools folder says how to use it).
+//!
+//! It finds its files in the perf tools folder, `KJK_PERF_HOME`, by default
+//! `~/perso/kjk-support/slices/tools/perf`: the areas (`areas/<area>.json`),
+//! the server's binary and shaders (`bin/`), the server's folder
+//! (`server/`), and the Mac lock (`mac-lock.sh`), which it takes when the
+//! folder has one.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant, SystemTime};
+
+use perf_job::{
+    Area, BlockResult, Clock, Job, JobResult, LIVE_SETTINGS, RELOAD_SETTINGS, Summary, Variant,
+    paired, plan, summarize,
+};
+use serde_json::json;
+
+const USAGE: &str = "perf-job: the client of kjk's perf server.
+
+  perf-job run NAME [--area 301nar] [--views hawk,plaza] [--variant \"A ...\"]...
+               [--frames 120] [--blocks 4] [--settle 60] [--view-settle 120]
+               [--clock step|frozen|run] [--screenshots] [--out DIR] [--top 12]
+      Takes the Mac lock as a measurement, starts the server if it is down,
+      runs the job, prints its tables and writes OUT/NAME.json.
+  perf-job show RESULT.json [--top 40]     prints a result's tables again.
+  perf-job start [--area 301nar] [--env K=V]...   starts the server.
+  perf-job status                          says what the server is doing.
+  perf-job stop                            ends the server.
+
+A variant is one quoted string: its name, then any of
+  shaders=DIR         a folder of .wesl files that replace the server's own;
+  KJK_X=VALUE         a setting (live, with an area reload, or at start-up);
+  display.x=VALUE     a graphics option, as the Graphics options screen sets it;
+  preset=NAME         the graphics preset (classic, low, medium, high, ultra);
+  startup.KJK_X=VALUE a setting given at start-up even if it could change live;
+  exe=PATH            a kjk binary of its own, built with the server in it;
+  timer=off           no pass timer, to measure the timer's own cost.
+A variant with a start-up setting or its own binary runs on a server started
+with it: the client restarts the server between such variants.";
+
+fn home() -> PathBuf {
+    std::env::var_os("KJK_PERF_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let user = std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .unwrap_or_default();
+            PathBuf::from(user).join("perso/kjk-support/slices/tools/perf")
+        })
+}
+
+struct Paths {
+    home: PathBuf,
+    server: PathBuf,
+}
+
+impl Paths {
+    fn new() -> Paths {
+        let home = home();
+        Paths {
+            server: home.join("server"),
+            home,
+        }
+    }
+    fn exe(&self) -> PathBuf {
+        let name = if cfg!(windows) { "kjk-server.exe" } else { "kjk-server" };
+        self.home.join("bin").join(name)
+    }
+    fn shaders(&self) -> PathBuf {
+        self.home.join("bin").join("kjk-server-shaders")
+    }
+    fn area(&self, name: &str) -> PathBuf {
+        self.home.join("areas").join(format!("{name}.json"))
+    }
+    fn lock(&self) -> Option<PathBuf> {
+        let lock = self.home.join("mac-lock.sh");
+        lock.is_file().then_some(lock)
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let result = match args.first().map(String::as_str) {
+        Some("run") => run(&args[1..]),
+        Some("show") => show_file(&args[1..]),
+        Some("start") => start_command(&args[1..]),
+        Some("status") => {
+            let paths = Paths::new();
+            match status(&paths) {
+                Some(status) => println!("{}", serde_json::to_string_pretty(&status).unwrap_or_default()),
+                None => println!("no server"),
+            }
+            Ok(())
+        }
+        Some("stop") => stop(&Paths::new()),
+        _ => Err(USAGE.to_string()),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Arguments.
+
+struct Options {
+    words: Vec<String>,
+    pairs: Vec<(String, String)>,
+    flags: Vec<String>,
+}
+
+/// Splits `--key value` pairs, `--flag`s and plain words.
+fn options(args: &[String], flags: &[&str]) -> Options {
+    let mut out = Options {
+        words: Vec::new(),
+        pairs: Vec::new(),
+        flags: Vec::new(),
+    };
+    let mut at = 0;
+    while at < args.len() {
+        let arg = &args[at];
+        if let Some(key) = arg.strip_prefix("--") {
+            if flags.contains(&key) {
+                out.flags.push(key.to_string());
+            } else if let Some(value) = args.get(at + 1) {
+                out.pairs.push((key.to_string(), value.clone()));
+                at += 1;
+            }
+        } else {
+            out.words.push(arg.clone());
+        }
+        at += 1;
+    }
+    out
+}
+
+impl Options {
+    fn get(&self, key: &str) -> Option<&str> {
+        self.pairs
+            .iter()
+            .rev()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+    fn all(&self, key: &str) -> Vec<&str> {
+        self.pairs
+            .iter()
+            .filter(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+            .collect()
+    }
+    fn number(&self, key: &str, default: u32) -> Result<u32, String> {
+        self.get(key)
+            .map_or(Ok(default), |v| v.parse().map_err(|_| format!("--{key} takes a number")))
+    }
+    fn flag(&self, key: &str) -> bool {
+        self.flags.iter().any(|f| f == key)
+    }
+}
+
+fn parse_variant(text: &str) -> Result<Variant, String> {
+    let mut words = text.split_whitespace();
+    let name = words.next().ok_or("a variant needs a name")?;
+    let mut variant = Variant {
+        name: name.to_string(),
+        timer: true,
+        ..Variant::default()
+    };
+    for word in words {
+        let (key, value) = word
+            .split_once('=')
+            .ok_or_else(|| format!("variant {name}: {word} is not KEY=VALUE"))?;
+        match key {
+            "shaders" => {
+                let dir = PathBuf::from(value);
+                let dir = std::fs::canonicalize(&dir).map_err(|e| format!("variant {name}: {value}: {e}"))?;
+                variant.shaders = Some(dir);
+            }
+            "timer" => variant.timer = !matches!(value, "off" | "0" | "false"),
+            "exe" => {
+                let exe = std::fs::canonicalize(value).map_err(|e| format!("variant {name}: {value}: {e}"))?;
+                variant.exe = Some(exe);
+            }
+            "preset" => {
+                variant.options.insert("display.preset".into(), value.into());
+            }
+            key if key.starts_with("startup.") => {
+                variant.startup.insert(key["startup.".len()..].into(), value.into());
+            }
+            key if key.starts_with("display.") => {
+                variant.options.insert(key.into(), value.into());
+            }
+            key if LIVE_SETTINGS.contains(&key) || RELOAD_SETTINGS.contains(&key) => {
+                variant.settings.insert(key.into(), value.into());
+            }
+            key if key.starts_with("KJK_") => {
+                variant.startup.insert(key.into(), value.into());
+            }
+            _ => return Err(format!("variant {name}: {key} is not shaders, timer, preset, display.* or KJK_*")),
+        }
+    }
+    Ok(variant)
+}
+
+fn load_area(paths: &Paths, name: &str) -> Result<Area, String> {
+    let file = paths.area(name);
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+// ---------------------------------------------------------------------------
+// The Mac lock.
+
+/// Runs this command again under the Mac lock as a measurement, when this
+/// machine has the lock and this process does not hold it yet. `None`: go
+/// on here.
+fn under_lock(paths: &Paths, name: &str) -> Option<Result<(), String>> {
+    if std::env::var("MAC_LOCK_HELD").as_deref() == Ok("1") {
+        return None;
+    }
+    let lock = paths.lock()?;
+    let me = std::env::current_exe().ok()?;
+    let status = Command::new(lock)
+        .arg(name)
+        .arg(me)
+        .args(std::env::args().skip(1))
+        .env("MAC_LOCK_HELD", "1")
+        .status();
+    Some(match status {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("the job ended with {status}")),
+        Err(error) => Err(format!("the Mac lock: {error}")),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// The server.
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}
+
+/// The server's status, when a server wrote one in the last 30 s.
+fn status(paths: &Paths) -> Option<serde_json::Value> {
+    let text = std::fs::read_to_string(paths.server.join("status.json")).ok()?;
+    let status: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let at = status.get("at")?.as_u64()?;
+    (now().saturating_sub(at) <= 30).then_some(status)
+}
+
+fn state(paths: &Paths) -> Option<String> {
+    status(paths).and_then(|s| s.get("state")?.as_str().map(str::to_string))
+}
+
+/// What the running server was started with: its area and start-up settings.
+#[derive(serde::Serialize, serde::Deserialize, PartialEq, Default, Clone, Debug)]
+struct Started {
+    area: String,
+    /// `None`: the server's own binary (`bin/kjk-server`).
+    #[serde(default)]
+    exe: Option<PathBuf>,
+    startup: BTreeMap<String, String>,
+}
+
+fn started(paths: &Paths) -> Option<Started> {
+    let text = std::fs::read_to_string(paths.server.join("started.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+/// A server that runs `want`, started (or started again) if need be.
+fn ensure(paths: &Paths, want: &Started, extra_env: &[(String, String)]) -> Result<(), String> {
+    let up = matches!(state(paths).as_deref(), Some("idle" | "busy" | "loading"));
+    if up && started(paths).as_ref() == Some(want) {
+        return wait_ready(paths);
+    }
+    if up {
+        println!("restarting the server for {:?} {:?}", want.exe, want.startup);
+        stop(paths)?;
+    }
+    launch(paths, want, extra_env)?;
+    wait_ready(paths)
+}
+
+fn launch(paths: &Paths, want: &Started, extra_env: &[(String, String)]) -> Result<(), String> {
+    let area = load_area(paths, &want.area)?;
+    let server = &paths.server;
+    for sub in ["jobs", "results"] {
+        std::fs::create_dir_all(server.join(sub)).map_err(|e| e.to_string())?;
+    }
+    if let Ok(entries) = std::fs::read_dir(server.join("jobs")) {
+        for entry in entries.flatten() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    let work = server.join("work");
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    // The game's settings start from the area's file every time, so a
+    // job's options never outlive the server.
+    let home = server.join("home");
+    std::fs::create_dir_all(&home).map_err(|e| e.to_string())?;
+    if let Some(settings) = &area.settings {
+        std::fs::copy(settings, home.join("settings.json"))
+            .map_err(|e| format!("{}: {e}", settings.display()))?;
+    }
+    let _ = std::fs::remove_file(server.join("status.json"));
+    let log = std::fs::File::create(server.join("server.log")).map_err(|e| e.to_string())?;
+    // The server runs a copy of its binary, so a build that replaces the
+    // binary never touches a running server.
+    let source = want.exe.clone().unwrap_or_else(|| paths.exe());
+    let run_dir = server.join("run");
+    let _ = std::fs::remove_dir_all(&run_dir);
+    std::fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
+    let exe = run_dir.join(source.file_name().ok_or("the binary has no file name")?);
+    std::fs::copy(&source, &exe).map_err(|e| format!("{}: {e}", source.display()))?;
+    if let Some(dir) = source.parent() {
+        for library in ["libsteam_api.dylib", "libsteam_api.so", "steam_api64.dll"] {
+            if dir.join(library).is_file() {
+                std::fs::copy(dir.join(library), run_dir.join(library)).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    let mut command = Command::new(&exe);
+    command
+        .args(["play", "--stage", &area.module, "--class", "jedi", "--no-splash", "--headless"])
+        .args(["--size", "1920x1080", "--cmds", "wait world; wait 10000000s"])
+        .current_dir(&work)
+        .env_remove("KJK_PASS_TIMES")
+        .env_remove("MAC_LOCK_HELD")
+        .envs(&area.env)
+        .env("KJK_UNCAPPED", "1")
+        .env("KJK_MUTE", "1")
+        .env("KJK_MOVIES", "0")
+        .env("KJK_HOME", &home)
+        .env("KJK_PERF_SERVE", server)
+        .env("KJK_SHADER_DIR", paths.shaders())
+        .stdin(Stdio::null())
+        .stdout(log.try_clone().map_err(|e| e.to_string())?)
+        .stderr(log);
+    for (key, value) in want.startup.iter().chain(extra_env.iter().map(|(k, v)| (k, v))) {
+        if value.is_empty() {
+            command.env_remove(key);
+        } else {
+            command.env(key, value);
+        }
+    }
+    detach(&mut command);
+    let child = command
+        .spawn()
+        .map_err(|e| format!("{}: {e}", exe.display()))?;
+    let text = serde_json::to_string(want).unwrap_or_default();
+    std::fs::write(server.join("started.json"), text).map_err(|e| e.to_string())?;
+    println!("server started (pid {}) on {}; loading", child.id(), want.area);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn detach(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    command.process_group(0);
+}
+
+#[cfg(windows)]
+fn detach(command: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+}
+
+fn wait_ready(paths: &Paths) -> Result<(), String> {
+    let started = Instant::now();
+    loop {
+        match state(paths).as_deref() {
+            Some("idle") => return Ok(()),
+            Some("busy") => {
+                return Err("the server is busy with another job; is a second client running without the lock?".into());
+            }
+            Some(_) => {}
+            None if started.elapsed() > Duration::from_secs(60) => {
+                return Err(format!(
+                    "the server is not up; see {}",
+                    paths.server.join("server.log").display()
+                ));
+            }
+            None => {}
+        }
+        if started.elapsed() > Duration::from_secs(900) {
+            return Err("the server was not ready after 900 s".into());
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+}
+
+fn stop(paths: &Paths) -> Result<(), String> {
+    let Some(status) = status(paths) else {
+        println!("no server");
+        return Ok(());
+    };
+    let _ = submit(paths, "zzzz-quit", &Job { quit: true, ..Job::default() });
+    for _ in 0..60 {
+        std::thread::sleep(Duration::from_secs(1));
+        if !matches!(state(paths).as_deref(), Some("idle" | "busy" | "loading")) {
+            println!("server stopped");
+            return Ok(());
+        }
+    }
+    if let Some(pid) = status.get("pid").and_then(serde_json::Value::as_u64) {
+        let _ = if cfg!(windows) {
+            Command::new("taskkill").args(["/PID", &pid.to_string(), "/F"]).status()
+        } else {
+            Command::new("kill").arg(pid.to_string()).status()
+        };
+        println!("server killed");
+    }
+    Ok(())
+}
+
+fn submit(paths: &Paths, name: &str, job: &Job) -> Result<PathBuf, String> {
+    let jobs = paths.server.join("jobs");
+    std::fs::create_dir_all(&jobs).map_err(|e| e.to_string())?;
+    let temporary = jobs.join(format!("{name}.tmp"));
+    std::fs::write(&temporary, serde_json::to_string(job).unwrap_or_default())
+        .map_err(|e| e.to_string())?;
+    std::fs::rename(&temporary, jobs.join(format!("{name}.json"))).map_err(|e| e.to_string())?;
+    Ok(paths.server.join("results").join(format!("{name}.json")))
+}
+
+/// Runs one job on the server and gives its result.
+fn run_job(paths: &Paths, name: &str, job: &Job) -> Result<JobResult, String> {
+    let result = submit(paths, name, job)?;
+    let started = Instant::now();
+    let mut said = String::new();
+    while !result.is_file() {
+        std::thread::sleep(Duration::from_secs(1));
+        let Some(status) = status(paths) else {
+            return Err(format!(
+                "the server died during the job; see {}",
+                paths.server.join("server.log").display()
+            ));
+        };
+        let detail = &status["detail"];
+        let line = format!(
+            "{} block {}/{}",
+            status["state"].as_str().unwrap_or("?"),
+            detail["block"],
+            detail["blocks"]
+        );
+        if line != said && started.elapsed() > Duration::from_secs(2) {
+            println!("  {:5} s {line}", started.elapsed().as_secs());
+            said = line;
+        }
+    }
+    let text = std::fs::read_to_string(&result).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(&result);
+    let parsed: JobResult = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    if !parsed.ok {
+        return Err(format!("job refused: {}", parsed.error.unwrap_or_default()));
+    }
+    Ok(parsed)
+}
+
+// ---------------------------------------------------------------------------
+// Commands.
+
+fn start_command(args: &[String]) -> Result<(), String> {
+    let paths = Paths::new();
+    if let Some(done) = under_lock(&paths, "server-start") {
+        return done;
+    }
+    let opts = options(args, &[]);
+    let env: Vec<(String, String)> = opts
+        .all("env")
+        .iter()
+        .filter_map(|kv| kv.split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
+        .collect();
+    let want = Started {
+        area: opts.get("area").unwrap_or("301nar").to_string(),
+        exe: opts.get("exe").map(PathBuf::from),
+        startup: env.into_iter().collect(),
+    };
+    ensure(&paths, &want, &[])?;
+    println!("server ready on {}", want.area);
+    Ok(())
+}
+
+fn run(args: &[String]) -> Result<(), String> {
+    let paths = Paths::new();
+    let opts = options(args, &["screenshots"]);
+    let name = opts
+        .words
+        .first()
+        .ok_or("perf-job run takes a name")?
+        .clone();
+    let area_name = opts.get("area").unwrap_or("301nar").to_string();
+    let area = load_area(&paths, &area_name)?;
+    let views: Vec<perf_job::View> = opts
+        .get("views")
+        .unwrap_or("hawk,plaza")
+        .split(',')
+        .filter(|v| !v.is_empty())
+        .map(|v| {
+            area.views
+                .iter()
+                .find(|view| view.name == v)
+                .cloned()
+                .ok_or_else(|| {
+                    let names: Vec<&str> = area.views.iter().map(|view| view.name.as_str()).collect();
+                    format!("{area_name} has no view {v}; its views are {}", names.join(", "))
+                })
+        })
+        .collect::<Result<_, _>>()?;
+    let mut variants: Vec<Variant> = opts
+        .all("variant")
+        .iter()
+        .map(|text| parse_variant(text))
+        .collect::<Result<_, _>>()?;
+    if variants.is_empty() {
+        variants.push(Variant {
+            name: "base".into(),
+            timer: true,
+            ..Variant::default()
+        });
+    }
+    let clock = match opts.get("clock").unwrap_or("step") {
+        "step" => Clock::Step,
+        "frozen" => Clock::Frozen,
+        "run" => Clock::Run,
+        other => return Err(format!("--clock {other}: step, frozen or run")),
+    };
+    let job = Job {
+        name: String::new(),
+        area: Some(area.module.clone()),
+        views,
+        variants,
+        frames: opts.number("frames", perf_job::default_frames())?,
+        blocks: opts.number("blocks", perf_job::default_blocks())?,
+        settle: opts.number("settle", perf_job::default_settle())?,
+        view_settle: opts.number("view-settle", perf_job::default_view_settle())?,
+        clock,
+        screenshots: opts.flag("screenshots"),
+        quit: false,
+    };
+    // Check the job here, so a mistake costs no turn of the lock.
+    let mut checked = job.clone();
+    for variant in &mut checked.variants {
+        variant.startup.clear();
+        variant.exe = None;
+    }
+    checked.check()?;
+    if let Some(done) = under_lock(&paths, &format!("server-{name}")) {
+        return done;
+    }
+    println!("estimate: {} s", estimate(&job));
+    let stamp = now();
+    let restarts = job
+        .variants
+        .iter()
+        .any(|v| !v.startup.is_empty() || v.exe.is_some());
+    let result = if restarts {
+        run_with_restarts(&paths, &area_name, &job, stamp, &name)?
+    } else {
+        let own = Started {
+            area: area_name.clone(),
+            exe: None,
+            startup: BTreeMap::new(),
+        };
+        ensure(&paths, &own, &[])?;
+        run_job(&paths, &format!("{stamp}-{name}"), &job)?
+    };
+    let mut result = result;
+    result.machine = machine();
+    let out = PathBuf::from(opts.get("out").unwrap_or("."));
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    // Screenshots move next to the result.
+    let mut shots_from: Vec<PathBuf> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(paths.server.join("results")) {
+        for entry in entries.flatten() {
+            let file_name = entry.file_name().to_string_lossy().into_owned();
+            if entry.path().is_dir() && file_name.starts_with(&format!("{stamp}-{name}")) {
+                shots_from.push(entry.path());
+            }
+        }
+    }
+    if !shots_from.is_empty() {
+        let target = out.join(&name);
+        let _ = std::fs::remove_dir_all(&target);
+        std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+        for dir in shots_from {
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for entry in entries.flatten() {
+                    let _ = std::fs::rename(entry.path(), target.join(entry.file_name()));
+                }
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+    let summaries = summaries(&result);
+    let file = out.join(format!("{name}.json"));
+    let written = json!({ "result": result, "summary": summaries_json(&summaries) });
+    std::fs::write(&file, serde_json::to_string_pretty(&written).unwrap_or_default())
+        .map_err(|e| e.to_string())?;
+    print(&result, &summaries, opts.number("top", 12)? as usize);
+    println!("\nwritten {}", file.display());
+    Ok(())
+}
+
+/// About how long a job takes on the Mac's 301nar (about 22 ms a frame):
+/// every block's frames and settle frames, every view's settle frames, and
+/// a server start for every block of a variant that needs a restart.
+fn estimate(job: &Job) -> u64 {
+    let frame_s = 0.022;
+    let views = job.views.len() as f64;
+    let variants = job.variants.len() as f64;
+    let blocks = f64::from(job.blocks);
+    let block_frames = f64::from(job.frames + job.settle + 10);
+    let mut seconds = views * variants * blocks * block_frames * frame_s
+        + views * f64::from(job.view_settle) * frame_s;
+    let restarts = job
+        .variants
+        .iter()
+        .filter(|v| !v.startup.is_empty() || v.exe.is_some())
+        .count() as f64;
+    seconds += restarts * blocks * 30.0;
+    seconds.round() as u64
+}
+
+/// A job whose variants need servers started with different settings:
+/// round by round, each variant runs as a job of one block on a server
+/// started with its settings, in the order A B, B A, ….
+fn run_with_restarts(
+    paths: &Paths,
+    area: &str,
+    job: &Job,
+    stamp: u64,
+    name: &str,
+) -> Result<JobResult, String> {
+    // Every start-up key any variant sets; a variant without it runs with
+    // the area's own value.
+    let mut keys: Vec<String> = job.variants.iter().flat_map(|v| v.startup.keys().cloned()).collect();
+    keys.sort();
+    keys.dedup();
+    let area_file = load_area(paths, area)?;
+    let mut all = JobResult {
+        ok: true,
+        job: name.into(),
+        clock: job.clock.name().into(),
+        ..JobResult::default()
+    };
+    let started = Instant::now();
+    for block in plan(1, job.variants.len(), job.blocks) {
+        let variant = &job.variants[block.variant];
+        let mut startup = BTreeMap::new();
+        for key in &keys {
+            let value = variant
+                .startup
+                .get(key)
+                .cloned()
+                .or_else(|| area_file.env.get(key).cloned())
+                .unwrap_or_default();
+            startup.insert(key.clone(), value);
+        }
+        let want = Started {
+            area: area.into(),
+            exe: variant.exe.clone(),
+            startup,
+        };
+        ensure(paths, &want, &[])?;
+        let mut one = job.clone();
+        one.blocks = 1;
+        one.screenshots = job.screenshots && block.round == 0;
+        let mut only = variant.clone();
+        only.startup.clear();
+        only.exe = None;
+        one.variants = vec![only];
+        println!("round {} variant {}", block.round + 1, variant.name);
+        let part = run_job(paths, &format!("{stamp}-{name}-{}-{}", block.round, block.variant), &one)?;
+        for mut b in part.blocks {
+            b.round = block.round;
+            all.blocks.push(b);
+        }
+        all.pipelines_failed.extend(part.pipelines_failed);
+        all.frames_over_pass_limit += part.frames_over_pass_limit;
+        all.screenshots.extend(part.screenshots);
+        all.timer = part.timer;
+        all.adapter = part.adapter;
+    }
+    all.seconds = started.elapsed().as_secs();
+    // Back to the area's own settings for the next job.
+    let own = Started {
+        area: area.into(),
+        exe: None,
+        startup: BTreeMap::new(),
+    };
+    ensure(paths, &own, &[])?;
+    Ok(all)
+}
+
+// ---------------------------------------------------------------------------
+// Tables.
+
+/// Each view's variants, in the order they first ran, with their summaries.
+type Summaries = Vec<(String, Vec<(String, Summary)>)>;
+
+fn summaries(result: &JobResult) -> Summaries {
+    let mut views: Vec<String> = Vec::new();
+    let mut variants: Vec<String> = Vec::new();
+    for block in &result.blocks {
+        if !views.contains(&block.view) {
+            views.push(block.view.clone());
+        }
+        if !variants.contains(&block.variant) {
+            variants.push(block.variant.clone());
+        }
+    }
+    views
+        .iter()
+        .map(|view| {
+            let of_view = variants
+                .iter()
+                .filter_map(|variant| {
+                    let mut blocks: Vec<&BlockResult> = result
+                        .blocks
+                        .iter()
+                        .filter(|b| &b.view == view && &b.variant == variant)
+                        .collect();
+                    blocks.sort_by_key(|b| b.round);
+                    (!blocks.is_empty()).then(|| (variant.clone(), summarize(&blocks)))
+                })
+                .collect();
+            (view.clone(), of_view)
+        })
+        .collect()
+}
+
+fn summaries_json(summaries: &Summaries) -> serde_json::Value {
+    let mut views = serde_json::Map::new();
+    for (view, variants) in summaries {
+        let mut map = serde_json::Map::new();
+        for (variant, summary) in variants {
+            map.insert(variant.clone(), serde_json::to_value(summary).unwrap_or_default());
+        }
+        views.insert(view.clone(), serde_json::Value::Object(map));
+    }
+    serde_json::Value::Object(views)
+}
+
+fn ms(value: f64, width: usize, places: usize) -> String {
+    if value.is_finite() {
+        format!("{value:width$.places$}")
+    } else {
+        format!("{:>width$}", "-")
+    }
+}
+
+fn print(result: &JobResult, summaries: &Summaries, top: usize) {
+    let rounds = result.blocks.iter().map(|b| b.round + 1).max().unwrap_or(0);
+    println!(
+        "job {}: {rounds} rounds, clock {}, {} s",
+        result.job, result.clock, result.seconds
+    );
+    println!(
+        "machine: {}, adapter: {}",
+        if result.machine.is_empty() { "?" } else { &result.machine },
+        if result.adapter.is_empty() { "?" } else { &result.adapter }
+    );
+    if result.timer != "on" && !result.timer.is_empty() {
+        println!("THE PASS TIMER IS OFF: {}. Only frame, main and render times were measured.", result.timer);
+    }
+    for (name, failed) in &result.pipelines_failed {
+        println!("VARIANT {name}: {failed} PIPELINES FAILED TO COMPILE; its numbers mean nothing");
+    }
+    if result.frames_over_pass_limit > 0 {
+        println!(
+            "{} frames had more passes than a frame can time (KJK_PERF_PASSES)",
+            result.frames_over_pass_limit
+        );
+    }
+    for (view, variants) in summaries {
+        println!("\n== {view}");
+        println!(
+            "  {:16} {:>9} {:>15} {:>9} {:>15} {:>9} {:>8} {:>8} {:>8} {:>8} {:>6}",
+            "variant", "frame ms", "p25-p75", "GPU busy", "p25-p75", "GPU span", "main", "main cpu", "render", "rend cpu", "timed"
+        );
+        for (name, s) in variants {
+            println!(
+                "  {:16} {} {}-{} {} {}-{} {} {} {} {} {} {:6}",
+                name,
+                ms(s.frame_ms.median, 9, 2),
+                ms(s.frame_ms.p25, 7, 2),
+                ms(s.frame_ms.p75, 7, 2),
+                ms(s.gpu_busy_ms.median, 9, 2),
+                ms(s.gpu_busy_ms.p25, 7, 2),
+                ms(s.gpu_busy_ms.p75, 7, 2),
+                ms(s.gpu_span_ms.median, 9, 2),
+                ms(s.main_ms.median, 8, 2),
+                ms(s.main_cpu_ms.median, 8, 2),
+                ms(s.render_ms.median, 8, 2),
+                ms(s.render_cpu_ms.median, 8, 2),
+                s.timed_frames
+            );
+        }
+        let Some((base_name, base)) = variants.first() else {
+            continue;
+        };
+        for (name, s) in &variants[1..] {
+            for (label, a, b) in [
+                ("frame", &base.frame_ms_blocks, &s.frame_ms_blocks),
+                ("GPU busy", &base.gpu_busy_ms_blocks, &s.gpu_busy_ms_blocks),
+                ("main", &base.main_ms_blocks, &s.main_ms_blocks),
+            ] {
+                if let Some((median, low, high)) = paired(a, b) {
+                    println!(
+                        "  {name} - {base_name} {label}: {median:+.3} ms (rounds {low:+.3} to {high:+.3})"
+                    );
+                }
+            }
+        }
+        let timed: Vec<&(String, Summary)> = variants.iter().filter(|(_, s)| !s.passes.is_empty()).collect();
+        if timed.is_empty() {
+            continue;
+        }
+        let mut labels: Vec<(String, f64)> = Vec::new();
+        for (_, s) in &timed {
+            for (label, mean) in &s.passes {
+                match labels.iter_mut().find(|(l, _)| l == label) {
+                    Some(entry) => entry.1 = entry.1.max(mean.exclusive),
+                    None => labels.push((label.clone(), mean.exclusive)),
+                }
+            }
+        }
+        labels.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut head = format!("  {:36}", "pass (mean exclusive ms)");
+        for (name, _) in &timed {
+            head += &format!(" {:>10}", truncate(name, 10));
+        }
+        for (name, _) in &timed[1..] {
+            head += &format!(" {:>10}", truncate(&format!("d {name}"), 10));
+        }
+        println!("{head}");
+        let value = |s: &Summary, label: &str| s.passes.get(label).map_or(0.0, |p| p.exclusive);
+        for (label, _) in labels.iter().take(top) {
+            let mut row = format!("  {:36}", truncate(label, 36));
+            for (_, s) in &timed {
+                row += &format!(" {}", ms(value(s, label), 10, 3));
+            }
+            let first = value(&timed[0].1, label);
+            for (_, s) in &timed[1..] {
+                row += &format!(" {}", ms(value(s, label) - first, 10, 3));
+            }
+            println!("{row}");
+        }
+        if labels.len() > top {
+            let rest = &labels[top..];
+            let mut row = format!("  {:36}", format!("({} more passes)", rest.len()));
+            for (_, s) in &timed {
+                let sum: f64 = rest.iter().map(|(l, _)| value(s, l)).sum();
+                row += &format!(" {}", ms(sum, 10, 3));
+            }
+            println!("{row}");
+        }
+    }
+}
+
+/// This machine's name: `KJK_PERF_MACHINE`, else its host name.
+fn machine() -> String {
+    if let Ok(name) = std::env::var("KJK_PERF_MACHINE") {
+        return name;
+    }
+    Command::new("hostname")
+        .output()
+        .ok()
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "unknown".into())
+}
+
+fn truncate(text: &str, width: usize) -> String {
+    text.chars().take(width).collect()
+}
+
+fn show_file(args: &[String]) -> Result<(), String> {
+    let opts = options(args, &[]);
+    let file = opts.words.first().ok_or("perf-job show takes a result file")?;
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let result: JobResult = serde_json::from_value(value.get("result").cloned().unwrap_or(value))
+        .map_err(|e| e.to_string())?;
+    print(&result, &summaries(&result), opts.number("top", 40)? as usize);
+    Ok(())
+}
