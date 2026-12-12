@@ -311,7 +311,20 @@ fn open_frame(timer: Option<ResMut<Timer>>, tag: Option<Res<Tag>>, shared: Res<S
             .iter()
             .position(|slot| slot.state.load(Ordering::Acquire) == FREE)
     };
+    // `KJK_PERF_SERIAL=1`: one frame in flight while timing, so that no
+    // pass's interval holds another frame's work.
+    let serial = std::env::var("KJK_PERF_SERIAL").as_deref() == Ok("1");
+    let all_free = |timer: &Timer| {
+        timer
+            .slots
+            .iter()
+            .all(|slot| slot.state.load(Ordering::Acquire) == FREE)
+    };
     let waited = Instant::now();
+    while serial && !all_free(&timer) && waited.elapsed() < Duration::from_secs(2) {
+        let _ = timer.device.poll(wgpu::PollType::Poll);
+        std::thread::sleep(Duration::from_micros(100));
+    }
     let mut found = free(&timer);
     while found.is_none() && waited.elapsed() < Duration::from_secs(2) {
         let _ = timer.device.poll(wgpu::PollType::Poll);
