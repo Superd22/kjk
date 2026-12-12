@@ -24,7 +24,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -224,6 +224,8 @@ struct SharedInner {
     /// Frames whose raw timestamps are still to be written to the log
     /// (`KJK_PERF_DUMP`).
     dump: AtomicUsize,
+    /// The last timestamp of the latest frame read back.
+    frame_end: AtomicU64,
     /// The render schedule's wall ms, and the render thread's CPU ms, by tag.
     render: Mutex<HashMap<u64, Vec<f32>>>,
     render_cpu: Mutex<HashMap<u64, Vec<f32>>>,
@@ -251,6 +253,8 @@ struct GpuFrame {
     passes: Vec<(String, f64, f64, u32)>,
     /// Passes whose timestamps were not written this frame, by label.
     dropped: Vec<String>,
+    /// The frame's last timestamp, where the next frame's time may start.
+    end: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -404,7 +408,11 @@ fn read_back(timer: Option<Res<Timer>>, shared: Res<Shared>) {
                     {
                         dump(&passes, &stamps, &last, period_ns);
                     }
-                    let frame = attribute(&passes, &stamps, &last, period_ns);
+                    let after = shared.0.frame_end.load(Ordering::Acquire);
+                    let frame = attribute(&passes, &stamps, &last, period_ns, after);
+                    if let Some(frame) = &frame {
+                        shared.0.frame_end.store(frame.end, Ordering::Release);
+                    }
                     *last = stamps;
                     match frame {
                         Some(frame) => {
@@ -444,11 +452,15 @@ fn dump(passes: &[(String, u32)], stamps: &[u64], last: &[u64], period_ns: f64) 
 
 /// One frame's passes and their timestamps as a `GpuFrame`. A pass whose
 /// timestamps were not written this frame is dropped.
+/// `after` is where the previous frame's passes ended (0: unknown). The GPU
+/// finishes frames in order, so time before it belongs to the previous
+/// frame, even when this frame's first passes were scheduled during it.
 fn attribute(
     passes: &[(String, u32)],
     stamps: &[u64],
     last: &[u64],
     period_ns: f64,
+    after: u64,
 ) -> Option<GpuFrame> {
     let ms = |ticks: u64| ticks as f64 * period_ns / 1.0e6;
     let mut kept: Vec<(&str, u64, u64)> = Vec::with_capacity(passes.len());
@@ -468,6 +480,12 @@ fn attribute(
     }
     if kept.is_empty() {
         return None;
+    }
+    let frame_end = kept.iter().map(|&(_, _, end)| end).max().unwrap_or(0);
+    if after > 0 && after < frame_end {
+        for pass in &mut kept {
+            pass.1 = pass.1.max(after).min(pass.2);
+        }
     }
     // Each stretch of time between two timestamps goes to the pass that
     // ends first among the passes under way. A pass's start can come long
@@ -512,6 +530,7 @@ fn attribute(
         span: ms(last_end - first),
         passes: by_label,
         dropped,
+        end: frame_end,
     })
 }
 
@@ -1543,7 +1562,7 @@ mod tests {
             ("b".to_string(), 6),
         ];
         let stamps = vec![10, 1010, 510, 2010, 3010, 3510, 3510, 4010];
-        let frame = attribute(&passes, &stamps, &[], 1000.0).expect("a frame");
+        let frame = attribute(&passes, &stamps, &[], 1000.0, 0).expect("a frame");
         assert!((frame.busy - 3.0).abs() < 1e-9, "{}", frame.busy);
         assert!((frame.span - 4.0).abs() < 1e-9);
         let b = frame.passes.iter().find(|p| p.0 == "b").expect("b");
@@ -1561,7 +1580,7 @@ mod tests {
         let passes = vec![("a".to_string(), 0), ("b".to_string(), 2), ("c".to_string(), 4)];
         // A timestamp of 0 counts as unwritten, so the frame starts at 10.
         let stamps = vec![10, 1010, 110, 1110, 210, 1310];
-        let frame = attribute(&passes, &stamps, &[], 1000.0).expect("a frame");
+        let frame = attribute(&passes, &stamps, &[], 1000.0, 0).expect("a frame");
         let time = |name: &str| frame.passes.iter().find(|p| p.0 == name).expect(name).1;
         assert!((time("a") - 1.0).abs() < 1e-9, "{}", time("a"));
         assert!((time("b") - 0.1).abs() < 1e-9, "{}", time("b"));
@@ -1570,14 +1589,26 @@ mod tests {
     }
 
     #[test]
+    fn time_before_the_previous_frame_ended_is_not_counted() {
+        // The previous frame ended at 500. a was scheduled at 10 but could
+        // work only from 500 to 1010; b works from 1010 to 1210.
+        let passes = vec![("a".to_string(), 0), ("b".to_string(), 2)];
+        let stamps = vec![10, 1010, 20, 1210];
+        let frame = attribute(&passes, &stamps, &[], 1000.0, 500).expect("a frame");
+        assert!((frame.busy - 0.71).abs() < 1e-9, "{}", frame.busy);
+        assert!((frame.span - 0.71).abs() < 1e-9, "{}", frame.span);
+        assert_eq!(frame.end, 1210);
+    }
+
+    #[test]
     fn stale_and_unwritten_passes_are_dropped() {
         let passes = vec![("a".to_string(), 0), ("b".to_string(), 2)];
         let stamps = vec![100, 200, 0, 0];
-        let frame = attribute(&passes, &stamps, &[], 1.0).expect("a frame");
+        let frame = attribute(&passes, &stamps, &[], 1.0, 0).expect("a frame");
         assert_eq!(frame.dropped.len(), 1);
         let last = vec![1, 2, 300, 400];
         let stamps = vec![100, 200, 300, 400];
-        let frame = attribute(&passes, &stamps, &last, 1.0).expect("a frame");
+        let frame = attribute(&passes, &stamps, &last, 1.0, 0).expect("a frame");
         assert_eq!(frame.dropped.len(), 1);
     }
 }
