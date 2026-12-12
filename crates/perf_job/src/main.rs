@@ -309,7 +309,20 @@ fn launch(paths: &Paths, server: &Path, want: &Started, extra_env: &[(String, St
             .map_err(|e| format!("{}: {e}", settings.display()))?;
     }
     let _ = std::fs::remove_file(server.join("status.json"));
-    let log = std::fs::File::create(server.join("server.log")).map_err(|e| e.to_string())?;
+    // One log per start, named by its time and binary, so a failed start
+    // keeps its log. The newest 30 are kept.
+    let logs = server.join("logs");
+    std::fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
+    let binary = want
+        .exe
+        .as_ref()
+        .and_then(|exe| exe.parent())
+        .and_then(|dir| dir.file_name())
+        .map_or_else(|| "kjk-server".to_string(), |name| name.to_string_lossy().into_owned());
+    let log_path = logs.join(format!("{}-{binary}.log", now()));
+    prune_logs(&logs, 30);
+    let log = std::fs::File::create(&log_path).map_err(|e| e.to_string())?;
+    let _ = std::fs::write(server.join("server.log.path"), log_path.display().to_string());
     // The server runs a copy of its binary, so a build that replaces the
     // binary never touches a running server.
     let source = want.exe.clone().unwrap_or_else(|| paths.exe());
@@ -359,6 +372,24 @@ fn launch(paths: &Paths, server: &Path, want: &Started, extra_env: &[(String, St
     Ok(())
 }
 
+fn prune_logs(logs: &Path, keep: usize) {
+    let Ok(entries) = std::fs::read_dir(logs) else {
+        return;
+    };
+    let mut files: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    files.sort();
+    let len = files.len();
+    for old in files.into_iter().take(len.saturating_sub(keep)) {
+        let _ = std::fs::remove_file(old);
+    }
+}
+
+/// The log of the server's newest start.
+fn server_log(srv: &Path) -> String {
+    std::fs::read_to_string(srv.join("server.log.path"))
+        .unwrap_or_else(|_| srv.join("logs").display().to_string())
+}
+
 #[cfg(unix)]
 fn detach(command: &mut Command) {
     use std::os::unix::process::CommandExt;
@@ -397,14 +428,17 @@ fn wait_ready(srv: &Path) -> Result<(), String> {
     loop {
         match state(srv).as_deref() {
             Some("idle") => return Ok(()),
-            Some("busy") => {
-                return Err("the server is busy with another job; is a second client running without the lock?".into());
+            // A job whose client went away ends within 15 s; a server that
+            // stays busy longer has a live client elsewhere.
+            Some("busy") if started.elapsed() > Duration::from_secs(90) => {
+                return Err("the server is busy with another job that has a live client; is a second client running without the lock?".into());
             }
+            Some("busy") => {}
             Some(_) => {}
             None if started.elapsed() > Duration::from_secs(60) => {
                 return Err(format!(
                     "the server is not up; see {}",
-                    srv.join("server.log").display()
+                    server_log(srv)
                 ));
             }
             None => {}
@@ -440,9 +474,28 @@ fn stop(srv: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// This process's parent, which becomes another (init) when the parent ends.
+fn parent_id() -> Option<u32> {
+    #[cfg(unix)]
+    {
+        Some(std::os::unix::process::parent_id())
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
+/// Writes `path` again, so its time is now.
+fn touch(path: &Path) -> Result<(), String> {
+    std::fs::write(path, now().to_string()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 fn submit(srv: &Path, name: &str, job: &Job) -> Result<PathBuf, String> {
     let jobs = srv.join("jobs");
     std::fs::create_dir_all(&jobs).map_err(|e| e.to_string())?;
+    // The server takes and keeps a job only while its client touches this.
+    touch(&jobs.join(format!("{name}.alive")))?;
     let temporary = jobs.join(format!("{name}.tmp"));
     std::fs::write(&temporary, serde_json::to_string(job).unwrap_or_default())
         .map_err(|e| e.to_string())?;
@@ -453,14 +506,23 @@ fn submit(srv: &Path, name: &str, job: &Job) -> Result<PathBuf, String> {
 /// Runs one job on the server and gives its result.
 fn run_job(srv: &Path, name: &str, job: &Job) -> Result<JobResult, String> {
     let result = submit(srv, name, job)?;
+    let alive = srv.join("jobs").join(format!("{name}.alive"));
     let started = Instant::now();
     let mut said = String::new();
+    let parent = parent_id();
     while !result.is_file() {
         std::thread::sleep(Duration::from_secs(1));
+        // A client whose caller was cancelled stops touching its heartbeat,
+        // so the server drops the job.
+        if parent_id() != parent {
+            let _ = std::fs::remove_file(&alive);
+            return Err("the job's caller ended, so the job was given up".into());
+        }
+        touch(&alive)?;
         let Some(status) = status(srv) else {
             return Err(format!(
                 "the server died during the job; see {}",
-                srv.join("server.log").display()
+                server_log(srv)
             ));
         };
         let detail = &status["detail"];
@@ -475,6 +537,7 @@ fn run_job(srv: &Path, name: &str, job: &Job) -> Result<JobResult, String> {
             said = line;
         }
     }
+    let _ = std::fs::remove_file(&alive);
     let text = std::fs::read_to_string(&result).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(&result);
     let parsed: JobResult = serde_json::from_str(&text).map_err(|e| e.to_string())?;

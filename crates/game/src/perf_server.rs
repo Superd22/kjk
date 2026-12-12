@@ -645,6 +645,11 @@ struct Running {
     failed_before: usize,
     /// Whether the job is putting the run back as it found it.
     restoring: bool,
+    /// Why the job stopped before its last block: it failed, or its client
+    /// went away. The run is put back as it was all the same.
+    stopped: Option<String>,
+    /// When the client was last checked.
+    checked: Instant,
 }
 
 enum Step {
@@ -811,6 +816,11 @@ fn serve(
             let Some(file) = next_job(&server.folder) else {
                 return;
             };
+            if !client_alive(&file) {
+                warn!("perf server: {} has no live client, so it is dropped", file.display());
+                let _ = std::fs::remove_file(&file);
+                return;
+            }
             let running = file.with_extension("running");
             if std::fs::rename(&file, &running).is_err() {
                 return;
@@ -896,6 +906,8 @@ fn serve(
                 shot_taken: Vec::new(),
                 failed_before: world.failed(),
                 restoring: false,
+                stopped: None,
+                checked: Instant::now(),
                 job,
             }));
         }
@@ -908,25 +920,57 @@ fn serve(
                 "seconds": run.started.elapsed().as_secs(),
                 "area": world.module(),
             });
+            if run.stopped.is_none()
+                && run.checked.elapsed() > Duration::from_secs(1)
+            {
+                run.checked = Instant::now();
+                if !client_alive(&run.file.with_extension("json")) {
+                    stop_job(run, "its client went away (cancelled or dead)".into());
+                }
+            }
             let finished = match advance(run, &mut server.next_tag, &mut world, &mut commands, &folder) {
                 Ok(finished) => finished,
+                Err(error) if !run.restoring => {
+                    stop_job(run, error);
+                    false
+                }
                 Err(error) => {
-                    warn!("perf server: job {} failed: {error}", run.job.name);
+                    // Putting the run back failed too: the run is no longer
+                    // what jobs expect, so it ends, and the next client
+                    // starts a fresh one.
+                    error!("perf server: job {} could not put the run back: {error}", run.job.name);
                     let result = JobResult {
                         ok: false,
-                        error: Some(error),
+                        error: Some(format!(
+                            "{}; then putting the server back failed ({error}), so it ended",
+                            run.stopped.clone().unwrap_or_default()
+                        )),
                         job: run.job.name.clone(),
                         ..JobResult::default()
                     };
                     write_result(&folder, &run.job.name, &result);
                     let _ = std::fs::remove_file(&run.file);
-                    *world.tag = Tag::default();
-                    *world.step_time = bevy::time::TimeUpdateStrategy::Automatic;
-                    server.phase = Phase::Idle;
+                    write_status(&folder, "stopped", json!({}));
+                    exit.write(AppExit::error());
                     return;
                 }
             };
-            if finished {
+            if finished && let Some(why) = run.stopped.clone() {
+                warn!("perf server: job {} stopped: {why}", run.job.name);
+                let result = JobResult {
+                    ok: false,
+                    error: Some(why),
+                    job: run.job.name.clone(),
+                    ..JobResult::default()
+                };
+                write_result(&folder, &run.job.name, &result);
+                let _ = std::fs::remove_file(&run.file);
+                *world.tag = Tag::default();
+                *world.step_time = bevy::time::TimeUpdateStrategy::Automatic;
+                server.phase = Phase::Idle;
+                let module = world.module();
+                write_status(&folder, "idle", json!({ "area": module }));
+            } else if finished {
                 let result = JobResult {
                     ok: true,
                     error: None,
@@ -1325,6 +1369,28 @@ fn advance(
 
 // ---------------------------------------------------------------------------
 // Files.
+
+/// How long a client may go without touching its job's heartbeat file.
+const CLIENT_SILENCE: Duration = Duration::from_secs(15);
+
+/// Whether the client of the job file `job` (`<name>.json`) is still
+/// there: it touches `<name>.alive` every second while it waits.
+fn client_alive(job: &Path) -> bool {
+    std::fs::metadata(job.with_extension("alive"))
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|touched| touched.elapsed().ok())
+        .is_some_and(|silence| silence < CLIENT_SILENCE)
+}
+
+/// Stops a job before its last block: the blocks left are skipped, and the
+/// run is put back as it was before the result says why.
+fn stop_job(run: &mut Running, why: String) {
+    warn!("perf server: job {} stops: {why}", run.job.name);
+    run.stopped = Some(why);
+    run.next = run.blocks.len();
+    run.step = Step::Next;
+}
 
 /// The oldest job file waiting, by name.
 fn next_job(folder: &Path) -> Option<PathBuf> {
