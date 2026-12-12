@@ -1380,7 +1380,10 @@ fn animate_remaster_atmosphere(
         (&RemasterLightBeam, &mut Transform),
         (Without<RemasterSteamPuff>, Without<RemasterTrafficStreak>),
     >,
-    mut materials: ResMut<Assets<OdysseyMaterial>>,
+    (mut materials, mut animated): (
+        ResMut<Assets<OdysseyMaterial>>,
+        ResMut<crate::material::Animated>,
+    ),
     air: Res<crate::fog_grid::FogGridFrame>,
     beam_maps: Res<crate::fog_beams::BeamMaps>,
 ) {
@@ -1422,9 +1425,13 @@ fn animate_remaster_atmosphere(
         let lit = air
             .drop_light(pos, &beam_maps)
             .map_or(Vec3::ONE, |light| Vec3::ONE + light);
-        let tint = Vec3::from_array(puff.tint) * lit;
-        if let Some(mut mat) = materials.get_mut(&puff.material) {
-            mat.params.tint = tint.extend(alpha);
+        // The light and the alpha go through the material's animated slot,
+        // so the 98 puffs of Nar Shaddaa do not rebuild their materials'
+        // bind groups every frame. The material keeps the plume's tint.
+        if !animated.tint(puff.material.id(), (lit, alpha), &mut materials)
+            && let Some(mut mat) = materials.get_mut(&puff.material)
+        {
+            mat.params.tint = (Vec3::from_array(puff.tint) * lit).extend(alpha);
         }
     }
 

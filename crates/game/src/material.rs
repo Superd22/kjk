@@ -749,14 +749,16 @@ impl LightList {
 }
 
 /// A slot of `ANIMATED`, over its material's own values: its UV offset
-/// added, its alpha times the tint's, its self-illumination in place of
-/// the material's where a clip keys it.
+/// added, its alpha times the tint's, its tint's colour times `tint`, its
+/// self-illumination in place of the material's where a clip keys it.
 #[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
 pub struct GpuAnimated {
     /// rgb: the self-illumination keyed, a: multiplies the tint's alpha.
     pub illum_alpha: Vec4,
     /// xy: added to the UVs, z: 1 where the self-illumination is keyed.
     pub uv: Vec4,
+    /// rgb: multiplies the tint's colour.
+    pub tint: Vec4,
 }
 
 impl GpuAnimated {
@@ -764,6 +766,7 @@ impl GpuAnimated {
     const NONE: GpuAnimated = GpuAnimated {
         illum_alpha: Vec4::new(0.0, 0.0, 0.0, 1.0),
         uv: Vec4::ZERO,
+        tint: Vec4::ONE,
     };
 }
 
@@ -873,9 +876,32 @@ impl Animated {
         let now = GpuAnimated {
             illum_alpha: illum.extend(alpha),
             uv: Vec4::new(slot.uv.x, slot.uv.y, 1.0, 0.0),
+            tint: slot.tint,
         };
         if *slot != now {
             *slot = now;
+            self.changed = true;
+        }
+        true
+    }
+
+    /// `material`'s tint colour times `colour` and its alpha times `alpha`,
+    /// every frame, without changing the material: a changed material has
+    /// its bind group made again on the render thread. Its own alpha is set
+    /// aside for `alpha` as it takes its slot; false when no slot was left.
+    pub fn tint(
+        &mut self,
+        material: AssetId<OdysseyMaterial>,
+        (colour, alpha): (Vec3, f32),
+        materials: &mut Assets<OdysseyMaterial>,
+    ) -> bool {
+        let Some(slot) = self.slot(material, materials, |m| m.params.tint.w = 1.0) else {
+            return false;
+        };
+        let slot = &mut self.slots[slot];
+        let (illum_alpha, tint) = (slot.illum_alpha.truncate().extend(alpha), colour.extend(1.0));
+        if slot.illum_alpha != illum_alpha || slot.tint != tint {
+            (slot.illum_alpha, slot.tint) = (illum_alpha, tint);
             self.changed = true;
         }
         true
