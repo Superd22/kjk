@@ -185,6 +185,7 @@ fn main_pass(
     )>,
     opaque_phases: Res<ViewBinnedRenderPhases<Opaque3d>>,
     alpha_mask_phases: Res<ViewBinnedRenderPhases<AlphaMask3d>>,
+    pass_times: Option<Res<crate::pass_times::PassTimes>>,
     mut ctx: RenderContext,
 ) {
     let view_entity = view.entity();
@@ -225,11 +226,18 @@ fn main_pass(
     } else {
         &color_attachments[..1]
     };
+    let pairs = (!opaque_phase.is_empty() || !alpha_mask_phase.is_empty())
+        .then(|| {
+            pass_times
+                .as_deref()
+                .and_then(|times| times.pairs("main_opaque", 1))
+        })
+        .flatten();
     let mut render_pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
         label: Some("main_opaque_pass_3d"),
         color_attachments: attachments,
         depth_stencil_attachment: Some(depth.get_attachment(StoreOp::Store)),
-        timestamp_writes: None,
+        timestamp_writes: pairs.as_ref().map(|pairs| pairs.render(0)),
         occlusion_query_set: None,
         multiview_mask: None,
     });
