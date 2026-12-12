@@ -53,9 +53,40 @@ pub fn wesl(source: impl Into<std::borrow::Cow<'static, str>>, path: impl AsRef<
     let name = std::path::Path::new(path)
         .file_name()
         .map_or_else(|| path.into(), |name| name.to_string_lossy());
+    let source = source.into();
+    seed(&name, &source);
     match from_disk(&name) {
         Some(source) => shader(source, &name),
         None => shader(source, &name),
+    }
+}
+
+/// The perf server's shader folder starts empty, and each shader the game
+/// loads is written there from the copy built into the program. The folder
+/// then holds the shaders of the binary that runs, on every machine.
+fn seed(name: &str, source: &str) {
+    if std::env::var_os("KJK_PERF_SERVE").is_none() {
+        return;
+    }
+    let Some(dir) = shader_dir() else {
+        return;
+    };
+    let file = dir.join(file_name(name));
+    if file.is_file() {
+        return;
+    }
+    let written = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&file, source));
+    if let Err(error) = written {
+        warn!("perf server: {} not written: {error}", file.display());
+    }
+}
+
+/// The file a shader registered as `name` is read from.
+fn file_name(name: &str) -> &str {
+    // The particles' shader is registered a second time under this name.
+    match name {
+        "particles_listed_quads.wesl" => "particles.wesl",
+        name => name,
     }
 }
 
@@ -89,12 +120,7 @@ static ON_DISK: Mutex<Vec<(String, PathBuf, SystemTime)>> = Mutex::new(Vec::new(
 /// set or has no such file.
 fn from_disk(name: &str) -> Option<String> {
     let dir = shader_dir()?;
-    // The particles' shader is registered a second time under this name.
-    let file_name = match name {
-        "particles_listed_quads.wesl" => "particles.wesl",
-        name => name,
-    };
-    let file = dir.join(file_name);
+    let file = dir.join(file_name(name));
     let read = std::fs::read_to_string(&file).and_then(|source| {
         let written = std::fs::metadata(&file)?.modified()?;
         Ok((source, written))
