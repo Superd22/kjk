@@ -486,9 +486,10 @@ fn pass(
     cache: Res<PipelineCache>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
-    (env, rain): (
+    (env, rain, pass_times): (
         Option<Res<crate::env_map::AreaEnvMap>>,
         Option<Res<crate::rain::RainIntensity>>,
+        Option<Res<crate::pass_times::PassTimes>>,
     ),
     mut view_cache: Local<HashMap<RetainedViewEntity, ViewSsrCache>>,
     mut ctx: RenderContext,
@@ -741,6 +742,12 @@ fn pass(
             ));
         }
         let comp_bindings = &entry.comp_bind_groups[entry.comp_bind_groups.len() - 1].1;
+        let pairs = pass_times
+            .as_deref()
+            .and_then(|times| times.pairs("ssr_half", 2));
+        if let (Some(times), Some(pairs)) = (&pass_times, &pairs) {
+            times.tie(ctx.command_encoder(), post.source, pairs);
+        }
         {
             let mut pass = ctx
                 .command_encoder()
@@ -756,7 +763,7 @@ fn pass(
                         },
                     })],
                     depth_stencil_attachment: None,
-                    timestamp_writes: None,
+                    timestamp_writes: pairs.as_ref().map(|pairs| pairs.render(0)),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
@@ -777,7 +784,7 @@ fn pass(
                         ops: Operations::default(),
                     })],
                     depth_stencil_attachment: None,
-                    timestamp_writes: None,
+                    timestamp_writes: pairs.as_ref().map(|pairs| pairs.render(1)),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
@@ -786,6 +793,12 @@ fn pass(
             pass.draw(0..3, 0..1);
         }
     } else if let Some(render) = full_render {
+        let pairs = pass_times
+            .as_deref()
+            .and_then(|times| times.pairs("ssr", 1));
+        if let (Some(times), Some(pairs)) = (&pass_times, &pairs) {
+            times.tie(ctx.command_encoder(), post.source, pairs);
+        }
         let mut pass = ctx
             .command_encoder()
             .begin_render_pass(&RenderPassDescriptor {
@@ -797,7 +810,7 @@ fn pass(
                     ops: Operations::default(),
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: pairs.as_ref().map(|pairs| pairs.render(0)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
