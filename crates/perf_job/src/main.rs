@@ -331,11 +331,13 @@ fn launch(paths: &Paths, server: &Path, want: &Started, extra_env: &[(String, St
     std::fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
     let exe = run_dir.join(source.file_name().ok_or("the binary has no file name")?);
     std::fs::copy(&source, &exe).map_err(|e| format!("{}: {e}", source.display()))?;
-    if let Some(dir) = source.parent() {
-        for library in ["libsteam_api.dylib", "libsteam_api.so", "steam_api64.dll"] {
-            if dir.join(library).is_file() {
-                std::fs::copy(dir.join(library), run_dir.join(library)).map_err(|e| e.to_string())?;
-            }
+    // Steam's library, and on Windows the DXC shader compiler that D3D12
+    // needs for kjk's shaders (`WGPU_DX12_COMPILER=dxc`), from beside the
+    // binary or else from the perf home's bin folder.
+    let dirs: Vec<PathBuf> = source.parent().map(Path::to_path_buf).into_iter().chain([paths.home.join("bin")]).collect();
+    for library in ["libsteam_api.dylib", "libsteam_api.so", "steam_api64.dll", "dxcompiler.dll", "dxil.dll"] {
+        if let Some(dir) = dirs.iter().find(|dir| dir.join(library).is_file()) {
+            std::fs::copy(dir.join(library), run_dir.join(library)).map_err(|e| e.to_string())?;
         }
     }
     let mut command = Command::new(&exe);
