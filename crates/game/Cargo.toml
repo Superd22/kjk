@@ -73,7 +73,7 @@ rfd.workspace = true
 sp-fidelity = { version = "=0.3.4", features = ["frame-generation"], optional = true }
 sp-fidelity-wgpu = { version = "=0.3.4", features = ["frame-generation"], optional = true }
 
-[target.'cfg(target_os = "macos")'.dependencies]
+[target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 # The `dlss` feature's Bevy (`bevy/dlss` is `bevy_internal/dlss`).

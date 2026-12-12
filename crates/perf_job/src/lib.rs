@@ -340,6 +340,9 @@ pub struct BlockResult {
     /// The same, by pass label.
     #[serde(default)]
     pub dropped_passes: BTreeMap<String, u32>,
+    /// Frames of the block that were not timed, by why.
+    #[serde(default)]
+    pub untimed: BTreeMap<String, u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default)]

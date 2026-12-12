@@ -1042,6 +1042,17 @@ fn print(result: &JobResult, summaries: &Summaries, top: usize) {
             result.frames_over_pass_limit
         );
     }
+    let mut untimed: BTreeMap<String, u32> = BTreeMap::new();
+    for block in &result.blocks {
+        for (why, n) in &block.untimed {
+            *untimed.entry(why.clone()).or_default() += n;
+        }
+    }
+    if !untimed.is_empty() {
+        let frames: usize = result.blocks.iter().map(|block| block.wall.len()).sum();
+        let list: Vec<String> = untimed.iter().map(|(why, n)| format!("{n} with {why}")).collect();
+        println!("Of {frames} frames, these were not timed: {}.", list.join(", "));
+    }
     for (view, variants) in summaries {
         println!("\n== {view}");
         println!(

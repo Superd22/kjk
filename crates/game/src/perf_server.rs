@@ -126,6 +126,9 @@ impl Plugin for PerfServerPlugin {
         };
         let device = render_app.world().resource::<RenderDevice>().clone();
         let shared = render_app.world().resource::<Shared>().clone();
+        if let Some(frames) = std::env::var("KJK_PERF_DUMP").ok().and_then(|n| n.parse().ok()) {
+            shared.0.dump.store(frames, Ordering::Release);
+        }
         if let Some(info) = render_app
             .world()
             .get_resource::<bevy::render::renderer::RenderAdapterInfo>()
@@ -216,6 +219,11 @@ struct SharedInner {
     failed: AtomicUsize,
     /// GPU readings by tag.
     gpu: Mutex<HashMap<u64, Vec<GpuFrame>>>,
+    /// Frames that were not timed, by tag and why.
+    untimed: Mutex<HashMap<u64, BTreeMap<String, u32>>>,
+    /// Frames whose raw timestamps are still to be written to the log
+    /// (`KJK_PERF_DUMP`).
+    dump: AtomicUsize,
     /// The render schedule's wall ms, and the render thread's CPU ms, by tag.
     render: Mutex<HashMap<u64, Vec<f32>>>,
     render_cpu: Mutex<HashMap<u64, Vec<f32>>>,
@@ -274,7 +282,14 @@ struct Slot {
     last: Arc<Mutex<Vec<u64>>>,
 }
 
-fn open_frame(timer: Option<ResMut<Timer>>, tag: Option<Res<Tag>>) {
+/// Counts a frame of block `tag` that was not timed, and why.
+fn untimed(shared: &Shared, tag: u64, why: &str) {
+    if let Ok(mut untimed) = shared.0.untimed.lock() {
+        *untimed.entry(tag).or_default().entry(why.into()).or_default() += 1;
+    }
+}
+
+fn open_frame(timer: Option<ResMut<Timer>>, tag: Option<Res<Tag>>, shared: Res<Shared>) {
     let (Some(mut timer), Some(tag)) = (timer, tag) else {
         return;
     };
@@ -287,6 +302,7 @@ fn open_frame(timer: Option<ResMut<Timer>>, tag: Option<Res<Tag>>) {
         .iter()
         .position(|slot| slot.state.load(Ordering::Acquire) == FREE)
     else {
+        untimed(&shared, tag.id, "no free query slot");
         return;
     };
     let per_slot = timer.per_slot;
@@ -313,6 +329,8 @@ fn close_frame(
         shared.0.missed.fetch_add(1, Ordering::Relaxed);
     }
     if passes.is_empty() {
+        let tag = timer.slots[index].tag;
+        untimed(&shared, tag, "no pass took timestamps");
         return;
     }
     let used = passes.len() as u32 * 2;
@@ -365,12 +383,23 @@ fn read_back(timer: Option<Res<Timer>>, shared: Res<Shared>) {
                 });
                 read.unmap();
                 if let (Some(stamps), Ok(mut last)) = (stamps, last.lock()) {
+                    if shared
+                        .0
+                        .dump
+                        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1))
+                        .is_ok()
+                    {
+                        dump(&passes, &stamps, &last, period_ns);
+                    }
                     let frame = attribute(&passes, &stamps, &last, period_ns);
                     *last = stamps;
-                    if let Some(frame) = frame
-                        && let Ok(mut gpu) = shared.0.gpu.lock()
-                    {
-                        gpu.entry(tag).or_default().push(frame);
+                    match frame {
+                        Some(frame) => {
+                            if let Ok(mut gpu) = shared.0.gpu.lock() {
+                                gpu.entry(tag).or_default().push(frame);
+                            }
+                        }
+                        None => untimed(&shared, tag, "every pass unwritten"),
                     }
                 }
             }
@@ -378,6 +407,26 @@ fn read_back(timer: Option<Res<Timer>>, shared: Res<Shared>) {
         });
     }
     let _ = timer.device.poll(wgpu::PollType::Poll);
+}
+
+/// Writes one frame's raw timestamps to the log, in µs from the frame's
+/// earliest, in the order the passes were encoded.
+fn dump(passes: &[(String, u32)], stamps: &[u64], last: &[u64], period_ns: f64) {
+    let first = stamps.iter().copied().filter(|&t| t > 0).min().unwrap_or(0);
+    let us = |t: u64| (t.saturating_sub(first)) as f64 * period_ns / 1.0e3;
+    let mut text = String::from("perf server: raw frame (label: start-end µs)");
+    for (label, at) in passes {
+        let (b, e) = (*at as usize, *at as usize + 1);
+        let (begin, end) = (stamps.get(b).copied().unwrap_or(0), stamps.get(e).copied().unwrap_or(0));
+        let stale = last.get(b) == Some(&begin) || last.get(e) == Some(&end);
+        text.push_str(&format!(
+            "\n  {label}: {:.1}-{:.1}{}",
+            us(begin),
+            us(end),
+            if stale { " (unchanged)" } else { "" }
+        ));
+    }
+    info!("{text}");
 }
 
 /// One frame's passes and their timestamps as a `GpuFrame`. A pass whose
@@ -1352,6 +1401,12 @@ fn advance(
                 span: gpu.iter().map(|frame| frame.span as f32).collect(),
                 passes,
                 dropped: gpu.iter().map(|frame| frame.dropped.len() as u32).sum(),
+                untimed: shared
+                    .untimed
+                    .lock()
+                    .ok()
+                    .and_then(|mut untimed| untimed.remove(&id))
+                    .unwrap_or_default(),
                 dropped_passes: {
                     let mut by_label: BTreeMap<String, u32> = BTreeMap::new();
                     for label in gpu.iter().flat_map(|frame| &frame.dropped) {
