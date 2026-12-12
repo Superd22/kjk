@@ -484,24 +484,40 @@ fn wait_ready(srv: &Path) -> Result<(), String> {
 }
 
 fn stop(srv: &Path) -> Result<(), String> {
-    let Some(status) = status(srv) else {
+    if status(srv).is_some() {
+        let _ = submit(srv, "zzzz-quit", &Job { quit: true, ..Job::default() });
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_secs(1));
+            if !matches!(state(srv).as_deref(), Some("idle" | "busy" | "loading")) {
+                break;
+            }
+        }
+    } else if !process_alive(srv) {
         println!("no server");
         return Ok(());
-    };
-    let _ = submit(srv, "zzzz-quit", &Job { quit: true, ..Job::default() });
-    for _ in 0..60 {
-        std::thread::sleep(Duration::from_secs(1));
-        if !matches!(state(srv).as_deref(), Some("idle" | "busy" | "loading")) {
+    }
+    // The process ends a little after its last status, and on Windows its
+    // binary cannot be replaced until it has.
+    for _ in 0..30 {
+        if !process_alive(srv) {
             println!("server stopped");
             return Ok(());
         }
+        std::thread::sleep(Duration::from_secs(1));
     }
-    if let Some(pid) = status.get("pid").and_then(serde_json::Value::as_u64) {
+    if let Ok(pid) = std::fs::read_to_string(srv.join("pid")) {
+        let pid = pid.trim().to_string();
         let _ = if cfg!(windows) {
-            Command::new("taskkill").args(["/PID", &pid.to_string(), "/F"]).status()
+            Command::new("taskkill").args(["/PID", &pid, "/F"]).status()
         } else {
-            Command::new("kill").arg(pid.to_string()).status()
+            Command::new("kill").args(["-9", &pid]).status()
         };
+        for _ in 0..10 {
+            if !process_alive(srv) {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(1));
+        }
         println!("server killed");
     }
     Ok(())
@@ -883,10 +899,16 @@ fn run_with_restarts(
     for (index, (want, folder)) in distinct.iter().zip(&folders).enumerate() {
         if index > 0 {
             let needed = server_memory(&folders[0]).map(|bytes| bytes + bytes / 5 + (4 << 30));
-            let enough = matches!((needed, memory_available()), (Some(needed), Some(free)) if free > needed);
+            let free = memory_available();
+            let enough = matches!((needed, free), (Some(needed), Some(free)) if free > needed);
             if !enough {
                 kept = false;
-                println!("memory does not allow another loaded server, so the server starts again for every block");
+                let gb = |bytes: Option<u64>| bytes.map_or_else(|| "unknown".to_string(), |b| format!("{:.1} GB", b as f64 / 1e9));
+                println!(
+                    "memory does not allow another loaded server (it needs {}, and {} is free), so the server starts again for every block",
+                    gb(needed),
+                    gb(free)
+                );
                 for folder in &folders[1..] {
                     let _ = stop(folder);
                 }
