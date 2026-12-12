@@ -237,8 +237,7 @@ fn get_vec3(table: &toml_edit::Table, key: &str) -> Option<[f32; 3]> {
 
 /// A look value, or the number in `env` when that is set.
 fn tuned(table: &toml_edit::Table, key: &str, env: &str) -> Option<f32> {
-    std::env::var(env)
-        .ok()
+    crate::live_env::var(env)
         .and_then(|v| v.trim().parse().ok())
         .or_else(|| get_f32(table, key))
 }
@@ -305,8 +304,8 @@ pub fn height_relief(ir: &asset_odyssey::texture::TextureIr) -> Option<f32> {
 
 /// `tuned`, where the variable may also be `off` for 0.
 fn switch(table: &toml_edit::Table, key: &str, env: &str) -> Option<f32> {
-    match std::env::var(env) {
-        Ok(v) if v.trim().eq_ignore_ascii_case("off") => Some(0.0),
+    match crate::live_env::var(env) {
+        Some(v) if v.trim().eq_ignore_ascii_case("off") => Some(0.0),
         _ => tuned(table, key, env),
     }
 }

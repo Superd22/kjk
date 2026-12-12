@@ -287,24 +287,24 @@ pub fn made_fog(
 
 /// The weather that `KJK_WEATHER` forces, if any.
 pub fn forced() -> Option<Fall> {
-    match std::env::var("KJK_WEATHER")
+    match crate::live_env::var("KJK_WEATHER")
         .map(|v| v.trim().to_ascii_lowercase())
         .as_deref()
     {
-        Ok("rain") => Some(Fall::Rain),
-        Ok("snow") => Some(Fall::Snow),
-        Ok("clear" | "none" | "dry") => Some(Fall::None),
+        Some("rain") => Some(Fall::Rain),
+        Some("snow") => Some(Fall::Snow),
+        Some("clear" | "none" | "dry") => Some(Fall::None),
         _ => None,
     }
 }
 
 /// Whether the weather sets the effects (`KJK_WEATHER_AIR`, on unless `off`).
 fn enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
+    static ON: crate::live_env::Cached<bool> = crate::live_env::Cached::new();
+    ON.get(|| {
         !matches!(
-            std::env::var("KJK_WEATHER_AIR").as_deref().map(str::trim),
-            Ok("off" | "0" | "false")
+            crate::live_env::var("KJK_WEATHER_AIR").as_deref().map(str::trim),
+            Some("off" | "0" | "false")
         )
     })
 }

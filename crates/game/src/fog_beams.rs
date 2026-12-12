@@ -47,7 +47,6 @@
 //! not cut by the maps.
 //! `KJK_FOG_BEAMS=off` turns the maps and rays off.
 
-use std::sync::OnceLock;
 
 use asset_odyssey::texture::Blending;
 use bevy::asset::{RenderAssetUsages, uuid_handle};
@@ -161,13 +160,13 @@ pub fn parse_marks(table: &toml_edit::Table) -> Vec<BeamMark> {
 }
 
 fn switched_off() -> bool {
-    static OFF: OnceLock<bool> = OnceLock::new();
-    *OFF.get_or_init(|| {
+    static OFF: crate::live_env::Cached<bool> = crate::live_env::Cached::new();
+    OFF.get(|| {
         matches!(
-            std::env::var("KJK_FOG_BEAMS")
+            crate::live_env::var("KJK_FOG_BEAMS")
                 .map(|v| v.trim().to_ascii_lowercase())
                 .as_deref(),
-            Ok("off" | "0" | "false")
+            Some("off" | "0" | "false")
         )
     })
 }

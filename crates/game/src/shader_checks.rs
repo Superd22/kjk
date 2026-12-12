@@ -105,6 +105,10 @@ fn from_disk(name: &str) -> Option<String> {
                 .lock()
                 .unwrap()
                 .push((name.to_owned(), file, written));
+            IN_USE
+                .lock()
+                .unwrap()
+                .insert(name.to_owned(), source.clone());
             Some(source)
         }
         Err(err) => {
@@ -132,6 +136,58 @@ impl Plugin for ShaderDiskPlugin {
     }
 }
 
+/// Reads every shader that came from `shader_dir` from the folder `dir`
+/// instead, or from `shader_dir` again when `dir` is `None`. A file that
+/// `dir` lacks is read from `shader_dir`, so a folder may hold only the
+/// shaders it changes. Only a shader whose source differs from the one in
+/// use is compiled again. Gives the names compiled again.
+pub(crate) fn use_folder(dir: Option<&Path>, shaders: &mut Assets<Shader>) -> Vec<String> {
+    let Some(base) = shader_dir() else {
+        return Vec::new();
+    };
+    let on_disk = ON_DISK.lock().unwrap();
+    let mut in_use = IN_USE.lock().unwrap();
+    let mut changed = Vec::new();
+    for (name, file, _) in on_disk.iter() {
+        let Some(file_name) = file.file_name() else {
+            continue;
+        };
+        let from = dir
+            .map(|dir| dir.join(file_name))
+            .filter(|file| file.is_file())
+            .unwrap_or_else(|| base.join(file_name));
+        let Ok(source) = std::fs::read_to_string(&from) else {
+            warn!("perf server: {} not read", from.display());
+            continue;
+        };
+        if in_use.get(name) == Some(&source) {
+            continue;
+        }
+        replace(shaders, name, &source);
+        in_use.insert(name.clone(), source);
+        changed.push(name.clone());
+    }
+    changed
+}
+
+/// The source each shader from `shader_dir` was last compiled from.
+static IN_USE: std::sync::LazyLock<Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::LazyLock::new(Mutex::default);
+
+fn replace(shaders: &mut Assets<Shader>, name: &str, source: &str) {
+    let path = format!("embedded://kjk/{name}");
+    let ids: Vec<_> = shaders
+        .iter()
+        .filter(|(_, shader)| shader.path == path)
+        .map(|(id, _)| id)
+        .collect();
+    for id in ids {
+        if let Some(mut slot) = shaders.get_mut(id) {
+            *slot = shader(source.to_owned(), name);
+        }
+    }
+}
+
 fn reload_changed(mut shaders: ResMut<Assets<Shader>>) {
     let mut on_disk = ON_DISK.lock().unwrap();
     for (name, file, seen) in on_disk.iter_mut() {
@@ -145,17 +201,8 @@ fn reload_changed(mut shaders: ResMut<Assets<Shader>>) {
             continue;
         };
         *seen = written;
-        let path = format!("embedded://kjk/{name}");
-        let ids: Vec<_> = shaders
-            .iter()
-            .filter(|(_, shader)| shader.path == path)
-            .map(|(id, _)| id)
-            .collect();
-        for id in ids {
-            if let Some(mut slot) = shaders.get_mut(id) {
-                *slot = shader(source.clone(), name);
-            }
-        }
+        replace(&mut shaders, name, &source);
+        IN_USE.lock().unwrap().insert(name.clone(), source);
         info!("KJK_SHADER_DIR: {name} changed and is compiled again");
     }
 }

@@ -213,26 +213,26 @@ enum Mode {
 }
 
 fn mode() -> Mode {
-    static MODE: OnceLock<Mode> = OnceLock::new();
-    *MODE.get_or_init(|| {
-        match std::env::var("KJK_FOG_GRID")
+    static MODE: crate::live_env::Cached<Mode> = crate::live_env::Cached::new();
+    MODE.get(|| {
+        match crate::live_env::var("KJK_FOG_GRID")
             .map(|value| value.trim().to_ascii_lowercase())
             .as_deref()
         {
-            Ok("on" | "1" | "true") => Mode::On,
-            Ok("off" | "0" | "false") => Mode::Off,
+            Some("on" | "1" | "true") => Mode::On,
+            Some("off" | "0" | "false") => Mode::Off,
             _ => Mode::Auto,
         }
     })
 }
 
 fn cones_override() -> Option<bool> {
-    match std::env::var("KJK_FOG_GRID_CONES")
+    match crate::live_env::var("KJK_FOG_GRID_CONES")
         .map(|value| value.trim().to_ascii_lowercase())
         .as_deref()
     {
-        Ok("replace") => Some(true),
-        Ok("keep") => Some(false),
+        Some("replace") => Some(true),
+        Some("keep") => Some(false),
         _ => None,
     }
 }
