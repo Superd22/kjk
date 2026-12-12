@@ -281,17 +281,21 @@ fn vertex(vertex: Vertex) -> Out {
         return out;
     }
 
+    if runoff.clock.y <= 0.001 {
+        return out;
+    }
     let to_eye_o = eye - origin;
-    let light = water_light(origin, to_eye_o / max(length(to_eye_o), 0.05)) * runoff.tint.rgb * runoff.look.x * runoff.clock.y;
     let drop_w = runoff.shape.x;
-    // Drops near the camera are drawn brighter, so light rain still shows
-    // close up where the standard view shows none.
-    let near = mix(runoff.flow.z, 1.0, smoothstep(4.0, 16.0, length(to_eye_o)));
 
     if water >= runoff.flow.y {
-        let heavy = clamp(sqrt(water / runoff.flow.y), 1.0, 3.0);
+        let u_mid = fall_s * (f32(slot) + 0.5) / f32(slots);
+        let c = position_world_to_clip(arc(origin, launch, u_mid));
+        if c.w <= 0.05 || abs(c.x) > c.w * 1.6 || abs(c.y) > c.w * 1.6 {
+            return out;
+        }
         let u = fall_s * (f32(slot) + corner.y + 0.5) / f32(slots);
         let at = arc(origin, launch, u);
+        let heavy = clamp(sqrt(water / runoff.flow.y), 1.0, 3.0);
         let velocity = arc_velocity(launch, u);
         let speed = max(length(velocity), 0.05);
         let distance = max(length(eye - at), 0.05);
@@ -301,6 +305,7 @@ fn vertex(vertex: Vertex) -> Out {
         let wide = runoff.shape.y * heavy * thin;
         let width = max(wide, MIN_PIXELS * pixel_at(distance));
         let side = side_of(velocity / speed, normalize(eye - at));
+        let light = water_light(origin, to_eye_o / max(length(to_eye_o), 0.05)) * runoff.tint.rgb * runoff.look.x * runoff.clock.y;
         out.clip = position_world_to_clip(at + side * (corner.x * width));
         out.light = light * (wide / width) * 1.6;
         out.extra = vec4<f32>(f32(STREAM), runoff.clock.x - u, smoothstep(0.06, 0.4, u), seed);
@@ -314,12 +319,18 @@ fn vertex(vertex: Vertex) -> Out {
     let period = max(f32(slots) * interval, hang + fall_s + 0.05);
     let t = fract(runoff.clock.x / period + seed + f32(slot) / f32(slots)) * period;
     if t < hang {
+        let c = position_world_to_clip(origin);
+        if c.w <= 0.05 || abs(c.x) > c.w * 1.35 || abs(c.y) > c.w * 1.35 {
+            return out;
+        }
         // The drop gathers under the edge.
         let grow = t / hang;
         let size = drop_w * (0.5 + 0.9 * grow);
-        let distance = max(length(eye - origin), 0.05);
-        let drawn = max(size, MIN_PIXELS * pixel_at(distance));
+        let dist_o = max(length(to_eye_o), 0.05);
+        let near = mix(runoff.flow.z, 1.0, smoothstep(4.0, 16.0, dist_o));
+        let drawn = max(size, MIN_PIXELS * pixel_at(dist_o));
         let foot = origin - vec3<f32>(0.0, drawn * 0.9, 0.0);
+        let light = water_light(origin, to_eye_o / dist_o) * runoff.tint.rgb * runoff.look.x * runoff.clock.y;
         out.clip = position_world_to_clip(standing(foot, drawn, drawn * 1.3, corner));
         out.light = light * near * (size / drawn) * (size / drawn) * 0.8;
         out.extra.x = f32(BEAD);
@@ -328,13 +339,20 @@ fn vertex(vertex: Vertex) -> Out {
     let tf = t - hang;
     if tf < fall_s {
         let at = arc(origin, launch, tf);
+        let c = position_world_to_clip(at);
+        if c.w <= 0.05 || abs(c.x) > c.w * 1.4 || abs(c.y) > c.w * 1.4 {
+            return out;
+        }
         let velocity = arc_velocity(launch, tf);
         let distance = max(length(eye - at), 0.05);
+        let dist_o = max(length(to_eye_o), 0.05);
+        let near = mix(runoff.flow.z, 1.0, smoothstep(4.0, 16.0, dist_o));
         let drawn_w = max(drop_w, MIN_PIXELS * pixel_at(distance));
         // The way the drop falls while the shutter is open.
         let length_m = max(length(velocity) * runoff.shape.z, drawn_w * 1.5);
         let tail = at - velocity * runoff.shape.z;
         let head = select(at, tail + normalize(velocity) * length_m, length(velocity) * runoff.shape.z < length_m);
+        let light = water_light(origin, to_eye_o / dist_o) * runoff.tint.rgb * runoff.look.x * runoff.clock.y;
         out.clip = position_world_to_clip(streak(tail, head, drawn_w, corner));
         out.light = light * near * (drop_w / drawn_w) * clamp(drop_w * 3.0 / length_m, 0.12, 1.0);
         out.extra.x = f32(DROP);
@@ -396,7 +414,7 @@ fn sheet_vertex(vertex: Vertex) -> SheetOut {
     let corner = vertex.position.xy;
     let point = id / SHEET_ROWS;
     let row = id % SHEET_ROWS;
-    if point >= runoff.counts.x {
+    if point >= runoff.counts.x || runoff.clock.y <= 0.001 {
         return out;
     }
     let last = arrayLength(&points) - 1u;

@@ -112,11 +112,11 @@ fn surface_at(texel: vec2<i32>) -> vec4<f32> {
 }
 
 fn in_rain_zone(p: vec3<f32>) -> bool {
-    let count = params.zone_count.x;
+    let count = min(params.zone_count.x, 8u);
     if count == 0u {
         return true;
     }
-    for (var z = 0u; z < min(count, 8u); z += 1u) {
+    for (var z = 0u; z < count; z += 1u) {
         let lo = params.zones[z * 2u].xyz;
         let hi = params.zones[z * 2u + 1u].xyz;
         if all(p >= lo) && all(p <= hi) {
@@ -124,6 +124,48 @@ fn in_rain_zone(p: vec3<f32>) -> bool {
         }
     }
     return false;
+}
+
+// Whether (x, z) lies inside any rain zone horizontally, returning (lo_y, hi_y)
+// when inside or (1.0, -1.0) when outside.
+fn rain_zone_y_span(x: f32, z: f32, cam_y: f32) -> vec2<f32> {
+    let count = min(params.zone_count.x, 8u);
+    if count == 0u {
+        return vec2<f32>(cam_y - 35.0, cam_y + 20.0);
+    }
+    var lo_y = 1.0e9;
+    var hi_y = -1.0e9;
+    for (var i = 0u; i < count; i += 1u) {
+        let lo = params.zones[i * 2u].xyz;
+        let hi = params.zones[i * 2u + 1u].xyz;
+        if x >= lo.x && x <= hi.x && z >= lo.z && z <= hi.z {
+            lo_y = min(lo_y, lo.y);
+            hi_y = max(hi_y, hi.y);
+        }
+    }
+    return vec2<f32>(lo_y, hi_y);
+}
+
+// Conservative frustum test for vertical segment (x, y_span.x..y_span.y, z).
+fn column_in_frustum(x: f32, z: f32, y_span: vec2<f32>) -> bool {
+    let c0 = view.clip_from_world * vec4<f32>(x, y_span.x, z, 1.0);
+    let c1 = c0 + view.clip_from_world[1] * (y_span.y - y_span.x);
+    if c0.w <= 1e-4 && c1.w <= 1e-4 {
+        return false;
+    }
+    if c0.x < -c0.w && c1.x < -c1.w {
+        return false;
+    }
+    if c0.x > c0.w && c1.x > c1.w {
+        return false;
+    }
+    if c0.y < -c0.w && c1.y < -c1.w {
+        return false;
+    }
+    if c0.y > c0.w && c1.y > c1.w {
+        return false;
+    }
+    return true;
 }
 
 @if(SPLASH_PLACE)
@@ -175,6 +217,13 @@ fn place(@builtin(global_invocation_id) id: vec3<u32>) {
     if flat > half_size {
         return;
     }
+    let y_span = rain_zone_y_span(x, z, camera.y);
+    if y_span.x > y_span.y {
+        return;
+    }
+    if !column_in_frustum(x, z, y_span) {
+        return;
+    }
 
     // Find the surface straight under (x, z) that the camera sees. A first
     // guess can fall off the screen while the surface is on it, so several
@@ -186,26 +235,41 @@ fn place(@builtin(global_invocation_id) id: vec3<u32>) {
     for (var s = 0; s < 4 && !found; s += 1) {
         var y = camera.y - starts[s];
         var ok = true;
+        var prev_texel = vec2<i32>(-2);
         for (var i = 0; i < 6; i += 1) {
             texel = texel_of(vec3<f32>(x, y, z));
             if texel.x < 0 {
                 ok = false;
                 break;
             }
+            if all(texel == prev_texel) {
+                break;
+            }
+            prev_texel = texel;
             hit = surface_at(texel);
             if hit.w < 0.5 {
                 ok = false;
                 break;
             }
             y = hit.y;
+            let tol = 0.03 + 0.004 * length(hit.xyz - camera);
+            if length(hit.xz - vec2<f32>(x, z)) <= tol {
+                found = true;
+                break;
+            }
         }
-        let tolerance = 0.03 + 0.004 * length(hit.xyz - camera);
-        found = ok && length(hit.xz - vec2<f32>(x, z)) <= tolerance;
+        if !found && ok {
+            let tolerance = 0.03 + 0.004 * length(hit.xyz - camera);
+            found = length(hit.xz - vec2<f32>(x, z)) <= tolerance;
+        }
     }
     if !found {
         return;
     }
     let dist = length(hit.xyz - camera);
+    if dist >= half_size {
+        return;
+    }
     let at = vec3<f32>(x, hit.y, z);
     if !in_rain_zone(at) {
         return;
@@ -213,8 +277,13 @@ fn place(@builtin(global_invocation_id) id: vec3<u32>) {
 
     let n = normalize(textureLoad(normal_tex, texel, 0).xyz * 2.0 - vec3<f32>(1.0));
     // Rain falls straight down: a steep surface takes fewer drops, a wall none.
-    let keep = rain_map::exposure(rain_map_texture, rain_map_params, at) * smoothstep(0.3, 0.7, n.y);
-    if hash11(seed + 2u) >= keep {
+    let slope_keep = smoothstep(0.3, 0.7, n.y);
+    let r_keep = hash11(seed + 2u);
+    if r_keep >= slope_keep {
+        return;
+    }
+    let keep = rain_map::exposure(rain_map_texture, rain_map_params, at) * slope_keep;
+    if r_keep >= keep {
         return;
     }
     splashes[min(slot, arrayLength(&splashes) - 1u)] = dressed(at, texel, n, age, seed, dist);
@@ -339,14 +408,26 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> V
     let corner_ids = array<u32, 6>(0u, 1u, 2u, 0u, 2u, 3u);
     let corner = corner_ids[vi % 6u];
     let crown = vi >= 6u;
-    let q = vec2<f32>(select(-1.0, 1.0, corner == 1u || corner == 2u), select(-1.0, 1.0, corner >= 2u));
     let n = s.normal.xyz;
     let puddle = s.normal.w;
+    let camera = params.camera_time.xyz;
+    let to_cam_v = camera - s.at.xyz;
+    let dist = length(to_cam_v);
+    if dist >= params.rate.y {
+        return out;
+    }
+    let to_camera = to_cam_v / max(dist, 1e-4);
+    let top = abs(dot(n, to_camera));
+    if !crown && puddle <= 0.001 && top <= 0.35 {
+        return out;
+    }
+    if crown && top >= 0.97 {
+        return out;
+    }
+    let q = vec2<f32>(select(-1.0, 1.0, corner == 1u || corner == 2u), select(-1.0, 1.0, corner >= 2u));
     let rnd = s.light.w;
     let seed = u32(rnd * 65536.0);
     let kind = select(0.0, 1.0, hash11(seed * 5u + 1u) < puddle);
-    let camera = params.camera_time.xyz;
-    let dist = length(camera - s.at.xyz);
     // A splash is at least about two pixels wide, so far ones still read.
     let pixel = dist * 2.0 / (view.clip_from_view[1][1] * view.main_pass_viewport.w);
     let height = max(mix(params.look.x, params.look.z, puddle) * mix(0.7, 1.3, hash11(seed * 3u + 2u)) * SHEET_SCALE, pixel * 8.0);
@@ -354,7 +435,6 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> V
     let mirrored = hash11(seed * 7u + 3u) < 0.5;
     var world: vec3<f32>;
     if crown {
-        let to_camera = normalize(camera - s.at.xyz);
         var side = cross(n, to_camera);
         if dot(side, side) < 1e-6 {
             side = cross(n, vec3<f32>(1.0, 0.0, 0.0));
@@ -383,7 +463,6 @@ fn vertex(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> V
     out.position = view.clip_from_world * vec4<f32>(world, 1.0);
     let light = max(s.light.rgb, vec3<f32>(params.tint.w));
     out.colour = vec4<f32>(light * params.tint.rgb, rnd);
-    let top = abs(dot(n, normalize(camera - s.at.xyz)));
     out.extra = vec3<f32>(puddle, dist, top);
     return out;
 }
@@ -449,19 +528,25 @@ fn fragment(in: VertexOut) -> @location(0) vec4<f32> {
     if in.local.w < 0.5 {
         // Seen from above: the top tile, and in a puddle a ring that
         // spreads and fades.
-        let t = sheet(in.tile.xy, in.tile.zw, TOP_TILE, age, dx, dy);
-        let normal = vec3<f32>(t.g, t.b, 0.0) * 2.0 - vec3<f32>(1.0, 1.0, 0.0);
-        let up = sqrt(max(1.0 - dot(normal.xy, normal.xy), 0.0));
-        let slope = length(normal.xy);
-        let facing = up * top + slope * sqrt(max(1.0 - top * top, 0.0)) * 0.5;
-        // Seen from above, the slopes of the rim and the beads catch the
-        // light from above and the flat water does not.
-        let w = water_light(t, facing, slope * slope) * smoothstep(0.35, 0.8, top);
-        let r = length(in.local.xy);
-        let ring_r = mix(0.15, 0.95, sqrt(age)) * params.look.w;
-        let ring = soft_band(r, ring_r, mix(0.07, 0.035, age) * params.look.w) * (1.0 - age) * (1.0 - age) * puddle * 0.8;
-        light = w.x + ring * params.look.y * 0.25;
-        cover = w.y;
+        let top_fade = smoothstep(0.35, 0.8, top);
+        if top_fade > 0.0 {
+            let t = sheet(in.tile.xy, in.tile.zw, TOP_TILE, age, dx, dy);
+            let normal = vec3<f32>(t.g, t.b, 0.0) * 2.0 - vec3<f32>(1.0, 1.0, 0.0);
+            let up = sqrt(max(1.0 - dot(normal.xy, normal.xy), 0.0));
+            let slope = length(normal.xy);
+            let facing = up * top + slope * sqrt(max(1.0 - top * top, 0.0)) * 0.5;
+            // Seen from above, the slopes of the rim and the beads catch the
+            // light from above and the flat water does not.
+            let w = water_light(t, facing, slope * slope) * top_fade;
+            light = w.x;
+            cover = w.y;
+        }
+        if puddle > 0.001 {
+            let r = length(in.local.xy);
+            let ring_r = mix(0.15, 0.95, sqrt(age)) * params.look.w;
+            let ring = soft_band(r, ring_r, mix(0.07, 0.035, age) * params.look.w) * (1.0 - age) * (1.0 - age) * puddle * 0.8;
+            light += ring * params.look.y * 0.25;
+        }
     } else {
         let t = sheet(in.tile.xy, in.tile.zw, SIDE_TILE, age, dx, dy);
         let normal = vec2<f32>(t.g, t.b) * 2.0 - vec2<f32>(1.0);

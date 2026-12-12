@@ -10,21 +10,31 @@ fn ring_layer(p: vec2<f32>, t: f32, seed: f32, drops: f32) -> vec2<f32> {
     let f = fract(p);
     let h1 = fract(sin(dot(cell + vec2<f32>(seed, seed * 1.7), vec2<f32>(127.1, 311.7))) * 43758.5453);
     let h2 = fract(sin(dot(cell + vec2<f32>(seed * 2.3, seed), vec2<f32>(269.5, 183.3))) * 43758.5453);
-    let h3 = fract(sin(dot(cell + vec2<f32>(seed * 0.7, seed * 3.1), vec2<f32>(419.2, 371.9))) * 43758.5453);
-    let cycle = t * (0.48 + 0.24 * h3) + h1 * 1.37 + h2 * 2.91;
-    // A new number every cycle, so the lit cells change from drop to drop.
-    let h4 = fract(sin(dot(cell + vec2<f32>(floor(cycle), seed), vec2<f32>(83.7, 157.3))) * 43758.5453);
-    if h4 >= drops {
-        return vec2<f32>(0.0);
-    }
     // The centre stays well inside the cell, so a ring never clips at its edge.
     let center = vec2<f32>(0.24 + 0.52 * h1, 0.24 + 0.52 * h2);
-    let age = fract(cycle);
     let delta = f - center;
-    let dist = length(delta);
+    let dist2 = dot(delta, delta);
+    if dist2 >= 0.42 * 0.42 {
+        return vec2<f32>(0.0);
+    }
+    let h3 = fract(sin(dot(cell + vec2<f32>(seed * 0.7, seed * 3.1), vec2<f32>(419.2, 371.9))) * 43758.5453);
+    let cycle = t * (0.48 + 0.24 * h3) + h1 * 1.37 + h2 * 2.91;
+    if drops < 1.0 {
+        // A new number every cycle, so the lit cells change from drop to drop.
+        let h4 = fract(sin(dot(cell + vec2<f32>(floor(cycle), seed), vec2<f32>(83.7, 157.3))) * 43758.5453);
+        if h4 >= drops {
+            return vec2<f32>(0.0);
+        }
+    }
+    let age = fract(cycle);
+    let dist = sqrt(dist2);
     let ring_r = age * 0.34;
-    let band = (dist - ring_r) * 42.0;
-    let wave = sin(band) * exp(-abs(dist - ring_r) * 26.0);
+    let dr = dist - ring_r;
+    if abs(dr) > 0.34 {
+        return vec2<f32>(0.0);
+    }
+    let band = dr * 42.0;
+    let wave = sin(band) * exp(-abs(dr) * 26.0);
     let env = smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(0.35, 1.0, age)) * smoothstep(0.42, 0.28, dist);
     let dir = delta / max(dist, 0.002);
     return dir * (wave * env);
