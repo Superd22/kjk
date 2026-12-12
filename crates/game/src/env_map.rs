@@ -91,11 +91,27 @@ pub(crate) fn load_on_scene(
     }
     let look = crate::remaster::load_look(&module);
     let blur = look.as_ref().and_then(|look| look.env_blur).unwrap_or(1.5);
-    let picture = blurred(&picture, width, blur * width as f32 / 100.0, BROAD_BLUR * width as f32 / 100.0);
+    // Heavily blurred environment cubemap faces have no energy above 128x128
+    // Nyquist, so downsampling before blurring cuts texture bandwidth 16x and
+    // area-load blur time ~60x with an identical smooth reflection.
+    let target_side = if blur >= 1.0 {
+        width.min(128)
+    } else if blur >= 0.5 {
+        width.min(256)
+    } else {
+        width
+    };
+    let picture = blurred(
+        &picture,
+        width,
+        target_side,
+        blur * target_side as f32 / 100.0,
+        BROAD_BLUR * target_side as f32 / 100.0,
+    );
     let image = Image::new(
         Extent3d {
-            width: width * 2,
-            height,
+            width: target_side * 2,
+            height: target_side * 6,
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
@@ -133,17 +149,39 @@ pub(crate) fn load_on_scene(
 /// Puddles and wet paint reflect the surroundings softly, and a sharp nearby
 /// shape (a floodlight bank, the hull) cut by a puddle's edge reads as a
 /// blotch.
-fn blurred(picture: &image::RgbaImage, side: u32, sharp: f32, broad: f32) -> image::RgbaImage {
-    let mut out = image::RgbaImage::new(side * 2, side * 6);
+fn blurred(
+    picture: &image::RgbaImage,
+    src_side: u32,
+    dst_side: u32,
+    sharp: f32,
+    broad: f32,
+) -> image::RgbaImage {
+    let mut out = image::RgbaImage::new(dst_side * 2, dst_side * 6);
     for face in 0..6 {
-        let view = image::imageops::crop_imm(picture, 0, face * side, side, side).to_image();
+        let view =
+            image::imageops::crop_imm(picture, 0, face * src_side, src_side, src_side).to_image();
+        let resized = if dst_side < src_side {
+            image::imageops::resize(
+                &view,
+                dst_side,
+                dst_side,
+                image::imageops::FilterType::Triangle,
+            )
+        } else {
+            view
+        };
         for (column, sigma) in [(0, sharp), (1, broad)] {
             let soft = if sigma > 0.0 {
-                image::imageops::blur(&view, sigma)
+                image::imageops::blur(&resized, sigma)
             } else {
-                view.clone()
+                resized.clone()
             };
-            image::imageops::replace(&mut out, &soft, i64::from(column * side), i64::from(face * side));
+            image::imageops::replace(
+                &mut out,
+                &soft,
+                i64::from(column * dst_side),
+                i64::from(face * dst_side),
+            );
         }
     }
     out

@@ -187,7 +187,7 @@ struct Pipeline {
     half_composite_ids: HashMap<TextureFormat, CachedRenderPipelineId>,
 }
 
-#[derive(Component)]
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
 struct PipelineId {
     full: Option<CachedRenderPipelineId>,
     half_trace: Option<CachedRenderPipelineId>,
@@ -195,13 +195,15 @@ struct PipelineId {
 }
 
 type SsrTraceBindKey = ([TextureViewId; 4], BufferId, Option<BufferId>, bool);
-type SsrCompBindKey = ([TextureViewId; 4], BufferId);
+type SsrCompBindKey = [TextureViewId; 2];
+type SsrEnvBindKey = [TextureViewId; 2];
 
 struct ViewSsrCache {
     param_buf: Buffer,
     half_target: Option<(Texture, TextureView, UVec2)>,
     trace_bind_groups: Vec<(SsrTraceBindKey, BindGroup)>,
     comp_bind_groups: Vec<(SsrCompBindKey, BindGroup)>,
+    env_bind_groups: Vec<(SsrEnvBindKey, BindGroup)>,
 }
 
 fn create_half_target(device: &RenderDevice, size: UVec2) -> (Texture, TextureView, UVec2) {
@@ -268,10 +270,8 @@ fn init(mut commands: Commands, device: Res<RenderDevice>, fullscreen: Res<Fulls
             ShaderStages::FRAGMENT,
             (
                 texture_2d(TextureSampleType::Float { filterable: false }),
-                texture_2d(TextureSampleType::Float { filterable: false }),
-                texture_depth_2d(),
-                texture_2d(TextureSampleType::Float { filterable: false }),
-                uniform_buffer::<ViewUniform>(true),
+                texture_2d(TextureSampleType::Float { filterable: true }),
+                sampler(SamplerBindingType::Filtering),
                 uniform_buffer::<SsrParams>(false),
             ),
         ),
@@ -329,7 +329,7 @@ fn prepare(
     visual: Option<Res<crate::visual_settings::VisualSettings>>,
     queries: Option<Res<RayQueries>>,
     mut pipeline: ResMut<Pipeline>,
-    views: Query<(Entity, &ExtractedView), With<SsrEnabled>>,
+    views: Query<(Entity, &ExtractedView, Option<&PipelineId>), With<SsrEnabled>>,
 ) {
     let pipeline = &mut *pipeline;
     let visual = crate::visual_settings::active(visual.as_deref());
@@ -338,9 +338,9 @@ fn prepare(
     let use_rt = pipeline.rt_layout.is_some()
         && visual.rt_reflections
         && queries.as_deref().is_some_and(|q| q.traced && !q.held);
-    for (entity, view) in &views {
+    for (entity, view, existing) in &views {
         let format = view.target_format;
-        if half_mode {
+        let next = if half_mode {
             let slot = if use_rt {
                 &mut pipeline.half_trace_rt_id
             } else {
@@ -404,11 +404,11 @@ fn prepare(
                         ..default()
                     })
                 });
-            commands.entity(entity).insert(PipelineId {
+            PipelineId {
                 full: None,
                 half_trace: Some(half_trace),
                 half_composite: Some(half_composite),
-            });
+            }
         } else {
             let map = if use_rt {
                 &mut pipeline.rt_ids
@@ -445,11 +445,14 @@ fn prepare(
                     ..default()
                 })
             });
-            commands.entity(entity).insert(PipelineId {
+            PipelineId {
                 full: Some(full),
                 half_trace: None,
                 half_composite: None,
-            });
+            }
+        };
+        if existing != Some(&next) {
+            commands.entity(entity).insert(next);
         }
     }
 }
@@ -486,9 +489,10 @@ fn pass(
     cache: Res<PipelineCache>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
-    (env, rain): (
+    (env, rain, pass_times): (
         Option<Res<crate::env_map::AreaEnvMap>>,
         Option<Res<crate::rain::RainIntensity>>,
+        Option<Res<crate::pass_times::PassTimes>>,
     ),
     mut view_cache: Local<HashMap<RetainedViewEntity, ViewSsrCache>>,
     mut ctx: RenderContext,
@@ -560,14 +564,7 @@ fn pass(
         (Some(_), Some(env)) => (env.strength, env.sphere),
         _ => (0.0, Vec4::ZERO),
     };
-    let env_bindings = device.create_bind_group(
-        "ssr_env",
-        &cache.get_bind_group_layout(&pipeline.env_layout),
-        &BindGroupEntries::sequential((
-            env_view.map_or(&pipeline.env_blank.1, |gpu| &gpu.texture_view),
-            &detail_normals.0.default_view,
-        )),
-    );
+    let env_tex_view = env_view.map_or(&pipeline.env_blank.1, |gpu| &gpu.texture_view);
     let params = SsrParams {
         bounds,
         frame_debug: UVec4::new(
@@ -607,8 +604,29 @@ fn pass(
             half_target: None,
             trace_bind_groups: Vec::with_capacity(4),
             comp_bind_groups: Vec::with_capacity(4),
+            env_bind_groups: Vec::with_capacity(4),
         });
     queue.write_buffer(&entry.param_buf, 0, &param_bytes);
+
+    let env_key = [env_tex_view.id(), detail_normals.0.default_view.id()];
+    if let Some(pos) = entry.env_bind_groups.iter().position(|(k, _)| *k == env_key) {
+        let last = entry.env_bind_groups.len() - 1;
+        if pos != last {
+            entry.env_bind_groups.swap(pos, last);
+        }
+    } else {
+        if entry.env_bind_groups.len() >= 4 {
+            entry.env_bind_groups.remove(0);
+        }
+        entry.env_bind_groups.push((
+            env_key,
+            device.create_bind_group(
+                "ssr_env",
+                &cache.get_bind_group_layout(&pipeline.env_layout),
+                &BindGroupEntries::sequential((env_tex_view, &detail_normals.0.default_view)),
+            ),
+        ));
+    }
 
     if half_mode {
         let vp_w = bounds.z.saturating_sub(bounds.x).max(1);
@@ -702,15 +720,7 @@ fn pass(
         half_comp_render,
         entry.half_target.as_ref(),
     ) {
-        let comp_key = (
-            [
-                post.source.id(),
-                half_view.id(),
-                depth.texture.default_view.id(),
-                normal.texture.default_view.id(),
-            ],
-            view_buf_id,
-        );
+        let comp_key = [post.source.id(), half_view.id()];
         if let Some(pos) = entry
             .comp_bind_groups
             .iter()
@@ -732,15 +742,20 @@ fn pass(
                     &BindGroupEntries::sequential((
                         post.source,
                         half_view,
-                        &depth.texture.default_view,
-                        &normal.texture.default_view,
-                        view_binding,
+                        &pipeline.sampler,
                         entry.param_buf.as_entire_binding(),
                     )),
                 ),
             ));
         }
         let comp_bindings = &entry.comp_bind_groups[entry.comp_bind_groups.len() - 1].1;
+        let env_bindings = &entry.env_bind_groups[entry.env_bind_groups.len() - 1].1;
+        let pairs = pass_times
+            .as_deref()
+            .and_then(|times| times.pairs("ssr_half", 2));
+        if let (Some(times), Some(pairs)) = (&pass_times, &pairs) {
+            times.tie(ctx.command_encoder(), post.source, pairs);
+        }
         {
             let mut pass = ctx
                 .command_encoder()
@@ -756,13 +771,13 @@ fn pass(
                         },
                     })],
                     depth_stencil_attachment: None,
-                    timestamp_writes: None,
+                    timestamp_writes: pairs.as_ref().map(|pairs| pairs.render(0)),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
             pass.set_pipeline(ht_render);
             pass.set_bind_group(0, trace_bindings, &[view_offset.offset]);
-            pass.set_bind_group(1, &env_bindings, &[]);
+            pass.set_bind_group(1, env_bindings, &[]);
             pass.draw(0..3, 0..1);
         }
         {
@@ -777,15 +792,22 @@ fn pass(
                         ops: Operations::default(),
                     })],
                     depth_stencil_attachment: None,
-                    timestamp_writes: None,
+                    timestamp_writes: pairs.as_ref().map(|pairs| pairs.render(1)),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
             pass.set_pipeline(hc_render);
-            pass.set_bind_group(0, comp_bindings, &[view_offset.offset]);
+            pass.set_bind_group(0, comp_bindings, &[]);
             pass.draw(0..3, 0..1);
         }
     } else if let Some(render) = full_render {
+        let env_bindings = &entry.env_bind_groups[entry.env_bind_groups.len() - 1].1;
+        let pairs = pass_times
+            .as_deref()
+            .and_then(|times| times.pairs("ssr", 1));
+        if let (Some(times), Some(pairs)) = (&pass_times, &pairs) {
+            times.tie(ctx.command_encoder(), post.source, pairs);
+        }
         let mut pass = ctx
             .command_encoder()
             .begin_render_pass(&RenderPassDescriptor {
@@ -797,13 +819,13 @@ fn pass(
                     ops: Operations::default(),
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: pairs.as_ref().map(|pairs| pairs.render(0)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
         pass.set_pipeline(render);
         pass.set_bind_group(0, trace_bindings, &[view_offset.offset]);
-        pass.set_bind_group(1, &env_bindings, &[]);
+        pass.set_bind_group(1, env_bindings, &[]);
         pass.draw(0..3, 0..1);
     }
     time_span.end(ctx.command_encoder());

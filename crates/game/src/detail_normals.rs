@@ -24,6 +24,7 @@ use bevy::camera::{MainPassResolutionOverride, Viewport};
 use bevy::core_pipeline::core_3d::{
     AlphaMask3d, Opaque3d, main_opaque_pass_3d, main_transparent_pass_3d,
 };
+use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::core_pipeline::{Core3d, Core3dSystems};
 use bevy::ecs::schedule::ScheduleCleanupPolicy;
 use bevy::prelude::*;
@@ -181,14 +182,16 @@ fn main_pass(
         &ViewDepthStencilTexture,
         Option<&MainPassResolutionOverride>,
         Option<&ViewDetailNormals>,
+        Option<&ViewPrepassTextures>,
         Has<SsrEnabled>,
     )>,
     opaque_phases: Res<ViewBinnedRenderPhases<Opaque3d>>,
     alpha_mask_phases: Res<ViewBinnedRenderPhases<AlphaMask3d>>,
+    pass_times: Option<Res<crate::pass_times::PassTimes>>,
     mut ctx: RenderContext,
 ) {
     let view_entity = view.entity();
-    let (camera, extracted_view, target, depth, resolution_override, normals, reflects) =
+    let (camera, extracted_view, target, depth, resolution_override, normals, prepass, reflects) =
         view.into_inner();
     let (Some(opaque_phase), Some(alpha_mask_phase)) = (
         opaque_phases.get(&extracted_view.retained_view_entity),
@@ -196,7 +199,8 @@ fn main_pass(
     ) else {
         return;
     };
-    let normals = if has_target(target) {
+    let single_sample_hdr = has_target(target);
+    let normals = if single_sample_hdr {
         let Some(normals) = normals else {
             return;
         };
@@ -217,8 +221,32 @@ fn main_pass(
         None
     };
 
+    let pairs = pass_times
+        .as_deref()
+        .and_then(|times| times.pairs("main_opaque", 1));
+    if single_sample_hdr
+        && let (Some(times), Some(pairs)) = (&pass_times, &pairs)
+        && let Some(input) = prepass.and_then(|p| {
+            p.normal
+                .as_ref()
+                .or(p.motion_vectors.as_ref())
+                .map(|tex| &*tex.texture.default_view)
+        })
+    {
+        times.tie(ctx.command_encoder(), input, pairs);
+    }
+
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
+    let pairs = prepass
+        .and_then(|p| p.normal.as_ref())
+        .filter(|_| has_target(target))
+        .and_then(|normal| {
+            let times = pass_times.as_deref()?;
+            let pairs = times.pairs("main_opaque", 1)?;
+            times.tie(ctx.command_encoder(), &normal.texture.default_view, &pairs);
+            Some(pairs)
+        });
     let color_attachments = [Some(target.get_color_attachment()), normals];
     let attachments = if color_attachments[1].is_some() {
         &color_attachments[..]
@@ -229,7 +257,7 @@ fn main_pass(
         label: Some("main_opaque_pass_3d"),
         color_attachments: attachments,
         depth_stencil_attachment: Some(depth.get_attachment(StoreOp::Store)),
-        timestamp_writes: None,
+        timestamp_writes: pairs.as_ref().map(|pairs| pairs.render(0)),
         occlusion_query_set: None,
         multiview_mask: None,
     });

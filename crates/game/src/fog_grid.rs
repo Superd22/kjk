@@ -3,15 +3,19 @@
 //!
 //! The view is cut into `GRID_X` by `GRID_Y` columns, and each column into
 //! `GRID_Z` slices that grow longer with distance, up to `far` metres. Every
-//! frame three steps run:
+//! frame four steps run:
 //!
-//! 1. `inject` finds, for each block of 5 by 5 by 4 cells, the lights whose
-//!    reach touches it, then gives each cell the light those lamps scatter
-//!    toward the camera. It blends the result with the previous frame's grid,
-//!    moved to where the camera is now, so the grid stays smooth.
-//! 2. `integrate` sums the cells along each column, front to back, and dims
-//!    what lies far behind by the fog's own density.
-//! 3. `composite` adds, to each pixel, the sum up to the pixel's depth.
+//! 0. `depth_bounds` reduces the scene depth buffer to the farthest slice in
+//!    each column so occluded blocks and slices are skipped.
+//! 1. `inject` finds, for each active block of 8 by 3 by 4 cells, the
+//!    frustum-culled lamps whose reach touches it, then gives each cell the
+//!    light those lamps scatter toward the camera. It blends the result with
+//!    the previous frame's grid, moved to where the camera is now, so the grid
+//!    stays smooth.
+//! 2. `integrate` sums the active cells along each column, front to back, and
+//!    dims what lies far behind by the fog's own density.
+//! 3. `composite` adds, to each pixel, the sum up to the pixel's depth (and
+//!    merges `sky_haze`'s composite when both passes are active).
 //!
 //! The cost depends on the grid's size and on how many lights reach each
 //! block, not on how many lights the area has.
@@ -27,7 +31,7 @@
 //! runs it in areas whose look file has a `[fog_grid]` table.
 
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use bevy::asset::{load_internal_asset, uuid_handle};
 use bevy::camera::{MainPassResolutionOverride, Viewport};
@@ -39,18 +43,18 @@ use bevy::render::camera::ExtractedCamera;
 use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::extract_resource::{ExtractResource, ExtractResourcePlugin};
 use bevy::render::render_resource::binding_types::{
-    acceleration_structure, sampler, storage_buffer_read_only_sized, texture_2d_array, texture_3d,
-    texture_depth_2d, texture_storage_3d, uniform_buffer_sized,
+    acceleration_structure, sampler, storage_buffer_read_only_sized, texture_2d, texture_2d_array,
+    texture_3d, texture_depth_2d, texture_storage_2d, texture_storage_3d, uniform_buffer_sized,
 };
 use bevy::render::render_resource::{
-    BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
-    BlendFactor, BlendOperation, BlendState, Buffer, BufferDescriptor, BufferUsages,
+    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
+    BlendFactor, BlendOperation, BlendState, Buffer, BufferDescriptor, BufferId, BufferUsages,
     CachedComputePipelineId, CachedRenderPipelineId, ColorTargetState, ColorWrites,
     ComputePassDescriptor, ComputePipelineDescriptor, Extent3d, FilterMode, FragmentState, LoadOp,
     Operations, PipelineCache, RenderPassColorAttachment, RenderPassDescriptor,
     RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages,
     StorageTextureAccess, StoreOp, TextureDescriptor, TextureDimension, TextureFormat,
-    TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor,
+    TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewId,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy::render::view::{ExtractedView, RetainedViewEntity, ViewTarget};
@@ -63,6 +67,10 @@ use crate::volumetrics::{FittedVolumeLights, VolumetricsEnabled, VolumetricsPass
 
 const SHADER: Handle<Shader> = uuid_handle!("5d0b7c1e-93a4-4f62-b8e1-2c7a9f40d613");
 const AIR_LIGHT_SHADER: Handle<Shader> = uuid_handle!("7c2e5b10-3d6a-4f84-9e1b-0a8f4c6d2e37");
+
+/// System set grouping `fog_grid::pass` between `sky_haze::pass` and `VolumetricsPass`.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct FogGridPass;
 
 /// The grid's cells across, down and in depth.
 const GRID_X: u32 = 160;
@@ -80,11 +88,13 @@ fn grid_dims(low: bool) -> UVec3 {
     }
 }
 /// A block of cells shares one list of lights (`fog_grid.wesl`'s `BLOCK_*`).
-const BLOCK: UVec3 = UVec3::new(5, 5, 4);
+/// 8 * 3 * 4 = 96 threads = 3 full SIMD-32 groups on Apple GPUs, dividing both grids.
+const BLOCK: UVec3 = UVec3::new(8, 3, 4);
 /// The most lights the grid takes in one frame. The ones that matter least
 /// to the camera are left out first.
 const MAX_GRID_LIGHTS: usize = 4096;
 const LIGHT_BYTES: usize = 64;
+const CULL_BYTES: usize = 16;
 /// The uniform: 336 bytes of the grid's own, then the air's six vectors
 /// and its pockets, two vectors each.
 const UNIFORM_BYTES: usize = 336 + 6 * 16 + crate::weather_air::MAX_POCKETS * 32;
@@ -93,6 +103,8 @@ const NEAR: f32 = 0.5;
 /// A lamp within this many metres of a hand-placed cone in the look file is
 /// left out of the grid while the cones are kept, so its light is not added twice.
 const CONE_CLEARANCE: f32 = 1.5;
+/// Cell size in metres for the CPU 2D spatial grid used by `drop_light` on steam puffs.
+const DROP_CELL_M: f32 = 8.0;
 
 /// How the grid is tuned in an area: the look file's `[fog_grid]` table.
 #[derive(Clone, Debug)]
@@ -213,26 +225,26 @@ enum Mode {
 }
 
 fn mode() -> Mode {
-    static MODE: OnceLock<Mode> = OnceLock::new();
-    *MODE.get_or_init(|| {
-        match std::env::var("KJK_FOG_GRID")
+    static MODE: crate::live_env::Cached<Mode> = crate::live_env::Cached::new();
+    MODE.get(|| {
+        match crate::live_env::var("KJK_FOG_GRID")
             .map(|value| value.trim().to_ascii_lowercase())
             .as_deref()
         {
-            Ok("on" | "1" | "true") => Mode::On,
-            Ok("off" | "0" | "false") => Mode::Off,
+            Some("on" | "1" | "true") => Mode::On,
+            Some("off" | "0" | "false") => Mode::Off,
             _ => Mode::Auto,
         }
     })
 }
 
 fn cones_override() -> Option<bool> {
-    match std::env::var("KJK_FOG_GRID_CONES")
+    match crate::live_env::var("KJK_FOG_GRID_CONES")
         .map(|value| value.trim().to_ascii_lowercase())
         .as_deref()
     {
-        Ok("replace") => Some(true),
-        Ok("keep") => Some(false),
+        Some("replace") => Some(true),
+        Some("keep") => Some(false),
         _ => None,
     }
 }
@@ -290,6 +302,45 @@ struct FogLight {
     way: Vec4,
 }
 
+/// Static 2D XZ spatial index of area fog lights so `drop_light` (called per
+/// steam puff every frame) only tests nearby lamps instead of scanning all 700+.
+struct DropLightGrid {
+    lights: Vec<FogLight>,
+    beam_lights: usize,
+    cells: HashMap<(i32, i32), Vec<u32>>,
+}
+
+impl DropLightGrid {
+    fn build(beam_lights: &[FogLight], static_lights: &[FogLight]) -> Self {
+        let mut lights = Vec::with_capacity(beam_lights.len() + static_lights.len());
+        lights.extend_from_slice(beam_lights);
+        lights.extend_from_slice(static_lights);
+        let mut cells: HashMap<(i32, i32), Vec<u32>> = HashMap::new();
+        for (idx, light) in lights.iter().enumerate() {
+            let reach = light.pos_radius.w;
+            if reach <= 0.0 {
+                continue;
+            }
+            let bound = reach + light.way.w.max(0.0);
+            let pos = light.pos_radius.truncate();
+            let x0 = ((pos.x - bound) / DROP_CELL_M).floor() as i32;
+            let x1 = ((pos.x + bound) / DROP_CELL_M).floor() as i32;
+            let z0 = ((pos.z - bound) / DROP_CELL_M).floor() as i32;
+            let z1 = ((pos.z + bound) / DROP_CELL_M).floor() as i32;
+            for cz in z0..=z1 {
+                for cx in x0..=x1 {
+                    cells.entry((cx, cz)).or_default().push(idx as u32);
+                }
+            }
+        }
+        Self {
+            lights,
+            beam_lights: beam_lights.len(),
+            cells,
+        }
+    }
+}
+
 /// One frame of the grid's input, sent to the render world.
 #[derive(Resource, ExtractResource, Clone, Default)]
 #[extract_app(bevy::render::RenderApp)]
@@ -300,10 +351,55 @@ pub(crate) struct FogGridFrame {
     strength: f32,
     generation: u32,
     lights: Vec<FogLight>,
+    /// Dynamic non-static lights (e.g. saber blades) checked alongside `drop_grid`.
+    dynamic_lights: Vec<FogLight>,
+    /// Shared static spatial grid for fast CPU `drop_light` queries.
+    drop_grid: Option<Arc<DropLightGrid>>,
     /// Volumetrics at Low: a coarser grid (`LOW_GRID`).
     low: bool,
     /// How many of the first lights have maps (`fog_beams.rs`).
     beam_lights: usize,
+}
+
+fn eval_drop_light(
+    light: &FogLight,
+    p: Vec3,
+    core2: f32,
+    plain_core: f32,
+    beam: Option<(usize, &crate::fog_beams::BeamMaps)>,
+) -> Vec3 {
+    let rel = p - light.pos_radius.truncate();
+    let (d, along) = if light.way.w > 0.0 {
+        let way = light.way.truncate();
+        let along = rel.dot(way).clamp(-light.way.w, light.way.w);
+        (rel - way * along, along)
+    } else {
+        (rel, 0.0)
+    };
+    let d2 = d.length_squared();
+    let r2 = light.pos_radius.w * light.pos_radius.w;
+    if d2 >= r2 {
+        return Vec3::ZERO;
+    }
+    let edge2 = d2 / r2;
+    let window = (1.0 - edge2 * edge2).clamp(0.0, 1.0);
+    let mut cone = 1.0;
+    if light.aim.w > 0.0 {
+        let out_cos = light.aim.truncate().dot(d / d2.max(1e-6).sqrt());
+        let t = ((out_cos - (light.aim.w - 0.2)) / 0.28).clamp(0.0, 1.0);
+        cone = t * t * (3.0 - 2.0 * t);
+    }
+    let core = light.colour_core.w;
+    // The lamp's own strength, as in `fog_grid.wesl`'s `drop_light`.
+    let strength = core * core.min(plain_core);
+    let mut lit =
+        light.colour_core.truncate() * (window * window * cone * strength / (core2 + d2));
+    if let Some((k, beams)) = beam
+        && lit.max_element() > 0.0
+    {
+        lit *= beams.lit(k, p, along, light.way.w);
+    }
+    lit
 }
 
 impl FogGridFrame {
@@ -325,35 +421,30 @@ impl FogGridFrame {
         if crate::air_light::rain_light() != crate::air_light::RainLight::Grid {
             return None;
         }
+        if tuning.steam_light <= 0.0 {
+            return Some(Vec3::ZERO);
+        }
         let core2 = tuning.drop_core * tuning.drop_core;
         let mut sum = Vec3::ZERO;
-        for (k, light) in self.lights.iter().enumerate() {
-            let rel = p - light.pos_radius.truncate();
-            let way = light.way.truncate();
-            let along = rel.dot(way).clamp(-light.way.w, light.way.w);
-            let d = rel - way * along;
-            let d2 = d.length_squared();
-            let r2 = light.pos_radius.w * light.pos_radius.w;
-            if d2 >= r2 {
-                continue;
+        if let Some(grid) = self.drop_grid.as_ref() {
+            let cx = (p.x / DROP_CELL_M).floor() as i32;
+            let cz = (p.z / DROP_CELL_M).floor() as i32;
+            if let Some(indices) = grid.cells.get(&(cx, cz)) {
+                for &idx in indices {
+                    let k = idx as usize;
+                    let light = &grid.lights[k];
+                    let beam = (k < grid.beam_lights).then_some((k, beams));
+                    sum += eval_drop_light(light, p, core2, tuning.core, beam);
+                }
             }
-            let edge2 = d2 / r2;
-            let window = (1.0 - edge2 * edge2).clamp(0.0, 1.0);
-            let mut cone = 1.0;
-            if light.aim.w > 0.0 {
-                let out_cos = light.aim.truncate().dot(d / d2.max(1e-6).sqrt());
-                let t = ((out_cos - (light.aim.w - 0.2)) / 0.28).clamp(0.0, 1.0);
-                cone = t * t * (3.0 - 2.0 * t);
+            for light in &self.dynamic_lights {
+                sum += eval_drop_light(light, p, core2, tuning.core, None);
             }
-            let core = light.colour_core.w;
-            // The lamp's own strength, as in `fog_grid.wesl`'s `drop_light`.
-            let strength = core * core.min(tuning.core);
-            let mut lit =
-                light.colour_core.truncate() * (window * window * cone * strength / (core2 + d2));
-            if k < self.beam_lights && lit.max_element() > 0.0 {
-                lit *= beams.lit(k, p, along, light.way.w);
+        } else {
+            for (k, light) in self.lights.iter().enumerate() {
+                let beam = (k < self.beam_lights).then_some((k, beams));
+                sum += eval_drop_light(light, p, core2, tuning.core, beam);
             }
-            sum += lit;
         }
         Some(sum * tuning.steam_light)
     }
@@ -384,11 +475,92 @@ impl Plugin for FogGridPlugin {
             .add_systems(Render, prepare.in_set(RenderSystems::PrepareResources))
             .add_systems(
                 Core3d,
-                pass.after(VolumetricsPass)
+                pass.in_set(FogGridPass)
                     .after(Core3dSystems::MainPass)
+                    .before(VolumetricsPass)
                     .before(Core3dSystems::EarlyPostProcess),
             );
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TuningLightKey {
+    reach: u32,
+    core: u32,
+    beam: u32,
+    beam_gain: u32,
+    beam_cone: u32,
+    replace_cones: bool,
+}
+
+impl TuningLightKey {
+    fn from_look(t: &FogGridLook) -> Self {
+        Self {
+            reach: t.reach.to_bits(),
+            core: t.core.to_bits(),
+            beam: t.beam.to_bits(),
+            beam_gain: t.beam_gain.to_bits(),
+            beam_cone: t.beam_cone.to_bits(),
+            replace_cones: t.replace_cones,
+        }
+    }
+}
+
+struct StaticLightEntry {
+    luma_reach: f32,
+    bound: f32,
+    light: FogLight,
+}
+
+struct StaticLightCache {
+    key: (u32, usize, u64, usize, TuningLightKey),
+    beam_entries: Vec<(f32, FogLight)>,
+    fitted_entries: Vec<StaticLightEntry>,
+    drop_grid: Arc<DropLightGrid>,
+}
+
+fn make_static_light(
+    tuning: &FogGridLook,
+    pos: Vec3,
+    radius: f32,
+    colour: Vec3,
+    aim: Vec4,
+    way: Vec4,
+) -> Option<(f32, f32, FogLight)> {
+    let luma = colour.dot(Vec3::new(0.299, 0.587, 0.114));
+    let reach = radius * tuning.reach;
+    if luma <= 1e-3 || reach <= 0.2 {
+        return None;
+    }
+    let bound = reach + way.w.max(0.0);
+    // An aimed lamp's core is wider, so its beam carries out into the air.
+    // It is dimmer by as much, so a line through the middle of its beam
+    // gathers as much light as one through a plain lamp's halo.
+    let core = if aim.w > 0.0 {
+        tuning.core.max(reach * tuning.beam)
+    } else {
+        tuning.core
+    }
+    .min(reach * 0.5)
+    .max(0.05);
+    let (colour, aim) = if aim.w > 0.0 {
+        (
+            colour * (tuning.core.min(core) / core) * tuning.beam_gain,
+            aim.truncate().extend(aim.w.max(tuning.beam_cone)),
+        )
+    } else {
+        (colour, aim)
+    };
+    Some((
+        luma * reach,
+        bound,
+        FogLight {
+            pos_radius: pos.extend(reach),
+            colour_core: colour.extend(core),
+            aim,
+            way,
+        },
+    ))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -404,6 +576,8 @@ fn gather(
     beam_maps: Res<crate::fog_beams::BeamMaps>,
     rays: Option<Res<crate::ray_structures::RayQueries>>,
     mut scored: Local<Vec<(f32, FogLight)>>,
+    mut static_cache: Local<Option<StaticLightCache>>,
+    mut beam_cache: Local<Option<(u64, crate::visual_settings::VolumetricsQuality, bool)>>,
     mut logged: Local<Option<(u32, usize)>>,
     mut frame: ResMut<FogGridFrame>,
     mut beams: ResMut<crate::fog_beams::FogBeamFrame>,
@@ -431,117 +605,199 @@ fn gather(
     };
     let cam_pos = cam.translation();
     let cam_fwd = cam.forward().as_vec3();
-    let keep_cones = !tuning.replace_cones;
-    *beams = crate::fog_beams::frame(
-        &beam_maps,
-        visual.volumetrics_quality,
-        rays.as_deref().is_some_and(|rays| rays.traced),
-    );
+    let traced = rays.as_deref().is_some_and(|rays| rays.traced);
+    let beam_key = (beam_maps.generation, visual.volumetrics_quality, traced);
+    if *beam_cache != Some(beam_key) {
+        *beam_cache = Some(beam_key);
+        *beams = crate::fog_beams::frame(&beam_maps, visual.volumetrics_quality, traced);
+    }
     let beam_lights = &beam_maps.lights[..beams.lights];
-    scored.clear();
-    let make = |pos: Vec3, radius: f32, colour: Vec3, aim: Vec4, way: Vec4| {
-        let luma = colour.dot(Vec3::new(0.299, 0.587, 0.114));
-        let reach = radius * tuning.reach;
-        if luma <= 1e-3 || reach <= 0.2 {
-            return None;
-        }
-        let to_light = pos - cam_pos;
-        let dist = to_light.length();
-        let bound = reach + way.w.max(0.0);
-        if dist - bound > tuning.far || to_light.dot(cam_fwd) < -bound {
-            return None;
-        }
-        // An aimed lamp's core is wider, so its beam carries out into the air.
-        // It is dimmer by as much, so a line through the middle of its beam
-        // gathers as much light as one through a plain lamp's halo.
-        let core = if aim.w > 0.0 {
-            tuning.core.max(reach * tuning.beam)
-        } else {
-            tuning.core
-        }
-        .min(reach * 0.5)
-        .max(0.05);
-        let (colour, aim) = if aim.w > 0.0 {
-            (
-                colour * (tuning.core.min(core) / core) * tuning.beam_gain,
-                aim.truncate().extend(aim.w.max(tuning.beam_cone)),
-            )
-        } else {
-            (colour, aim)
-        };
-        let score = luma * reach / (1.0 + (dist - reach).max(0.0) * 0.05);
-        Some((
-            score,
-            FogLight {
-                pos_radius: pos.extend(reach),
-                colour_core: colour.extend(core),
-                aim,
-                way,
-            },
-        ))
-    };
-    for (i, light) in fitted.0.iter().enumerate() {
-        // A lamp with a beam keeps its own glow at the share its mark gives.
-        let glow = beam_lights
-            .iter()
-            .position(|&b| b == i)
-            .map_or(1.0, |k| beam_maps.glow[k]);
-        if light.air * glow <= 0.0 {
-            continue;
-        }
-        let pos = light.position_radius.truncate();
-        if keep_cones
-            && area
-                .cone_spots
-                .iter()
-                .any(|spot| spot.distance_squared(pos) < CONE_CLEARANCE * CONE_CLEARANCE)
-        {
-            continue;
-        }
-        scored.extend(make(
-            pos,
-            light.position_radius.w,
-            light.colour * light.air * glow,
-            light.aim,
-            light.way,
-        ));
-    }
-    if let Some(blades) = blades.as_ref() {
-        for light in &blades.0 {
-            let mult = light.color_multiplier.w.max(0.0);
-            let colour = Vec3::new(
-                light.color_multiplier.x.max(0.0).powf(2.2),
-                light.color_multiplier.y.max(0.0).powf(2.2),
-                light.color_multiplier.z.max(0.0).powf(2.2),
-            ) * mult;
-            scored.extend(make(
-                light.position_radius.truncate(),
-                light.position_radius.w,
-                colour,
-                Vec4::ZERO,
+
+    let cache_key = (
+        area.generation,
+        fitted.0.len(),
+        beam_maps.generation,
+        beam_lights.len(),
+        TuningLightKey::from_look(&tuning),
+    );
+    if static_cache.as_ref().is_none_or(|c| c.key != cache_key) {
+        let keep_cones = !tuning.replace_cones;
+        let mut beam_entries = Vec::with_capacity(beam_lights.len());
+        let mut beam_drop = Vec::with_capacity(beam_lights.len());
+        for light in &beam_maps.air[..beam_lights.len()] {
+            if let Some((_, bound, mut made)) = make_static_light(
+                &tuning,
+                light.pos,
+                light.reach / tuning.reach,
+                light.colour,
+                light.aim,
                 light.way,
-            ));
+            ) {
+                made.aim.w = light.aim.w;
+                beam_entries.push((bound, made));
+                beam_drop.push(made);
+            } else {
+                beam_entries.push((0.0, FogLight::default()));
+                beam_drop.push(FogLight::default());
+            }
+        }
+        let mut fitted_entries = Vec::with_capacity(fitted.0.len());
+        let mut fitted_drop = Vec::with_capacity(fitted.0.len());
+        for (i, light) in fitted.0.iter().enumerate() {
+            let glow = beam_lights
+                .iter()
+                .position(|&b| b == i)
+                .map_or(1.0, |k| beam_maps.glow[k]);
+            if light.air * glow <= 0.0 {
+                continue;
+            }
+            let pos = light.position_radius.truncate();
+            if keep_cones
+                && area
+                    .cone_spots
+                    .iter()
+                    .any(|spot| spot.distance_squared(pos) < CONE_CLEARANCE * CONE_CLEARANCE)
+            {
+                continue;
+            }
+            if let Some((luma_reach, bound, made)) = make_static_light(
+                &tuning,
+                pos,
+                light.position_radius.w,
+                light.colour * light.air * glow,
+                light.aim,
+                light.way,
+            ) {
+                fitted_drop.push(made);
+                fitted_entries.push(StaticLightEntry {
+                    luma_reach,
+                    bound,
+                    light: made,
+                });
+            }
+        }
+        let drop_grid = Arc::new(DropLightGrid::build(&beam_drop, &fitted_drop));
+        *static_cache = Some(StaticLightCache {
+            key: cache_key,
+            beam_entries,
+            fitted_entries,
+            drop_grid,
+        });
+    }
+    let cache = static_cache.as_ref().unwrap();
+    let max_non_beam = MAX_GRID_LIGHTS - beam_lights.len();
+    let far = tuning.far;
+
+    frame.lights.clear();
+    // The lights with shadow maps come first, in the maps' order (`fog_beams.rs`).
+    // One out of sight keeps its place, with no light.
+    for &(bound, light) in &cache.beam_entries {
+        if bound <= 0.0 {
+            frame.lights.push(FogLight::default());
+            continue;
+        }
+        let to_light = light.pos_radius.truncate() - cam_pos;
+        let max_d = far + bound;
+        if to_light.length_squared() > max_d * max_d || to_light.dot(cam_fwd) < -bound {
+            frame.lights.push(FogLight::default());
+        } else {
+            frame.lights.push(light);
         }
     }
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
-    scored.truncate(MAX_GRID_LIGHTS - beam_lights.len());
-    frame.lights.clear();
-    // The lights with shadow maps come first, in the maps' order
-    // (`fog_beams.rs`). One out of sight keeps its place, with no light.
-    for light in &beam_maps.air[..beam_lights.len()] {
-        let made = make(
-            light.pos,
-            light.reach / tuning.reach,
-            light.colour,
-            light.aim,
-            light.way,
-        );
-        frame.lights.push(made.map_or_else(FogLight::default, |(_, mut made)| {
-            made.aim.w = light.aim.w;
-            made
-        }));
+
+    frame.dynamic_lights.clear();
+    let blade_count = blades.as_ref().map_or(0, |b| b.0.len());
+    let need_sort = cache.fitted_entries.len() + blade_count > max_non_beam;
+    if !need_sort {
+        // Fast path: total area lights fit within MAX_GRID_LIGHTS, no scoring/sorting needed.
+        for entry in &cache.fitted_entries {
+            let to_light = entry.light.pos_radius.truncate() - cam_pos;
+            if to_light.dot(cam_fwd) < -entry.bound {
+                continue;
+            }
+            let max_d = far + entry.bound;
+            if to_light.length_squared() > max_d * max_d {
+                continue;
+            }
+            frame.lights.push(entry.light);
+        }
+        if let Some(blades) = blades.as_ref() {
+            for light in &blades.0 {
+                let mult = light.color_multiplier.w.max(0.0);
+                let colour = Vec3::new(
+                    light.color_multiplier.x.max(0.0).powf(2.2),
+                    light.color_multiplier.y.max(0.0).powf(2.2),
+                    light.color_multiplier.z.max(0.0).powf(2.2),
+                ) * mult;
+                if let Some((_, bound, made)) = make_static_light(
+                    &tuning,
+                    light.position_radius.truncate(),
+                    light.position_radius.w,
+                    colour,
+                    Vec4::ZERO,
+                    light.way,
+                ) {
+                    frame.dynamic_lights.push(made);
+                    let to_light = made.pos_radius.truncate() - cam_pos;
+                    let max_d = far + bound;
+                    if to_light.dot(cam_fwd) >= -bound && to_light.length_squared() <= max_d * max_d
+                    {
+                        frame.lights.push(made);
+                    }
+                }
+            }
+        }
+    } else {
+        scored.clear();
+        for entry in &cache.fitted_entries {
+            let to_light = entry.light.pos_radius.truncate() - cam_pos;
+            if to_light.dot(cam_fwd) < -entry.bound {
+                continue;
+            }
+            let max_d = far + entry.bound;
+            let dist_sq = to_light.length_squared();
+            if dist_sq > max_d * max_d {
+                continue;
+            }
+            let dist = dist_sq.sqrt();
+            let reach = entry.light.pos_radius.w;
+            let score = entry.luma_reach / (1.0 + (dist - reach).max(0.0) * 0.05);
+            scored.push((score, entry.light));
+        }
+        if let Some(blades) = blades.as_ref() {
+            for light in &blades.0 {
+                let mult = light.color_multiplier.w.max(0.0);
+                let colour = Vec3::new(
+                    light.color_multiplier.x.max(0.0).powf(2.2),
+                    light.color_multiplier.y.max(0.0).powf(2.2),
+                    light.color_multiplier.z.max(0.0).powf(2.2),
+                ) * mult;
+                if let Some((luma_reach, bound, made)) = make_static_light(
+                    &tuning,
+                    light.position_radius.truncate(),
+                    light.position_radius.w,
+                    colour,
+                    Vec4::ZERO,
+                    light.way,
+                ) {
+                    frame.dynamic_lights.push(made);
+                    let to_light = made.pos_radius.truncate() - cam_pos;
+                    let max_d = far + bound;
+                    let dist_sq = to_light.length_squared();
+                    if to_light.dot(cam_fwd) >= -bound && dist_sq <= max_d * max_d {
+                        let dist = dist_sq.sqrt();
+                        let score =
+                            luma_reach / (1.0 + (dist - made.pos_radius.w).max(0.0) * 0.05);
+                        scored.push((score, made));
+                    }
+                }
+            }
+        }
+        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+        scored.truncate(max_non_beam);
+        frame.lights.extend(scored.iter().map(|(_, light)| *light));
     }
-    frame.lights.extend(scored.iter().map(|(_, light)| *light));
+    frame.drop_grid = Some(cache.drop_grid.clone());
     frame.beam_lights = beam_lights.len();
     frame.low = visual.volumetrics_quality == crate::visual_settings::VolumetricsQuality::Low;
     frame.strength = visual.volumetrics_strength;
@@ -561,23 +817,54 @@ fn gather(
 }
 
 #[derive(Resource)]
-struct Pipeline {
+pub(crate) struct Pipeline {
+    depth_layout: BindGroupLayoutDescriptor,
     inject_layout: BindGroupLayoutDescriptor,
     empty_map: (bevy::render::render_resource::Texture, TextureView),
     integrate_layout: BindGroupLayoutDescriptor,
     composite_layout: BindGroupLayoutDescriptor,
+    sky_haze_layout: BindGroupLayoutDescriptor,
     /// The beams' maps (`fog_beams.rs`), and with the scene's rays.
     beams_layout: BindGroupLayoutDescriptor,
     beams_rays_layout: Option<BindGroupLayoutDescriptor>,
     no_beam_maps: (bevy::render::render_resource::Texture, TextureView),
     fullscreen: FullscreenShader,
     /// At High and at Low (`FOG_LOW`).
+    depth: [CachedComputePipelineId; 2],
     inject: [CachedComputePipelineId; 2],
     /// At Ultra, made once the card is known to trace rays.
     inject_rays: Option<CachedComputePipelineId>,
     integrate: [CachedComputePipelineId; 2],
     composites: HashMap<(TextureFormat, bool, bool), CachedRenderPipelineId>,
+    /// Merged fog + sky haze composite pipelines, keyed by `(format, low)`.
+    composites_sky: HashMap<(TextureFormat, bool), CachedRenderPipelineId>,
     sampler: Sampler,
+}
+
+/// Whether `fog_grid::pass` is guaranteed to run and merge `sky_haze_composite`
+/// into its own fullscreen composite pass for this view.
+pub(crate) fn can_merge_sky_haze(
+    frame: &FogGridFrame,
+    pipeline: Option<&Pipeline>,
+    compiled: &crate::warmup::Compiled,
+    cache: &PipelineCache,
+    format: TextureFormat,
+) -> bool {
+    if !frame.active() || debug_mode() != 0 {
+        return false;
+    }
+    let Some(pipeline) = pipeline else {
+        return false;
+    };
+    let low = usize::from(frame.low);
+    compiled.compute(cache, pipeline.depth[low]).is_some()
+        && compiled.compute(cache, pipeline.inject[low]).is_some()
+        && compiled.compute(cache, pipeline.integrate[low]).is_some()
+        && pipeline
+            .composites_sky
+            .get(&(format, frame.low))
+            .and_then(|&id| compiled.render(cache, id))
+            .is_some()
 }
 
 #[derive(Component)]
@@ -591,12 +878,27 @@ fn beams_uniform_size() -> std::num::NonZeroU64 {
     std::num::NonZeroU64::new(crate::fog_beams::UNIFORM_BYTES as u64).unwrap()
 }
 
+fn sky_haze_uniform_size() -> std::num::NonZeroU64 {
+    std::num::NonZeroU64::new(crate::sky_haze::UNIFORM_BYTES as u64).unwrap()
+}
+
 fn init(
     mut commands: Commands,
     cache: Res<PipelineCache>,
     fullscreen: Res<FullscreenShader>,
     device: Res<RenderDevice>,
 ) {
+    let depth_layout = BindGroupLayoutDescriptor::new(
+        "fog_grid_depth",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::COMPUTE,
+            (
+                uniform_buffer_sized(false, Some(uniform_size())),
+                texture_depth_2d(),
+                texture_storage_2d(TextureFormat::R32Float, StorageTextureAccess::WriteOnly),
+            ),
+        ),
+    );
     let inject_layout = BindGroupLayoutDescriptor::new(
         "fog_grid_inject",
         &BindGroupLayoutEntries::sequential(
@@ -607,13 +909,13 @@ fn init(
                 texture_3d(TextureSampleType::Float { filterable: true }),
                 sampler(SamplerBindingType::Filtering),
                 texture_storage_3d(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
-                bevy::render::render_resource::binding_types::texture_2d(
-                    TextureSampleType::Float { filterable: false },
-                ),
+                texture_2d(TextureSampleType::Float { filterable: false }),
                 bevy::render::render_resource::binding_types::storage_buffer_read_only::<
                     crate::rain::RainMapParams,
                 >(false),
                 texture_storage_3d(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
+                storage_buffer_read_only_sized(false, None),
+                texture_2d(TextureSampleType::Float { filterable: false }),
             ),
         ),
     );
@@ -625,6 +927,7 @@ fn init(
                 uniform_buffer_sized(false, Some(uniform_size())),
                 texture_3d(TextureSampleType::Float { filterable: true }),
                 texture_storage_3d(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
+                texture_2d(TextureSampleType::Float { filterable: false }),
             ),
         ),
     );
@@ -637,6 +940,17 @@ fn init(
                 texture_3d(TextureSampleType::Float { filterable: true }),
                 sampler(SamplerBindingType::Filtering),
                 texture_depth_2d(),
+            ),
+        ),
+    );
+    let sky_haze_layout = BindGroupLayoutDescriptor::new(
+        "fog_grid_sky_haze",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::FRAGMENT,
+            (
+                uniform_buffer_sized(false, Some(sky_haze_uniform_size())),
+                texture_2d(TextureSampleType::Float { filterable: true }),
+                sampler(SamplerBindingType::Filtering),
             ),
         ),
     );
@@ -657,6 +971,16 @@ fn init(
         }
         defs
     };
+    let depth = [false, true].map(|low| {
+        cache.queue_compute_pipeline(ComputePipelineDescriptor {
+            label: Some("fog_grid_depth".into()),
+            layout: vec![depth_layout.clone()],
+            shader: SHADER,
+            shader_defs: low_def(low, "FOG_DEPTH"),
+            entry_point: Some("depth_bounds".into()),
+            ..default()
+        })
+    });
     let inject = [false, true].map(|low| {
         cache.queue_compute_pipeline(ComputePipelineDescriptor {
             label: Some("fog_grid_inject".into()),
@@ -717,18 +1041,22 @@ fn init(
     });
     let empty_view = empty_map.create_view(&TextureViewDescriptor::default());
     commands.insert_resource(Pipeline {
+        depth_layout,
         empty_map: (empty_map, empty_view),
         inject_layout,
         integrate_layout,
         composite_layout,
+        sky_haze_layout,
         beams_layout,
         beams_rays_layout: None,
         no_beam_maps: (no_beam_maps, no_beam_view),
         fullscreen: fullscreen.clone(),
+        depth,
         inject,
         inject_rays: None,
         integrate,
         composites: HashMap::new(),
+        composites_sky: HashMap::new(),
         sampler,
     });
 }
@@ -824,6 +1152,51 @@ fn prepare(
                     ..default()
                 })
             });
+        if !debug {
+            pipeline
+                .composites_sky
+                .entry((format, low))
+                .or_insert_with(|| {
+                    // out = (fog + haze) + scene * alpha_haze
+                    let blend = BlendState {
+                        color: BlendComponent {
+                            src_factor: BlendFactor::One,
+                            dst_factor: BlendFactor::SrcAlpha,
+                            operation: BlendOperation::Add,
+                        },
+                        alpha: BlendComponent {
+                            src_factor: BlendFactor::Zero,
+                            dst_factor: BlendFactor::One,
+                            operation: BlendOperation::Add,
+                        },
+                    };
+                    let mut defs: Vec<bevy::shader::ShaderDefVal> =
+                        vec!["FOG_COMPOSITE".into(), "FOG_WITH_SKY_HAZE".into()];
+                    if low {
+                        defs.push("FOG_LOW".into());
+                    }
+                    cache.queue_render_pipeline(RenderPipelineDescriptor {
+                        label: Some("fog_grid_composite_sky".into()),
+                        layout: vec![
+                            pipeline.composite_layout.clone(),
+                            pipeline.sky_haze_layout.clone(),
+                        ],
+                        vertex: pipeline.fullscreen.to_vertex_state(),
+                        fragment: Some(FragmentState {
+                            shader: SHADER,
+                            shader_defs: defs,
+                            entry_point: Some("composite".into()),
+                            targets: vec![Some(ColorTargetState {
+                                format,
+                                blend: Some(blend),
+                                write_mask: ColorWrites::ALL,
+                            })],
+                            ..default()
+                        }),
+                        ..default()
+                    })
+                });
+        }
         commands.entity(entity).insert(CompositeId(id));
     }
 }
@@ -852,34 +1225,94 @@ fn grid_texture(device: &RenderDevice, label: &'static str, dims: UVec3) -> Grid
     }
 }
 
+fn depth_bounds_texture(device: &RenderDevice, dims: UVec3) -> TextureView {
+    device
+        .create_texture(&TextureDescriptor {
+            label: Some("fog_grid_depth_bounds"),
+            size: Extent3d {
+                width: dims.x,
+                height: dims.y,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::R32Float,
+            usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        })
+        .create_view(&TextureViewDescriptor::default())
+}
+
 struct ViewGrid {
     uniform: Buffer,
     beams: Buffer,
     dims: UVec3,
     lights: Buffer,
+    cull: Buffer,
+    depth_bounds: TextureView,
     injected: [GridTexture; 2],
     integrated: GridTexture,
     parity: usize,
     previous: Option<(Mat4, Vec4)>,
     generation: u32,
+    beams_uploaded: Option<(u64, bool, usize)>,
+    lights_scratch: Vec<u8>,
+    cull_scratch: Vec<u8>,
+    depth_bg: Option<(TextureViewId, BindGroup)>,
+    inject_bg: [Option<(TextureViewId, BufferId, TextureViewId, BindGroup)>; 2],
+    integrate_bg: [Option<BindGroup>; 2],
+    beams_bg: Option<(TextureViewId, BindGroup)>,
+    composite_bg: Option<(TextureViewId, BindGroup)>,
+    sky_haze_bg: [Option<(BufferId, TextureViewId, BindGroup)>; 2],
+    sky_haze_next: usize,
+}
+
+fn push_f32s(bytes: &mut [u8], at: &mut usize, values: &[f32]) {
+    for &v in values {
+        bytes[*at..*at + 4].copy_from_slice(&v.to_le_bytes());
+        *at += 4;
+    }
+}
+
+fn push_u32s(bytes: &mut [u8], at: &mut usize, values: &[u32]) {
+    for &w in values {
+        bytes[*at..*at + 4].copy_from_slice(&w.to_le_bytes());
+        *at += 4;
+    }
+}
+
+/// Gribb-Hartmann view-space frustum side planes (left, right, bottom, top),
+/// normalized so `plane.xyz.dot(c) + plane.w` is signed distance inside frustum.
+fn view_frustum_planes(clip_from_view: Mat4) -> [Vec4; 4] {
+    let r0 = clip_from_view.row(0);
+    let r1 = clip_from_view.row(1);
+    let r3 = clip_from_view.row(3);
+    let norm = |p: Vec4| {
+        let len = p.truncate().length();
+        if len > 1e-6 { p / len } else { Vec4::ZERO }
+    };
+    [norm(r3 + r0), norm(r3 - r0), norm(r3 + r1), norm(r3 - r1)]
 }
 
 /// Packs the uniform `fog_grid.wesl` reads (`FogGrid`).
 #[allow(clippy::too_many_arguments)]
 fn pack_uniform(
     world_from_view: Mat4,
+    view_from_world: Mat4,
     clip_from_view: Mat4,
     previous: Option<(Mat4, Vec4)>,
     tuning: &FogGridLook,
+    drop_core: f32,
     air: Option<&crate::weather_air::Air>,
     time: f32,
     strength: f32,
     light_count: u32,
     frame: u32,
     bounds: UVec4,
-) -> Vec<u8> {
-    let mut floats: Vec<f32> = Vec::with_capacity(UNIFORM_BYTES / 4);
-    let view_from_world = world_from_view.inverse();
+) -> [u8; UNIFORM_BYTES] {
+    let mut bytes = [0u8; UNIFORM_BYTES];
+    let mut at = 0usize;
     let proj = Vec4::new(
         clip_from_view.x_axis.x,
         clip_from_view.y_axis.y,
@@ -887,41 +1320,60 @@ fn pack_uniform(
         clip_from_view.z_axis.y,
     );
     let (prev_view_from_world, prev_proj) = previous.unwrap_or((view_from_world, proj));
-    floats.extend_from_slice(&world_from_view.to_cols_array());
-    floats.extend_from_slice(&view_from_world.to_cols_array());
-    floats.extend_from_slice(&prev_view_from_world.to_cols_array());
-    floats.extend_from_slice(&proj.to_array());
-    floats.extend_from_slice(&prev_proj.to_array());
-    floats.extend_from_slice(&[
-        clip_from_view.w_axis.z,
-        clip_from_view.z_axis.z,
-        clip_from_view.w_axis.w,
-        tuning.drop_core,
-    ]);
+    push_f32s(&mut bytes, &mut at, &world_from_view.to_cols_array());
+    push_f32s(&mut bytes, &mut at, &view_from_world.to_cols_array());
+    push_f32s(&mut bytes, &mut at, &prev_view_from_world.to_cols_array());
+    push_f32s(&mut bytes, &mut at, &proj.to_array());
+    push_f32s(&mut bytes, &mut at, &prev_proj.to_array());
+    push_f32s(
+        &mut bytes,
+        &mut at,
+        &[
+            clip_from_view.w_axis.z,
+            clip_from_view.z_axis.z,
+            clip_from_view.w_axis.w,
+            drop_core,
+        ],
+    );
     let cam = world_from_view.w_axis.truncate();
-    floats.extend_from_slice(&[cam.x, cam.y, cam.z, f32::from(u8::from(previous.is_some()))]);
+    push_f32s(
+        &mut bytes,
+        &mut at,
+        &[
+            cam.x,
+            cam.y,
+            cam.z,
+            f32::from(u8::from(previous.is_some())),
+        ],
+    );
     let far = tuning.far.max(NEAR * 4.0);
     // An R2 sequence spreads each cell's sample over its depth and width.
     let golden = 0.618_034_f32;
     let jitter_z = (frame as f32 * golden).fract();
     let jitter_x = (frame as f32 * 0.754_877_7).fract() - 0.5;
     let jitter_y = (frame as f32 * 0.569_840_3).fract() - 0.5;
-    floats.extend_from_slice(&[NEAR, far, (far / NEAR).ln(), jitter_z]);
+    push_f32s(&mut bytes, &mut at, &[NEAR, far, (far / NEAR).ln(), jitter_z]);
     let scatter = tuning.density * tuning.gain * strength;
-    floats.extend_from_slice(&[tuning.density, scatter, tuning.anisotropy, tuning.history]);
-    floats.extend_from_slice(&[tuning.core, jitter_x, jitter_y, tuning.gain * strength]);
-    let mut bytes: Vec<u8> = floats.iter().flat_map(|f| f.to_le_bytes()).collect();
-    for word in bounds.to_array() {
-        bytes.extend_from_slice(&word.to_le_bytes());
-    }
+    push_f32s(
+        &mut bytes,
+        &mut at,
+        &[tuning.density, scatter, tuning.anisotropy, tuning.history],
+    );
+    push_f32s(
+        &mut bytes,
+        &mut at,
+        &[tuning.core, jitter_x, jitter_y, tuning.gain * strength],
+    );
+    push_u32s(&mut bytes, &mut at, &bounds.to_array());
     let pockets = air.map_or(&[][..], |air| &air.pockets[..]);
-    for word in [light_count, frame, debug_mode(), pockets.len() as u32] {
-        bytes.extend_from_slice(&word.to_le_bytes());
-    }
+    push_u32s(
+        &mut bytes,
+        &mut at,
+        &[light_count, frame, debug_mode(), pockets.len() as u32],
+    );
     // The air (`fog_grid.wesl`'s `air_*`): its colour, its glow and wisps,
     // the sun's way and light, its thinning with height and the time, the
     // wind, and its pockets.
-    let mut air_floats: Vec<f32> = Vec::with_capacity(6 * 4 + pockets.len() * 8);
     match air {
         Some(air) => {
             let inv_scale = if air.height_scale > 0.0 {
@@ -929,27 +1381,39 @@ fn pack_uniform(
             } else {
                 0.0
             };
-            air_floats.extend_from_slice(&air.colour.extend(1.0).to_array());
-            air_floats.extend_from_slice(&air.ambient.extend(air.wisps).to_array());
-            air_floats.extend_from_slice(&air.sun_way.extend(0.0).to_array());
-            air_floats.extend_from_slice(&air.sun.extend(0.0).to_array());
-            air_floats.extend_from_slice(&[air.height_floor, inv_scale, time, 0.0]);
-            air_floats.extend_from_slice(&air.wind.extend(0.0).to_array());
+            push_f32s(&mut bytes, &mut at, &air.colour.extend(1.0).to_array());
+            push_f32s(
+                &mut bytes,
+                &mut at,
+                &air.ambient.extend(air.wisps).to_array(),
+            );
+            push_f32s(&mut bytes, &mut at, &air.sun_way.extend(0.0).to_array());
+            push_f32s(&mut bytes, &mut at, &air.sun.extend(0.0).to_array());
+            push_f32s(
+                &mut bytes,
+                &mut at,
+                &[air.height_floor, inv_scale, time, 0.0],
+            );
+            push_f32s(&mut bytes, &mut at, &air.wind.extend(0.0).to_array());
         }
         None => {
-            air_floats.extend_from_slice(&[1.0, 1.0, 1.0, 1.0]);
-            air_floats.extend_from_slice(&[0.0; 4 * 5]);
+            push_f32s(&mut bytes, &mut at, &[1.0, 1.0, 1.0, 1.0]);
+            at += 4 * 5 * 4;
         }
     }
-    for pocket in pockets {
-        air_floats.extend_from_slice(&pocket.at.extend(pocket.radius).to_array());
-        air_floats.extend_from_slice(&[pocket.height, pocket.density, 0.0, 0.0]);
+    for pocket in pockets.iter().take(crate::weather_air::MAX_POCKETS) {
+        push_f32s(
+            &mut bytes,
+            &mut at,
+            &pocket.at.extend(pocket.radius).to_array(),
+        );
+        push_f32s(
+            &mut bytes,
+            &mut at,
+            &[pocket.height, pocket.density, 0.0, 0.0],
+        );
     }
-    for f in air_floats {
-        bytes.extend_from_slice(&f.to_le_bytes());
-    }
-    debug_assert!(bytes.len() <= UNIFORM_BYTES);
-    bytes.resize(UNIFORM_BYTES, 0);
+    debug_assert!(at <= UNIFORM_BYTES);
     bytes
 }
 
@@ -973,9 +1437,14 @@ fn pass(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     pass_times: Option<Res<crate::pass_times::PassTimes>>,
-    beam_frame: Res<crate::fog_beams::FogBeamFrame>,
-    queries: Option<Res<crate::ray_structures::RayQueries>>,
-    structures: Option<Res<crate::ray_structures::RayStructures>>,
+    (beam_frame, mut sky_pending): (
+        Res<crate::fog_beams::FogBeamFrame>,
+        Option<ResMut<crate::sky_haze::SkyHazePending>>,
+    ),
+    (queries, structures): (
+        Option<Res<crate::ray_structures::RayQueries>>,
+        Option<Res<crate::ray_structures::RayStructures>>,
+    ),
     images: Res<bevy::render::render_asset::RenderAssets<bevy::render::texture::GpuImage>>,
     shader_buffers: Res<
         bevy::render::render_asset::RenderAssets<bevy::render::storage::GpuShaderBuffer>,
@@ -984,6 +1453,9 @@ fn pass(
     mut ctx: RenderContext,
 ) {
     let (extracted, camera, target, prepass, resolution, composite_id) = view.into_inner();
+    let sky_out = sky_pending
+        .as_deref_mut()
+        .and_then(|p| p.0.remove(&extracted.retained_view_entity));
     let Some(tuning) = frame_data.tuning.as_ref() else {
         return;
     };
@@ -1006,15 +1478,32 @@ fn pass(
         (true, Some(structures), Some(layout), Some(inject)) => Some((structures, layout, inject)),
         _ => None,
     };
+    let depth_pass = compiled.compute(&cache, pipeline.depth[low]);
     let inject = match &rays {
         Some((_, _, inject)) => Some(*inject),
         None => compiled.compute(&cache, pipeline.inject[low]),
     };
     let integrate = compiled.compute(&cache, pipeline.integrate[low]);
-    let composite = compiled.render(&cache, composite_id.0);
-    let (Some(inject), Some(integrate), Some(composite), Some(depth)) =
-        (inject, integrate, composite, &prepass.depth)
+    let composite_sky = sky_out.as_ref().and_then(|_| {
+        pipeline
+            .composites_sky
+            .get(&(extracted.target_format, frame_data.low))
+            .and_then(|&id| compiled.render(&cache, id))
+    });
+    let composite = if composite_sky.is_some() {
+        composite_sky
+    } else {
+        compiled.render(&cache, composite_id.0)
+    };
+    let (Some(depth_pass), Some(inject), Some(integrate), Some(composite), Some(depth)) =
+        (depth_pass, inject, integrate, composite, &prepass.depth)
     else {
+        return;
+    };
+    let Some(rain_params) = shader_buffers.get(&crate::rain::RAIN_MAP_PARAMS) else {
+        return;
+    };
+    let Some(air_light) = images.get(&crate::air_light::AIR_LIGHT) else {
         return;
     };
 
@@ -1051,6 +1540,13 @@ fn pass(
                 usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }),
+            cull: device.create_buffer(&BufferDescriptor {
+                label: Some("fog_grid_cull"),
+                size: (MAX_GRID_LIGHTS * CULL_BYTES) as u64,
+                usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            depth_bounds: depth_bounds_texture(&device, dims),
             injected: [
                 grid_texture(&device, "fog_grid_injected_a", dims),
                 grid_texture(&device, "fog_grid_injected_b", dims),
@@ -1059,6 +1555,16 @@ fn pass(
             parity: 0,
             previous: None,
             generation: frame_data.generation,
+            beams_uploaded: None,
+            lights_scratch: Vec::with_capacity(1024 * LIGHT_BYTES),
+            cull_scratch: Vec::with_capacity(1024 * CULL_BYTES),
+            depth_bg: None,
+            inject_bg: [None, None],
+            integrate_bg: [None, None],
+            beams_bg: None,
+            composite_bg: None,
+            sky_haze_bg: [None, None],
+            sky_haze_next: 0,
         });
     if grid.generation != frame_data.generation {
         grid.generation = frame_data.generation;
@@ -1066,61 +1572,115 @@ fn pass(
     }
     if grid.dims != dims {
         grid.dims = dims;
+        grid.depth_bounds = depth_bounds_texture(&device, dims);
         grid.injected = [
             grid_texture(&device, "fog_grid_injected_a", dims),
             grid_texture(&device, "fog_grid_injected_b", dims),
         ];
         grid.integrated = grid_texture(&device, "fog_grid_integrated", dims);
         grid.previous = None;
+        grid.depth_bg = None;
+        grid.inject_bg = [None, None];
+        grid.integrate_bg = [None, None];
+        grid.composite_bg = None;
     }
-    if beam_frame.uniform.len() == crate::fog_beams::UNIFORM_BYTES {
+    let beams_key = (beam_frame.generation, beam_frame.rays, beam_frame.lights);
+    if grid.beams_uploaded != Some(beams_key)
+        && beam_frame.uniform.len() == crate::fog_beams::UNIFORM_BYTES
+    {
         queue.write_buffer(&grid.beams, 0, &beam_frame.uniform);
+        grid.beams_uploaded = Some(beams_key);
     }
 
-    let lights = &frame_data.lights[..frame_data.lights.len().min(MAX_GRID_LIGHTS)];
-    if !lights.is_empty() {
-        let mut bytes = Vec::with_capacity(lights.len() * LIGHT_BYTES);
-        for light in lights {
-            for v in [light.pos_radius, light.colour_core, light.aim, light.way] {
-                for f in v.to_array() {
-                    bytes.extend_from_slice(&f.to_le_bytes());
-                }
+    let world_from_view = extracted.world_from_view.to_matrix();
+    let view_from_world = world_from_view.inverse();
+    let clip_from_view = extracted.clip_from_view;
+    let far = tuning.far.max(NEAR * 4.0);
+    let persp = clip_from_view.w_axis.w < 0.5;
+    let planes = view_frustum_planes(clip_from_view);
+
+    // Frustum-cull lights in view space on CPU and upload compact 16B cull spheres
+    // alongside only the visible 64B FogLight records (keeping 0..beam_lights slots fixed).
+    let src_lights = &frame_data.lights[..frame_data.lights.len().min(MAX_GRID_LIGHTS)];
+    let beam_slots = frame_data.beam_lights.min(src_lights.len());
+    grid.lights_scratch.clear();
+    grid.cull_scratch.clear();
+    let mut gpu_light_count = 0u32;
+    let push_light = |buf: &mut Vec<u8>, l: &FogLight| {
+        for v in [l.pos_radius, l.colour_core, l.aim, l.way] {
+            for f in v.to_array() {
+                buf.extend_from_slice(&f.to_le_bytes());
             }
         }
-        queue.write_buffer(&grid.lights, 0, &bytes);
+    };
+    let push_cull = |buf: &mut Vec<u8>, v: [f32; 4]| {
+        for f in v {
+            buf.extend_from_slice(&f.to_le_bytes());
+        }
+    };
+    for (i, light) in src_lights.iter().enumerate() {
+        let is_beam = i < beam_slots;
+        let reach = light.pos_radius.w;
+        let bound = reach + light.way.w.max(0.0);
+        let c = view_from_world.transform_point3(light.pos_radius.truncate());
+        let z = -c.z;
+        // Margin covers block jitter widening and TAA sub-pixel projection jitter.
+        let cull_r = bound * 1.05 + 0.5;
+        let visible = reach > 0.0
+            && z + cull_r >= NEAR
+            && z - cull_r <= far
+            && (!persp || planes.iter().all(|p| p.truncate().dot(c) + p.w >= -cull_r));
+        if visible {
+            push_light(&mut grid.lights_scratch, light);
+            push_cull(&mut grid.cull_scratch, [c.x, c.y, c.z, bound]);
+            gpu_light_count += 1;
+        } else if is_beam {
+            push_light(&mut grid.lights_scratch, &FogLight::default());
+            push_cull(&mut grid.cull_scratch, [0.0, 0.0, 0.0, -1.0]);
+            gpu_light_count += 1;
+        }
     }
+    if gpu_light_count > 0 {
+        queue.write_buffer(&grid.lights, 0, &grid.lights_scratch);
+        queue.write_buffer(&grid.cull, 0, &grid.cull_scratch);
+    }
+
     // The rain is drawn before this pass, so it reads the grid the last
     // frame left, made from the last frame's camera.
     if let Some(params) = shader_buffers.get(&crate::air_light::AIR_LIGHT_PARAMS) {
-        let far = tuning.far.max(NEAR * 4.0);
-        let (view_from_world, proj, ready) = match grid.previous {
-            Some((view_from_world, proj)) => (view_from_world, proj, 1.0),
+        let (prev_vfw, proj, ready) = match grid.previous {
+            Some((prev_vfw, proj)) => (prev_vfw, proj, 1.0),
             None => (Mat4::IDENTITY, Vec4::ZERO, 0.0),
         };
         let bytes = crate::air_light::params_bytes(
-            view_from_world,
+            prev_vfw,
             proj,
             Vec4::new(NEAR, far, (far / NEAR).ln(), ready),
         );
         queue.write_buffer(&params.buffer, 0, &bytes);
     }
-    let world_from_view = extracted.world_from_view.to_matrix();
-    let clip_from_view = extracted.clip_from_view;
+    let drop_core = if crate::air_light::rain_light() == crate::air_light::RainLight::Grid {
+        tuning.drop_core
+    } else {
+        0.0
+    };
     let uniform = pack_uniform(
         world_from_view,
+        view_from_world,
         clip_from_view,
         grid.previous,
         tuning,
+        drop_core,
         frame_data.air.as_ref(),
         frame_data.time,
         frame_data.strength,
-        lights.len() as u32,
+        gpu_light_count,
         frame.0,
         bounds,
     );
     queue.write_buffer(&grid.uniform, 0, &uniform);
     grid.previous = Some((
-        world_from_view.inverse(),
+        view_from_world,
         Vec4::new(
             clip_from_view.x_axis.x,
             clip_from_view.y_axis.y,
@@ -1133,98 +1693,192 @@ fn pass(
     let history = 1 - current;
     grid.parity = history;
 
-    let Some(rain_params) = shader_buffers.get(&crate::rain::RAIN_MAP_PARAMS) else {
-        return;
-    };
-    let Some(air_light) = images.get(&crate::air_light::AIR_LIGHT) else {
-        return;
-    };
     let rain_map = images
         .get(&crate::rain::RAIN_MAP)
         .filter(|image| image.texture_descriptor.format == TextureFormat::R32Float)
         .map_or(&pipeline.empty_map.1, |image| &image.texture_view);
-    let inject_bg = device.create_bind_group(
-        "fog_grid_inject",
-        &cache.get_bind_group_layout(&pipeline.inject_layout),
-        &BindGroupEntries::sequential((
-            grid.uniform.as_entire_binding(),
-            grid.lights.as_entire_binding(),
-            &grid.injected[history].view,
-            &pipeline.sampler,
-            &grid.injected[current].view,
-            rain_map,
-            rain_params.buffer.as_entire_binding(),
-            &air_light.texture_view,
-        )),
-    );
-    let integrate_bg = device.create_bind_group(
-        "fog_grid_integrate",
-        &cache.get_bind_group_layout(&pipeline.integrate_layout),
-        &BindGroupEntries::sequential((
-            grid.uniform.as_entire_binding(),
-            &grid.injected[current].view,
-            &grid.integrated.view,
-        )),
-    );
     let beam_maps = images
         .get(&crate::fog_beams::BEAM_MAPS)
         .filter(|image| image.texture_descriptor.format == TextureFormat::R32Float)
         .map_or(&pipeline.no_beam_maps.1, |image| &image.texture_view);
-    let beams_bg = match &rays {
-        Some((structures, layout, _)) => device.create_bind_group(
-            "fog_grid_beams_rays",
-            &cache.get_bind_group_layout(layout),
-            &BindGroupEntries::sequential((
-                grid.beams.as_entire_binding(),
-                beam_maps,
-                structures.tlas().as_binding(),
-            )),
-        ),
-        None => device.create_bind_group(
-            "fog_grid_beams",
-            &cache.get_bind_group_layout(&pipeline.beams_layout),
-            &BindGroupEntries::sequential((grid.beams.as_entire_binding(), beam_maps)),
-        ),
-    };
-    let composite_bg = device.create_bind_group(
-        "fog_grid_composite",
-        &cache.get_bind_group_layout(&pipeline.composite_layout),
-        &BindGroupEntries::sequential((
-            grid.uniform.as_entire_binding(),
-            &grid.integrated.view,
-            &pipeline.sampler,
-            &depth.texture.default_view,
-        )),
+
+    let depth_id = depth.texture.default_view.id();
+    if grid.depth_bg.as_ref().is_none_or(|(id, _)| *id != depth_id) {
+        grid.depth_bg = Some((
+            depth_id,
+            device.create_bind_group(
+                "fog_grid_depth",
+                &cache.get_bind_group_layout(&pipeline.depth_layout),
+                &BindGroupEntries::sequential((
+                    grid.uniform.as_entire_binding(),
+                    &depth.texture.default_view,
+                    &grid.depth_bounds,
+                )),
+            ),
+        ));
+    }
+    let depth_bg = &grid.depth_bg.as_ref().unwrap().1;
+
+    let inject_key = (
+        rain_map.id(),
+        rain_params.buffer.id(),
+        air_light.texture_view.id(),
     );
+    if grid.inject_bg[current]
+        .as_ref()
+        .is_none_or(|(r, p, a, _)| (*r, *p, *a) != inject_key)
+    {
+        grid.inject_bg[current] = Some((
+            inject_key.0,
+            inject_key.1,
+            inject_key.2,
+            device.create_bind_group(
+                "fog_grid_inject",
+                &cache.get_bind_group_layout(&pipeline.inject_layout),
+                &BindGroupEntries::sequential((
+                    grid.uniform.as_entire_binding(),
+                    grid.lights.as_entire_binding(),
+                    &grid.injected[history].view,
+                    &pipeline.sampler,
+                    &grid.injected[current].view,
+                    rain_map,
+                    rain_params.buffer.as_entire_binding(),
+                    &air_light.texture_view,
+                    grid.cull.as_entire_binding(),
+                    &grid.depth_bounds,
+                )),
+            ),
+        ));
+    }
+    let inject_bg = &grid.inject_bg[current].as_ref().unwrap().3;
+
+    let integrate_bg = grid.integrate_bg[current].get_or_insert_with(|| {
+        device.create_bind_group(
+            "fog_grid_integrate",
+            &cache.get_bind_group_layout(&pipeline.integrate_layout),
+            &BindGroupEntries::sequential((
+                grid.uniform.as_entire_binding(),
+                &grid.injected[current].view,
+                &grid.integrated.view,
+                &grid.depth_bounds,
+            )),
+        )
+    });
+
+    let rays_beams_bg;
+    let beams_bg: &BindGroup = match &rays {
+        Some((structures, layout, _)) => {
+            rays_beams_bg = device.create_bind_group(
+                "fog_grid_beams_rays",
+                &cache.get_bind_group_layout(layout),
+                &BindGroupEntries::sequential((
+                    grid.beams.as_entire_binding(),
+                    beam_maps,
+                    structures.tlas().as_binding(),
+                )),
+            );
+            &rays_beams_bg
+        }
+        None => {
+            let bm_id = beam_maps.id();
+            if grid.beams_bg.as_ref().is_none_or(|(id, _)| *id != bm_id) {
+                grid.beams_bg = Some((
+                    bm_id,
+                    device.create_bind_group(
+                        "fog_grid_beams",
+                        &cache.get_bind_group_layout(&pipeline.beams_layout),
+                        &BindGroupEntries::sequential((grid.beams.as_entire_binding(), beam_maps)),
+                    ),
+                ));
+            }
+            &grid.beams_bg.as_ref().unwrap().1
+        }
+    };
+
+    if grid
+        .composite_bg
+        .as_ref()
+        .is_none_or(|(id, _)| *id != depth_id)
+    {
+        grid.composite_bg = Some((
+            depth_id,
+            device.create_bind_group(
+                "fog_grid_composite",
+                &cache.get_bind_group_layout(&pipeline.composite_layout),
+                &BindGroupEntries::sequential((
+                    grid.uniform.as_entire_binding(),
+                    &grid.integrated.view,
+                    &pipeline.sampler,
+                    &depth.texture.default_view,
+                )),
+            ),
+        ));
+    }
+    let composite_bg = &grid.composite_bg.as_ref().unwrap().1;
+
+    let sky_bg = if composite_sky.is_some()
+        && let Some(sky_out) = sky_out.as_ref()
+    {
+        let sky_key = (sky_out.uniform.id(), sky_out.settled.id());
+        let slot = if let Some(idx) = grid
+            .sky_haze_bg
+            .iter()
+            .position(|entry| entry.as_ref().is_some_and(|(u, v, _)| (*u, *v) == sky_key))
+        {
+            idx
+        } else {
+            let idx = grid.sky_haze_next & 1;
+            grid.sky_haze_next = (idx + 1) & 1;
+            grid.sky_haze_bg[idx] = Some((
+                sky_key.0,
+                sky_key.1,
+                device.create_bind_group(
+                    "fog_grid_sky_haze",
+                    &cache.get_bind_group_layout(&pipeline.sky_haze_layout),
+                    &BindGroupEntries::sequential((
+                        sky_out.uniform.as_entire_binding(),
+                        &sky_out.settled,
+                        &pipeline.sampler,
+                    )),
+                ),
+            ));
+            idx
+        };
+        Some(&grid.sky_haze_bg[slot].as_ref().unwrap().2)
+    } else {
+        None
+    };
 
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let time_span = diagnostics.time_span(ctx.command_encoder(), "fog_grid");
     let pairs = pass_times
         .as_deref()
-        .and_then(|times| times.pairs("fog_grid", 3));
+        .and_then(|times| times.pairs("fog_grid", 4));
     if let (Some(times), Some(pairs)) = (&pass_times, &pairs) {
         times.tie(ctx.command_encoder(), target.main_texture_view(), pairs);
     }
-    let compute_times = |pair: u32| {
-        pairs
-            .as_ref()
-            .map(|pairs| wgpu::ComputePassTimestampWrites {
-                query_set: &pairs.set,
-                beginning_of_pass_write_index: Some(pairs.first + pair * 2),
-                end_of_pass_write_index: Some(pairs.first + pair * 2 + 1),
-            })
-    };
+    {
+        let mut cpass = ctx
+            .command_encoder()
+            .begin_compute_pass(&ComputePassDescriptor {
+                label: Some("fog_grid_depth"),
+                timestamp_writes: pairs.as_ref().map(|p| p.compute(0)),
+            });
+        cpass.set_pipeline(depth_pass);
+        cpass.set_bind_group(0, depth_bg, &[]);
+        cpass.dispatch_workgroups(dims.x, dims.y, 1);
+    }
     {
         let mut cpass = ctx
             .command_encoder()
             .begin_compute_pass(&ComputePassDescriptor {
                 label: Some("fog_grid_inject"),
-                timestamp_writes: compute_times(0),
+                timestamp_writes: pairs.as_ref().map(|p| p.compute(1)),
             });
         cpass.set_pipeline(inject);
-        cpass.set_bind_group(0, &inject_bg, &[]);
-        cpass.set_bind_group(1, &beams_bg, &[]);
+        cpass.set_bind_group(0, inject_bg, &[]);
+        cpass.set_bind_group(1, beams_bg, &[]);
         cpass.dispatch_workgroups(dims.x / BLOCK.x, dims.y / BLOCK.y, dims.z / BLOCK.z);
     }
     {
@@ -1232,10 +1886,10 @@ fn pass(
             .command_encoder()
             .begin_compute_pass(&ComputePassDescriptor {
                 label: Some("fog_grid_integrate"),
-                timestamp_writes: compute_times(1),
+                timestamp_writes: pairs.as_ref().map(|p| p.compute(2)),
             });
         cpass.set_pipeline(integrate);
-        cpass.set_bind_group(0, &integrate_bg, &[]);
+        cpass.set_bind_group(0, integrate_bg, &[]);
         cpass.dispatch_workgroups(dims.x.div_ceil(8), dims.y.div_ceil(8), 1);
     }
     {
@@ -1253,12 +1907,15 @@ fn pass(
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: pairs.as_ref().map(|pairs| pairs.render(2)),
+                timestamp_writes: pairs.as_ref().map(|p| p.render(3)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
         rpass.set_pipeline(composite);
-        rpass.set_bind_group(0, &composite_bg, &[]);
+        rpass.set_bind_group(0, composite_bg, &[]);
+        if let Some(sky_bg) = sky_bg {
+            rpass.set_bind_group(1, sky_bg, &[]);
+        }
         rpass.draw(0..3, 0..1);
     }
     time_span.end(ctx.command_encoder());

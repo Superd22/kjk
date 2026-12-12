@@ -244,6 +244,25 @@ fn gather_volumetric_lights(
     };
 
     candidates.clear();
+    // The fog grid lights the air from the lamps; this pass keeps only the sun's shafts.
+    if fog_grid.tuning().is_some() {
+        if state.light_count != 0
+            || state.sun_dir != sun_dir
+            || state.sun_color != sun_color
+            || state.sun2_dir != sun2_dir
+            || state.sun2_color != sun2_color
+        {
+            *state = VolumetricState {
+                sun_dir,
+                sun_color,
+                sun2_dir,
+                sun2_color,
+                light_count: 0,
+                lights: [VolLight::default(); MAX_LIGHTS],
+            };
+        }
+        return;
+    }
     let max_dist_sq = (MAX_DIST + 8.0) * (MAX_DIST + 8.0);
     let push_candidate =
         |list: &mut Vec<(f32, VolLight)>, pos: Vec3, radius: f32, rgb: Vec3, aim: Vec4| {
@@ -320,10 +339,6 @@ fn gather_volumetric_lights(
         }
     }
 
-    // The fog grid lights the air from the lamps; this pass keeps the sun's shafts.
-    if fog_grid.tuning().is_some() {
-        candidates.clear();
-    }
     candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
     let budget = match visual.volumetrics_quality {
         crate::visual_settings::VolumetricsQuality::Low => 10,
