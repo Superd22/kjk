@@ -4973,8 +4973,48 @@ const WET_SSR: f32 = 0.30;
 // the deck to mirror the ship and the lights.
 const WET_DECK_SSR_ROUGH: f32 = 0.10;
 
+fn wet_u32_hash(v: u32) -> u32 {
+    var x = v;
+    x = (x ^ (x >> 15u)) * 2246822519u;
+    x = (x ^ (x >> 13u)) * 3266489917u;
+    return x ^ (x >> 16u);
+}
+
+fn wet_hash22(i: vec2<i32>) -> vec2<f32> {
+    let iu = vec2<u32>(i + vec2<i32>(65536));
+    let h = wet_u32_hash(iu.x * 1973u + iu.y * 9277u);
+    return vec2<f32>(f32(h & 65535u), f32(h >> 16u)) * (2.0 / 65535.0) - vec2<f32>(1.0);
+}
+
+fn wet_gnoise2(p: vec2<f32>) -> f32 {
+    let i_f = floor(p);
+    let i = vec2<i32>(i_f);
+    let f = p - i_f;
+    let u = f * f * (vec2<f32>(3.0) - 2.0 * f);
+    let a = dot(wet_hash22(i), f);
+    let b = dot(wet_hash22(i + vec2<i32>(1, 0)), f - vec2<f32>(1.0, 0.0));
+    let c = dot(wet_hash22(i + vec2<i32>(0, 1)), f - vec2<f32>(0.0, 1.0));
+    let d = dot(wet_hash22(i + vec2<i32>(1, 1)), f - vec2<f32>(1.0, 1.0));
+    return 0.5 + 0.5 * mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+fn wet_fbm(p_in: vec2<f32>) -> f32 {
+    let rot = mat2x2<f32>(0.80, -0.60, 0.60, 0.80);
+    var p = p_in;
+    var sum = wet_gnoise2(p) * 0.52;
+    p = rot * p * 2.07 + vec2<f32>(11.3, 5.7);
+    sum += wet_gnoise2(p) * 0.28;
+    p = rot * p * 2.13 + vec2<f32>(4.1, 17.9);
+    sum += wet_gnoise2(p) * 0.14;
+    p = rot * p * 2.05 + vec2<f32>(19.2, 2.4);
+    sum += wet_gnoise2(p) * 0.06;
+    return sum;
+}
+
 fn wet_hash(p: vec2<f32>) -> f32 {
-    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+    let iu = vec2<u32>(vec2<i32>(floor(p)) + vec2<i32>(65536));
+    let h = wet_u32_hash(iu.x * 1973u + iu.y * 9277u);
+    return f32(h & 65535u) * (1.0 / 65535.0);
 }
 
 // Drops sliding down a wall along `h` (across, metres) and `y` (up, metres):
@@ -5026,16 +5066,18 @@ fn remaster_wet(
     let reach = mix(0.22, 1.0, smoothstep(-0.65, -0.15, up));
 
     // Streaks where water runs down a wall: thin wavy lines, long down the
-    // wall and narrow across it.
+    // wall and narrow across it. Fade out once 11 cm streaks shrink below a
+    // pixel on distant skyline walls (avoids subpixel shimmer and distant SSR).
     var streak = 0.0;
     var drip = vec3<f32>(0.0);
-    if side > 0.01 && params.wet.w > 0.0 {
+    if side > 0.01 && params.wet.w > 0.0 && cam_d < 55.0 {
+        let streak_near = 1.0 - smoothstep(35.0, 55.0, cam_d);
         let across_raw = vec2<f32>(-geom_normal.z, geom_normal.x);
         let across_dir = select(vec2<f32>(1.0, 0.0), normalize(across_raw), dot(across_raw, across_raw) > 1e-6);
         let h = dot(world_pos.xz, across_dir);
-        let wobble = (remaster_gnoise2(vec2<f32>(h * 1.3, world_pos.y * 0.9)) - 0.5) * 0.35;
-        let s = remaster_fbm(vec2<f32>((h + wobble) * 9.0, world_pos.y * 0.45));
-        streak = smoothstep(0.52, 0.62, s) * side * min(params.wet.w, 1.0);
+        let wobble = (wet_gnoise2(vec2<f32>(h * 1.3, world_pos.y * 0.9)) - 0.5) * 0.35;
+        let s = wet_fbm(vec2<f32>((h + wobble) * 9.0, world_pos.y * 0.45));
+        streak = smoothstep(0.52, 0.62, s) * side * min(params.wet.w, 1.0) * streak_near;
         let drops_near = 1.0 - smoothstep(WET_DROPS_FAR * 0.6, WET_DROPS_FAR, cam_d);
         if drops_near > 0.01 {
             drip = wet_drips(h + wobble, world_pos.y, globals.time) * (drops_near * side);
@@ -5564,7 +5606,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
                     let ripple_fade = (1.0 - smoothstep(9.0, 22.0, cam_d_rain)) * puddle_mask * smoothstep(0.15, 0.55, puddle_mask);
                     if ripple_fade > 0.005 {
                         let drops = rain_map::drops_now(rain_map_params, params.rain.xy);
-                        let rip = rain_ripples::rings(in.world_position.xz, globals.time, drops) * ripple_fade;
+                        let rip = rain_ripples::rings_lod(in.world_position.xz, globals.time, drops, cam_d_rain) * ripple_fade;
                         pool_n = normalize(pool_n + vec3<f32>(rip.x, 0.0, rip.y));
                     }
                     shade_normal = pool_n;
