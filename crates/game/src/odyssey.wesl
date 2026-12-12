@@ -83,10 +83,12 @@ struct OdysseyParams {
 
 // What changes every frame, over a material's own values
 // (`material::GpuAnimated`): rgb the self-illumination keyed (where uv.z
-// is 1), a times the tint's alpha; uv.xy added to the UVs.
+// is 1), a times the tint's alpha; uv.xy added to the UVs; tint.rgb
+// times the tint's colour.
 struct Animated {
     illum_alpha: vec4<f32>,
     uv: vec4<f32>,
+    tint: vec4<f32>,
 }
 
 struct LightList {
@@ -4691,7 +4693,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     return overdraw_colour();
 }
     let moving = animated[min(params.slot, ANIMATED_SLOTS - 1u)];
-    let tint = vec4<f32>(params.tint.rgb, params.tint.a * moving.illum_alpha.a);
+    let tint = vec4<f32>(params.tint.rgb * moving.tint.rgb, params.tint.a * moving.illum_alpha.a);
 @if(VERTEX_UVS_A) {
     let uv = in.uv + params.uv_offset + moving.uv.xy;
 } @else {
@@ -5187,7 +5189,7 @@ fn shade(in: VertexOutput) -> vec4<f32> {
 }
     // Its slot's values over its own (slot 0, none, leaves them).
     let moving = animated[min(params.slot, ANIMATED_SLOTS - 1u)];
-    let tint = vec4<f32>(params.tint.rgb, params.tint.a * moving.illum_alpha.a);
+    let tint = vec4<f32>(params.tint.rgb * moving.tint.rgb, params.tint.a * moving.illum_alpha.a);
 @if(VERTEX_UVS_A) {
 @if(HAS_HEIGHT_MAP) {
     let uv_surface = in.uv + params.uv_offset + moving.uv.xy;
