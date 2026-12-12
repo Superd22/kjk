@@ -244,13 +244,6 @@ fn main_pass(
     } else {
         &color_attachments[..1]
     };
-    let pairs = (!opaque_phase.is_empty() || !alpha_mask_phase.is_empty())
-        .then(|| {
-            pass_times
-                .as_deref()
-                .and_then(|times| times.pairs("main_opaque", 1))
-        })
-        .flatten();
     let mut render_pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
         label: Some("main_opaque_pass_3d"),
         color_attachments: attachments,
