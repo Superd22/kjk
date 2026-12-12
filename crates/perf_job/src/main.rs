@@ -8,7 +8,7 @@
 //! folder has one.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -69,9 +69,6 @@ impl Paths {
         let name = if cfg!(windows) { "kjk-server.exe" } else { "kjk-server" };
         self.home.join("bin").join(name)
     }
-    fn shaders(&self) -> PathBuf {
-        self.home.join("bin").join("kjk-server-shaders")
-    }
     fn area(&self, name: &str) -> PathBuf {
         self.home.join("areas").join(format!("{name}.json"))
     }
@@ -89,13 +86,13 @@ fn main() -> ExitCode {
         Some("start") => start_command(&args[1..]),
         Some("status") => {
             let paths = Paths::new();
-            match status(&paths) {
+            match status(&paths.server) {
                 Some(status) => println!("{}", serde_json::to_string_pretty(&status).unwrap_or_default()),
                 None => println!("no server"),
             }
             Ok(())
         }
-        Some("stop") => stop(&Paths::new()),
+        Some("stop") => stop(&Paths::new().server),
         _ => Err(USAGE.to_string()),
     };
     match result {
@@ -250,15 +247,15 @@ fn now() -> u64 {
 }
 
 /// The server's status, when a server wrote one in the last 30 s.
-fn status(paths: &Paths) -> Option<serde_json::Value> {
-    let text = std::fs::read_to_string(paths.server.join("status.json")).ok()?;
+fn status(srv: &Path) -> Option<serde_json::Value> {
+    let text = std::fs::read_to_string(srv.join("status.json")).ok()?;
     let status: serde_json::Value = serde_json::from_str(&text).ok()?;
     let at = status.get("at")?.as_u64()?;
     (now().saturating_sub(at) <= 30).then_some(status)
 }
 
-fn state(paths: &Paths) -> Option<String> {
-    status(paths).and_then(|s| s.get("state")?.as_str().map(str::to_string))
+fn state(srv: &Path) -> Option<String> {
+    status(srv).and_then(|s| s.get("state")?.as_str().map(str::to_string))
 }
 
 /// What the running server was started with: its area and start-up settings.
@@ -271,28 +268,27 @@ struct Started {
     startup: BTreeMap<String, String>,
 }
 
-fn started(paths: &Paths) -> Option<Started> {
-    let text = std::fs::read_to_string(paths.server.join("started.json")).ok()?;
+fn started(srv: &Path) -> Option<Started> {
+    let text = std::fs::read_to_string(srv.join("started.json")).ok()?;
     serde_json::from_str(&text).ok()
 }
 
 /// A server that runs `want`, started (or started again) if need be.
-fn ensure(paths: &Paths, want: &Started, extra_env: &[(String, String)]) -> Result<(), String> {
-    let up = matches!(state(paths).as_deref(), Some("idle" | "busy" | "loading"));
-    if up && started(paths).as_ref() == Some(want) {
-        return wait_ready(paths);
+fn ensure(paths: &Paths, srv: &Path, want: &Started, extra_env: &[(String, String)]) -> Result<(), String> {
+    let up = matches!(state(srv).as_deref(), Some("idle" | "busy" | "loading"));
+    if up && started(srv).as_ref() == Some(want) {
+        return wait_ready(srv);
     }
     if up {
         println!("restarting the server for {:?} {:?}", want.exe, want.startup);
-        stop(paths)?;
+        stop(srv)?;
     }
-    launch(paths, want, extra_env)?;
-    wait_ready(paths)
+    launch(paths, srv, want, extra_env)?;
+    wait_ready(srv)
 }
 
-fn launch(paths: &Paths, want: &Started, extra_env: &[(String, String)]) -> Result<(), String> {
+fn launch(paths: &Paths, server: &Path, want: &Started, extra_env: &[(String, String)]) -> Result<(), String> {
     let area = load_area(paths, &want.area)?;
-    let server = &paths.server;
     for sub in ["jobs", "results"] {
         std::fs::create_dir_all(server.join(sub)).map_err(|e| e.to_string())?;
     }
@@ -342,7 +338,9 @@ fn launch(paths: &Paths, want: &Started, extra_env: &[(String, String)]) -> Resu
         .env("KJK_MOVIES", "0")
         .env("KJK_HOME", &home)
         .env("KJK_PERF_SERVE", server)
-        .env("KJK_SHADER_DIR", paths.shaders())
+        // The server writes its own built-in shaders into this empty folder
+        // as it loads them, so they always match the binary that runs.
+        .env("KJK_SHADER_DIR", run_dir.join("shaders"))
         .stdin(Stdio::null())
         .stdout(log.try_clone().map_err(|e| e.to_string())?)
         .stderr(log);
@@ -354,9 +352,7 @@ fn launch(paths: &Paths, want: &Started, extra_env: &[(String, String)]) -> Resu
         }
     }
     detach(&mut command);
-    let child = command
-        .spawn()
-        .map_err(|e| format!("{}: {e}", exe.display()))?;
+    let child = spawn(&mut command).map_err(|e| format!("{}: {e}", exe.display()))?;
     let text = serde_json::to_string(want).unwrap_or_default();
     std::fs::write(server.join("started.json"), text).map_err(|e| e.to_string())?;
     println!("server started (pid {}) on {}; loading", child.id(), want.area);
@@ -369,18 +365,37 @@ fn detach(command: &mut Command) {
     command.process_group(0);
 }
 
+/// Windows' SSH server ends every process of a session when the session
+/// closes, unless the process breaks away from the session's job object.
 #[cfg(windows)]
 fn detach(command: &mut Command) {
     use std::os::windows::process::CommandExt;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    command.creation_flags(DETACHED | BREAKAWAY);
 }
 
-fn wait_ready(paths: &Paths) -> Result<(), String> {
+#[cfg(windows)]
+const DETACHED: u32 = 0x0000_0008 | 0x0000_0200;
+#[cfg(windows)]
+const BREAKAWAY: u32 = 0x0100_0000;
+
+/// Starts `command`. On Windows, a job object that allows no breakaway
+/// refuses the start, so it is tried again without.
+fn spawn(command: &mut Command) -> std::io::Result<std::process::Child> {
+    let first = command.spawn();
+    #[cfg(windows)]
+    if first.is_err() {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(DETACHED);
+        println!("the server could not break away from the SSH session's job; it may stop when the session ends");
+        return command.spawn();
+    }
+    first
+}
+
+fn wait_ready(srv: &Path) -> Result<(), String> {
     let started = Instant::now();
     loop {
-        match state(paths).as_deref() {
+        match state(srv).as_deref() {
             Some("idle") => return Ok(()),
             Some("busy") => {
                 return Err("the server is busy with another job; is a second client running without the lock?".into());
@@ -389,7 +404,7 @@ fn wait_ready(paths: &Paths) -> Result<(), String> {
             None if started.elapsed() > Duration::from_secs(60) => {
                 return Err(format!(
                     "the server is not up; see {}",
-                    paths.server.join("server.log").display()
+                    srv.join("server.log").display()
                 ));
             }
             None => {}
@@ -401,15 +416,15 @@ fn wait_ready(paths: &Paths) -> Result<(), String> {
     }
 }
 
-fn stop(paths: &Paths) -> Result<(), String> {
-    let Some(status) = status(paths) else {
+fn stop(srv: &Path) -> Result<(), String> {
+    let Some(status) = status(srv) else {
         println!("no server");
         return Ok(());
     };
-    let _ = submit(paths, "zzzz-quit", &Job { quit: true, ..Job::default() });
+    let _ = submit(srv, "zzzz-quit", &Job { quit: true, ..Job::default() });
     for _ in 0..60 {
         std::thread::sleep(Duration::from_secs(1));
-        if !matches!(state(paths).as_deref(), Some("idle" | "busy" | "loading")) {
+        if !matches!(state(srv).as_deref(), Some("idle" | "busy" | "loading")) {
             println!("server stopped");
             return Ok(());
         }
@@ -425,27 +440,27 @@ fn stop(paths: &Paths) -> Result<(), String> {
     Ok(())
 }
 
-fn submit(paths: &Paths, name: &str, job: &Job) -> Result<PathBuf, String> {
-    let jobs = paths.server.join("jobs");
+fn submit(srv: &Path, name: &str, job: &Job) -> Result<PathBuf, String> {
+    let jobs = srv.join("jobs");
     std::fs::create_dir_all(&jobs).map_err(|e| e.to_string())?;
     let temporary = jobs.join(format!("{name}.tmp"));
     std::fs::write(&temporary, serde_json::to_string(job).unwrap_or_default())
         .map_err(|e| e.to_string())?;
     std::fs::rename(&temporary, jobs.join(format!("{name}.json"))).map_err(|e| e.to_string())?;
-    Ok(paths.server.join("results").join(format!("{name}.json")))
+    Ok(srv.join("results").join(format!("{name}.json")))
 }
 
 /// Runs one job on the server and gives its result.
-fn run_job(paths: &Paths, name: &str, job: &Job) -> Result<JobResult, String> {
-    let result = submit(paths, name, job)?;
+fn run_job(srv: &Path, name: &str, job: &Job) -> Result<JobResult, String> {
+    let result = submit(srv, name, job)?;
     let started = Instant::now();
     let mut said = String::new();
     while !result.is_file() {
         std::thread::sleep(Duration::from_secs(1));
-        let Some(status) = status(paths) else {
+        let Some(status) = status(srv) else {
             return Err(format!(
                 "the server died during the job; see {}",
-                paths.server.join("server.log").display()
+                srv.join("server.log").display()
             ));
         };
         let detail = &status["detail"];
@@ -488,7 +503,7 @@ fn start_command(args: &[String]) -> Result<(), String> {
         exe: opts.get("exe").map(PathBuf::from),
         startup: env.into_iter().collect(),
     };
-    ensure(&paths, &want, &[])?;
+    ensure(&paths, &paths.server, &want, &[])?;
     println!("server ready on {}", want.area);
     Ok(())
 }
@@ -557,10 +572,12 @@ fn run(args: &[String]) -> Result<(), String> {
         variant.exe = None;
     }
     checked.check()?;
+    if std::env::var("MAC_LOCK_HELD").as_deref() != Ok("1") {
+        println!("estimate: {} s", estimate(&job));
+    }
     if let Some(done) = under_lock(&paths, &format!("server-{name}")) {
         return done;
     }
-    println!("estimate: {} s", estimate(&job));
     let stamp = now();
     let restarts = job
         .variants
@@ -574,8 +591,8 @@ fn run(args: &[String]) -> Result<(), String> {
             exe: None,
             startup: BTreeMap::new(),
         };
-        ensure(&paths, &own, &[])?;
-        run_job(&paths, &format!("{stamp}-{name}"), &job)?
+        ensure(&paths, &paths.server, &own, &[])?;
+        run_job(&paths.server, &format!("{stamp}-{name}"), &job)?
     };
     let mut result = result;
     result.machine = machine();
@@ -583,7 +600,10 @@ fn run(args: &[String]) -> Result<(), String> {
     std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
     // Screenshots move next to the result.
     let mut shots_from: Vec<PathBuf> = Vec::new();
-    if let Ok(entries) = std::fs::read_dir(paths.server.join("results")) {
+    for srv in server_folders(&paths) {
+        let Ok(entries) = std::fs::read_dir(srv.join("results")) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let file_name = entry.file_name().to_string_lossy().into_owned();
             if entry.path().is_dir() && file_name.starts_with(&format!("{stamp}-{name}")) {
@@ -616,7 +636,7 @@ fn run(args: &[String]) -> Result<(), String> {
 
 /// About how long a job takes on the Mac's 301nar (about 22 ms a frame):
 /// every block's frames and settle frames, every view's settle frames, and
-/// a server start for every block of a variant that needs a restart.
+/// one server start for every binary or set of start-up settings.
 fn estimate(job: &Job) -> u64 {
     let frame_s = 0.022;
     let views = job.views.len() as f64;
@@ -625,18 +645,84 @@ fn estimate(job: &Job) -> u64 {
     let block_frames = f64::from(job.frames + job.settle + 10);
     let mut seconds = views * variants * blocks * block_frames * frame_s
         + views * f64::from(job.view_settle) * frame_s;
-    let restarts = job
-        .variants
-        .iter()
-        .filter(|v| !v.startup.is_empty() || v.exe.is_some())
-        .count() as f64;
-    seconds += restarts * blocks * 30.0;
+    let mut servers: Vec<(&Option<PathBuf>, &BTreeMap<String, String>)> = Vec::new();
+    for variant in job.variants.iter().filter(|v| !v.startup.is_empty() || v.exe.is_some()) {
+        let key = (&variant.exe, &variant.startup);
+        if !servers.contains(&key) {
+            servers.push(key);
+        }
+    }
+    // A loaded server takes about 25 s to start.
+    seconds += (servers.len() as f64 + 1.0) * 25.0;
     seconds.round() as u64
 }
 
-/// A job whose variants need servers started with different settings:
-/// round by round, each variant runs as a job of one block on a server
-/// started with its settings, in the order A B, B A, ….
+/// The server folders: the shared one, and those a job made for other
+/// binaries or start-up settings (`server-1`, `server-2`, …).
+fn server_folders(paths: &Paths) -> Vec<PathBuf> {
+    let mut folders = vec![paths.server.clone()];
+    if let Ok(entries) = std::fs::read_dir(&paths.home) {
+        for entry in entries.flatten() {
+            let file_name = entry.file_name().to_string_lossy().into_owned();
+            if file_name.starts_with("server-") && entry.path().is_dir() {
+                folders.push(entry.path());
+            }
+        }
+    }
+    folders
+}
+
+/// The memory a running server holds, in bytes.
+fn server_memory(srv: &Path) -> Option<u64> {
+    let pid = status(srv)?.get("pid")?.as_u64()?;
+    let out = Command::new("ps")
+        .args(["-o", "rss=", "-p", &pid.to_string()])
+        .output()
+        .ok()?;
+    let kib: u64 = String::from_utf8_lossy(&out.stdout).trim().parse().ok()?;
+    Some(kib * 1024)
+}
+
+/// The memory the system can still give, in bytes.
+fn memory_available() -> Option<u64> {
+    if cfg!(target_os = "macos") {
+        let out = Command::new("vm_stat").output().ok()?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let page: u64 = text
+            .split("page size of ")
+            .nth(1)?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()?;
+        let pages = |label: &str| -> u64 {
+            text.lines()
+                .find(|line| line.starts_with(label))
+                .and_then(|line| line.rsplit(':').next())
+                .and_then(|n| n.trim().trim_end_matches('.').parse().ok())
+                .unwrap_or(0)
+        };
+        Some((pages("Pages free") + pages("Pages inactive") + pages("Pages speculative")) * page)
+    } else {
+        let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let kib: u64 = text
+            .lines()
+            .find(|line| line.starts_with("MemAvailable:"))?
+            .split_whitespace()
+            .nth(1)?
+            .parse()
+            .ok()?;
+        Some(kib * 1024)
+    }
+}
+
+/// A job whose variants need servers started with different binaries or
+/// start-up settings. Each such server loads once, in a folder of its own
+/// (`server-1`, `server-2`, …), and stays loaded for the whole job. Round by
+/// round each variant runs as a job of one block on its server, in the
+/// order A B, B A, …, while the other servers idle at two frames a second.
+/// When memory does not allow another loaded server, one server is started
+/// again for every block instead.
 fn run_with_restarts(
     paths: &Paths,
     area: &str,
@@ -650,6 +736,53 @@ fn run_with_restarts(
     keys.sort();
     keys.dedup();
     let area_file = load_area(paths, area)?;
+    let wants: Vec<Started> = job
+        .variants
+        .iter()
+        .map(|variant| Started {
+            area: area.into(),
+            exe: variant.exe.clone(),
+            startup: keys
+                .iter()
+                .map(|key| {
+                    let value = variant
+                        .startup
+                        .get(key)
+                        .cloned()
+                        .or_else(|| area_file.env.get(key).cloned())
+                        .unwrap_or_default();
+                    (key.clone(), value)
+                })
+                .collect(),
+        })
+        .collect();
+    let mut distinct: Vec<Started> = Vec::new();
+    for want in &wants {
+        if !distinct.contains(want) {
+            distinct.push(want.clone());
+        }
+    }
+    let folders: Vec<PathBuf> = (1..=distinct.len())
+        .map(|n| paths.home.join(format!("server-{n}")))
+        .collect();
+    // Load every server once, while memory allows.
+    let mut kept = true;
+    for (index, (want, folder)) in distinct.iter().zip(&folders).enumerate() {
+        if index > 0 {
+            let needed = server_memory(&folders[0]).map(|bytes| bytes + bytes / 5 + (4 << 30));
+            let enough = matches!((needed, memory_available()), (Some(needed), Some(free)) if free > needed);
+            if !enough {
+                kept = false;
+                println!("memory does not allow another loaded server, so the server starts again for every block");
+                for folder in &folders[1..] {
+                    let _ = stop(folder);
+                }
+                break;
+            }
+        }
+        println!("loading server {} of {}: {:?} {:?}", index + 1, distinct.len(), want.exe, want.startup);
+        ensure(paths, folder, want, &[])?;
+    }
     let mut all = JobResult {
         ok: true,
         job: name.into(),
@@ -657,51 +790,40 @@ fn run_with_restarts(
         ..JobResult::default()
     };
     let started = Instant::now();
-    for block in plan(1, job.variants.len(), job.blocks) {
-        let variant = &job.variants[block.variant];
-        let mut startup = BTreeMap::new();
-        for key in &keys {
-            let value = variant
-                .startup
-                .get(key)
-                .cloned()
-                .or_else(|| area_file.env.get(key).cloned())
-                .unwrap_or_default();
-            startup.insert(key.clone(), value);
+    let result = (|| -> Result<(), String> {
+        for block in plan(1, job.variants.len(), job.blocks) {
+            let variant = &job.variants[block.variant];
+            let want = &wants[block.variant];
+            let which = distinct.iter().position(|d| d == want).unwrap_or(0);
+            let folder = if kept { &folders[which] } else { &folders[0] };
+            ensure(paths, folder, want, &[])?;
+            let mut one = job.clone();
+            one.blocks = 1;
+            one.screenshots = job.screenshots && block.round == 0;
+            let mut only = variant.clone();
+            only.startup.clear();
+            only.exe = None;
+            one.variants = vec![only];
+            println!("round {} variant {}", block.round + 1, variant.name);
+            let part = run_job(folder, &format!("{stamp}-{name}-{}-{}", block.round, block.variant), &one)?;
+            for mut b in part.blocks {
+                b.round = block.round;
+                all.blocks.push(b);
+            }
+            all.pipelines_failed.extend(part.pipelines_failed);
+            all.frames_over_pass_limit += part.frames_over_pass_limit;
+            all.screenshots.extend(part.screenshots);
+            all.timer = part.timer;
+            all.adapter = part.adapter;
         }
-        let want = Started {
-            area: area.into(),
-            exe: variant.exe.clone(),
-            startup,
-        };
-        ensure(paths, &want, &[])?;
-        let mut one = job.clone();
-        one.blocks = 1;
-        one.screenshots = job.screenshots && block.round == 0;
-        let mut only = variant.clone();
-        only.startup.clear();
-        only.exe = None;
-        one.variants = vec![only];
-        println!("round {} variant {}", block.round + 1, variant.name);
-        let part = run_job(paths, &format!("{stamp}-{name}-{}-{}", block.round, block.variant), &one)?;
-        for mut b in part.blocks {
-            b.round = block.round;
-            all.blocks.push(b);
-        }
-        all.pipelines_failed.extend(part.pipelines_failed);
-        all.frames_over_pass_limit += part.frames_over_pass_limit;
-        all.screenshots.extend(part.screenshots);
-        all.timer = part.timer;
-        all.adapter = part.adapter;
+        Ok(())
+    })();
+    // The job's own servers end with it, to give their memory back.
+    for folder in &folders {
+        let _ = stop(folder);
     }
+    result?;
     all.seconds = started.elapsed().as_secs();
-    // Back to the area's own settings for the next job.
-    let own = Started {
-        area: area.into(),
-        exe: None,
-        startup: BTreeMap::new(),
-    };
-    ensure(paths, &own, &[])?;
     Ok(all)
 }
 
