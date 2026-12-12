@@ -2047,6 +2047,7 @@ pub(crate) struct Spawner<'t> {
     mesh_cache: std::collections::HashMap<MeshCacheKey, (Handle<Mesh>, bool)>,
     rest_box: Option<(Vec3, Vec3)>,
     remaster: Option<crate::remaster::LookFile>,
+    height_aux: std::collections::HashMap<String, (Handle<Image>, crate::remaster::PreparedHeight)>,
 }
 
 /// The images an area's textures were uploaded as, by texture name. Every
@@ -2364,6 +2365,7 @@ impl<'t> Spawner<'t> {
             mesh_cache: std::collections::HashMap::new(),
             rest_box: None,
             remaster: None,
+            height_aux: std::collections::HashMap::new(),
         };
         spawner.prepare_enhanced(enhanced, images);
         spawner
@@ -3067,6 +3069,7 @@ impl<'t> Spawner<'t> {
                         parallax,
                         height_light,
                         height_relief,
+                        height_bounds,
                         remaster_water,
                         remaster_hf_density,
                         remaster_hf_y,
@@ -3080,16 +3083,24 @@ impl<'t> Spawner<'t> {
                             let companion = format!("{}_h", name.to_ascii_lowercase());
                             textures.get(companion.as_str()).cloned()
                         });
+                        let prepared = texture.and_then(|name| {
+                            let companion = format!("{}_h", name.to_ascii_lowercase());
+                            self.height_aux.get(companion.as_str()).cloned()
+                        });
                         // The occlusion reaches as far as the map's relief
                         // times the look's reach.
-                        let relief = texture
-                            .and_then(|name| {
-                                let companion = format!("{}_h", name.to_ascii_lowercase());
-                                self.irs.get(companion.as_str())
-                            })
-                            .and_then(crate::remaster::height_relief)
-                            .unwrap_or(0.25)
-                            * look.parallax_depth;
+                        let relief = prepared.as_ref().map(|(_, s)| s.relief).unwrap_or_else(|| {
+                            texture
+                                .and_then(|name| {
+                                    let companion = format!("{}_h", name.to_ascii_lowercase());
+                                    self.irs.get(companion.as_str())
+                                })
+                                .and_then(crate::remaster::height_relief)
+                                .unwrap_or(0.25)
+                                * look.parallax_depth
+                        });
+                        let height_bounds = prepared
+                            .map(|(h, s)| (h, [s.min_depth, s.max_depth, s.aux_mip_offset]));
                         let occlusion_reach = (relief * look.height_occlusion_reach).clamp(
                             crate::remaster::OCCLUSION_REACH_LEAST,
                             crate::remaster::OCCLUSION_REACH_MOST,
@@ -3116,6 +3127,7 @@ impl<'t> Spawner<'t> {
                                 look.height_occlusion_specular,
                             ),
                             relief,
+                            height_bounds,
                             w,
                             look.height_fog_density,
                             look.height_fog_floor_y,
@@ -3129,6 +3141,7 @@ impl<'t> Spawner<'t> {
                             Vec4::ZERO,
                             Vec4::ZERO,
                             0.0,
+                            None,
                             0.0,
                             0.0,
                             0.0,
@@ -3172,7 +3185,13 @@ impl<'t> Spawner<'t> {
                     .rain(rain)
                     .dir_lightmap(dir_handle)
                     .emissive_map(emissive_handle, emissive_strength)
-                    .height_map(height_handle, parallax, height_light, height_relief)
+                    .height_map(
+                        height_handle,
+                        parallax,
+                        height_light,
+                        height_relief,
+                        height_bounds,
+                    )
                     .remaster_params(remaster_water, remaster_hf_density, remaster_hf_y)
                     .water_if(water_opt.map(|(alpha, bump)| (handle(bump), alpha)))
                     .opaque_water(
@@ -3999,6 +4018,33 @@ pub(crate) fn spawn_scene(
         area_light.fog = Some(fog);
     }
     let mut spawner = Spawner::sharing(&loaded.textures, area_light, images, &loaded.images);
+    if let Some(ref look) = remaster_look
+        && look.parallax_depth > 0.0
+        && crate::remaster::height_pack_enabled()
+    {
+        let start = std::time::Instant::now();
+        let scales = crate::remaster::height_uv_scales(&loaded.models, &loaded.textures);
+        let mut packed_count = 0usize;
+        for (base, pm) in scales {
+            let companion = format!("{base}_h");
+            let Some(ir) = loaded.textures.get(&companion) else {
+                continue;
+            };
+            if let Some((aux_ir, stats)) =
+                crate::remaster::prepare_height_aux(ir, look, pm)
+            {
+                let aux_handle = images.add(material_image(&aux_ir));
+                spawner.height_aux.insert(companion, (aux_handle, stats));
+                packed_count += 1;
+            }
+        }
+        if packed_count > 0 {
+            info!(
+                "remaster: prepared {packed_count} auxiliary height maps in {:.1} ms",
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    }
     spawner.remaster = remaster_look;
     spawner.in_scene_textures = true;
     spawner.prepare_enhanced(lighting.is_some_and(|l| l.enhanced()), images);

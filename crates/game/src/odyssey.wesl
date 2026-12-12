@@ -79,6 +79,9 @@ struct OdysseyParams {
     // light whole. y: the height map's relief in metres
     // (`material::OdysseyParams::relief`).
     relief: vec4<f32>,
+    // Load-time height bounds (`material::OdysseyParams::height_bounds`):
+    // x: min_depth, y: max_depth, z: aux mip shift, w: 1 when aux attached.
+    height_bounds: vec4<f32>,
 }
 
 // What changes every frame, over a material's own values
@@ -433,6 +436,10 @@ struct WaterSdfParams {
 // The area's rain occlusion map (`kjk::rain_map`).
 @group(constants::MATERIAL_BIND_GROUP) @binding(34) var rain_map_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(35) var<storage, read> rain_map_params: rain_map::RainMapParams;
+// Auxiliary height texture (`remaster::prepare_height_aux`):
+// R = precomputed sky occlusion, G = near occlusion,
+// B = 3x3 dilated max-height mip, A = 3x3 dilated min-height mip.
+@group(constants::MATERIAL_BIND_GROUP) @binding(37) var height_aux_texture: texture_2d<f32>;
 fn rain_map_exposure(world_pos: vec3<f32>) -> f32 {
     return rain_map::exposure(rain_map_texture, rain_map_params, world_pos);
 }
@@ -2646,21 +2653,16 @@ const PARALLAX_SHADOW_GRAZE_HIGH: f32 = 0.35;
 const PARALLAX_SHADOW_WALL_BLUR: f32 = 4.0;
 
 // Where `parallax_uv` met the height map: its UVs, its depth as a share of
-// `params.parallax.x` and the fade (in w), and the surface's UV gradients
-// and normal for `parallax_shadow`. A fade of 0 marks no hit.
+// `params.parallax.x` and the fade (in w), and the surface's UV gradients,
+// normal and mip level for `parallax_shadow`. A fade of 0 marks no hit.
 var<private> parallax_hit: vec4<f32>;
 var<private> parallax_grad_u: vec3<f32>;
 var<private> parallax_grad_v: vec3<f32>;
 var<private> parallax_normal: vec3<f32>;
-var<private> parallax_duv: vec4<f32>;
+var<private> parallax_mip: f32;
 // How much the hit lies on a steep wall of the height map (0 to 1), whose
 // colour is the rim's texels stretched down it.
 var<private> parallax_wall: f32;
-
-fn parallax_depth_at(uv: vec2<f32>, duv1: vec2<f32>, duv2: vec2<f32>) -> f32 {
-    let h = textureSampleGrad(height_texture, base_sampler, uv, duv1, duv2).r;
-    return clamp((PARALLAX_SURFACE - h) / PARALLAX_SURFACE, -PARALLAX_RAISE, 1.0);
-}
 
 // Where the view ray, entering the surface at `uv`, meets the height map.
 // The UVs' gradients along the surface turn the ray's slant into a shift
@@ -2700,23 +2702,62 @@ fn parallax_uv(
     }
     let grad_u = (dp2perp * duv1.x + dp1perp * duv2.x) / det;
     let grad_v = (dp2perp * duv1.y + dp1perp * duv2.y) / det;
+    let dims = vec2<f32>(textureDimensions(height_texture));
+    // Explicit mip level from UV gradients (minor axis clamped within 2 mips of
+    // major axis), avoiding 16x anisotropic fetches on every step of the height
+    // and shadow marches while keeping grazing floors and walls sharp.
+    let dx = duv1 * dims;
+    let dy = duv2 * dims;
+    let d2_max = max(dot(dx, dx), dot(dy, dy));
+    let d2_min = min(dot(dx, dx), dot(dy, dy));
+    let mip = max(0.5 * log2(max(max(d2_min, d2_max * 0.0625), 1e-12)), 0.0);
     let shift = -(params.parallax.x * fade / ndotv) * vec2<f32>(dot(grad_u, v), dot(grad_v, v));
-    let crossed = length(shift * vec2<f32>(textureDimensions(height_texture))) * (1.0 + PARALLAX_RAISE);
-    let count = u32(clamp(
-        max(mix(PARALLAX_MAX_STEPS, PARALLAX_MIN_STEPS, ndotv), crossed / PARALLAX_TEXELS_PER_STEP),
-        PARALLAX_MIN_STEPS,
-        PARALLAX_DEEP_STEPS,
-    ));
-    let layer = (1.0 + PARALLAX_RAISE) / f32(count);
     parallax_grad_u = grad_u;
     parallax_grad_v = grad_v;
     parallax_normal = n;
-    parallax_duv = vec4<f32>(duv1, duv2);
-    var ray = -PARALLAX_RAISE;
-    var gap = parallax_depth_at(uv + shift * ray, duv1, duv2) - ray;
+    parallax_mip = mip;
+@if(HAS_PACKED_HEIGHT) {
+    var min_d = params.height_bounds.x;
+    var max_d = params.height_bounds.y;
+    // Conservative local [min, max] depth bracket from the 3x3 dilated extrema
+    // mip pyramid (`height_aux_texture.ba`): skips empty air above recesses and
+    // collapses flat plates to a single fetch without ever missing a hit.
+    let half_d = 0.5 * (max_d - min_d);
+    let mid_uv = uv + shift * (min_d + half_d);
+    let aux_dims = vec2<f32>(textureDimensions(height_aux_texture));
+    let rad_aux = abs(shift * aux_dims) * half_d;
+    let mip_aux = ceil(log2(max(2.0 * max(rad_aux.x, rad_aux.y), 1.0)));
+    let aux_ba = textureSampleLevel(height_aux_texture, base_sampler, mid_uv, mip_aux).ba;
+    let local_min_d = clamp((PARALLAX_SURFACE - aux_ba.x) / PARALLAX_SURFACE, -PARALLAX_RAISE, 1.0);
+    let local_max_d = clamp((PARALLAX_SURFACE - aux_ba.y) / PARALLAX_SURFACE, -PARALLAX_RAISE, 1.0);
+    min_d = clamp(local_min_d, min_d, max_d);
+    max_d = clamp(local_max_d, min_d, max_d);
+} @else {
+    let min_d = -PARALLAX_RAISE;
+    let max_d = 1.0;
+}
+    let span = max(max_d - min_d, 0.0);
+    let crossed = length(shift * dims) * span * exp2(-mip);
+    if crossed < 0.25 {
+        let hit = parallax_depth_level(uv + shift * min_d, mip);
+        parallax_hit = vec4<f32>(uv + shift * hit, hit, fade);
+        return parallax_hit.xy;
+    }
+    var ray = min_d;
+    var gap = parallax_depth_level(uv + shift * ray, mip) - ray;
+    if gap <= 0.0 {
+        parallax_hit = vec4<f32>(uv + shift * ray, ray, fade);
+        return parallax_hit.xy;
+    }
+    let count = u32(clamp(
+        ceil(crossed / PARALLAX_TEXELS_PER_STEP),
+        4.0,
+        PARALLAX_DEEP_STEPS,
+    ));
+    let layer = span / f32(count);
     for (var i = 0u; i < count; i = i + 1u) {
         let next_ray = ray + layer;
-        let next_gap = parallax_depth_at(uv + shift * next_ray, duv1, duv2) - next_ray;
+        let next_gap = parallax_depth_level(uv + shift * next_ray, mip) - next_ray;
         if next_gap <= 0.0 {
             var above = ray;
             var above_gap = gap;
@@ -2724,7 +2765,7 @@ fn parallax_uv(
             var below_gap = next_gap;
             for (var k = 0u; k < PARALLAX_REFINE; k = k + 1u) {
                 let mid = above + (below - above) * above_gap / max(above_gap - below_gap, 1e-5);
-                let mid_gap = parallax_depth_at(uv + shift * mid, duv1, duv2) - mid;
+                let mid_gap = parallax_depth_level(uv + shift * mid, mip) - mid;
                 if mid_gap > 0.0 {
                     above = mid;
                     above_gap = mid_gap;
@@ -2735,7 +2776,13 @@ fn parallax_uv(
             }
             let hit = above + (below - above) * above_gap / max(above_gap - below_gap, 1e-5);
             parallax_hit = vec4<f32>(uv + shift * hit, hit, fade);
-            parallax_wall = parallax_steepness(parallax_hit.xy, grad_u, grad_v) * fade;
+            if max_d * params.parallax.x <= PARALLAX_WALL_DEEP {
+                return parallax_hit.xy;
+            }
+            parallax_wall = parallax_steepness(parallax_hit.xy, grad_u, grad_v, dims) * fade;
+            if parallax_wall <= 0.001 {
+                return parallax_hit.xy;
+            }
             // A wall hit reads every texture where the ray reaches the
             // bottom of the range, which moves with each pixel, instead of
             // the rim's few texels stretched down the wall. In a recess
@@ -2743,7 +2790,6 @@ fn parallax_uv(
             // the plate beyond, so there the wall reads the recess just short
             // of its foot instead.
             let far = uv + shift;
-            let dims = vec2<f32>(textureDimensions(height_texture));
             let toward = shift * dims;
             let back = toward * inverseSqrt(max(dot(toward, toward), 1e-8)) / dims;
             let foot = parallax_hit.xy - back * PARALLAX_WALL_FOOT_TEXELS;
@@ -2753,7 +2799,7 @@ fn parallax_uv(
         ray = next_ray;
         gap = next_gap;
     }
-    parallax_hit = vec4<f32>(uv + shift, 1.0, fade);
+    parallax_hit = vec4<f32>(uv + shift * max_d, max_d, fade);
     return parallax_hit.xy;
 }
 
@@ -2763,15 +2809,18 @@ fn parallax_uv(
 // averaged over PARALLAX_WALL_AREA_MIP lies deeper than PARALLAX_WALL_DEEP.
 // A seam or a greeble is too narrow to sink that average, so it stays
 // plate. Both read mips, which change smoothly as `uv` slides along an edge.
-fn parallax_steepness(uv: vec2<f32>, grad_u: vec3<f32>, grad_v: vec3<f32>) -> f32 {
-    let step = exp2(PARALLAX_WALL_MIP) / vec2<f32>(textureDimensions(height_texture));
+fn parallax_steepness(uv: vec2<f32>, grad_u: vec3<f32>, grad_v: vec3<f32>, dims: vec2<f32>) -> f32 {
+    let area = parallax_depth_level(uv, PARALLAX_WALL_AREA_MIP) * params.parallax.x;
+    if area <= PARALLAX_WALL_DEEP {
+        return 0.0;
+    }
+    let step = exp2(PARALLAX_WALL_MIP) / dims;
     let east = parallax_depth_level(uv + vec2<f32>(step.x, 0.0), PARALLAX_WALL_MIP);
     let west = parallax_depth_level(uv - vec2<f32>(step.x, 0.0), PARALLAX_WALL_MIP);
     let north = parallax_depth_level(uv + vec2<f32>(0.0, step.y), PARALLAX_WALL_MIP);
     let south = parallax_depth_level(uv - vec2<f32>(0.0, step.y), PARALLAX_WALL_MIP);
     let metres = 2.0 * step / max(vec2<f32>(length(grad_u), length(grad_v)), vec2<f32>(1e-6));
     let slope = length(vec2<f32>(east - west, north - south) * params.parallax.x / metres);
-    let area = parallax_depth_level(uv, PARALLAX_WALL_AREA_MIP) * params.parallax.x;
     return smoothstep(PARALLAX_WALL_LOW, PARALLAX_WALL_HIGH, slope)
         * smoothstep(PARALLAX_WALL_DEEP, PARALLAX_WALL_DEEP + 0.02, area);
 }
@@ -2804,6 +2853,38 @@ fn parallax_shadow(light: vec3<f32>) -> f32 {
 // slant stops at PARALLAX_LAMP_RISE, so it never crosses the texture
 // farther than a light at that slant would. Its darkness is figured at a
 // slant of at least `soft_rise`.
+// Whether any raised part of the height map can possibly shadow `parallax_hit`.
+fn parallax_can_shadow() -> bool {
+    if parallax_hit.w <= 0.001 || parallax_wall >= 0.999 {
+        return false;
+    }
+@if(HAS_PACKED_HEIGHT) {
+    let bias = PARALLAX_SHADOW_BIAS / params.parallax.x;
+    let layer = (parallax_hit.z + PARALLAX_RAISE) / PARALLAX_SHADOW_STEPS;
+    let global_stop = parallax_hit.z - (params.height_bounds.x + bias);
+    if global_stop < layer {
+        return false;
+    }
+    // Conservative omnidirectional local check from `height_aux_texture.b`
+    // before scanning the fitted lights grid: skips flat plates on deep maps
+    // (such as the Ebon Hawk hull) whose global max lies elsewhere.
+    let per_metre = vec2<f32>(length(parallax_grad_u), length(parallax_grad_v));
+    let aux_dims = vec2<f32>(textureDimensions(height_aux_texture));
+    let max_shift_m = (params.parallax.x * parallax_hit.w / PARALLAX_LAMP_RISE) * global_stop;
+    let rad_aux = per_metre * aux_dims * max_shift_m;
+    let mip_aux = ceil(log2(max(2.0 * max(rad_aux.x, rad_aux.y), 1.0)));
+    let local_max_h = textureSampleLevel(height_aux_texture, base_sampler, parallax_hit.xy, mip_aux).b;
+    let local_min_d = max(
+        params.height_bounds.x,
+        clamp((PARALLAX_SURFACE - local_max_h) / PARALLAX_SURFACE, -PARALLAX_RAISE, 1.0),
+    );
+    if parallax_hit.z - (local_min_d + bias) < layer {
+        return false;
+    }
+}
+    return true;
+}
+
 fn parallax_shadow_from(light: vec3<f32>, power: f32, graze_low: f32, graze_high: f32, soft_rise: f32) -> f32 {
     let fade = parallax_hit.w;
     let ndotl = dot(parallax_normal, light);
@@ -2816,17 +2897,47 @@ fn parallax_shadow_from(light: vec3<f32>, power: f32, graze_low: f32, graze_high
     let bias = PARALLAX_SHADOW_BIAS / params.parallax.x;
     let near = PARALLAX_SHADOW_NEAR / params.parallax.x;
     let reach = parallax_hit.z + PARALLAX_RAISE;
+    let layer = reach / PARALLAX_SHADOW_STEPS;
+    var stop_up = reach;
     let shift = (params.parallax.x * fade / rise)
         * vec2<f32>(dot(parallax_grad_u, light), dot(parallax_grad_v, light));
-    let layer = reach / PARALLAX_SHADOW_STEPS;
-    let duv = parallax_duv * mix(1.0, PARALLAX_SHADOW_WALL_BLUR, parallax_wall);
+@if(HAS_PACKED_HEIGHT) {
+    let global_stop = parallax_hit.z - (params.height_bounds.x + bias);
+    if global_stop < layer {
+        return 1.0;
+    }
+    stop_up = min(stop_up, global_stop);
+    let aux_dims = vec2<f32>(textureDimensions(height_aux_texture));
+    let half_span = shift * (0.5 * stop_up);
+    let rad_aux = abs(half_span * aux_dims);
+    let mip_aux = ceil(log2(max(2.0 * max(rad_aux.x, rad_aux.y), 1.0)));
+    let local_max_h = textureSampleLevel(height_aux_texture, base_sampler, parallax_hit.xy + half_span, mip_aux).b;
+    let local_min_d = max(
+        params.height_bounds.x,
+        clamp((PARALLAX_SURFACE - local_max_h) / PARALLAX_SURFACE, -PARALLAX_RAISE, 1.0),
+    );
+    let local_stop = parallax_hit.z - (local_min_d + bias);
+    if local_stop < layer {
+        return 1.0;
+    }
+    stop_up = min(stop_up, local_stop);
+}
+    let shadow_mip = parallax_mip + 2.0 * parallax_wall;
+    let soft = PARALLAX_SHADOW_SOFT * max(rise, soft_rise);
+    let full = 1.0 / soft;
     var blocked = 0.0;
     for (var i = 1.0; i <= PARALLAX_SHADOW_STEPS; i = i + 1.0) {
         let up = layer * i;
-        let over = parallax_hit.z - up - parallax_depth_at(parallax_hit.xy + shift * up, duv.xy, duv.zw);
+        if up > stop_up {
+            break;
+        }
+        let over = parallax_hit.z - up - parallax_depth_level(parallax_hit.xy + shift * up, shadow_mip);
         blocked = max(blocked, (over - bias) / max(up, near));
+        if blocked >= full {
+            return 1.0 - strength;
+        }
     }
-    let lit = 1.0 - clamp(blocked * PARALLAX_SHADOW_SOFT * max(rise, soft_rise), 0.0, 1.0);
+    let lit = 1.0 - clamp(blocked * soft, 0.0, 1.0);
     return mix(1.0, lit, strength);
 }
 
@@ -2959,6 +3070,7 @@ fn parallax_occlusion() -> vec2<f32> {
     if power <= 0.001 {
         return vec2<f32>(1.0);
     }
+{
     let reach = params.height_light.z;
     let depth = params.parallax.x;
     // UVs per metre along u and v.
@@ -2996,6 +3108,7 @@ fn parallax_occlusion() -> vec2<f32> {
     let sky = open / f32(PARALLAX_AO_WAYS);
     let sky_near = open_near / f32(PARALLAX_AO_WAYS);
     return mix(vec2<f32>(1.0), vec2<f32>(sky * sky * sky, sky_near * sky_near * sky_near), power);
+}
 }
 
 fn compute_shading_normal(
@@ -6526,30 +6639,32 @@ fn shade(in: VertexOutput) -> vec4<f32> {
     var height_occ = 1.0;
     var height_spec_occ = 1.0;
 @if(HAS_HEIGHT_MAP) {
-    if enhanced && raw_has_normal && !water {
+    if enhanced && raw_has_normal && !water && parallax_hit.w > 0.001 {
         let occlusion = parallax_occlusion();
         height_occ = occlusion.x;
         height_spec_occ = mix(1.0, occlusion.y, params.height_light.w);
-        var light_dir = dom_dir;
-        var light_weight = select(0.0, clamp(dir_str * 1.2, 0.0, 1.0), dir_str > 0.12);
-        // The lamps near cast the height map's shadows each from where it
-        // hangs. Where they reach, they stand for the baked light's main
-        // direction. What they light comes back from the walls around in
-        // part (FITTED_BOUNCE), and that part is not shadowed.
-        if params.height_light.y > 0.001 {
-            let lamps = parallax_lamp_share(in.world_position.xyz, geom_normal, mesh_room(in.instance_index));
-            if lamps.y > 0.5 {
-                light_weight = 0.0;
-                parallax_vis = mix(FITTED_BOUNCE, 1.0, lamps.x);
+        if parallax_can_shadow() {
+            var light_dir = dom_dir;
+            var light_weight = select(0.0, clamp(dir_str * 1.2, 0.0, 1.0), dir_str > 0.12);
+            // The lamps near cast the height map's shadows each from where it
+            // hangs. Where they reach, they stand for the baked light's main
+            // direction. What they light comes back from the walls around in
+            // part (FITTED_BOUNCE), and that part is not shadowed.
+            if params.height_light.y > 0.001 {
+                let lamps = parallax_lamp_share(in.world_position.xyz, geom_normal, mesh_room(in.instance_index));
+                if lamps.y > 0.5 {
+                    light_weight = 0.0;
+                    parallax_vis = mix(FITTED_BOUNCE, 1.0, lamps.x);
+                }
             }
-        }
-        if probe_list.sun_way.w > 0.5 {
-            let sun_t = select(1.0, smoothstep(0.02, 0.28, lightmap_texel.a), (params.flags & HAS_LIGHTMAP) != 0u);
-            light_dir = safe_normalize(mix(light_dir, probe_list.sun_way.xyz, sun_t), probe_list.sun_way.xyz);
-            light_weight = mix(light_weight, 1.0, sun_t);
-        }
-        if light_weight > 0.01 {
-            parallax_vis = parallax_vis * mix(1.0, parallax_shadow(light_dir), light_weight);
+            if probe_list.sun_way.w > 0.5 {
+                let sun_t = select(1.0, smoothstep(0.02, 0.28, lightmap_texel.a), (params.flags & HAS_LIGHTMAP) != 0u);
+                light_dir = safe_normalize(mix(light_dir, probe_list.sun_way.xyz, sun_t), probe_list.sun_way.xyz);
+                light_weight = mix(light_weight, 1.0, sun_t);
+            }
+            if light_weight > 0.01 {
+                parallax_vis = parallax_vis * mix(1.0, parallax_shadow(light_dir), light_weight);
+            }
         }
     }
 }

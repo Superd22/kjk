@@ -303,6 +303,619 @@ pub fn height_relief(ir: &asset_odyssey::texture::TextureIr) -> Option<f32> {
     Some(high.saturating_sub(low) as f32 / 128.0)
 }
 
+/// Whether load-time packing of height maps (`G` = sky occlusion, `B` = near
+/// occlusion, `A` = 3×3 dilated max-height mip pyramid, and exact depth bounds
+/// in `OdysseyParams::relief.zw`) is enabled. Defaults to `true`; set
+/// `KJK_HEIGHT_PACK=off` to disable for A/B measurements.
+pub fn height_pack_enabled() -> bool {
+    !std::env::var("KJK_HEIGHT_PACK").is_ok_and(|v| {
+        let s = v.trim();
+        s.eq_ignore_ascii_case("off") || s == "0" || s.eq_ignore_ascii_case("false")
+    })
+}
+
+/// Depth bounds and relief derived from a height map at area load time.
+#[derive(Clone, Copy, Debug)]
+pub struct PreparedHeight {
+    /// Relief in metres (`height_relief(ir) * parallax_depth`).
+    pub relief: f32,
+    /// Minimum depth in the map (`clamp((128 - max_h) / 128, -0.25, 1.0)`).
+    pub min_depth: f32,
+    /// Maximum depth in the map (`clamp((128 - min_h) / 128, -0.25, 1.0)`).
+    pub max_depth: f32,
+    /// Mip shift between `height_texture` and `height_aux` (`log2(h_w / aux_w)`).
+    pub aux_mip_offset: f32,
+}
+
+const HEIGHT_PARALLAX_RAISE: f32 = 0.25;
+const HEIGHT_AO_GRAIN: f32 = 0.2;
+const HEIGHT_AO_GRAIN_LEAST: f32 = 0.001;
+const HEIGHT_AO_C22: f32 = 0.923_879_53;
+const HEIGHT_AO_S22: f32 = 0.382_683_43;
+const HEIGHT_AO_DIRS: [[f32; 2]; 8] = [
+    [HEIGHT_AO_C22, HEIGHT_AO_S22],
+    [HEIGHT_AO_S22, HEIGHT_AO_C22],
+    [-HEIGHT_AO_S22, HEIGHT_AO_C22],
+    [-HEIGHT_AO_C22, HEIGHT_AO_S22],
+    [-HEIGHT_AO_C22, -HEIGHT_AO_S22],
+    [-HEIGHT_AO_S22, -HEIGHT_AO_C22],
+    [HEIGHT_AO_S22, -HEIGHT_AO_C22],
+    [HEIGHT_AO_C22, -HEIGHT_AO_S22],
+];
+
+#[inline]
+fn height_depth_from_f32(h: f32) -> f32 {
+    ((128.0 - h) / 128.0).clamp(-HEIGHT_PARALLAX_RAISE, 1.0)
+}
+
+#[inline]
+fn height_depth_from_u8(h: u8) -> f32 {
+    height_depth_from_f32(f32::from(h))
+}
+
+fn weighted_median(samples: &mut [(f32, f32)]) -> Option<f32> {
+    if samples.is_empty() {
+        return None;
+    }
+    samples.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let total: f32 = samples.iter().map(|(a, _)| *a).sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let half = total * 0.5;
+    let mut acc = 0.0;
+    for &(area, val) in samples.iter() {
+        acc += area;
+        if acc >= half {
+            return Some(val);
+        }
+    }
+    samples.last().map(|&(_, val)| val)
+}
+
+/// Computes the area-weighted median UV-per-metre scale `[u_per_m, v_per_m]`
+/// for every diffuse texture that has a companion `<name>_h` height map in
+/// `textures`.
+pub fn height_uv_scales(
+    models: &[crate::viewer::Placed],
+    textures: &std::collections::BTreeMap<String, asset_odyssey::texture::TextureIr>,
+) -> HashMap<String, [f32; 2]> {
+    let height_bases: std::collections::HashSet<&str> = textures
+        .keys()
+        .filter_map(|k| k.strip_suffix("_h"))
+        .collect();
+    if height_bases.is_empty() {
+        return HashMap::new();
+    }
+    let mut u_samples: HashMap<String, Vec<(f32, f32)>> = HashMap::new();
+    let mut v_samples: HashMap<String, Vec<(f32, f32)>> = HashMap::new();
+    for placed in models {
+        let frame = crate::scene::placement(placed);
+        for mesh in placed.ir.meshes.iter().chain(placed.ir.folded.iter()) {
+            let Some(tex) = mesh.texture.as_deref() else {
+                continue;
+            };
+            let lower = tex.to_ascii_lowercase();
+            if !height_bases.contains(lower.as_str()) {
+                continue;
+            }
+            if mesh.uv1.len() != mesh.positions.len() || mesh.node >= placed.ir.nodes.len() {
+                continue;
+            }
+            let world = frame * crate::scene::to_mat4(&placed.ir.nodes[mesh.node].world);
+            let us = u_samples.entry(lower.clone()).or_default();
+            let vs = v_samples.entry(lower).or_default();
+            for tri in mesh.indices.chunks_exact(3) {
+                let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+                if i0 >= mesh.positions.len()
+                    || i1 >= mesh.positions.len()
+                    || i2 >= mesh.positions.len()
+                {
+                    continue;
+                }
+                let p0 = world.transform_point3(Vec3::from_array(mesh.positions[i0]));
+                let p1 = world.transform_point3(Vec3::from_array(mesh.positions[i1]));
+                let p2 = world.transform_point3(Vec3::from_array(mesh.positions[i2]));
+                let dp1 = p1 - p0;
+                let dp2 = p2 - p0;
+                let face = dp1.cross(dp2);
+                let area2 = face.length();
+                if area2 <= 1e-8 {
+                    continue;
+                }
+                let n = face / area2;
+                let dp2perp = n.cross(dp2);
+                let dp1perp = dp1.cross(n);
+                let det = dp1.dot(dp2perp);
+                if det.abs() <= 1e-10 {
+                    continue;
+                }
+                let uv0 = mesh.uv1[i0];
+                let duv1 = [mesh.uv1[i1][0] - uv0[0], mesh.uv1[i1][1] - uv0[1]];
+                let duv2 = [mesh.uv1[i2][0] - uv0[0], mesh.uv1[i2][1] - uv0[1]];
+                let inv_det = 1.0 / det;
+                let grad_u = (dp2perp * duv1[0] + dp1perp * duv2[0]) * inv_det;
+                let grad_v = (dp2perp * duv1[1] + dp1perp * duv2[1]) * inv_det;
+                let lu = grad_u.length();
+                let lv = grad_v.length();
+                let area = area2 * 0.5;
+                if lu.is_finite() && lu > 1e-6 && lv.is_finite() && lv > 1e-6 {
+                    us.push((area, lu));
+                    vs.push((area, lv));
+                }
+            }
+        }
+    }
+    let mut scales = HashMap::new();
+    for (tex, mut us) in u_samples {
+        let Some(mut vs) = v_samples.remove(&tex) else {
+            continue;
+        };
+        if let (Some(u), Some(v)) = (weighted_median(&mut us), weighted_median(&mut vs)) {
+            scales.insert(tex, [u, v]);
+        }
+    }
+    scales
+}
+
+/// Separable 3×3 extrema dilation (`is_max == true` for max, `false` for min)
+/// of a single-channel `w × h` plane.
+fn dilate_extrema_3x3(src: &[u8], w: usize, h: usize, clamp_edge: bool, is_max: bool) -> Vec<u8> {
+    let combine = |a: u8, b: u8| if is_max { a.max(b) } else { a.min(b) };
+    let mut horiz = vec![0u8; w * h];
+    let idx = |v: isize, len: usize| -> usize {
+        if clamp_edge {
+            v.clamp(0, len as isize - 1) as usize
+        } else {
+            v.rem_euclid(len as isize) as usize
+        }
+    };
+    let horiz_rows = |dst: &mut [u8], y_start: usize| {
+        for (dy, row_out) in dst.chunks_exact_mut(w).enumerate() {
+            let y = y_start + dy;
+            let row_in = &src[y * w..(y + 1) * w];
+            if w == 1 {
+                row_out[0] = row_in[0];
+                continue;
+            }
+            let left0 = row_in[idx(-1, w)];
+            row_out[0] = combine(combine(left0, row_in[0]), row_in[1]);
+            for x in 1..w - 1 {
+                row_out[x] = combine(combine(row_in[x - 1], row_in[x]), row_in[x + 1]);
+            }
+            let right_last = row_in[idx(w as isize, w)];
+            row_out[w - 1] = combine(combine(row_in[w - 2], row_in[w - 1]), right_last);
+        }
+    };
+    let mut out = vec![0u8; w * h];
+    let vert_rows = |dst: &mut [u8], horiz_ref: &[u8], y_start: usize| {
+        for (dy, row_out) in dst.chunks_exact_mut(w).enumerate() {
+            let y = y_start + dy;
+            let ym = idx(y as isize - 1, h);
+            let yp = idx(y as isize + 1, h);
+            let r_m = &horiz_ref[ym * w..(ym + 1) * w];
+            let r_0 = &horiz_ref[y * w..(y + 1) * w];
+            let r_p = &horiz_ref[yp * w..(yp + 1) * w];
+            for x in 0..w {
+                row_out[x] = combine(combine(r_m[x], r_0[x]), r_p[x]);
+            }
+        }
+    };
+    let threads = if w * h >= 1_048_576 {
+        std::thread::available_parallelism()
+            .map(std::num::NonZeroUsize::get)
+            .unwrap_or(1)
+            .min(h)
+    } else {
+        1
+    };
+    if threads <= 1 {
+        horiz_rows(&mut horiz, 0);
+        vert_rows(&mut out, &horiz, 0);
+    } else {
+        let rows_per = h.div_ceil(threads);
+        std::thread::scope(|s| {
+            for (t, chunk) in horiz.chunks_mut(rows_per * w).enumerate() {
+                let y0 = t * rows_per;
+                s.spawn(move || horiz_rows(chunk, y0));
+            }
+        });
+        let horiz_ref = horiz.as_slice();
+        std::thread::scope(|s| {
+            for (t, chunk) in out.chunks_mut(rows_per * w).enumerate() {
+                let y0 = t * rows_per;
+                s.spawn(move || vert_rows(chunk, horiz_ref, y0));
+            }
+        });
+    }
+    out
+}
+
+fn downsample_extrema_2x2(
+    src: &[u8],
+    pw: usize,
+    ph: usize,
+    w: usize,
+    h: usize,
+    is_max: bool,
+) -> Vec<u8> {
+    let combine = |a: u8, b: u8| if is_max { a.max(b) } else { a.min(b) };
+    let mut dst = vec![0u8; w * h];
+    for y in 0..h {
+        let y0 = (2 * y).min(ph - 1) * pw;
+        let y1 = (2 * y + 1).min(ph - 1) * pw;
+        let out_row = &mut dst[y * w..(y + 1) * w];
+        for (x, out) in out_row.iter_mut().enumerate() {
+            let x0 = (2 * x).min(pw - 1);
+            let x1 = (2 * x + 1).min(pw - 1);
+            *out = combine(
+                combine(src[y0 + x0], src[y0 + x1]),
+                combine(src[y1 + x0], src[y1 + x1]),
+            );
+        }
+    }
+    dst
+}
+
+#[inline]
+fn sample_plane_bilinear(
+    plane: &[u8],
+    w: usize,
+    h: usize,
+    u: f32,
+    v: f32,
+    clamp_edge: bool,
+) -> f32 {
+    let fx = u * w as f32 - 0.5;
+    let fy = v * h as f32 - 0.5;
+    let x0 = fx.floor() as i32;
+    let y0 = fy.floor() as i32;
+    let tx = fx - x0 as f32;
+    let ty = fy - y0 as f32;
+    let (ix0, ix1) = if clamp_edge {
+        let max_x = w as i32 - 1;
+        (x0.clamp(0, max_x) as usize, (x0 + 1).clamp(0, max_x) as usize)
+    } else if w.is_power_of_two() {
+        let mask = w - 1;
+        ((x0 as usize) & mask, ((x0 + 1) as usize) & mask)
+    } else {
+        let wi = w as i32;
+        (x0.rem_euclid(wi) as usize, (x0 + 1).rem_euclid(wi) as usize)
+    };
+    let (iy0, iy1) = if clamp_edge {
+        let max_y = h as i32 - 1;
+        (y0.clamp(0, max_y) as usize, (y0 + 1).clamp(0, max_y) as usize)
+    } else if h.is_power_of_two() {
+        let mask = h - 1;
+        ((y0 as usize) & mask, ((y0 + 1) as usize) & mask)
+    } else {
+        let hi = h as i32;
+        (y0.rem_euclid(hi) as usize, (y0 + 1).rem_euclid(hi) as usize)
+    };
+    let r0 = iy0 * w;
+    let r1 = iy1 * w;
+    let c00 = f32::from(plane[r0 + ix0]);
+    let c10 = f32::from(plane[r0 + ix1]);
+    let c01 = f32::from(plane[r1 + ix0]);
+    let c11 = f32::from(plane[r1 + ix1]);
+    let top = c00 + (c10 - c00) * tx;
+    let bot = c01 + (c11 - c01) * tx;
+    top + (bot - top) * ty
+}
+
+fn downsample_avg_2x2(src: &[u8], pw: usize, ph: usize, w: usize, h: usize) -> Vec<u8> {
+    let mut dst = vec![0u8; w * h];
+    for y in 0..h {
+        let y0 = (2 * y).min(ph - 1) * pw;
+        let y1 = (2 * y + 1).min(ph - 1) * pw;
+        let out_row = &mut dst[y * w..(y + 1) * w];
+        for (x, out) in out_row.iter_mut().enumerate() {
+            let x0 = (2 * x).min(pw - 1);
+            let x1 = (2 * x + 1).min(pw - 1);
+            let sum = u16::from(src[y0 + x0])
+                + u16::from(src[y0 + x1])
+                + u16::from(src[y1 + x0])
+                + u16::from(src[y1 + x1]);
+            *out = ((sum + 2) >> 2) as u8;
+        }
+    }
+    dst
+}
+
+/// Maximum side of a load-time auxiliary height texture (`height_aux`).
+/// Keeps 8192×8192 height maps at 4096×4096 (sub-pixel crisp at close range,
+/// 4× smaller VRAM and load-time cost) while 2048×2048 maps stay 1:1.
+const HEIGHT_AUX_MAX_SIDE: usize = 4096;
+
+/// Builds a companion auxiliary height texture (`height_aux`, binding 37) at
+/// area load time, leaving `<tex>_h` (`height_texture`, binding 33) untouched:
+/// - `R`: precomputed `parallax_occlusion().x` (`sky^3`) at `per_metre`.
+/// - `G`: precomputed `parallax_occlusion().y` (`sky_near^3`) at `per_metre`.
+/// - `B`: 3×3 dilated conservative max-height mip pyramid (`>= max_q h(q)`).
+/// - `A`: 3×3 dilated conservative min-height mip pyramid (`<= min_q h(q)`).
+pub fn prepare_height_aux(
+    ir: &asset_odyssey::texture::TextureIr,
+    look: &LookFile,
+    per_metre: [f32; 2],
+) -> Option<(asset_odyssey::texture::TextureIr, PreparedHeight)> {
+    if ir.cube
+        || ir.encoding != asset_odyssey::texture::Encoding::Rgba8
+        || ir.mips.is_empty()
+        || look.parallax_depth <= 0.0
+    {
+        return None;
+    }
+    let w0 = ir.width as usize;
+    let h0 = ir.height as usize;
+    if w0 == 0 || h0 == 0 || ir.mips[0].len() != w0 * h0 * 4 {
+        return None;
+    }
+    let relief = height_relief(ir).unwrap_or(0.25) * look.parallax_depth;
+    let clamp_edge = ir.facts.clamp;
+
+    // Extract single-channel height mips and exact mip-0 min/max.
+    let mut h_mips: Vec<(usize, usize, Vec<u8>)> = Vec::with_capacity(ir.mips.len());
+    let mut min_h = 255u8;
+    let mut max_h = 0u8;
+    for (level, mip) in ir.mips.iter().enumerate() {
+        let w = (w0 >> level).max(1);
+        let h = (h0 >> level).max(1);
+        if mip.len() != w * h * 4 {
+            return None;
+        }
+        let mut plane = Vec::with_capacity(w * h);
+        if level == 0 {
+            for texel in mip.chunks_exact(4) {
+                let r = texel[0];
+                min_h = min_h.min(r);
+                max_h = max_h.max(r);
+                plane.push(r);
+            }
+        } else {
+            for texel in mip.chunks_exact(4) {
+                plane.push(texel[0]);
+            }
+        }
+        h_mips.push((w, h, plane));
+    }
+    let min_depth = height_depth_from_u8(max_h);
+    let max_depth = height_depth_from_u8(min_h);
+    if max_depth <= min_depth {
+        return None;
+    }
+
+    // Build full raw max/min pyramids from height mip 0, then slice from `base_shift`
+    // so level 0 of `height_aux` conservatively bounds every underlying height mip-0 texel.
+    let mut base_shift = 0usize;
+    while base_shift + 1 < h_mips.len() && h_mips[base_shift].0.max(h_mips[base_shift].1) > HEIGHT_AUX_MAX_SIDE {
+        base_shift += 1;
+    }
+    let mut raw_max: Vec<Vec<u8>> = Vec::with_capacity(h_mips.len());
+    let mut raw_min: Vec<Vec<u8>> = Vec::with_capacity(h_mips.len());
+    raw_max.push(h_mips[0].2.clone());
+    raw_min.push(h_mips[0].2.clone());
+    for level in 1..h_mips.len() {
+        let (pw, ph, _) = h_mips[level - 1];
+        let (w, h, _) = h_mips[level];
+        raw_max.push(downsample_extrema_2x2(&raw_max[level - 1], pw, ph, w, h, true));
+        raw_min.push(downsample_extrema_2x2(&raw_min[level - 1], pw, ph, w, h, false));
+    }
+    let aux_dims: Vec<(usize, usize)> = h_mips[base_shift..].iter().map(|&(w, h, _)| (w, h)).collect();
+    let aux_levels = aux_dims.len();
+    let (aw0, ah0) = aux_dims[0];
+
+    let b_mips: Vec<Vec<u8>> = (0..aux_levels)
+        .map(|i| {
+            let (w, h) = aux_dims[i];
+            dilate_extrema_3x3(&raw_max[base_shift + i], w, h, clamp_edge, true)
+        })
+        .collect();
+    let a_mips: Vec<Vec<u8>> = (0..aux_levels)
+        .map(|i| {
+            let (w, h) = aux_dims[i];
+            dilate_extrema_3x3(&raw_min[base_shift + i], w, h, clamp_edge, false)
+        })
+        .collect();
+
+    // Precompute `parallax_occlusion()` (`sky^3`, `sky_near^3`) into R & G at `(aw0, ah0)`.
+    let mut r0 = vec![255u8; aw0 * ah0];
+    let mut g0 = vec![255u8; aw0 * ah0];
+    if look.height_occlusion > 0.001 {
+        let reach = (relief * look.height_occlusion_reach)
+            .clamp(OCCLUSION_REACH_LEAST, OCCLUSION_REACH_MOST);
+        let depth = look.parallax_depth;
+        let grain = (relief * HEIGHT_AO_GRAIN).max(HEIGHT_AO_GRAIN_LEAST);
+        let max_mip = h_mips.len() - 1;
+
+        #[derive(Clone, Copy)]
+        struct AoTap {
+            du: f32,
+            dv: f32,
+            lo: usize,
+            hi: usize,
+            frac: f32,
+            inv_dist: f32,
+            weight: f32,
+        }
+        let step_t: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
+        let step_w: [f32; 4] = [0.96875, 0.875, 0.71875, 0.5];
+        let mut taps = [[AoTap {
+            du: 0.0,
+            dv: 0.0,
+            lo: 0,
+            hi: 0,
+            frac: 0.0,
+            inv_dist: 0.0,
+            weight: 0.0,
+        }; 4]; 8];
+        for (wi, &[cx, cy]) in HEIGHT_AO_DIRS.iter().enumerate() {
+            let dir_u = cx * per_metre[0];
+            let dir_v = cy * per_metre[1];
+            let dir_px = (dir_u * w0 as f32).hypot(dir_v * h0 as f32);
+            for (ki, (&t, &wt)) in step_t.iter().zip(step_w.iter()).enumerate() {
+                let dist = reach * t * t;
+                let gap = reach * 0.5 * t;
+                let texels = (dir_px * gap).max(1.0);
+                let level = (texels.log2() - 1.0).clamp(0.0, max_mip as f32);
+                let lo = (level.floor() as usize).min(max_mip);
+                let hi = (lo + 1).min(max_mip);
+                taps[wi][ki] = AoTap {
+                    du: dir_u * dist,
+                    dv: dir_v * dist,
+                    lo,
+                    hi,
+                    frac: level - lo as f32,
+                    inv_dist: 1.0 / dist,
+                    weight: wt,
+                };
+            }
+        }
+
+        // Conservative local early-out mip in `b_mips` covering `reach` in aux-texels.
+        let ao_radius_aux = reach * (per_metre[0] * aw0 as f32).max(per_metre[1] * ah0 as f32);
+        let mut l_ao = 0usize;
+        while l_ao + 1 < aux_levels && 0.5 * ((1usize << l_ao) as f32) < ao_radius_aux {
+            l_ao += 1;
+        }
+        let (w_ao, h_ao) = aux_dims[l_ao];
+        let b_ao = b_mips[l_ao].as_slice();
+        let h_mips_ref = h_mips.as_slice();
+        let h_here_plane = h_mips_ref[base_shift].2.as_slice();
+        let inv_aw0 = 1.0 / aw0 as f32;
+        let inv_ah0 = 1.0 / ah0 as f32;
+
+        let compute_rows = |r_slice: &mut [u8], g_slice: &mut [u8], y_start: usize| {
+            let row_count = r_slice.len() / aw0;
+            for dy in 0..row_count {
+                let py = y_start + dy;
+                let v = (py as f32 + 0.5) * inv_ah0;
+                let ay = (py >> l_ao).min(h_ao - 1) * w_ao;
+                let row_off = py * aw0;
+                let out_off = dy * aw0;
+                for px in 0..aw0 {
+                    let here = height_depth_from_u8(h_here_plane[row_off + px]);
+                    let local_max = b_ao[ay + (px >> l_ao).min(w_ao - 1)];
+                    if (here - height_depth_from_u8(local_max)) * depth <= grain {
+                        continue;
+                    }
+                    let u = (px as f32 + 0.5) * inv_aw0;
+                    let mut open = 0.0f32;
+                    let mut open_near = 0.0f32;
+                    for dir_taps in &taps {
+                        let mut closed = 0.0f32;
+                        let mut closed_near = 0.0f32;
+                        for (ki, tap) in dir_taps.iter().enumerate() {
+                            let su = u + tap.du;
+                            let sv = v + tap.dv;
+                            let (lw, lh, ref lbuf) = h_mips_ref[tap.lo];
+                            let mut h_val = sample_plane_bilinear(lbuf, lw, lh, su, sv, clamp_edge);
+                            if tap.frac > 0.01 && tap.hi != tap.lo {
+                                let (hw, hh, ref hbuf) = h_mips_ref[tap.hi];
+                                let h_hi = sample_plane_bilinear(hbuf, hw, hh, su, sv, clamp_edge);
+                                h_val += (h_hi - h_val) * tap.frac;
+                            }
+                            let there = height_depth_from_f32(h_val);
+                            let rise = (here - there) * depth - grain;
+                            if rise > 0.0 {
+                                let slope = rise * tap.inv_dist;
+                                let sine = slope / (1.0 + slope * slope).sqrt();
+                                closed = closed.max(sine * tap.weight);
+                                if ki < 2 {
+                                    closed_near = closed_near.max(sine);
+                                }
+                            }
+                        }
+                        open += 1.0 - closed;
+                        open_near += 1.0 - closed_near;
+                    }
+                    let sky = open * 0.125;
+                    let sky_near = open_near * 0.125;
+                    r_slice[out_off + px] =
+                        ((sky * sky * sky) * 255.0).round().clamp(0.0, 255.0) as u8;
+                    g_slice[out_off + px] =
+                        ((sky_near * sky_near * sky_near) * 255.0).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        };
+
+        let threads = if aw0 * ah0 >= 262_144 {
+            std::thread::available_parallelism()
+                .map(std::num::NonZeroUsize::get)
+                .unwrap_or(1)
+                .min(ah0)
+        } else {
+            1
+        };
+        if threads <= 1 {
+            compute_rows(&mut r0, &mut g0, 0);
+        } else {
+            let rows_per = ah0.div_ceil(threads);
+            std::thread::scope(|s| {
+                for (t, (rc, gc)) in r0
+                    .chunks_mut(rows_per * aw0)
+                    .zip(g0.chunks_mut(rows_per * aw0))
+                    .enumerate()
+                {
+                    let y0 = t * rows_per;
+                    s.spawn(move || compute_rows(rc, gc, y0));
+                }
+            });
+        }
+    }
+
+    // Build mip chains for R (sky AO) and G (near AO).
+    let mut r_mips: Vec<Vec<u8>> = Vec::with_capacity(aux_levels);
+    let mut g_mips: Vec<Vec<u8>> = Vec::with_capacity(aux_levels);
+    r_mips.push(r0);
+    g_mips.push(g0);
+    for i in 1..aux_levels {
+        let (pw, ph) = aux_dims[i - 1];
+        let (w, h) = aux_dims[i];
+        r_mips.push(downsample_avg_2x2(&r_mips[i - 1], pw, ph, w, h));
+        g_mips.push(downsample_avg_2x2(&g_mips[i - 1], pw, ph, w, h));
+    }
+
+    // Interleave (R=sky_occ, G=near_occ, B=dilated_max, A=dilated_min).
+    let mut out_mips: Vec<Vec<u8>> = Vec::with_capacity(aux_levels);
+    for i in 0..aux_levels {
+        let r = r_mips[i].as_slice();
+        let g = g_mips[i].as_slice();
+        let b = b_mips[i].as_slice();
+        let a = a_mips[i].as_slice();
+        let n = r.len();
+        let mut rgba = vec![0u8; n * 4];
+        for k in 0..n {
+            let o = k * 4;
+            rgba[o] = r[k];
+            rgba[o + 1] = g[k];
+            rgba[o + 2] = b[k];
+            rgba[o + 3] = a[k];
+        }
+        out_mips.push(rgba);
+    }
+
+    let aux_ir = asset_odyssey::texture::TextureIr {
+        width: aw0 as u32,
+        height: ah0 as u32,
+        encoding: asset_odyssey::texture::Encoding::Rgba8,
+        mips: out_mips,
+        cube: false,
+        frames: 1,
+        facts: ir.facts.clone(),
+        faces: Vec::new(),
+        frame_mips: Vec::new(),
+    };
+    Some((
+        aux_ir,
+        PreparedHeight {
+            relief,
+            min_depth,
+            max_depth,
+            aux_mip_offset: base_shift as f32,
+        },
+    ))
+}
+
 /// `tuned`, where the variable may also be `off` for 0.
 fn switch(table: &toml_edit::Table, key: &str, env: &str) -> Option<f32> {
     match std::env::var(env) {
@@ -1979,5 +2592,95 @@ mod tests {
             pushed_outward > 0,
             "expected curved midpoints pushed outward"
         );
+    }
+
+    #[test]
+    fn prepare_height_texture_packs_conservative_max_mip_and_ao() {
+        use asset_odyssey::texture::{Encoding, TextureFacts, TextureIr};
+        let w = 16usize;
+        let h = 16usize;
+        // Raised plateau at 140 everywhere, deep recess at 40 in central 6x6 box.
+        let mut mip0 = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                let val = if (5..11).contains(&x) && (5..11).contains(&y) {
+                    40u8
+                } else {
+                    140u8
+                };
+                let o = (y * w + x) * 4;
+                mip0[o] = val;
+                mip0[o + 1] = val;
+                mip0[o + 2] = val;
+                mip0[o + 3] = 255;
+            }
+        }
+        // Build full mip chain (16, 8, 4, 2, 1).
+        let mut mips = vec![mip0];
+        let mut cw = w;
+        let mut ch = h;
+        while cw > 1 && ch > 1 {
+            let nw = cw / 2;
+            let nh = ch / 2;
+            let prev = mips.last().unwrap();
+            let mut nxt = vec![0u8; nw * nh * 4];
+            for y in 0..nh {
+                for x in 0..nw {
+                    let mut sum = 0u16;
+                    for dy in 0..2 {
+                        for dx in 0..2 {
+                            sum += u16::from(prev[((2 * y + dy) * cw + (2 * x + dx)) * 4]);
+                        }
+                    }
+                    let v = ((sum + 2) >> 2) as u8;
+                    let o = (y * nw + x) * 4;
+                    nxt[o] = v;
+                    nxt[o + 1] = v;
+                    nxt[o + 2] = v;
+                    nxt[o + 3] = 255;
+                }
+            }
+            mips.push(nxt);
+            cw = nw;
+            ch = nh;
+        }
+        let ir = TextureIr {
+            width: w as u32,
+            height: h as u32,
+            encoding: Encoding::Rgba8,
+            mips,
+            cube: false,
+            frames: 1,
+            facts: TextureFacts::default(),
+            faces: Vec::new(),
+            frame_mips: Vec::new(),
+        };
+        let look = LookFile {
+            parallax_depth: 0.20,
+            height_occlusion: 1.0,
+            height_occlusion_reach: 3.0,
+            ..Default::default()
+        };
+        let (aux, stats) =
+            prepare_height_aux(&ir, &look, [0.5, 0.5]).expect("prepared height aux texture");
+        assert!((stats.min_depth - (128.0 - 140.0) / 128.0).abs() < 1e-6);
+        assert!((stats.max_depth - (128.0 - 40.0) / 128.0).abs() < 1e-6);
+        // Flat plateau corner (0, 0) has full sky open (R=255, G=255) and local [min,max]=[140,140].
+        let corner = &aux.mips[0][0..4];
+        assert_eq!(corner[0], 255);
+        assert_eq!(corner[1], 255);
+        assert_eq!(corner[2], 140);
+        assert_eq!(corner[3], 140);
+        // Recess edge (5, 5) must be darkened in both R (sky) and G (near), with min=40 and max=140.
+        let edge_off = (5 * w + 5) * 4;
+        assert!(aux.mips[0][edge_off] < 180, "expected occluded sky R");
+        assert!(aux.mips[0][edge_off + 1] < 180, "expected occluded near G");
+        assert_eq!(aux.mips[0][edge_off + 2], 140);
+        assert_eq!(aux.mips[0][edge_off + 3], 40);
+        // Conservative dilated extrema mip: at mip 1 (8x8), texel (2, 2) covers [4..6, 4..6]
+        // and its 3x3 neighborhood includes plateau 140 and recess 40.
+        let m1_off = (2 * 8 + 2) * 4;
+        assert_eq!(aux.mips[1][m1_off + 2], 140);
+        assert_eq!(aux.mips[1][m1_off + 3], 40);
     }
 }
