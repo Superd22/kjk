@@ -41,14 +41,14 @@ use bevy::render::render_resource::binding_types::{
     sampler, texture_2d, texture_depth_2d, texture_storage_2d, uniform_buffer_sized,
 };
 use bevy::render::render_resource::{
-    BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
+    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendComponent,
     BlendFactor, BlendOperation, BlendState, Buffer, BufferDescriptor, BufferUsages,
     CachedComputePipelineId, CachedRenderPipelineId, ColorTargetState, ColorWrites,
     ComputePassDescriptor, ComputePipelineDescriptor, Extent3d, FilterMode, FragmentState, LoadOp,
     Operations, PipelineCache, RenderPassColorAttachment, RenderPassDescriptor,
     RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages,
     StorageTextureAccess, StoreOp, TextureDescriptor, TextureDimension, TextureFormat,
-    TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor,
+    TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, TextureViewId,
 };
 use bevy::render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy::render::view::{ExtractedView, RetainedViewEntity, ViewTarget};
@@ -62,7 +62,17 @@ const SHADER: Handle<Shader> = uuid_handle!("b3a1f6d2-4c8e-4e07-9a52-7d1e0c6f2b8
 
 /// How many pixels one texel of the small image covers, each way.
 const STEP: u32 = 8;
-const UNIFORM_BYTES: usize = 6 * 16 + 64 + 2 * 16;
+pub(crate) const UNIFORM_BYTES: usize = 6 * 16 + 64 + 2 * 16;
+
+/// Settled sky-haze output handed off to `fog_grid_composite` when both passes
+/// run on the same frame, avoiding a second full-screen HDR render pass.
+pub(crate) struct SkyHazeViewOut {
+    pub uniform: Buffer,
+    pub settled: TextureView,
+}
+
+#[derive(Resource, Default)]
+pub(crate) struct SkyHazePending(pub HashMap<RetainedViewEntity, SkyHazeViewOut>);
 
 /// How the haze is tuned in an area: the look file's `[sky_haze]` table.
 #[derive(Clone, Debug, PartialEq)]
@@ -196,11 +206,13 @@ impl Plugin for SkyHazePlugin {
             return;
         };
         render_app
+            .init_resource::<SkyHazePending>()
             .add_systems(RenderStartup, init)
             .add_systems(Render, prepare.in_set(RenderSystems::PrepareResources))
             .add_systems(
                 Core3d,
                 pass.after(Core3dSystems::MainPass)
+                    .before(crate::fog_grid::FogGridPass)
                     .before(VolumetricsPass)
                     .before(Core3dSystems::EarlyPostProcess),
             );
@@ -324,7 +336,8 @@ fn init(
             (
                 uniform_buffer_sized(false, Some(uniform_size())),
                 texture_2d(TextureSampleType::Float { filterable: false }),
-                texture_2d(TextureSampleType::Float { filterable: false }),
+                texture_2d(TextureSampleType::Float { filterable: true }),
+                sampler(SamplerBindingType::Filtering),
                 texture_storage_2d(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
             ),
         ),
@@ -466,9 +479,30 @@ struct ViewHaze {
     previous: Option<(Mat3, Vec4)>,
     /// Whether the settled image holds a frame of this area at this size.
     warm: bool,
+    /// Cached bind groups (invalidated when `size` or external view IDs change).
+    gather_bg: Option<((TextureViewId, TextureViewId), BindGroup)>,
+    across_bg: Option<BindGroup>,
+    down_bg: Option<BindGroup>,
+    settle_bg: [Option<BindGroup>; 2],
+    composite_bg: [Option<(TextureViewId, BindGroup)>; 2],
+}
+
+fn push_f32s(bytes: &mut [u8], at: &mut usize, values: &[f32]) {
+    for &v in values {
+        bytes[*at..*at + 4].copy_from_slice(&v.to_le_bytes());
+        *at += 4;
+    }
+}
+
+fn push_u32s(bytes: &mut [u8], at: &mut usize, values: &[u32]) {
+    for &w in values {
+        bytes[*at..*at + 4].copy_from_slice(&w.to_le_bytes());
+        *at += 4;
+    }
 }
 
 /// Packs the uniform `sky_haze.wesl` reads (`SkyHaze`).
+#[allow(clippy::too_many_arguments)]
 fn pack_uniform(
     clip_from_view: Mat4,
     bounds: UVec4,
@@ -478,48 +512,50 @@ fn pack_uniform(
     keep: f32,
     to_previous: Mat3,
     prev_proj: Vec4,
-) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(UNIFORM_BYTES);
-    let floats = |values: [f32; 4], bytes: &mut Vec<u8>| {
-        for v in values {
-            bytes.extend_from_slice(&v.to_le_bytes());
-        }
-    };
-    floats(
-        [
+) -> [u8; UNIFORM_BYTES] {
+    let mut bytes = [0u8; UNIFORM_BYTES];
+    let mut at = 0usize;
+    push_f32s(
+        &mut bytes,
+        &mut at,
+        &[
             clip_from_view.w_axis.z,
             clip_from_view.z_axis.z,
             clip_from_view.w_axis.w,
             look.ceiling,
         ],
-        &mut bytes,
     );
-    for word in bounds.to_array().into_iter().chain([
-        small.x,
-        small.y,
-        STEP,
-        (keep * 1000.0).round() as u32,
-    ]) {
-        bytes.extend_from_slice(&word.to_le_bytes());
-    }
+    push_u32s(&mut bytes, &mut at, &bounds.to_array());
+    push_u32s(
+        &mut bytes,
+        &mut at,
+        &[small.x, small.y, STEP, (keep * 1000.0).round() as u32],
+    );
     let height = (bounds.w - bounds.y).max(1) as f32 / STEP as f32;
-    floats(
-        [
+    push_f32s(
+        &mut bytes,
+        &mut at,
+        &[
             look.source,
             look.source_fade,
             look.sky_distance,
             look.blur * height,
         ],
-        &mut bytes,
     );
-    floats([look.start, look.density, look.most, look.dim], &mut bytes);
-    floats([tint.x, tint.y, tint.z, look.fill], &mut bytes);
-    for f in Mat4::from_mat3(to_previous).to_cols_array() {
-        bytes.extend_from_slice(&f.to_le_bytes());
-    }
-    floats(projection(clip_from_view).to_array(), &mut bytes);
-    floats(prev_proj.to_array(), &mut bytes);
-    debug_assert_eq!(bytes.len(), UNIFORM_BYTES);
+    push_f32s(
+        &mut bytes,
+        &mut at,
+        &[look.start, look.density, look.most, look.dim],
+    );
+    push_f32s(&mut bytes, &mut at, &[tint.x, tint.y, tint.z, look.fill]);
+    push_f32s(
+        &mut bytes,
+        &mut at,
+        &Mat4::from_mat3(to_previous).to_cols_array(),
+    );
+    push_f32s(&mut bytes, &mut at, &projection(clip_from_view).to_array());
+    push_f32s(&mut bytes, &mut at, &prev_proj.to_array());
+    debug_assert_eq!(at, UNIFORM_BYTES);
     bytes
 }
 
@@ -547,6 +583,10 @@ fn pass(
     view: ViewQuery<SkyHazeView, With<VolumetricsEnabled>>,
     pipeline: Option<Res<Pipeline>>,
     frame: Res<SkyHazeFrame>,
+    fog_frame: Option<Res<crate::fog_grid::FogGridFrame>>,
+    fog_pipeline: Option<Res<crate::fog_grid::Pipeline>>,
+    mut pending: ResMut<SkyHazePending>,
+    pass_times: Option<Res<crate::pass_times::PassTimes>>,
     compiled: Res<crate::warmup::Compiled>,
     cache: Res<PipelineCache>,
     device: Res<RenderDevice>,
@@ -555,6 +595,7 @@ fn pass(
     mut ctx: RenderContext,
 ) {
     let (extracted, camera, target, prepass, resolution, composite_id) = view.into_inner();
+    pending.0.remove(&extracted.retained_view_entity);
     let Some(look) = frame.look.as_ref() else {
         return;
     };
@@ -562,23 +603,31 @@ fn pass(
         return;
     }
     let Some(pipeline) = pipeline else { return };
-    let (
-        Some(gather),
-        Some(blur_across),
-        Some(blur_down),
-        Some(settle),
-        Some(composite),
-        Some(depth),
-    ) = (
+    let (Some(gather), Some(blur_across), Some(blur_down), Some(settle), Some(depth)) = (
         compiled.compute(&cache, pipeline.gather),
         compiled.compute(&cache, pipeline.blur_across),
         compiled.compute(&cache, pipeline.blur_down),
         compiled.compute(&cache, pipeline.settle),
-        compiled.render(&cache, composite_id.0),
         &prepass.depth,
-    )
-    else {
+    ) else {
         return;
+    };
+    let merge_with_fog = fog_frame.as_deref().is_some_and(|fog| {
+        crate::fog_grid::can_merge_sky_haze(
+            fog,
+            fog_pipeline.as_deref(),
+            &compiled,
+            &cache,
+            extracted.target_format,
+        )
+    });
+    let composite = if merge_with_fog {
+        None
+    } else {
+        let Some(comp) = compiled.render(&cache, composite_id.0) else {
+            return;
+        };
+        Some(comp)
     };
 
     let tex_size = target.main_texture().size();
@@ -617,6 +666,11 @@ fn pass(
             warm: false,
             generation: frame.generation,
             previous: None,
+            gather_bg: None,
+            across_bg: None,
+            down_bg: None,
+            settle_bg: [None, None],
+            composite_bg: [None, None],
         });
     if haze.size != small {
         haze.size = small;
@@ -629,6 +683,11 @@ fn pass(
             small_texture(&device, small, "sky_haze_settled_b"),
         ];
         haze.warm = false;
+        haze.gather_bg = None;
+        haze.across_bg = None;
+        haze.down_bg = None;
+        haze.settle_bg = [None, None];
+        haze.composite_bg = [None, None];
     }
     if frame.generation != haze.generation {
         haze.generation = frame.generation;
@@ -644,92 +703,141 @@ fn pass(
     let current = haze.parity;
     let previous = 1 - current;
     haze.parity = previous;
-    queue.write_buffer(
-        &haze.uniform,
-        0,
-        &pack_uniform(
-            extracted.clip_from_view,
-            bounds,
-            small,
-            look,
-            frame.tint,
-            keep,
-            prev_view_from_world * world_from_view,
-            prev_proj,
-        ),
+    let uniform_bytes = pack_uniform(
+        extracted.clip_from_view,
+        bounds,
+        small,
+        look,
+        frame.tint,
+        keep,
+        prev_view_from_world * world_from_view,
+        prev_proj,
     );
+    queue.write_buffer(&haze.uniform, 0, &uniform_bytes);
 
     let layout = |desc: &BindGroupLayoutDescriptor| cache.get_bind_group_layout(desc);
-    let gather_bg = device.create_bind_group(
-        "sky_haze_gather",
-        &layout(&pipeline.gather_layout),
-        &BindGroupEntries::sequential((
-            haze.uniform.as_entire_binding(),
-            target.main_texture_view(),
-            &depth.texture.default_view,
-            &haze.images[0],
-        )),
-    );
-    let across_bg = device.create_bind_group(
-        "sky_haze_blur_across",
-        &layout(&pipeline.blur_layout),
-        &BindGroupEntries::sequential((
-            haze.uniform.as_entire_binding(),
-            &haze.images[0],
-            &haze.images[1],
-        )),
-    );
-    let down_bg = device.create_bind_group(
-        "sky_haze_blur_down",
-        &layout(&pipeline.blur_layout),
-        &BindGroupEntries::sequential((
-            haze.uniform.as_entire_binding(),
-            &haze.images[1],
-            &haze.images[0],
-        )),
-    );
-    let settle_bg = device.create_bind_group(
-        "sky_haze_settle",
-        &layout(&pipeline.settle_layout),
-        &BindGroupEntries::sequential((
-            haze.uniform.as_entire_binding(),
-            &haze.images[0],
-            &haze.settled[previous],
-            &haze.settled[current],
-        )),
-    );
-    let composite_bg = device.create_bind_group(
-        "sky_haze_composite",
-        &layout(&pipeline.composite_layout),
-        &BindGroupEntries::sequential((
-            haze.uniform.as_entire_binding(),
-            &haze.settled[current],
-            &pipeline.sampler,
-            &depth.texture.default_view,
-        )),
-    );
+    let gather_key = (target.main_texture_view().id(), depth.texture.default_view.id());
+    if haze.gather_bg.as_ref().is_none_or(|(k, _)| *k != gather_key) {
+        haze.gather_bg = Some((
+            gather_key,
+            device.create_bind_group(
+                "sky_haze_gather",
+                &layout(&pipeline.gather_layout),
+                &BindGroupEntries::sequential((
+                    haze.uniform.as_entire_binding(),
+                    target.main_texture_view(),
+                    &depth.texture.default_view,
+                    &haze.images[0],
+                )),
+            ),
+        ));
+    }
+    let gather_bg = &haze.gather_bg.as_ref().unwrap().1;
+    let across_bg = haze.across_bg.get_or_insert_with(|| {
+        device.create_bind_group(
+            "sky_haze_blur_across",
+            &layout(&pipeline.blur_layout),
+            &BindGroupEntries::sequential((
+                haze.uniform.as_entire_binding(),
+                &haze.images[0],
+                &haze.images[1],
+            )),
+        )
+    });
+    let down_bg = haze.down_bg.get_or_insert_with(|| {
+        device.create_bind_group(
+            "sky_haze_blur_down",
+            &layout(&pipeline.blur_layout),
+            &BindGroupEntries::sequential((
+                haze.uniform.as_entire_binding(),
+                &haze.images[1],
+                &haze.images[0],
+            )),
+        )
+    });
+    let settle_bg = haze.settle_bg[current].get_or_insert_with(|| {
+        device.create_bind_group(
+            "sky_haze_settle",
+            &layout(&pipeline.settle_layout),
+            &BindGroupEntries::sequential((
+                haze.uniform.as_entire_binding(),
+                &haze.images[0],
+                &haze.settled[previous],
+                &pipeline.sampler,
+                &haze.settled[current],
+            )),
+        )
+    });
 
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let time_span = diagnostics.time_span(ctx.command_encoder(), "sky_haze");
-    let groups = UVec2::new(small.x.div_ceil(8), small.y.div_ceil(8));
-    for (label, compute, bg) in [
-        ("sky_haze_gather", gather, &gather_bg),
-        ("sky_haze_blur_across", blur_across, &across_bg),
-        ("sky_haze_blur_down", blur_down, &down_bg),
-        ("sky_haze_settle", settle, &settle_bg),
-    ] {
+    let parts = if merge_with_fog { 4 } else { 5 };
+    let pairs = pass_times
+        .as_deref()
+        .and_then(|times| times.pairs("sky_haze", parts));
+    if let (Some(times), Some(pairs)) = (&pass_times, &pairs) {
+        times.tie(ctx.command_encoder(), target.main_texture_view(), pairs);
+    }
+    let groups_8 = UVec2::new(small.x.div_ceil(8), small.y.div_ceil(8));
+    let dispatches = [
+        ("sky_haze_gather", gather, gather_bg, groups_8, 0u32),
+        (
+            "sky_haze_blur_across",
+            blur_across,
+            across_bg,
+            UVec2::new(small.x.div_ceil(64), small.y),
+            1,
+        ),
+        (
+            "sky_haze_blur_down",
+            blur_down,
+            down_bg,
+            UVec2::new(small.x, small.y.div_ceil(64)),
+            2,
+        ),
+        ("sky_haze_settle", settle, settle_bg, groups_8, 3),
+    ];
+    for (label, compute, bg, groups, pair_idx) in dispatches {
         let mut cpass = ctx
             .command_encoder()
             .begin_compute_pass(&ComputePassDescriptor {
                 label: Some(label),
-                timestamp_writes: None,
+                timestamp_writes: pairs.as_ref().map(|p| p.compute(pair_idx)),
             });
         cpass.set_pipeline(compute);
         cpass.set_bind_group(0, bg, &[]);
         cpass.dispatch_workgroups(groups.x, groups.y, 1);
     }
-    {
+    if merge_with_fog {
+        pending.0.insert(
+            extracted.retained_view_entity,
+            SkyHazeViewOut {
+                uniform: haze.uniform.clone(),
+                settled: haze.settled[current].clone(),
+            },
+        );
+    } else if let Some(composite) = composite {
+        let depth_id = depth.texture.default_view.id();
+        if haze.composite_bg[current]
+            .as_ref()
+            .is_none_or(|(k, _)| *k != depth_id)
+        {
+            haze.composite_bg[current] = Some((
+                depth_id,
+                device.create_bind_group(
+                    "sky_haze_composite",
+                    &layout(&pipeline.composite_layout),
+                    &BindGroupEntries::sequential((
+                        haze.uniform.as_entire_binding(),
+                        &haze.settled[current],
+                        &pipeline.sampler,
+                        &depth.texture.default_view,
+                    )),
+                ),
+            ));
+        }
+        let composite_bg = &haze.composite_bg[current].as_ref().unwrap().1;
         let mut rpass = ctx
             .command_encoder()
             .begin_render_pass(&RenderPassDescriptor {
@@ -744,12 +852,12 @@ fn pass(
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: pairs.as_ref().map(|p| p.render(4)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
         rpass.set_pipeline(composite);
-        rpass.set_bind_group(0, &composite_bg, &[]);
+        rpass.set_bind_group(0, composite_bg, &[]);
         rpass.draw(0..3, 0..1);
     }
     time_span.end(ctx.command_encoder());
