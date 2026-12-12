@@ -238,6 +238,15 @@ fn main_pass(
 
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
+    let pairs = prepass
+        .and_then(|p| p.normal.as_ref())
+        .filter(|_| has_target(target))
+        .and_then(|normal| {
+            let times = pass_times.as_deref()?;
+            let pairs = times.pairs("main_opaque", 1)?;
+            times.tie(ctx.command_encoder(), &normal.texture.default_view, &pairs);
+            Some(pairs)
+        });
     let color_attachments = [Some(target.get_color_attachment()), normals];
     let attachments = if color_attachments[1].is_some() {
         &color_attachments[..]
