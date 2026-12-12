@@ -103,9 +103,12 @@ impl Plugin for PerfServerPlugin {
             .add_systems(
                 Render,
                 (
+                    limit_in_flight
+                        .in_set(RenderSystems::ExtractCommands)
+                        .before(render_started),
                     render_started.in_set(RenderSystems::ExtractCommands),
                     open_frame.in_set(RenderSystems::ExtractCommands),
-                    (read_back, count_pipelines).in_set(RenderSystems::Cleanup),
+                    (mark_submitted, read_back, count_pipelines).in_set(RenderSystems::Cleanup),
                     render_ended.in_set(RenderSystems::PostCleanup),
                 ),
             )
@@ -226,6 +229,9 @@ struct SharedInner {
     dump: AtomicUsize,
     /// The last timestamp of the latest frame read back.
     frame_end: AtomicU64,
+    /// Frames the render thread submitted, and those the GPU finished.
+    submitted: AtomicU64,
+    finished: AtomicU64,
     /// The render schedule's wall ms, and the render thread's CPU ms, by tag.
     render: Mutex<HashMap<u64, Vec<f32>>>,
     render_cpu: Mutex<HashMap<u64, Vec<f32>>>,
@@ -288,6 +294,32 @@ struct Slot {
     last: Arc<Mutex<Vec<u64>>>,
 }
 
+/// How many frames may be on the GPU at once: 3, as a swapchain allows, or
+/// 1 for frames whose passes are timed, so that no pass's interval holds
+/// another frame's work. Headless, nothing else keeps the CPU from running
+/// far ahead of the GPU, which makes frame times come in bursts.
+fn limit_in_flight(device: Res<RenderDevice>, tag: Option<Res<Tag>>, shared: Res<Shared>) {
+    let most = if tag.is_some_and(|tag| tag.serial) { 1 } else { 3 };
+    let waited = Instant::now();
+    while shared.0.submitted.load(Ordering::Acquire)
+        >= shared.0.finished.load(Ordering::Acquire) + most
+        && waited.elapsed() < Duration::from_secs(2)
+    {
+        let _ = device.poll(wgpu::PollType::Poll);
+        std::thread::sleep(Duration::from_micros(100));
+    }
+}
+
+/// Counts this frame as submitted, and as finished once the GPU is done
+/// with it.
+fn mark_submitted(queue: Res<RenderQueue>, shared: Res<Shared>) {
+    let frame = shared.0.submitted.fetch_add(1, Ordering::AcqRel) + 1;
+    let shared = shared.clone();
+    queue.on_submitted_work_done(move || {
+        shared.0.finished.fetch_max(frame, Ordering::AcqRel);
+    });
+}
+
 /// Counts a frame of block `tag` that was not timed, and why.
 fn untimed(shared: &Shared, tag: u64, why: &str) {
     if let Ok(mut untimed) = shared.0.untimed.lock() {
@@ -313,20 +345,7 @@ fn open_frame(timer: Option<ResMut<Timer>>, tag: Option<Res<Tag>>, shared: Res<S
             .iter()
             .position(|slot| slot.state.load(Ordering::Acquire) == FREE)
     };
-    // One frame in flight while timing, so that no pass's interval holds
-    // another frame's work.
-    let serial = tag.serial;
-    let all_free = |timer: &Timer| {
-        timer
-            .slots
-            .iter()
-            .all(|slot| slot.state.load(Ordering::Acquire) == FREE)
-    };
     let waited = Instant::now();
-    while serial && !all_free(&timer) && waited.elapsed() < Duration::from_secs(2) {
-        let _ = timer.device.poll(wgpu::PollType::Poll);
-        std::thread::sleep(Duration::from_micros(100));
-    }
     let mut found = free(&timer);
     while found.is_none() && waited.elapsed() < Duration::from_secs(2) {
         let _ = timer.device.poll(wgpu::PollType::Poll);
@@ -652,7 +671,11 @@ fn frame_ended(mut samples: ResMut<MainSamples>, tag: Res<Tag>) {
         let ms = started.elapsed().as_secs_f32() * 1000.0;
         samples.main.entry(tag.id).or_default().push(ms);
     }
-    if let (Some(cpu), Some(now)) = (samples.cpu_started, thread_cpu_ms()) {
+    // The frame's first and last systems can run on different threads, and
+    // then the difference means nothing.
+    if let (Some(cpu), Some(now)) = (samples.cpu_started, thread_cpu_ms())
+        && now >= cpu
+    {
         samples.main_cpu.entry(tag.id).or_default().push((now - cpu) as f32);
     }
 }
