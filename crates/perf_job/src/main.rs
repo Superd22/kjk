@@ -771,6 +771,10 @@ fn server_folders(paths: &Paths) -> Vec<PathBuf> {
 /// The memory a running server holds, in bytes.
 fn server_memory(srv: &Path) -> Option<u64> {
     let pid = status(srv)?.get("pid")?.as_u64()?;
+    if cfg!(windows) {
+        let bytes: u64 = powershell(&format!("(Get-Process -Id {pid}).WorkingSet64"))?.parse().ok()?;
+        return Some(bytes);
+    }
     let out = Command::new("ps")
         .args(["-o", "rss=", "-p", &pid.to_string()])
         .output()
@@ -779,8 +783,21 @@ fn server_memory(srv: &Path) -> Option<u64> {
     Some(kib * 1024)
 }
 
+/// The trimmed output of one PowerShell command.
+fn powershell(command: &str) -> Option<String> {
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", command])
+        .output()
+        .ok()?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
 /// The memory the system can still give, in bytes.
 fn memory_available() -> Option<u64> {
+    if cfg!(windows) {
+        let kib: u64 = powershell("(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory")?.parse().ok()?;
+        return Some(kib * 1024);
+    }
     if cfg!(target_os = "macos") {
         let out = Command::new("vm_stat").output().ok()?;
         let text = String::from_utf8_lossy(&out.stdout);
