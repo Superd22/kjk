@@ -1655,6 +1655,10 @@ pub struct OdysseyParams {
     /// is a fully closed recess. y: the height map's relief in metres, from
     /// its deepest to its highest parts. z, w: unused.
     pub relief: Vec4,
+    /// Load-time bounds for a companion height map (`height_aux`, binding 37):
+    /// x: exact `min_depth`, y: exact `max_depth` in `[-0.25, 1.0]`,
+    /// z: mip shift `log2(height_w / aux_w)`, w: 1 when `height_aux` is attached.
+    pub height_bounds: Vec4,
 }
 
 /// An Odyssey mesh's material. Its bind group is made by hand
@@ -1704,6 +1708,9 @@ pub struct OdysseyMaterial {
     pub emissive_map: Option<Handle<Image>>,
     /// Companion height map (`<diffuse>_h`, only populated when `KJK_REMASTER` is set).
     pub height_map: Option<Handle<Image>>,
+    /// Load-time auxiliary height texture (`R` = sky occlusion, `G` = near
+    /// occlusion, `B` = 3×3 dilated max-height mip, `A` = 3×3 dilated min-height mip).
+    pub height_aux: Option<Handle<Image>>,
     pub surface: Surface,
     /// Its back faces are not drawn (reone and xoreos cull a KOTOR mesh's
     /// back faces, a decal texture's excepted): a camera behind a wall or
@@ -1836,6 +1843,8 @@ pub struct OdysseyBound {
     rain_map: Handle<Image>,
     #[storage(35, read_only, visibility(fragment))]
     rain_map_params: Handle<ShaderBuffer>,
+    #[texture(37, visibility(fragment))]
+    height_aux: Option<Handle<Image>>,
 }
 
 /// The binding of the scene's acceleration structure (`odyssey.wesl`'s
@@ -1900,6 +1909,7 @@ impl OdysseyMaterial {
             height_map: self.height_map.clone(),
             rain_map: crate::rain::RAIN_MAP,
             rain_map_params: crate::rain::RAIN_MAP_PARAMS,
+            height_aux: self.height_aux.clone(),
         }
     }
 }
@@ -2240,14 +2250,16 @@ impl OdysseyMaterial {
 
     /// Attaches a companion height map (`<diffuse>_h`) under `KJK_REMASTER`,
     /// with the `parallax` values of `MaterialParams::parallax`, the
-    /// `height_light` values of `MaterialParams::height_light` and its relief
-    /// in metres (`MaterialParams::relief`).
+    /// `height_light` values of `MaterialParams::height_light`, its relief
+    /// in metres (`MaterialParams::relief.y`), and an optional load-time
+    /// auxiliary height texture with depth bounds (`MaterialParams::height_bounds`).
     pub fn height_map(
         mut self,
         map: Option<Handle<Image>>,
         parallax: Vec4,
         height_light: Vec4,
         relief: f32,
+        aux: Option<(Handle<Image>, [f32; 3])>,
     ) -> OdysseyMaterial {
         if let Some(handle) = map
             && parallax.x > 0.0
@@ -2256,6 +2268,10 @@ impl OdysseyMaterial {
             self.params.parallax = parallax;
             self.params.height_light = height_light;
             self.params.relief.y = relief;
+            if let Some((aux_handle, [min_d, max_d, mip_offset])) = aux {
+                self.height_aux = Some(aux_handle);
+                self.params.height_bounds = Vec4::new(min_d, max_d, mip_offset, 1.0);
+            }
         }
         self
     }
@@ -2411,6 +2427,7 @@ impl OdysseyMaterial {
                 rain: Vec4::ZERO,
                 height_light: Vec4::ZERO,
                 relief: Vec4::ZERO,
+                height_bounds: Vec4::ZERO,
             },
             base,
             lightmap,
@@ -2428,6 +2445,7 @@ impl OdysseyMaterial {
             dir_lightmap: None,
             emissive_map: None,
             height_map: None,
+            height_aux: None,
             surface,
             culled: false,
             emitted: None,
@@ -2527,8 +2545,10 @@ impl OdysseyMaterial {
         self.emissive_map = None;
         self.params.remaster = Vec4::ZERO;
         self.height_map = None;
+        self.height_aux = None;
         self.params.parallax = Vec4::ZERO;
         self.params.height_light = Vec4::ZERO;
+        self.params.height_bounds = Vec4::ZERO;
         self.params.paint = Vec4::ZERO;
         self.params.wet = Vec4::ZERO;
         self.params.rain = Vec4::ZERO;
@@ -2571,8 +2591,10 @@ impl OdysseyMaterial {
         self.emissive_map = None;
         self.params.remaster = Vec4::ZERO;
         self.height_map = None;
+        self.height_aux = None;
         self.params.parallax = Vec4::ZERO;
         self.params.height_light = Vec4::ZERO;
+        self.params.height_bounds = Vec4::ZERO;
         self.params.paint = Vec4::ZERO;
         self.params.wet = Vec4::ZERO;
         self.params.rain = Vec4::ZERO;
@@ -3953,6 +3975,9 @@ pub struct OdysseyKey {
     shadowed: bool,
     /// Carries a companion height map (`height_map`) under Enhanced lighting.
     has_height_map: bool,
+    /// Height map carries load-time packed occlusion (`G, B`) and 3×3 dilated
+    /// max-height mip pyramid (`A`), stripping the 32-tap runtime occlusion loop.
+    has_packed_height: bool,
 }
 
 impl OdysseyKey {
@@ -4016,6 +4041,9 @@ impl From<&OdysseyMaterial> for OdysseyKey {
             has_pbr_rm: enhanced && (!split || material.params.flags & HAS_PBR_RM != 0),
             shadowed: !split || material.params.flags & SHADOWED != 0,
             has_height_map: enhanced && material.height_map.is_some(),
+            has_packed_height: enhanced
+                && material.height_map.is_some()
+                && material.height_aux.is_some(),
         }
     }
 }
@@ -4435,6 +4463,9 @@ impl Material for OdysseyMaterial {
             }
             if key.has_height_map && !key.particles {
                 fragment.shader_defs.push("HAS_HEIGHT_MAP".into());
+                if key.has_packed_height {
+                    fragment.shader_defs.push("HAS_PACKED_HEIGHT".into());
+                }
             }
             if (!split || key.shadowed) && !key.particles {
                 fragment.shader_defs.push("SHADOWED_SURFACE".into());
