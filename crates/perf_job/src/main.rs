@@ -789,7 +789,7 @@ fn server_folders(paths: &Paths) -> Vec<PathBuf> {
 fn server_memory(srv: &Path) -> Option<u64> {
     let pid = status(srv)?.get("pid")?.as_u64()?;
     if cfg!(windows) {
-        let bytes: u64 = powershell(&format!("(Get-Process -Id {pid}).WorkingSet64"))?.parse().ok()?;
+        let bytes: u64 = powershell(&format!("(Get-Process -Id {pid}).PrivateMemorySize64"))?.parse().ok()?;
         return Some(bytes);
     }
     let out = Command::new("ps")
@@ -812,7 +812,10 @@ fn powershell(command: &str) -> Option<String> {
 /// The memory the system can still give, in bytes.
 fn memory_available() -> Option<u64> {
     if cfg!(windows) {
-        let kib: u64 = powershell("(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory")?.parse().ok()?;
+        // Windows refuses an allocation when the commit limit is reached, so
+        // a server is measured by the memory it committed (above), against
+        // the commit that is left. Its working set can be far smaller.
+        let kib: u64 = powershell("(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory")?.parse().ok()?;
         return Some(kib * 1024);
     }
     if cfg!(target_os = "macos") {
