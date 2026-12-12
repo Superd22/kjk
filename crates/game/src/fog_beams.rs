@@ -229,6 +229,9 @@ pub struct BeamMaps {
     /// The area load, the fitted lights' count, the marks, the sun and the
     /// beams' cone the maps were made for.
     made_for: Option<(u32, usize, Vec<BeamMark>, Option<Vec3>, f32, f32)>,
+    /// Incremented whenever the maps are rebuilt, so callers can cache
+    /// `FogBeamFrame` and avoid re-packing and re-uploading every frame.
+    pub generation: u64,
 }
 
 /// One frame of the beams, for the fog grid's render pass.
@@ -241,6 +244,8 @@ pub struct FogBeamFrame {
     pub rays: bool,
     /// How many of the grid's first lights have maps.
     pub lights: usize,
+    /// Mirrors `BeamMaps::generation` when this frame was packed.
+    pub generation: u64,
 }
 
 pub struct FogBeamsPlugin;
@@ -299,7 +304,11 @@ fn make_maps(
     }
     let Some(tuning) = grid.tuning() else {
         if maps.made_for.is_some() {
-            *maps = BeamMaps::default();
+            let next_gen = maps.generation.wrapping_add(1);
+            *maps = BeamMaps {
+                generation: next_gen,
+                ..default()
+            };
             let _ = images.insert(&BEAM_MAPS, map_image(1, vec![OPEN]));
         }
         return;
@@ -499,6 +508,7 @@ fn make_maps(
         tris.len(),
         started.elapsed().as_secs_f64() * 1000.0
     );
+    let next_gen = maps.generation.wrapping_add(1);
     *maps = BeamMaps {
         lights,
         air,
@@ -508,6 +518,7 @@ fn make_maps(
         sun_face,
         depths,
         made_for: Some(made_for),
+        generation: next_gen,
     };
 }
 
@@ -526,9 +537,12 @@ impl BeamMaps {
             let n = slot.y as f32;
             let t = ((along / half_length.max(1e-3) + 1.0) * 0.5 * n - 0.5).clamp(0.0, n - 1.0);
             let k0 = t.floor() as u32;
-            let k1 = (k0 + 1).min(slot.y - 1);
             let f = t - k0 as f32;
-            return self.face_lit(slot.x + k0, p) * (1.0 - f) + self.face_lit(slot.x + k1, p) * f;
+            let v0 = self.face_lit(slot.x + k0, p);
+            if f <= 1e-4 || k0 + 1 >= slot.y {
+                return v0;
+            }
+            return v0 * (1.0 - f) + self.face_lit(slot.x + k0 + 1, p) * f;
         }
         let first = slot.x;
         if slot.y == 6 {
@@ -859,5 +873,6 @@ pub(crate) fn frame(maps: &BeamMaps, quality: VolumetricsQuality, traced: bool) 
         uniform: bytes,
         rays,
         lights,
+        generation: maps.generation,
     }
 }

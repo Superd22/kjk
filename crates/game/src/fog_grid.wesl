@@ -1,10 +1,13 @@
 // The fog grid (`fog_grid.rs`): light scattered by the air, held in a grid of
 // 160 by 90 by 64 cells over the view.
 //
-// FOG_INJECT    (`inject`):    lights each cell from the lamps that reach its block,
-//                              blended with the previous frame's grid.
-// FOG_INTEGRATE (`integrate`): sums the cells along each column, front to back.
-// FOG_COMPOSITE (`composite`): adds the sum up to each pixel's depth to the scene.
+// FOG_DEPTH     (`depth_bounds`): reduces the scene depth buffer to per-column
+//                                 farthest slice indices so occluded slices are skipped.
+// FOG_INJECT    (`inject`):       lights each active cell from the frustum-culled lamps
+//                                 that reach its block, blended with the previous frame's grid.
+// FOG_INTEGRATE (`integrate`):    sums the active cells along each column, front to back.
+// FOG_COMPOSITE (`composite`):    adds the fog sum (and optional sky haze when
+//                                 `FOG_WITH_SKY_HAZE` is enabled) to the scene in one pass.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import kjk::rain_map;
@@ -18,10 +21,11 @@ import kjk::rain_map;
 @if(FOG_LOW) const GRID_X: u32 = 80u;
 @if(FOG_LOW) const GRID_Y: u32 = 45u;
 @if(FOG_LOW) const GRID_Z: u32 = 32u;
-const BLOCK_X: u32 = 5u;
-const BLOCK_Y: u32 = 5u;
+// 8 * 3 * 4 = 96 threads = 3 full SIMD-32 groups on Apple GPUs, dividing both full and low grids.
+const BLOCK_X: u32 = 8u;
+const BLOCK_Y: u32 = 3u;
 const BLOCK_Z: u32 = 4u;
-const BLOCK_CELLS: u32 = 100u;
+const BLOCK_CELLS: u32 = 96u;
 const BLOCK_LIGHTS: u32 = 256u;
 const PI: f32 = 3.14159265;
 const MAX_POCKETS: u32 = 24u;
@@ -34,7 +38,7 @@ struct FogGrid {
     proj: vec4<f32>,
     prev_proj: vec4<f32>,
     // clip_from_view[3][2], [2][2] and [3][3], to turn depth into distance;
-    // w: the core of a lamp's light on a drop (`air_light.rs`), in metres.
+    // w: the core of a lamp's light on a drop (`air_light.rs`), in metres (<= 0 disables air_out).
     depth_proj: vec4<f32>,
     // xyz: the camera, w: 1 when the previous frame's grid can be used.
     cam_pos: vec4<f32>,
@@ -98,6 +102,25 @@ struct FogBeams {
     faces: array<BeamFace, 24>,
 }
 
+@if(FOG_COMPOSITE && FOG_WITH_SKY_HAZE) {
+struct SkyHaze {
+    depth_proj: vec4<f32>,
+    bounds: vec4<u32>,
+    small: vec4<u32>,
+    source: vec4<f32>,
+    haze: vec4<f32>,
+    tint: vec4<f32>,
+    to_previous: mat4x4<f32>,
+    proj: vec4<f32>,
+    prev_proj: vec4<f32>,
+}
+}
+
+@if(FOG_DEPTH) {
+@group(0) @binding(0) var<uniform> fog: FogGrid;
+@group(0) @binding(1) var depth_tex: texture_depth_2d;
+@group(0) @binding(2) var depth_out: texture_storage_2d<r32float, write>;
+}
 @if(FOG_INJECT) {
 @group(0) @binding(0) var<uniform> fog: FogGrid;
 @group(0) @binding(1) var<storage, read> lights: array<FogLight>;
@@ -107,6 +130,8 @@ struct FogBeams {
 @group(0) @binding(5) var rain_heights: texture_2d<f32>;
 @group(0) @binding(6) var<storage, read> rain_params: rain_map::RainMapParams;
 @group(0) @binding(7) var air_out: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(8) var<storage, read> cull_lights: array<vec4<f32>>;
+@group(0) @binding(9) var depth_bounds: texture_2d<f32>;
 @group(1) @binding(0) var<uniform> beams: FogBeams;
 @group(1) @binding(1) var beam_maps: texture_2d_array<f32>;
 }
@@ -117,6 +142,7 @@ struct FogBeams {
 @group(0) @binding(0) var<uniform> fog: FogGrid;
 @group(0) @binding(1) var injected_tex: texture_3d<f32>;
 @group(0) @binding(2) var out_tex: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(3) var depth_bounds: texture_2d<f32>;
 }
 @if(FOG_COMPOSITE) {
 @group(0) @binding(0) var<uniform> fog: FogGrid;
@@ -124,14 +150,26 @@ struct FogBeams {
 @group(0) @binding(2) var grid_sampler: sampler;
 @group(0) @binding(3) var depth_tex: texture_depth_2d;
 }
+@if(FOG_COMPOSITE && FOG_WITH_SKY_HAZE) {
+@group(1) @binding(0) var<uniform> sky: SkyHaze;
+@group(1) @binding(1) var sky_blurred: texture_2d<f32>;
+@group(1) @binding(2) var sky_sampler: sampler;
+}
 
-// Distance along the view axis at slice coordinate `s` (0 at the near end, 64 at the far end).
+// Distance along the view axis at slice coordinate `s` (0 at the near end, GRID_Z at the far end).
 fn slice_depth(s: f32) -> f32 {
     return fog.grid.x * exp(s / f32(GRID_Z) * fog.grid.z);
 }
 
 fn depth_slice(z: f32) -> f32 {
-    return log(max(z, 1e-4) / fog.grid.x) / fog.grid.z * f32(GRID_Z);
+    return (log2(max(z, 1e-4)) - log2(fog.grid.x)) * (f32(GRID_Z) / (fog.grid.z * 1.44269504));
+}
+
+fn view_distance(depth: f32) -> f32 {
+    if fog.depth_proj.z < 0.5 {
+        return fog.depth_proj.x / max(depth, 1e-9);
+    }
+    return (fog.depth_proj.x - depth) / fog.depth_proj.y;
 }
 
 // The view-space direction through `uv` (y down), scaled so its depth is 1.
@@ -145,9 +183,79 @@ fn sanitize(c: vec3<f32>) -> vec3<f32> {
     return select(vec3<f32>(0.0), clamp(c, vec3<f32>(0.0), vec3<f32>(60000.0)), valid);
 }
 
+@if(FOG_DEPTH) {
+var<workgroup> depth_shared: array<f32, 32>;
+
+@compute @workgroup_size(4, 8, 1)
+fn depth_bounds(
+    @builtin(workgroup_id) wid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    if wid.x >= GRID_X || wid.y >= GRID_Y {
+        return;
+    }
+    let lane = lid.y * 4u + lid.x;
+    if fog.depth_proj.z >= 0.5 {
+        if lane == 0u {
+            textureStore(depth_out, wid.xy, vec4<f32>(f32(GRID_Z), 0.0, 0.0, 0.0));
+        }
+        return;
+    }
+    let vp_origin = fog.bounds.xy;
+    let vp_size = max(fog.bounds.zw - fog.bounds.xy, vec2<u32>(1u));
+    let max_px = fog.bounds.zw - vec2<u32>(1u);
+    let x0 = vp_origin.x + (wid.x * vp_size.x) / GRID_X;
+    let x1 = max(vp_origin.x + ((wid.x + 1u) * vp_size.x + GRID_X - 1u) / GRID_X, x0 + 1u);
+    let y0 = vp_origin.y + (wid.y * vp_size.y) / GRID_Y;
+    let y1 = max(vp_origin.y + ((wid.y + 1u) * vp_size.y + GRID_Y - 1u) / GRID_Y, y0 + 1u);
+
+    var min_d = 1.0;
+    for (var py = y0 + lid.y; py < y1; py += 8u) {
+        let cy = i32(min(py, max_px.y));
+        for (var px = x0 + lid.x; px < x1; px += 4u) {
+            let cx = i32(min(px, max_px.x));
+            min_d = min(min_d, textureLoad(depth_tex, vec2<i32>(cx, cy), 0i));
+        }
+    }
+    depth_shared[lane] = min_d;
+    workgroupBarrier();
+    if lane < 16u { depth_shared[lane] = min(depth_shared[lane], depth_shared[lane + 16u]); }
+    workgroupBarrier();
+    if lane < 8u { depth_shared[lane] = min(depth_shared[lane], depth_shared[lane + 8u]); }
+    workgroupBarrier();
+    if lane < 4u { depth_shared[lane] = min(depth_shared[lane], depth_shared[lane + 4u]); }
+    workgroupBarrier();
+    if lane < 2u { depth_shared[lane] = min(depth_shared[lane], depth_shared[lane + 2u]); }
+    workgroupBarrier();
+    if lane == 0u {
+        let d = min(depth_shared[0], depth_shared[1]);
+        var max_s = f32(GRID_Z);
+        if d > 1e-6 {
+            let z = view_distance(d);
+            max_s = clamp(ceil(depth_slice(z)) + 2.0, 2.0, f32(GRID_Z));
+        }
+        textureStore(depth_out, wid.xy, vec4<f32>(max_s, 0.0, 0.0, 0.0));
+    }
+}
+}
+
 @if(FOG_INJECT) {
 var<workgroup> block_lights: array<u32, 256>;
 var<workgroup> block_count: atomic<u32>;
+var<workgroup> block_max_s: atomic<u32>;
+// Padded (BLOCK_X + 2) * (BLOCK_Y + 2) = 10 * 5 = 50 column max-slice values.
+var<workgroup> tile_s: array<u32, 50>;
+
+fn store_air(cell: vec3<u32>, value: vec4<f32>) {
+@if(!FOG_LOW) {
+    textureStore(air_out, cell, value);
+}
+@if(FOG_LOW) {
+    for (var k = 0u; k < 8u; k++) {
+        textureStore(air_out, cell * 2u + vec3<u32>(k & 1u, (k >> 1u) & 1u, k >> 2u), value);
+    }
+}
+}
 
 fn ign(p: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
@@ -210,9 +318,10 @@ fn density_at(p: vec3<f32>) -> f32 {
 }
 
 // How much of a face's light reaches `world`: 1 where nothing in its map
-// stands nearer, 0 behind a surface, softened over a texel.
+// stands nearer, 0 behind a surface. Single-tap lookup filtered by the
+// grid's XYZ jitter and temporal accumulation (`history = 0.9`).
 fn face_lit(f: u32, world: vec3<f32>) -> f32 {
-    let face = beams.faces[f];
+    let face = beams.faces[min(f, 23u)];
     let local = (face.from_world * vec4<f32>(world, 1.0)).xyz;
     let size = f32(beams.counts.w);
     var uv = local.xy * face.info.x;
@@ -228,17 +337,11 @@ fn face_lit(f: u32, world: vec3<f32>) -> f32 {
     if any(abs(uv) >= vec2<f32>(1.0)) || local.z >= face.info.w {
         return 1.0;
     }
-    let st = vec2<f32>(uv.x * 0.5 + 0.5, 0.5 - uv.y * 0.5) * size - 0.5;
-    let base = floor(st);
-    let frac = st - base;
+    let st = vec2<f32>(uv.x * 0.5 + 0.5, 0.5 - uv.y * 0.5) * size;
     let z = local.z - (0.1 + texel * 2.0);
     let top = i32(beams.counts.w) - 1;
-    var lit = vec4<f32>(0.0);
-    for (var k = 0u; k < 4u; k++) {
-        let t = clamp(vec2<i32>(base) + vec2<i32>(i32(k & 1u), i32(k >> 1u)), vec2<i32>(0), vec2<i32>(top));
-        lit[k] = select(0.0, 1.0, textureLoad(beam_maps, t, i32(f), 0).r >= z);
-    }
-    return mix(mix(lit.x, lit.y, frac.x), mix(lit.z, lit.w, frac.x), frac.y);
+    let t = clamp(vec2<i32>(floor(st)), vec2<i32>(0), vec2<i32>(top));
+    return select(0.0, 1.0, textureLoad(beam_maps, t, i32(f), 0).r >= z);
 }
 
 // How much of light `i`'s light reaches `world`, from its maps. A light
@@ -246,7 +349,7 @@ fn face_lit(f: u32, world: vec3<f32>) -> f32 {
 // such as a floodlight bank's strip, has maps spread along it, and the cell
 // blends the two nearest to `along`, where on the line its light comes from.
 fn beam_lit(i: u32, at: vec3<f32>, world: vec3<f32>, along: f32, half_length: f32) -> f32 {
-    let slot = beams.slots[i];
+    let slot = beams.slots[min(i, 15u)];
     if slot.y == 0u {
         return 1.0;
     }
@@ -254,8 +357,12 @@ fn beam_lit(i: u32, at: vec3<f32>, world: vec3<f32>, along: f32, half_length: f3
         let n = f32(slot.y);
         let t = clamp((along / max(half_length, 1e-3) + 1.0) * 0.5 * n - 0.5, 0.0, n - 1.0);
         let k0 = u32(floor(t));
-        let k1 = min(k0 + 1u, slot.y - 1u);
-        return mix(face_lit(slot.x + k0, world), face_lit(slot.x + k1, world), t - f32(k0));
+        let frac = t - f32(k0);
+        let v0 = face_lit(slot.x + k0, world);
+        if frac <= 1e-4 || k0 + 1u >= slot.y {
+            return v0;
+        }
+        return mix(v0, face_lit(slot.x + k0 + 1u, world), frac);
     }
     var f = slot.x;
     if slot.y == 6u {
@@ -307,7 +414,7 @@ fn phase(cos_theta: f32, g: f32) -> f32 {
     return (1.0 - g2) * inverseSqrt(denom * denom * denom);
 }
 
-@compute @workgroup_size(5, 5, 4)
+@compute @workgroup_size(8, 3, 4)
 fn inject(
     @builtin(global_invocation_id) gid: vec3<u32>,
     @builtin(local_invocation_index) local: u32,
@@ -315,8 +422,29 @@ fn inject(
 ) {
     if local == 0u {
         atomicStore(&block_count, 0u);
+        atomicStore(&block_max_s, 0u);
     }
     workgroupBarrier();
+
+    if local < 50u {
+        let dx = i32(local % 10u) - 1;
+        let dy = i32(local / 10u) - 1;
+        let sx = clamp(i32(block.x * BLOCK_X) + dx, 0, i32(GRID_X) - 1);
+        let sy = clamp(i32(block.y * BLOCK_Y) + dy, 0, i32(GRID_Y) - 1);
+        let s = u32(textureLoad(depth_bounds, vec2<i32>(sx, sy), 0i).r);
+        tile_s[local] = s;
+        atomicMax(&block_max_s, s);
+    }
+    workgroupBarrier();
+
+    let write_air = fog.depth_proj.w > 0.0;
+    if block.z * BLOCK_Z >= atomicLoad(&block_max_s) {
+        textureStore(out_tex, gid, vec4<f32>(0.0, 0.0, 0.0, -100.0));
+        if write_air {
+            store_air(gid, vec4<f32>(0.0));
+        }
+        return;
+    }
 
     // The block's box in view space, widened by a cell for the jitter.
     let x0 = f32(i32(block.x * BLOCK_X) - 1) / f32(GRID_X);
@@ -334,11 +462,13 @@ fn inject(
 
     let count = fog.counts.x;
     for (var i = local; i < count; i += BLOCK_CELLS) {
-        let light = lights[i].pos_radius;
-        let bound = light.w + max(lights[i].way.w, 0.0);
-        let c = (fog.view_from_world * vec4<f32>(light.xyz, 1.0)).xyz;
-        let nearest = clamp(c, box_lo, box_hi);
-        let d = c - nearest;
+        let cb = cull_lights[i];
+        let bound = cb.w;
+        if bound <= 0.0 {
+            continue;
+        }
+        let nearest = clamp(cb.xyz, box_lo, box_hi);
+        let d = cb.xyz - nearest;
         if dot(d, d) < bound * bound {
             let slot = atomicAdd(&block_count, 1u);
             if slot < BLOCK_LIGHTS {
@@ -347,8 +477,24 @@ fn inject(
         }
     }
     workgroupBarrier();
-    let listed = min(atomicLoad(&block_count), BLOCK_LIGHTS);
 
+    // Per-cell 3x3 column depth check from shared memory (zero extra texture loads).
+    let lx = gid.x - block.x * BLOCK_X;
+    let ly = gid.y - block.y * BLOCK_Y;
+    var cell_max_s = 0u;
+    for (var oy = 0u; oy < 3u; oy++) {
+        let row = (ly + oy) * 10u + lx;
+        cell_max_s = max(cell_max_s, max(tile_s[row], max(tile_s[row + 1u], tile_s[row + 2u])));
+    }
+    if gid.z >= cell_max_s {
+        textureStore(out_tex, gid, vec4<f32>(0.0, 0.0, 0.0, -100.0));
+        if write_air {
+            store_air(gid, vec4<f32>(0.0));
+        }
+        return;
+    }
+
+    let listed = min(atomicLoad(&block_count), BLOCK_LIGHTS);
     let cell = gid;
     let spread = ign(vec2<f32>(cell.xy) + vec2<f32>(f32(cell.z) * 7.0, f32(cell.z) * 3.0));
     let jz = fract(fog.grid.w + spread) - 0.5;
@@ -358,59 +504,65 @@ fn inject(
     let world = (fog.world_from_view * vec4<f32>(ray * z, 1.0)).xyz;
     let to_cam = normalize(fog.cam_pos.xyz - world);
     let g = fog.fog.z;
+    let drop_core2 = fog.depth_proj.w * fog.depth_proj.w;
+    let plain_core = fog.halo.x;
+    let beam_count = beams.counts.x;
+    // A drop is lit at the cell's middle, not at the jittered point, so the
+    // rain's light holds still from frame to frame.
     let middle_uv = (vec2<f32>(cell.xy) + vec2<f32>(0.5)) / vec2<f32>(f32(GRID_X), f32(GRID_Y));
     let middle = (fog.world_from_view * vec4<f32>(view_ray(middle_uv, fog.proj) * slice_depth(f32(cell.z) + 0.5), 1.0)).xyz;
-    let drop_core2 = fog.depth_proj.w * fog.depth_proj.w;
 
     var light_in = vec3<f32>(0.0);
     var on_drop = vec3<f32>(0.0);
     for (var k = 0u; k < listed; k++) {
-        let light = lights[block_lights[k]];
+        let idx = block_lights[k];
+        let light = lights[idx];
         let rel = world - light.pos_radius.xyz;
-        let along = clamp(dot(rel, light.way.xyz), -light.way.w, light.way.w);
-        let d = rel - light.way.xyz * along;
+        var along = 0.0;
+        var d = rel;
+        if light.way.w > 0.0 {
+            along = clamp(dot(rel, light.way.xyz), -light.way.w, light.way.w);
+            d = rel - light.way.xyz * along;
+        }
         let d2 = dot(d, d);
         let r2 = light.pos_radius.w * light.pos_radius.w;
-        var on_this_drop = drop_light(light, middle, r2, drop_core2, fog.halo.x);
-        // A light with maps lights a drop only where it reaches it
-        // (`fog_beams.rs`), as it lights the air.
-        if block_lights[k] < beams.counts.x && any(on_this_drop > vec3<f32>(0.0)) {
-            let drop_along = clamp(dot(middle - light.pos_radius.xyz, light.way.xyz), -light.way.w, light.way.w);
-            on_this_drop *= beam_lit(block_lights[k], light.pos_radius.xyz + light.way.xyz * drop_along, middle, drop_along, light.way.w);
+        let core = light.colour_core.w;
+        let is_beam = idx < beam_count;
+        if write_air {
+            on_drop += drop_light(idx, light, middle, r2, drop_core2, plain_core, is_beam);
         }
-        on_drop += on_this_drop;
         if d2 >= r2 {
             continue;
         }
         let inv_d = inverseSqrt(max(d2, 1e-6));
         let edge2 = d2 / r2;
         let window = saturate(1.0 - edge2 * edge2);
-        let core = light.colour_core.w;
-        let atten = window * window * (core * core) / (core * core + d2);
+        let w2 = window * window;
         var cone = 1.0;
         if light.aim.w > 0.0 {
             let out_cos = dot(light.aim.xyz, d * inv_d);
             // A light with maps throws a beam with a firmer edge (`fog_beams.rs`).
-            let soft = select(0.2, 0.04, block_lights[k] < beams.counts.x);
+            let soft = select(0.2, 0.04, is_beam);
             cone = smoothstep(light.aim.w - soft, light.aim.w + soft * 0.4, out_cos);
         }
-        var seen = atten * cone;
-        if seen <= 0.0 {
+        if cone <= 0.0 {
             continue;
         }
-        // What stands between the lamp and the cell (`fog_beams.rs`).
+        let core2 = core * core;
+        let atten = w2 * core2 / (core2 + d2);
+        var vis = 1.0;
         let at = light.pos_radius.xyz + light.way.xyz * along;
         var traced = false;
 @if(FOG_RAYS) {
-        if beams.counts.y != 0u && seen > 0.002 {
-            seen *= ray_lit(world, at, 0.5);
+        if beams.counts.y != 0u && atten * cone > 0.002 {
+            vis = ray_lit(world, at, 0.5);
             traced = true;
         }
 }
-        if !traced && block_lights[k] < beams.counts.x {
-            seen *= beam_lit(block_lights[k], at, world, along, light.way.w);
+        if !traced && is_beam {
+            vis = beam_lit(idx, at, world, along, light.way.w);
         }
-        light_in += light.colour_core.rgb * (seen * phase(dot(d * inv_d, to_cam), g));
+        light_in += light.colour_core.rgb * (atten * cone * vis * phase(dot(d * inv_d, to_cam), g));
     }
     // The sky's light where the sky is open, and the sun's where nothing
     // stands between it and the cell.
@@ -452,23 +604,18 @@ fn inject(
             let prev_w = depth_slice(prev_z) / f32(GRID_Z);
             let uvw = vec3<f32>(prev_uv, prev_w);
             if all(uvw >= vec3<f32>(0.0)) && all(uvw <= vec3<f32>(1.0)) {
-                let old = textureSampleLevel(history_tex, grid_sampler, uvw, 0.0).rgb;
-                scatter = mix(scatter, sanitize(old), fog.fog.w);
+                let old = textureSampleLevel(history_tex, grid_sampler, uvw, 0.0);
+                // Reject history when any touched neighbor was depth-culled (`a < 0`).
+                if old.a >= 0.0 {
+                    scatter = mix(scatter, sanitize(old.rgb), fog.fog.w);
+                }
             }
         }
     }
     textureStore(out_tex, cell, vec4<f32>(scatter, here));
-    let drop_light = vec4<f32>(sanitize(on_drop), 1.0);
-@if(!FOG_LOW) {
-    textureStore(air_out, cell, drop_light);
-}
-@if(FOG_LOW) {
-    // The air's light keeps the full grid's size (`air_light.rs`), so at Low
-    // each cell fills the 8 cells of the full grid it covers.
-    for (var k = 0u; k < 8u; k++) {
-        textureStore(air_out, cell * 2u + vec3<u32>(k & 1u, (k >> 1u) & 1u, k >> 2u), drop_light);
+    if write_air {
+        store_air(cell, vec4<f32>(sanitize(on_drop), 1.0));
     }
-}
 }
 
 // The light `light` shines on a drop at `p`: the light's own strength (a
@@ -478,9 +625,9 @@ fn inject(
 // dimmer by as much (`fog_grid.rs`'s `gather`), which keeps the light that a
 // line of sight through its beam gathers. A drop is lit at one point, so it
 // takes the lamp's own strength back: its colour times its core times
-// `plain_core`, the core of a plain lamp. Its core squared would light a
-// drop far from the lamp as many times too brightly as the core is wider.
-fn drop_light(light: FogLight, p: vec3<f32>, r2: f32, drop_core2: f32, plain_core: f32) -> vec3<f32> {
+// `plain_core`, the core of a plain lamp. A light with maps lights a drop
+// only where it reaches it (`fog_beams.rs`).
+fn drop_light(idx: u32, light: FogLight, p: vec3<f32>, r2: f32, drop_core2: f32, plain_core: f32, is_beam: bool) -> vec3<f32> {
     let rel = p - light.pos_radius.xyz;
     let along = clamp(dot(rel, light.way.xyz), -light.way.w, light.way.w);
     let d = rel - light.way.xyz * along;
@@ -496,7 +643,11 @@ fn drop_light(light: FogLight, p: vec3<f32>, r2: f32, drop_core2: f32, plain_cor
         let out_cos = dot(light.aim.xyz, d * inverseSqrt(max(d2, 1e-6)));
         cone = smoothstep(light.aim.w - 0.2, light.aim.w + 0.08, out_cos);
     }
-    return light.colour_core.rgb * (window * window * cone * core * min(core, plain_core) / (drop_core2 + d2));
+    var lit = light.colour_core.rgb * (window * window * cone * core * min(core, plain_core) / (drop_core2 + d2));
+    if is_beam && any(lit > vec3<f32>(0.0)) {
+        lit *= beam_lit(idx, light.pos_radius.xyz + light.way.xyz * along, p, along, light.way.w);
+    }
+    return lit;
 }
 }
 
@@ -506,14 +657,25 @@ fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
     if gid.x >= GRID_X || gid.y >= GRID_Y {
         return;
     }
+    let hi = vec2<i32>(i32(GRID_X) - 1, i32(GRID_Y) - 1);
+    let base = vec2<i32>(gid.xy);
+    var stop_s = 0u;
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            let p = clamp(base + vec2<i32>(dx, dy), vec2<i32>(0), hi);
+            stop_s = max(stop_s, u32(textureLoad(depth_bounds, p, 0i).r));
+        }
+    }
+    stop_s = min(stop_s, GRID_Z);
     let uv = (vec2<f32>(gid.xy) + vec2<f32>(0.5)) / vec2<f32>(f32(GRID_X), f32(GRID_Y));
     let stretch = length(view_ray(uv, fog.proj));
     var sum = vec3<f32>(0.0);
     var through = 1.0;
     var z_prev = fog.grid.x;
-    for (var s = 0u; s < GRID_Z; s++) {
+    let slice_ratio = exp(fog.grid.z / f32(GRID_Z));
+    for (var s = 0u; s < stop_s; s++) {
         let cell = textureLoad(injected_tex, vec3<u32>(gid.xy, s), 0);
-        let z_next = slice_depth(f32(s + 1u));
+        let z_next = z_prev * slice_ratio;
         let ds = (z_next - z_prev) * stretch;
         z_prev = z_next;
         let extinction = max(cell.a, 1e-6);
@@ -526,13 +688,6 @@ fn integrate(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 
 @if(FOG_COMPOSITE) {
-fn view_distance(depth: f32) -> f32 {
-    if fog.depth_proj.z < 0.5 {
-        return fog.depth_proj.x / max(depth, 1e-9);
-    }
-    return (fog.depth_proj.x - depth) / fog.depth_proj.y;
-}
-
 @fragment
 fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let pixel = vec2<u32>(in.position.xy);
@@ -543,15 +698,37 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let size = max(vec2<f32>(fog.bounds.zw - fog.bounds.xy), vec2<f32>(1.0));
     let uv = (in.position.xy - origin) / size;
     let depth = textureLoad(depth_tex, vec2<i32>(pixel), 0i);
+    let is_sky = depth <= 1e-6;
     var s = f32(GRID_Z);
-    if depth > 1e-6 {
-        s = clamp(depth_slice(view_distance(depth)), 0.0, f32(GRID_Z));
+    var dist = 0.0;
+    if !is_sky {
+        dist = view_distance(depth);
+        s = clamp(depth_slice(dist), 0.0, f32(GRID_Z));
     }
     let w = clamp((s - 0.5) / f32(GRID_Z), 0.0, 1.0);
     let sum = textureSampleLevel(integrated_tex, grid_sampler, vec3<f32>(uv, w), 0.0).rgb * saturate(s);
+    var out_rgb = sanitize(sum);
     if fog.counts.z != 0u {
-        return vec4<f32>(sanitize(sum) * 4.0, 1.0);
+        return vec4<f32>(out_rgb * 4.0, 1.0);
     }
-    return vec4<f32>(sanitize(sum), 1.0);
+@if(FOG_WITH_SKY_HAZE) {
+    let d_sky = select(dist, sky.source.z, is_sky);
+    var alpha = 1.0;
+    if d_sky > sky.haze.x {
+        let cover = sky.haze.z * (1.0 - exp(-sky.haze.y * (d_sky - sky.haze.x)));
+        if cover > 1e-4 {
+            let covered = vec2<f32>(sky.small.xy * sky.small.z);
+            let sky_uv = (in.position.xy - vec2<f32>(sky.bounds.xy)) / covered;
+            let b = textureSampleLevel(sky_blurred, sky_sampler, sky_uv, 0.0);
+            let light = b.rgb / max(b.a, sky.tint.w) * sky.tint.rgb;
+            let haze = pow(max(light, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2));
+            out_rgb += haze * cover;
+            alpha = 1.0 - cover * sky.haze.w;
+        }
+    }
+    return vec4<f32>(out_rgb, alpha);
+} @else {
+    return vec4<f32>(out_rgb, 1.0);
+}
 }
 }

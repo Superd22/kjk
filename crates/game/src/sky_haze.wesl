@@ -7,7 +7,8 @@
 //                              frame's, turned with the camera, so passing
 //                              speeders do not make it flicker.
 // SKY_COMPOSITE (`composite`): lays the blurred light over each pixel as haze,
-//                              more of it the farther the pixel is.
+//                              more of it the farther the pixel is (fallback
+//                              when `fog_grid` does not merge the composite).
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 
@@ -52,7 +53,8 @@ struct SkyHaze {
 @if(SKY_SETTLE) {
 @group(0) @binding(1) var new_tex: texture_2d<f32>;
 @group(0) @binding(2) var old_tex: texture_2d<f32>;
-@group(0) @binding(3) var out_tex: texture_storage_2d<rgba16float, write>;
+@group(0) @binding(3) var old_sampler: sampler;
+@group(0) @binding(4) var out_tex: texture_storage_2d<rgba16float, write>;
 }
 @if(SKY_COMPOSITE) {
 @group(0) @binding(1) var blurred_tex: texture_2d<f32>;
@@ -78,6 +80,12 @@ fn gather(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let step = sky.small.z;
     let origin = sky.bounds.xy + gid.xy * step;
+    let max_p = sky.bounds.zw - vec2<u32>(1u);
+    let src_start = sky.source.x;
+    let src_end = src_start + sky.source.y;
+    let has_cut = sky.depth_proj.z < 0.5 && src_start > 1e-4;
+    let depth_cut = sky.depth_proj.x / max(src_start, 1e-4);
+    let ceil_v = vec3<f32>(sky.depth_proj.w);
     var sum = vec3<f32>(0.0);
     var weight = 0.0;
     // Every other pixel each way is enough for a light that is blurred wide.
@@ -85,18 +93,25 @@ fn gather(@builtin(global_invocation_id) gid: vec3<u32>) {
     var count = 0.0;
     for (var y = 0u; y < step; y += stride) {
         for (var x = 0u; x < step; x += stride) {
-            let p = min(origin + vec2<u32>(x, y), sky.bounds.zw - vec2<u32>(1u));
-            let d = view_distance(textureLoad(depth_tex, vec2<i32>(p), 0));
-            let w = smoothstep(sky.source.x, sky.source.x + sky.source.y, d);
+            count += 1.0;
+            let p = min(origin + vec2<u32>(x, y), max_p);
+            let depth = textureLoad(depth_tex, vec2<i32>(p), 0);
+            if has_cut && depth > 1e-7 && depth >= depth_cut {
+                continue;
+            }
+            let d = view_distance(depth);
+            if d <= src_start {
+                continue;
+            }
+            let w = smoothstep(src_start, src_end, d);
             // The frame holds encoded values; the light is summed linear.
             // A pixel brighter than `ceiling` counts as `ceiling`, so a few hot
             // pixels (a speeder's streak, a sign's core) do not outweigh
             // the many lit windows round them.
             let c = textureLoad(scene_tex, vec2<i32>(p), 0).rgb;
-            let lin = pow(clamp(c, vec3<f32>(0.0), vec3<f32>(sky.depth_proj.w)), vec3<f32>(2.2));
+            let lin = pow(clamp(c, vec3<f32>(0.0), ceil_v), vec3<f32>(2.2));
             sum += lin * w;
             weight += w;
-            count += 1.0;
         }
     }
     textureStore(out_tex, gid.xy, vec4<f32>(sum, weight) / max(count, 1.0));
@@ -104,33 +119,88 @@ fn gather(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 
 @if(SKY_BLUR) {
-fn blur_way(gid: vec3<u32>, way: vec2<i32>) {
-    if gid.x >= sky.small.x || gid.y >= sky.small.y {
-        return;
-    }
+const LINE_MAX_R: i32 = 48;
+var<workgroup> line: array<vec4<f32>, 160>;
+
+fn blur_1d(gid: vec3<u32>, lid: u32, wid_axis: u32, across: bool) {
     let sigma = max(sky.source.w, 0.5);
     let radius = min(i32(ceil(sigma * 2.5)), 64);
     let hi = vec2<i32>(sky.small.xy) - vec2<i32>(1);
-    let inv = -0.5 / (sigma * sigma);
-    var sum = vec4<f32>(0.0);
-    var total = 0.0;
-    for (var i = -radius; i <= radius; i++) {
-        let p = clamp(vec2<i32>(gid.xy) + way * i, vec2<i32>(0), hi);
-        let k = exp(f32(i * i) * inv);
-        sum += textureLoad(in_tex, p, 0) * k;
-        total += k;
+    let inv_s2 = 1.0 / (sigma * sigma);
+    let e_half = exp(-0.5 * inv_s2);
+    let e_step = e_half * e_half;
+
+    if radius <= LINE_MAX_R {
+        let span = 64 + 2 * radius;
+        let base = i32(wid_axis * 64u) - radius;
+        if across {
+            let row_y = clamp(i32(gid.y), 0, hi.y);
+            for (var k = i32(lid); k < span; k += 64) {
+                let sx = clamp(base + k, 0, hi.x);
+                line[k] = textureLoad(in_tex, vec2<i32>(sx, row_y), 0);
+            }
+        } else {
+            let col_x = clamp(i32(gid.x), 0, hi.x);
+            for (var k = i32(lid); k < span; k += 64) {
+                let sy = clamp(base + k, 0, hi.y);
+                line[k] = textureLoad(in_tex, vec2<i32>(col_x, sy), 0);
+            }
+        }
+        workgroupBarrier();
+        if gid.x >= sky.small.x || gid.y >= sky.small.y {
+            return;
+        }
+        let center = i32(lid) + radius;
+        var sum = line[center];
+        var total = 1.0;
+        var ratio = e_half;
+        var w = 1.0;
+        for (var i = 1; i <= radius; i++) {
+            w *= ratio;
+            ratio *= e_step;
+            sum += (line[center - i] + line[center + i]) * w;
+            total += 2.0 * w;
+        }
+        textureStore(out_tex, gid.xy, sum / total);
+        return;
+    }
+
+    if gid.x >= sky.small.x || gid.y >= sky.small.y {
+        return;
+    }
+    let way = select(vec2<i32>(0, 1), vec2<i32>(1, 0), across);
+    let p0 = vec2<i32>(gid.xy);
+    var sum = textureLoad(in_tex, p0, 0);
+    var total = 1.0;
+    var ratio = e_half;
+    var w = 1.0;
+    for (var i = 1; i <= radius; i++) {
+        w *= ratio;
+        ratio *= e_step;
+        let a = textureLoad(in_tex, clamp(p0 - way * i, vec2<i32>(0), hi), 0);
+        let b = textureLoad(in_tex, clamp(p0 + way * i, vec2<i32>(0), hi), 0);
+        sum += (a + b) * w;
+        total += 2.0 * w;
     }
     textureStore(out_tex, gid.xy, sum / total);
 }
 
-@compute @workgroup_size(8, 8, 1)
-fn blur_across(@builtin(global_invocation_id) gid: vec3<u32>) {
-    blur_way(gid, vec2<i32>(1, 0));
+@compute @workgroup_size(64, 1, 1)
+fn blur_across(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(workgroup_id) wid: vec3<u32>,
+) {
+    blur_1d(gid, lid.x, wid.x, true);
 }
 
-@compute @workgroup_size(8, 8, 1)
-fn blur_down(@builtin(global_invocation_id) gid: vec3<u32>) {
-    blur_way(gid, vec2<i32>(0, 1));
+@compute @workgroup_size(1, 64, 1)
+fn blur_down(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(workgroup_id) wid: vec3<u32>,
+) {
+    blur_1d(gid, lid.y, wid.y, false);
 }
 }
 
@@ -155,17 +225,12 @@ fn settle(@builtin(global_invocation_id) gid: vec3<u32>) {
         let px = (sky.prev_proj.x * then.x + sky.prev_proj.z * then.z) / back;
         let py = (sky.prev_proj.y * then.y + sky.prev_proj.w * then.z) / back;
         let prev_uv = vec2<f32>(px * 0.5 + 0.5, 0.5 - py * 0.5);
-        // Bilinear, by hand: the texel's place in the previous small image.
         let t = prev_uv * view / f32(sky.small.z) - vec2<f32>(0.5);
         let hi = vec2<f32>(sky.small.xy) - vec2<f32>(1.0);
         if all(t >= vec2<f32>(-0.5)) && all(t <= hi + vec2<f32>(0.5)) {
             let c = clamp(t, vec2<f32>(0.0), hi);
-            let i = vec2<i32>(floor(c));
-            let f = c - floor(c);
-            let j = min(i + vec2<i32>(1), vec2<i32>(hi));
-            let a = mix(textureLoad(old_tex, i, 0), textureLoad(old_tex, vec2<i32>(j.x, i.y), 0), f.x);
-            let b = mix(textureLoad(old_tex, vec2<i32>(i.x, j.y), 0), textureLoad(old_tex, j, 0), f.x);
-            old = mix(a, b, f.y);
+            let old_uv = (c + vec2<f32>(0.5)) / vec2<f32>(sky.small.xy);
+            old = textureSampleLevel(old_tex, old_sampler, old_uv, 0.0);
             // The blur's last few texels by the frame's edge lean on the
             // edge's own pixels. Carried inward by a turn they would leave a
             // streak, so near the edge a moving camera keeps less of them.
@@ -190,8 +255,15 @@ fn composite(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     if any(pixel < sky.bounds.xy) || any(pixel >= sky.bounds.zw) {
         discard;
     }
-    let d = view_distance(textureLoad(depth_tex, vec2<i32>(pixel), 0i));
-    let cover = sky.haze.z * (1.0 - exp(-sky.haze.y * max(d - sky.haze.x, 0.0)));
+    let depth = textureLoad(depth_tex, vec2<i32>(pixel), 0i);
+    if sky.depth_proj.z < 0.5 && sky.haze.x > 1e-4 && depth > 1e-7 && sky.depth_proj.x <= sky.haze.x * depth {
+        discard;
+    }
+    let d = view_distance(depth);
+    if d <= sky.haze.x {
+        discard;
+    }
+    let cover = sky.haze.z * (1.0 - exp(-sky.haze.y * (d - sky.haze.x)));
     if cover <= 1e-4 {
         discard;
     }
