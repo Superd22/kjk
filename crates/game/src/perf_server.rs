@@ -1559,7 +1559,8 @@ mod tests {
         // a works from 0 to 1000. b and c are scheduled at 100 and 200 but
         // wait for a: b works from 1000 to 1100, c from 1100 to 1300.
         let passes = vec![("a".to_string(), 0), ("b".to_string(), 2), ("c".to_string(), 4)];
-        let stamps = vec![0, 1000, 100, 1100, 200, 1300];
+        // A timestamp of 0 counts as unwritten, so the frame starts at 10.
+        let stamps = vec![10, 1010, 110, 1110, 210, 1310];
         let frame = attribute(&passes, &stamps, &[], 1000.0).expect("a frame");
         let time = |name: &str| frame.passes.iter().find(|p| p.0 == name).expect(name).1;
         assert!((time("a") - 1.0).abs() < 1e-9, "{}", time("a"));
