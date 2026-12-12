@@ -3070,7 +3070,11 @@ fn parallax_occlusion() -> vec2<f32> {
     if power <= 0.001 {
         return vec2<f32>(1.0);
     }
-{
+@if(HAS_PACKED_HEIGHT) {
+    let aux_mip = max(parallax_mip - params.height_bounds.z, 0.0);
+    let baked = textureSampleLevel(height_aux_texture, base_sampler, parallax_hit.xy, aux_mip).rg;
+    return mix(vec2<f32>(1.0), baked, power);
+} @else {
     let reach = params.height_light.z;
     let depth = params.parallax.x;
     // UVs per metre along u and v.
