@@ -368,6 +368,7 @@ fn launch(paths: &Paths, server: &Path, want: &Started, extra_env: &[(String, St
     let child = spawn(&mut command).map_err(|e| format!("{}: {e}", exe.display()))?;
     let text = serde_json::to_string(want).unwrap_or_default();
     std::fs::write(server.join("started.json"), text).map_err(|e| e.to_string())?;
+    std::fs::write(server.join("pid"), child.id().to_string()).map_err(|e| e.to_string())?;
     println!("server started (pid {}) on {}; loading", child.id(), want.area);
     Ok(())
 }
@@ -381,6 +382,28 @@ fn prune_logs(logs: &Path, keep: usize) {
     let len = files.len();
     for old in files.into_iter().take(len.saturating_sub(keep)) {
         let _ = std::fs::remove_file(old);
+    }
+}
+
+/// Whether the process the client last started for `srv` still runs.
+fn process_alive(srv: &Path) -> bool {
+    let Some(pid) = std::fs::read_to_string(srv.join("pid"))
+        .ok()
+        .and_then(|text| text.trim().parse::<u32>().ok())
+    else {
+        return false;
+    };
+    if cfg!(windows) {
+        Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output()
+            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains(&pid.to_string()))
+    } else {
+        Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
     }
 }
 
@@ -435,9 +458,17 @@ fn wait_ready(srv: &Path) -> Result<(), String> {
             }
             Some("busy") => {}
             Some(_) => {}
-            None if started.elapsed() > Duration::from_secs(60) => {
+            // A server writes its first status only once its frames run, so
+            // a slow start is told from a dead one by its process.
+            None if !process_alive(srv) => {
                 return Err(format!(
-                    "the server is not up; see {}",
+                    "the server ended while it started; see {}",
+                    server_log(srv)
+                ));
+            }
+            None if started.elapsed() > Duration::from_secs(600) => {
+                return Err(format!(
+                    "the server wrote no status in 600 s; see {}",
                     server_log(srv)
                 ));
             }
