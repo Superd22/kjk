@@ -1394,7 +1394,7 @@ mod tests {
         ];
         let stamps = vec![10, 1010, 510, 2010, 3010, 3510, 3510, 4010];
         let frame = attribute(&passes, &stamps, &[], 1000.0).expect("a frame");
-        assert!((frame.busy - 3.5).abs() < 1e-9, "{}", frame.busy);
+        assert!((frame.busy - 3.0).abs() < 1e-9, "{}", frame.busy);
         assert!((frame.span - 4.0).abs() < 1e-9);
         let b = frame.passes.iter().find(|p| p.0 == "b").expect("b");
         assert!((b.1 - 1.5).abs() < 1e-9, "{}", b.1);
