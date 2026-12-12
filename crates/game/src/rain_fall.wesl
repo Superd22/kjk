@@ -306,7 +306,14 @@ fn vertex(vertex: Vertex) -> Out {
     let distance = max(length(to_eye_v), 0.05);
     let to_eye = to_eye_v / distance;
     strength *= smoothstep(fade.y, fade.z, distance) * (1.0 - smoothstep(fade_out.x, fade_out.y, distance));
-    if strength <= 0.001 || !in_zone(at) {
+    if strength <= 0.001 {
+        return out;
+    }
+    let centre = position_world_to_clip(at);
+    if centre.w <= 0.05 || abs(centre.x) > centre.w * 1.35 || abs(centre.y) > centre.w * 1.35 {
+        return out;
+    }
+    if !in_zone(at) {
         return out;
     }
     strength *= smoothstep(0.35, 0.65, exposure(at));
@@ -353,7 +360,6 @@ fn vertex(vertex: Vertex) -> Out {
         share = rain.near_light.w;
     }
     out.surround = rain.tint.rgb * (gain * rain.lit.x * share * f32(debug == 0u || debug == 4u) * select(1.0, rain.floors.y, grid));
-    let centre = position_world_to_clip(at);
     let ndc = centre.xy / max(centre.w, 1e-4);
     out.frame = vec3<f32>(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y, r.y * 6.2831853);
     out.depth = centre.w;
@@ -368,37 +374,55 @@ fn vertex(vertex: Vertex) -> Out {
 // windows behind a drop by the lens do not light it, and the sky does not.
 // Each tap is held to `rain.near_light.y`. A tap showing a surface that
 // faces up counts `rain.floors.x` as much. Black without a frame copy.
+const SURROUND_TAPS: array<vec2<f32>, 9> = array<vec2<f32>, 9>(
+    vec2<f32>(0.0, 0.0),
+    vec2<f32>(0.70710678, 0.70710678),
+    vec2<f32>(0.0, 0.5),
+    vec2<f32>(-0.70710678, 0.70710678),
+    vec2<f32>(-0.5, 0.0),
+    vec2<f32>(-0.70710678, -0.70710678),
+    vec2<f32>(0.0, -0.5),
+    vec2<f32>(0.70710678, -0.70710678),
+    vec2<f32>(0.5, 0.0),
+);
+
 fn surround(at: vec2<f32>, turn: f32, depth: f32) -> vec3<f32> {
 @if(VIEW_TRANSMISSION_TEXTURE && DEPTH_PREPASS && !MULTISAMPLED) {
     let corner = view.main_pass_viewport.xy;
     let size = view.main_pass_viewport.zw;
-    let whole = vec2<f32>(textureDimensions(view_transmission_texture));
-    let depth_size = vec2<i32>(textureDimensions(depth_prepass_texture));
+    let inv_whole = vec2<f32>(1.0) / vec2<f32>(textureDimensions(view_transmission_texture));
+    let depth_max = vec2<i32>(textureDimensions(depth_prepass_texture)) - vec2<i32>(1);
     let reach = vec2<f32>(rain.lit.y * size.y / size.x, rain.lit.y);
+    let inv_behind2 = 1.0 / (rain.near_light.x * rain.near_light.x);
+    let cap = vec3<f32>(rain.near_light.y);
+    let ct = cos(turn);
+    let st = sin(turn);
+    let lo_tex = corner + 0.5;
+    let hi_tex = corner + size - 0.5;
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < 9u; i++) {
-        var offset = vec2<f32>(0.0);
-        if i > 0u {
-            let angle = turn + f32(i) * 0.7853982;
-            let ring = select(1.0, 0.5, (i & 1u) == 0u);
-            offset = vec2<f32>(cos(angle), sin(angle)) * reach * ring;
-        }
-        let texel = clamp(corner + (at + offset) * size, corner + 0.5, corner + size - 0.5);
-        let ndc_depth = textureLoad(depth_prepass_texture, clamp(vec2<i32>(texel), vec2<i32>(0), depth_size - 1), 0);
+        let t = SURROUND_TAPS[i];
+        let offset = vec2<f32>(ct * t.x - st * t.y, st * t.x + ct * t.y) * reach;
+        let texel = clamp(corner + (at + offset) * size, lo_tex, hi_tex);
+        let itex = clamp(vec2<i32>(texel), vec2<i32>(0), depth_max);
+        let ndc_depth = textureLoad(depth_prepass_texture, itex, 0);
         if ndc_depth <= 0.0 {
             continue;
         }
         let behind = max(-depth_ndc_to_view_z(ndc_depth) - depth, 0.0);
-        var weight = 1.0 / (1.0 + (behind * behind) / (rain.near_light.x * rain.near_light.x));
+        var weight = 1.0 / (1.0 + behind * behind * inv_behind2);
 @if(NORMAL_PREPASS && !MULTISAMPLED) {
         // A floor the drop falls toward lights only its splash, not the drop.
-        let up = textureLoad(normal_prepass_texture, clamp(vec2<i32>(texel), vec2<i32>(0), depth_size - 1), 0).y * 2.0 - 1.0;
+        let up = textureLoad(normal_prepass_texture, itex, 0).y * 2.0 - 1.0;
         weight *= mix(1.0, rain.floors.x, smoothstep(0.4, 0.8, up));
+        if weight <= 1e-4 {
+            continue;
+        }
 }
-        let colour = textureSampleLevel(view_transmission_texture, view_transmission_sampler, texel / whole, 0.0).rgb;
-        sum += weight * min(colour, vec3<f32>(rain.near_light.y));
+        let colour = textureSampleLevel(view_transmission_texture, view_transmission_sampler, texel * inv_whole, 0.0).rgb;
+        sum += weight * min(colour, cap);
     }
-    return sum / 9.0;
+    return sum * (1.0 / 9.0);
 } @else {
     return vec3<f32>(0.0);
 }
