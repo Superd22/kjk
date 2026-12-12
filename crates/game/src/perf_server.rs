@@ -297,11 +297,24 @@ fn open_frame(timer: Option<ResMut<Timer>>, tag: Option<Res<Tag>>, shared: Res<S
     if tag.id == 0 || !tag.timer {
         return;
     }
-    let Some(index) = timer
-        .slots
-        .iter()
-        .position(|slot| slot.state.load(Ordering::Acquire) == FREE)
-    else {
+    // Headless, no swapchain keeps the CPU from running many frames ahead
+    // of the GPU, so the slots can all be waiting for their frames. Then
+    // the render thread waits for the oldest to be read back, as it would
+    // wait for a swapchain image, so that every frame is timed.
+    let free = |timer: &Timer| {
+        timer
+            .slots
+            .iter()
+            .position(|slot| slot.state.load(Ordering::Acquire) == FREE)
+    };
+    let waited = Instant::now();
+    let mut found = free(&timer);
+    while found.is_none() && waited.elapsed() < Duration::from_secs(2) {
+        let _ = timer.device.poll(wgpu::PollType::Poll);
+        std::thread::sleep(Duration::from_micros(100));
+        found = free(&timer);
+    }
+    let Some(index) = found else {
         untimed(&shared, tag.id, "no free query slot");
         return;
     };
@@ -456,26 +469,42 @@ fn attribute(
     if kept.is_empty() {
         return None;
     }
-    kept.sort_by_key(|&(_, begin, end)| (begin, end));
-    let first = kept[0].1;
-    let mut covered = first;
-    let mut last_end = first;
+    // Each stretch of time between two timestamps goes to the pass that
+    // ends first among the passes under way. A pass's start can come long
+    // before its work, when the GPU schedules it behind others (Metal, in a
+    // shared command buffer); the pass that ends first is the one working.
+    // A stretch with no pass under way is idle and goes to nobody, so the
+    // passes' times add up to the busy time.
+    let first = kept.iter().map(|&(_, begin, _)| begin).min().unwrap_or(0);
+    let last_end = kept.iter().map(|&(_, _, end)| end).max().unwrap_or(first);
+    let mut points: Vec<u64> = kept.iter().flat_map(|&(_, begin, end)| [begin, end]).collect();
+    points.sort_unstable();
+    points.dedup();
+    let mut exclusive = vec![0.0; kept.len()];
+    for window in points.windows(2) {
+        let (from, to) = (window[0], window[1]);
+        let working = kept
+            .iter()
+            .enumerate()
+            .filter(|&(_, &(_, begin, end))| begin <= from && end >= to)
+            .min_by_key(|&(at, &(_, _, end))| (end, at))
+            .map(|(at, _)| at);
+        if let Some(at) = working {
+            exclusive[at] += ms(to - from);
+        }
+    }
     let mut by_label: Vec<(String, f64, f64, u32)> = Vec::new();
     let mut index: HashMap<&str, usize> = HashMap::new();
     let mut busy = 0.0;
-    for &(label, begin, end) in &kept {
-        let exclusive = ms(end.saturating_sub(begin.max(covered)));
-        covered = covered.max(end);
-        last_end = last_end.max(end);
-        busy += exclusive;
-        let own = ms(end - begin);
-        let at = *index.entry(label).or_insert_with(|| {
+    for (at, &(label, begin, end)) in kept.iter().enumerate() {
+        busy += exclusive[at];
+        let at_label = *index.entry(label).or_insert_with(|| {
             by_label.push((label.to_owned(), 0.0, 0.0, 0));
             by_label.len() - 1
         });
-        let entry = &mut by_label[at];
-        entry.1 += exclusive;
-        entry.2 += own;
+        let entry = &mut by_label[at_label];
+        entry.1 += exclusive[at];
+        entry.2 += ms(end - begin);
         entry.3 += 1;
     }
     Some(GpuFrame {
@@ -1523,6 +1552,20 @@ mod tests {
         assert_eq!(b.3, 2);
         let total: f64 = frame.passes.iter().map(|p| p.1).sum();
         assert!((total - frame.busy).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_pass_scheduled_early_gets_only_its_own_work() {
+        // a works from 0 to 1000. b and c are scheduled at 100 and 200 but
+        // wait for a: b works from 1000 to 1100, c from 1100 to 1300.
+        let passes = vec![("a".to_string(), 0), ("b".to_string(), 2), ("c".to_string(), 4)];
+        let stamps = vec![0, 1000, 100, 1100, 200, 1300];
+        let frame = attribute(&passes, &stamps, &[], 1000.0).expect("a frame");
+        let time = |name: &str| frame.passes.iter().find(|p| p.0 == name).expect(name).1;
+        assert!((time("a") - 1.0).abs() < 1e-9, "{}", time("a"));
+        assert!((time("b") - 0.1).abs() < 1e-9, "{}", time("b"));
+        assert!((time("c") - 0.2).abs() < 1e-9, "{}", time("c"));
+        assert!((frame.busy - 1.3).abs() < 1e-9);
     }
 
     #[test]
