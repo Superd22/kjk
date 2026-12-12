@@ -754,7 +754,8 @@ fn estimate(job: &Job) -> u64 {
     let views = job.views.len() as f64;
     let variants = job.variants.len() as f64;
     let blocks = f64::from(job.blocks);
-    let block_frames = f64::from(job.frames + job.settle + 10);
+    // A timed block runs its frames twice: as in the game, then one at a time.
+    let block_frames = f64::from(job.frames * 2 + job.settle + 10);
     let mut seconds = views * variants * blocks * block_frames * frame_s
         + views * f64::from(job.view_settle) * frame_s;
     let mut servers: Vec<(&Option<PathBuf>, &BTreeMap<String, String>)> = Vec::new();

@@ -236,12 +236,14 @@ struct SharedInner {
     adapter: Mutex<String>,
 }
 
-/// The block a frame belongs to (0: none), and whether its passes are timed.
+/// The block a frame belongs to (0: none), whether its passes are timed,
+/// and whether it waits for the frames before it to finish on the GPU.
 #[derive(Resource, Clone, Copy, Default, ExtractResource)]
 #[extract_app(bevy::render::RenderApp)]
 struct Tag {
     id: u64,
     timer: bool,
+    serial: bool,
 }
 
 /// One frame's GPU time: the time the GPU was busy with its passes, from
@@ -311,9 +313,9 @@ fn open_frame(timer: Option<ResMut<Timer>>, tag: Option<Res<Tag>>, shared: Res<S
             .iter()
             .position(|slot| slot.state.load(Ordering::Acquire) == FREE)
     };
-    // `KJK_PERF_SERIAL=1`: one frame in flight while timing, so that no
-    // pass's interval holds another frame's work.
-    let serial = std::env::var("KJK_PERF_SERIAL").as_deref() == Ok("1");
+    // One frame in flight while timing, so that no pass's interval holds
+    // another frame's work.
+    let serial = tag.serial;
     let all_free = |timer: &Timer| {
         timer
             .slots
@@ -780,10 +782,14 @@ enum Step {
     Settle(u32),
     /// A screenshot is on its way.
     Shot(Arc<AtomicBool>, Instant),
-    /// Recording under a tag: frames left.
-    Record { tag: u64, left: u32 },
+    /// Recording a block: frames left. Its frames first run as in the game,
+    /// under `tag`, for the frame, main and render times. Then they run
+    /// again one at a time under `gpu`, for the GPU times: when frames
+    /// overlap on the GPU, a pass's interval also holds the next frame's
+    /// work.
+    Record { tag: u64, gpu: Option<u64>, left: u32 },
     /// Waiting for the block's readings to come back.
-    Drain { tag: u64, since: Instant },
+    Drain { tag: u64, gpu: Option<u64>, since: Instant },
 }
 
 /// A module being installed: whether the world went away yet, and frames
@@ -1219,7 +1225,7 @@ fn advance(
     let block = run.blocks.get(run.next).copied();
     let timer = block.is_some_and(|block| run.job.variants[block.variant].timer);
     // Settle frames are drawn as the block's frames are, timer and all.
-    let settle_tag = Tag { id: 0, timer };
+    let settle_tag = Tag { id: 0, timer, serial: false };
     let waiting = world.waiting();
     let up = world.up();
     match &mut run.step {
@@ -1370,12 +1376,10 @@ fn advance(
             }
             let id = *next_tag;
             *next_tag += 1;
-            *world.tag = Tag {
-                id,
-                timer: variant.timer,
-            };
+            *world.tag = Tag { id, timer: false, serial: false };
             run.step = Step::Record {
                 tag: id,
+                gpu: None,
                 left: run.job.frames,
             };
         }
@@ -1386,22 +1390,35 @@ fn advance(
                 run.step = Step::Settle(10);
             }
         }
-        Step::Record { tag: id, left } => {
+        Step::Record { tag: id, gpu, left } => {
             *left -= 1;
-            if *left == 0 {
-                let id = *id;
-                *world.tag = settle_tag;
-                run.step = Step::Drain {
-                    tag: id,
-                    since: Instant::now(),
+            if *left > 0 {
+                *world.tag = match *gpu {
+                    None => Tag { id: *id, timer: false, serial: false },
+                    Some(gpu) => Tag { id: gpu, timer: true, serial: true },
+                };
+            } else if gpu.is_none() && timer {
+                let gpu = *next_tag;
+                *next_tag += 1;
+                *world.tag = Tag { id: gpu, timer: true, serial: true };
+                run.step = Step::Record {
+                    tag: *id,
+                    gpu: Some(gpu),
+                    left: run.job.frames,
                 };
             } else {
-                *world.tag = Tag { id: *id, timer };
+                *world.tag = settle_tag;
+                run.step = Step::Drain {
+                    tag: *id,
+                    gpu: *gpu,
+                    since: Instant::now(),
+                };
             }
         }
-        Step::Drain { tag: id, since } => {
+        Step::Drain { tag: id, gpu: gpu_id, since } => {
             *world.tag = settle_tag;
             let id = *id;
+            let gpu_id = gpu_id.unwrap_or(id);
             let Some(block) = block else {
                 run.step = Step::Next;
                 return Ok(false);
@@ -1415,7 +1432,7 @@ fn advance(
             let timed = shared
                 .gpu
                 .lock()
-                .map_or(0, |gpu| gpu.get(&id).map_or(0, Vec::len));
+                .map_or(0, |gpu| gpu.get(&gpu_id).map_or(0, Vec::len));
             let enough = rendered >= frames && (!timer || timed >= frames);
             if !(enough && since.elapsed() > Duration::from_millis(200))
                 && since.elapsed() < Duration::from_millis(2500)
@@ -1426,8 +1443,20 @@ fn advance(
                 .gpu
                 .lock()
                 .ok()
-                .and_then(|mut gpu| gpu.remove(&id))
+                .and_then(|mut gpu| gpu.remove(&gpu_id))
                 .unwrap_or_default();
+            // The one-at-a-time frames' own CPU times are not kept.
+            if gpu_id != id {
+                let main = &mut *world.main;
+                for samples in [&mut main.wall, &mut main.main, &mut main.main_cpu] {
+                    samples.remove(&gpu_id);
+                }
+                for samples in [&shared.render, &shared.render_cpu] {
+                    if let Ok(mut samples) = samples.lock() {
+                        samples.remove(&gpu_id);
+                    }
+                }
+            }
             let render = shared
                 .render
                 .lock()
@@ -1466,7 +1495,7 @@ fn advance(
                     .untimed
                     .lock()
                     .ok()
-                    .and_then(|mut untimed| untimed.remove(&id))
+                    .and_then(|mut untimed| untimed.remove(&gpu_id))
                     .unwrap_or_default(),
                 dropped_passes: {
                     let mut by_label: BTreeMap<String, u32> = BTreeMap::new();
