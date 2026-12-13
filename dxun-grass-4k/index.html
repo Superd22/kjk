@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dxun Grass 4K</title>
+<meta name="claude:search" content="A viewing booth that compares Dxun in KOTOR 2, drawn by the kjk engine, between the released kjk v0.25.0 and the current grass and flora work. Pick a view, then wipe, flip or show the two 4K pictures side by side. It covers the landing site meadow, a jungle path and showcase spots seen from the game's third-person camera height with flowers, ferns, lilac bushes and a stream bank.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0b100d;--panel:#141b16;--line:#26322a;--fg:#e3ebe5;--muted:#8d9c92;--orig:#b8c2cc;--now:#8fd35a;--focus:#c9f27a;--display:"Oxanium","Arial Narrow",sans-serif;--body:"IBM Plex Sans",Arial,sans-serif;--mono:"IBM Plex Mono",Menlo,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg);color:var(--fg)}
+body{margin:0;font:15px/1.5 var(--body);padding:20px max(16px,env(safe-area-inset-left,0px)) 32px;overflow-x:clip}
+.wrap{max-width:1500px;margin:0 auto;display:grid;gap:16px}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px 24px}
+h1{font:700 clamp(22px,3vw,32px)/1.1 var(--display);margin:0}
+h1 small{display:block;font:400 13px var(--mono);color:var(--muted);margin-bottom:4px}
+.modes{display:flex;gap:4px;padding:3px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.modes button{font:500 13px var(--body);color:var(--muted);background:none;border:0;padding:9px 14px;border-radius:6px;cursor:pointer;min-height:40px}
+.modes button[aria-pressed=true]{background:var(--line);color:var(--fg)}
+.views{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.views button{flex:none;display:grid;gap:6px;width:150px;padding:0;background:none;border:0;color:var(--muted);font:500 12px var(--body);text-align:left;cursor:pointer}
+.views img{width:150px;aspect-ratio:16/9;object-fit:cover;border-radius:4px;border:2px solid transparent;opacity:.65}
+.views button:hover img{opacity:1}
+.views button[aria-current=true]{color:var(--fg)}
+.views button[aria-current=true] img{border-color:var(--now);opacity:1}
+.stage{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden;user-select:none;touch-action:none}
+.stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.stage .top{clip-path:inset(0 calc(100% - var(--x,50%)) 0 0)}
+.stage.flip .top{clip-path:none}
+.stage.flip.now .top{visibility:hidden}
+.handle{position:absolute;top:0;bottom:0;left:var(--x,50%);width:2px;margin-left:-1px;background:var(--fg);cursor:ew-resize}
+.handle::after{content:"◂ ▸";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font:700 12px var(--mono);color:var(--bg);background:var(--fg);padding:6px 8px;border-radius:99px;white-space:nowrap}
+.stage.flip .handle{display:none}
+.tag{position:absolute;top:12px;font:500 12px var(--body);padding:4px 8px;border-radius:4px;background:rgba(0,0,0,.65);pointer-events:none}
+.tag.o{left:12px;color:var(--orig)}.tag.r{right:12px;color:var(--now)}
+.stage.flip .tag.o,.stage.flip .tag.r{display:none}
+.flipTag{display:none;left:12px}.stage.flip .flipTag{display:block}
+.side{display:none;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.side figure{margin:0;display:grid;gap:6px}
+.side img{width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:4px}
+.side figcaption{font:500 13px var(--body)}
+.wrap.sbs .stage{display:none}.wrap.sbs .side{display:grid}
+@media(max-width:700px){.side{grid-template-columns:minmax(0,1fr)}}
+.caption{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between}
+.caption p{margin:0;max-width:70ch}
+.caption code{font:13px var(--mono);color:var(--muted)}
+.keys,.notes{font-size:14px;color:var(--muted);margin:0;max-width:90ch}
+.notes strong{color:var(--fg)}
+kbd{font:12px var(--mono);padding:1px 6px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--fg)}
+button:focus-visible,.handle:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+</style></head><body>
+<div class="wrap" id="wrap">
+  <header>
+    <h1><small>KOTOR 2 · Dxun, 401DXN landing site and 402DXN jungle · kjk headless 3840×2160</small>Dxun's ground, kjk v0.25.0 against today</h1>
+    <div class="modes" role="group" aria-label="Compare mode">
+      <button id="m-wipe" aria-pressed="true">Wipe</button>
+      <button id="m-flip" aria-pressed="false">Flip</button>
+      <button id="m-sbs" aria-pressed="false">Side by side</button>
+    </div>
+  </header>
+  <nav class="views" id="views" aria-label="Views"></nav>
+  <div class="stage" id="stage">
+    <img id="img-r" alt=""><img id="img-o" class="top" alt="">
+    <div class="handle" id="handle" tabindex="0" role="slider" aria-label="Wipe position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
+    <span class="tag o">kjk v0.25.0</span><span class="tag r">Dxun today</span>
+    <span class="tag flipTag" id="flipTag">kjk v0.25.0</span>
+  </div>
+  <div class="side">
+    <figure><img id="sbs-o" alt=""><figcaption style="color:var(--orig)">kjk v0.25.0</figcaption></figure>
+    <figure><img id="sbs-r" alt=""><figcaption style="color:var(--now)">Dxun today</figcaption></figure>
+  </div>
+  <div class="caption"><p id="note"></p><code id="cam"></code></div>
+  <p class="keys"><kbd>←</kbd> <kbd>→</kbd> change the view. <kbd>Space</kbd> switches between the two pictures in Flip mode. In Wipe mode, drag the line or click anywhere on the picture.</p>
+  <p class="notes"><strong>The two sides.</strong> The left side is the released kjk v0.25.0, downloaded from GitHub, on the unmodded game with the released Enhanced Lightmaps download installed and turned on. It shows what a player gets today. The right side is the branch remaster/flora-system at commit d0549631d, as it stands on 13 December 2026. Both are drawn at 3840×2160 on a Mac with the Ultra preset, Enhanced lighting, temporal anti-aliasing, the same tone mapping and the same exposure. Every photo view uses exactly the same camera on both sides.</p>
+  <p class="notes"><strong>The grass and plants.</strong> On the right, the ground is covered by a base layer of short grass at 3 times KOTOR's amount, with flat grass cards under it so that no soil shows. Over it grows a medium layer of plants in groups several metres wide, placed by rules that follow water, rocks, walls, paths, slope and shade: tall grass, ferns, broad leaves, a leafy weed, pink and yellow flowers, pastel blue ferns, lilac bushes, and reeds and bank plants by the water. All the plant models are free CC0 models from Poly Haven, rendered into cards in Blender. The grass takes contact shadows, darker roots, light through its blades, colour per tuft and the light of fights.</p>
+  <p class="notes"><strong>The flora system.</strong> Dxun's plants now come from one flora data file per area, the first area of a system meant for every open area of both games. An area without a file keeps KOTOR's own grass, and so does Classic lighting. The system can also grow head-high plants beside the walkable ground, keep paths clear, fade plants that come between the camera and the main character, and give tall plants real shadows. Those head-high plants are not made yet, so none appear here. This build also fixes grass that went missing or looked flat and grey-blue, because two passes placed it slightly differently.</p>
+  <p class="notes"><strong>The light.</strong> On the right, 401dxn has its own lightmap bake with 3 bounces, and its meadow has new lightmap coordinates so the bake can light it. The meadow now gets the sun's light and the shadows of its trees and rocks, and the grass follows the ground's light. 402dxn is not baked yet.</p>
+  <p class="notes"><strong>What is not done.</strong> The right side is darker and duller than v0.25.0, whose grass is a bright yellow-green everywhere. The overall look (brightness, colour and fog) has not been tuned yet; that is a later pass. In 402dxn the base layer's ground cards still show as grey-blue blobs on dark mud; this is known and open. The main character looks different in the two character views only because v0.25.0 creates a different default Jedi. The full-size hip-high layer and the plants above the hip (tree ferns, monstera, vines) are not built yet.</p>
+</div>
+<script>
+{
+const VIEWS = [
+  { id: "401dxn-wide", name: "Landing, wide", cam: "photo -115.4 -141.5 46.5 18 0 70", note: "A wide view of the landing site meadow in front of the waterfall." },
+  { id: "401dxn-close", name: "Landing, close", cam: "photo -106 -141.5 44.6 30 0 60", note: "A close view of the meadow grass at the landing site, looking down at the ground." },
+  { id: "401dxn-character", name: "Landing, game camera", cam: "play (the game camera)", note: "The main character in the meadow at the landing site, seen from the game's own third-person camera." },
+  { id: "402dxn-wide", name: "Jungle path, wide", cam: "photo 14.1 -96.3 -11.5 18 0 70", note: "A wide view along a dark jungle path in 402dxn." },
+  { id: "402dxn-close", name: "Jungle path, close", cam: "photo 14.1 -96.3 -12.0 35 180 60", note: "A close view of the plants at the edge of the jungle path, looking back the other way." },
+  { id: "402dxn-character", name: "Jungle path, character", cam: "photo 11.0 -96.3 -11.4 18 0 60 with the main character shown", note: "The main character on the jungle path, seen from a photo camera behind them." },
+  { id: "401dxn-lilac-eye", name: "Lilac bank, eye height", cam: "photo -51.4 -94.2 53.7 -4 17 60", note: "A bank of lilac bushes in half shade beside green grass, from eye height." },
+  { id: "401dxn-lilac-third", name: "Lilac bank, third person", cam: "photo -53.8 -94.9 54.8 3 17 60", note: "The same lilac bank from the third-person camera height." },
+  { id: "401dxn-blue-ferns-eye", name: "Blue ferns, eye height", cam: "photo -61.4 -138.1 45.5 4 16 60", note: "Pastel blue ferns at the foot of a large rock in shade, from eye height." },
+  { id: "401dxn-blue-ferns-third", name: "Blue ferns, third person", cam: "photo -63.8 -138.8 46.6 9 16 60", note: "The same blue ferns from the third-person camera height." },
+  { id: "401dxn-shade-corner-eye", name: "Shaded corner, eye height", cam: "photo 69.4 -12.2 90.4 9 32 60", note: "A shaded corner under bamboo with blue ferns and broad leaves, from eye height." },
+  { id: "401dxn-shade-corner-third", name: "Shaded corner, third person", cam: "photo 67.3 -13.5 91.5 13 32 60", note: "The same shaded corner, with a flower drift in front, from the third-person camera height." },
+  { id: "401dxn-flowers-sun-eye", name: "Flowers by the Ebon Hawk, eye height", cam: "photo -116.3 -130.2 44.4 7 -156 60", note: "A pink flower drift in a lit clearing in front of the Ebon Hawk, from eye height." },
+  { id: "401dxn-flowers-sun-third", name: "Flowers by the Ebon Hawk, third person", cam: "photo -114.0 -129.2 45.5 11 -156 60", note: "The same flower drift from the third-person camera height." },
+  { id: "401dxn-shore-reeds-eye", name: "Stream bank, eye height", cam: "photo -120.0 -162.8 44.4 8 51 60", note: "The bank of the stream, with ferns along the water and a broad-leaved plant by a tree, from eye height." },
+  { id: "401dxn-shore-reeds-third", name: "Stream bank, third person", cam: "photo -121.6 -164.7 45.5 12 51 60", note: "The same stream bank from the third-person camera height." },
+  { id: "401dxn-blend-lilac-tall-eye", name: "Groups meet with lilac, eye height", cam: "photo -118.4 -106.1 45.1 8 -3 60", note: "Tall grass, lilac bushes and ferns meeting around a tree, from eye height." },
+  { id: "401dxn-blend-lilac-tall-third", name: "Groups meet with lilac, third person", cam: "photo -120.9 -106.0 46.2 12 -3 60", note: "The same meeting point from the third-person camera height." },
+  { id: "401dxn-blend-flowers-tall-eye", name: "Groups meet with flowers, eye height", cam: "photo -18.7 60.3 113.8 17 -41 60", note: "Tall grass giving way to a flower drift under the trees, from eye height." },
+  { id: "401dxn-blend-flowers-tall-third", name: "Groups meet with flowers, third person", cam: "photo -20.6 61.9 114.9 19 -41 60", note: "The same place from the third-person camera height." },
+  { id: "402dxn-flowers-ridge-eye", name: "Flower ridge, eye height", cam: "photo 28.8 131.5 26.7 22 35 60", note: "A flower drift on a lit ridge in 402dxn, with a figure standing in it, from eye height." },
+  { id: "402dxn-flowers-ridge-third", name: "Flower ridge, third person", cam: "photo 26.8 130.1 27.8 22 35 60", note: "The same ridge from the third-person camera height." },
+  { id: "402dxn-fern-bank-eye", name: "Fern bank, eye height", cam: "photo -80.9 13.3 6.7 3 79 60", note: "A fern bank along the bamboo wall in 402dxn, from eye height." },
+  { id: "402dxn-fern-bank-third", name: "Fern bank, third person", cam: "photo -81.4 10.8 7.8 8 79 60", note: "The same fern bank from the third-person camera height." },
+  { id: "401dxn-pool-bamboo", name: "Pool by the bamboo", cam: "photo -104 -139 44.2 15 0 60", note: "The pool under the bamboo near the landing, with the meadow in front." },
+];
+for (let i = VIEWS.length - 1; i >= 0; i--) { if (VIEWS[i].id.endsWith("-eye")) VIEWS.splice(i, 1); else VIEWS[i].name = VIEWS[i].name.replace(", third person", ""); }
+const $ = (id) => document.getElementById(id);
+const wrap = $("wrap"), stage = $("stage"), handle = $("handle"), nav = $("views");
+let current = 0, mode = "wipe", showNow = false;
+nav.innerHTML = VIEWS.map((v) => '<button><img src="latest/' + v.id + '.jpg" alt="" loading="lazy"><span></span></button>').join("");
+[...nav.children].forEach((b, i) => { b.querySelector("span").textContent = VIEWS[i].name; b.addEventListener("click", () => show(i)); });
+function show(i) {
+  current = (i + VIEWS.length) % VIEWS.length;
+  const v = VIEWS[current];
+  $("img-o").src = $("sbs-o").src = "base/" + v.id + ".jpg";
+  $("img-r").src = $("sbs-r").src = "latest/" + v.id + ".jpg";
+  $("img-o").alt = $("sbs-o").alt = v.name + ", kjk v0.25.0";
+  $("img-r").alt = $("sbs-r").alt = v.name + ", Dxun today";
+  $("note").textContent = v.note; $("cam").textContent = v.cam;
+  [...nav.children].forEach((b, j) => b.setAttribute("aria-current", j === current ? "true" : "false"));
+  nav.children[current].scrollIntoView({ block: "nearest", inline: "nearest" });
+  new Image().src = "base/" + VIEWS[(current + 1) % VIEWS.length].id + ".jpg";
+  new Image().src = "latest/" + VIEWS[(current + 1) % VIEWS.length].id + ".jpg";
+  try { localStorage.setItem("view", v.id); } catch (e) {}
+  if (location.hash.slice(1) !== v.id) history.replaceState(null, "", "#" + v.id);
+}
+function setMode(m) {
+  mode = m;
+  ["wipe", "flip", "sbs"].forEach((k) => $("m-" + k).setAttribute("aria-pressed", k === m ? "true" : "false"));
+  stage.classList.toggle("flip", m === "flip"); wrap.classList.toggle("sbs", m === "sbs");
+}
+$("m-wipe").onclick = () => setMode("wipe"); $("m-flip").onclick = () => setMode("flip"); $("m-sbs").onclick = () => setMode("sbs");
+function flip() {
+  showNow = !showNow; stage.classList.toggle("now", showNow);
+  const t = $("flipTag"); t.textContent = showNow ? "Dxun today" : "kjk v0.25.0"; t.style.color = showNow ? "var(--now)" : "var(--orig)";
+}
+$("flipTag").style.color = "var(--orig)";
+function setX(p) { p = Math.max(0, Math.min(100, p)); stage.style.setProperty("--x", p + "%"); handle.setAttribute("aria-valuenow", Math.round(p)); }
+function fromEvent(e) { const r = stage.getBoundingClientRect(); setX(((e.clientX - r.left) / r.width) * 100); }
+let dragging = false;
+stage.addEventListener("pointerdown", (e) => { if (mode === "flip") { flip(); return; } dragging = true; stage.setPointerCapture(e.pointerId); fromEvent(e); });
+stage.addEventListener("pointermove", (e) => { if (dragging) fromEvent(e); });
+stage.addEventListener("pointerup", () => { dragging = false; });
+stage.addEventListener("pointercancel", () => { dragging = false; });
+handle.addEventListener("keydown", (e) => {
+  const n = parseFloat(handle.getAttribute("aria-valuenow"));
+  if (e.key === "ArrowLeft") { setX(n - 5); e.preventDefault(); e.stopPropagation(); }
+  if (e.key === "ArrowRight") { setX(n + 5); e.preventDefault(); e.stopPropagation(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight") show(current + 1);
+  else if (e.key === "ArrowLeft") show(current - 1);
+  else if (e.key === " ") { e.preventDefault(); if (mode !== "flip") setMode("flip"); flip(); }
+});
+window.addEventListener("hashchange", () => { const i = VIEWS.findIndex((v) => v.id === location.hash.slice(1)); if (i >= 0 && i !== current) show(i); });
+let start = VIEWS.findIndex((v) => v.id === location.hash.slice(1));
+if (start < 0) { try { start = VIEWS.findIndex((v) => v.id === localStorage.getItem("view")); } catch (e) {} }
+show(start < 0 ? 0 : start); setX(50);
+}
+</script>
+</body></html>
