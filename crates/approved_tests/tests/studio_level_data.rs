@@ -1132,25 +1132,25 @@ assets = true
                 "sim_folder",
                 vec![("sith-bleed", LayerKind::ModFolder, sim_folder.as_path())],
                 "5f18992c046072fa7d3ec30696988de5c4c2d2269f0e137435bbbe4e3768cc60",
-                "57a14321792dc9526f6b3c3bd8bcd96734aa9c25408358cb7e2a4f1cdda2dd4a",
+                "64d5c5af3100efb17ed4fa0260793b6f14d26d198be64183168ad2983d7cce34",
             ),
             (
                 "client_folder",
                 vec![("hud-pack", LayerKind::ModFolder, client_folder.as_path())],
                 "none",
-                "39c1b77327492507cd21589271d4de017093091ec32057f77b7cf19f20d99531",
+                "024d6f1242fd5b7fc178ef2dde5ed0ad80994d522e2bd33e400cd0b563005ba3",
             ),
             (
                 "client_archive",
                 vec![("hud-pack", LayerKind::KjkMod, client_archive.as_path())],
                 "none",
-                "c5a1697817e0e532596390bb9bcf9d06640a8fdb1bd1d3aa3b9c72d2ba0b8eff",
+                "2416a10427fa2847e03d21ebb6c770259887d7b098b5750ce39901b5602e819c",
             ),
             (
                 "sim_archive",
                 vec![("sith-bleed", LayerKind::KjkMod, sim_archive.as_path())],
                 "5f18992c046072fa7d3ec30696988de5c4c2d2269f0e137435bbbe4e3768cc60",
-                "53baf37012c7a78920d168abbb54f65bbf4acf829deac512a00fa80a84ed28d3",
+                "44d729ce0a52b19b93c0ebdece6ad7e21e577eded6e17124fce39485521a4b10",
             ),
         ];
 
