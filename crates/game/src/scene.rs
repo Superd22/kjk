@@ -2231,6 +2231,8 @@ pub(crate) struct Spawner<'t> {
     /// The textures whose room faces the rock walls take over
     /// (`surface_walls::Rock::textures`). Empty without a rock.
     pub(crate) walls: Vec<String>,
+    /// How the rock walls' room faces are reshaped (`surface_shape`).
+    pub(crate) wall_shape: Option<crate::surface_shape::Shape>,
 }
 
 /// The images an area's textures were uploaded as, by texture name. Every
@@ -2635,6 +2637,7 @@ impl<'t> Spawner<'t> {
             area_data: None,
             ground: Vec::new(),
             walls: Vec::new(),
+            wall_shape: None,
         };
         spawner.prepare_enhanced(enhanced, images);
         spawner
@@ -2737,6 +2740,7 @@ impl<'t> Spawner<'t> {
             self.owners.insert(index, root);
             root
         });
+        let model_transform = transform;
         let model_root = commands
             .spawn((
                 transform,
@@ -2863,6 +2867,24 @@ impl<'t> Spawner<'t> {
                 (Some(_), Some(divided)) => divided,
                 _ => part,
             };
+            // A rock wall's face reshaped by the shape stage
+            // (`surface_shape`), in the game's world.
+            let reshaped = self.wall_shape.filter(|_| is_room && light.is_none()).and_then(|shape| {
+                let texture = part.texture.as_deref()?.to_ascii_lowercase();
+                if !self.walls.iter().any(|w| *w == texture) {
+                    return None;
+                }
+                let node = placed.ir.nodes.get(part.node)?;
+                let w = node.world;
+                let node_m = Mat4::from_cols_array_2d(&[
+                    [w[0][0], w[1][0], w[2][0], 0.0],
+                    [w[0][1], w[1][1], w[2][1], 0.0],
+                    [w[0][2], w[1][2], w[2][2], 0.0],
+                    [w[0][3], w[1][3], w[2][3], 1.0],
+                ]);
+                crate::surface_shape::reshape(part, model_transform.compute_matrix() * node_m, &shape)
+            });
+            let part = reshaped.as_ref().unwrap_or(part);
             let light = light.or_else(|| room_flat_light.get_mut(part_index)?.take());
             let merge = (room_merge || prop_merge).then(|| StaticMerge {
                 part_index,
@@ -4255,6 +4277,7 @@ pub(crate) fn spawn_scene(
     }
     if let Some(walls) = &loaded.walls {
         spawner.walls = walls.rock.textures.clone();
+        spawner.wall_shape = walls.rock.shape;
     }
     spawner.default_envmap = loaded.default_envmap.as_deref();
     spawner.prepare_enhanced(lighting.is_some_and(|l| l.enhanced()), images);

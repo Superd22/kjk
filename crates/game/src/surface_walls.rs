@@ -65,6 +65,15 @@
 //! moss_pbr = "rock/moss_pbr.png"
 //! moss = 0.6
 //! moss_tile_m = 1.5
+//! # Optional: the shape stage (`surface_shape`). When the area loads, the
+//! # rock's room faces are split until no edge is longer than
+//! # `shape_edge_m` (default 0.25) and pushed by a rock field: blocks about
+//! # `shape_block_m` across (default 1.5) cut by fractures, and ledges
+//! # (`shape_ledges`, 0 to 1, default 0.3). The rock sinks up to
+//! # `shape_depth_m` behind KOTOR's face and stands up to `shape_out_m`
+//! # (default 0.1) in front of it. The push fades in over `shape_fade_m`
+//! # (default 1) from the mesh's open edges, which never move.
+//! shape_depth_m = 0.6
 //! ```
 //!
 //! Only the first rock of the file is drawn for now.
@@ -135,6 +144,38 @@ struct RockToml {
     moss: f32,
     #[serde(default = "default_moss_tile")]
     moss_tile_m: f32,
+    #[serde(default)]
+    shape_depth_m: f32,
+    #[serde(default = "default_shape_out")]
+    shape_out_m: f32,
+    #[serde(default = "default_shape_block")]
+    shape_block_m: f32,
+    #[serde(default = "default_shape_ledges")]
+    shape_ledges: f32,
+    #[serde(default = "default_shape_edge")]
+    shape_edge_m: f32,
+    #[serde(default = "default_shape_fade")]
+    shape_fade_m: f32,
+}
+
+fn default_shape_out() -> f32 {
+    0.1
+}
+
+fn default_shape_block() -> f32 {
+    1.5
+}
+
+fn default_shape_ledges() -> f32 {
+    0.3
+}
+
+fn default_shape_edge() -> f32 {
+    0.25
+}
+
+fn default_shape_fade() -> f32 {
+    1.0
 }
 
 fn default_wet() -> f32 {
@@ -223,6 +264,9 @@ pub struct Rock {
     pub moss_pbr: Option<PathBuf>,
     pub moss: f32,
     pub moss_tile_m: f32,
+    /// How its room faces are reshaped when the area loads
+    /// (`surface_shape`), or none to keep KOTOR's mesh.
+    pub shape: Option<crate::surface_shape::Shape>,
 }
 
 /// The file of rock materials.
@@ -278,6 +322,14 @@ impl Materials {
                     moss_pbr: r.moss_pbr.as_deref().map(|p| folder.join(p)),
                     moss: r.moss.clamp(0.0, 2.0),
                     moss_tile_m: r.moss_tile_m.clamp(0.1, 50.0),
+                    shape: (r.shape_depth_m > 0.0).then(|| crate::surface_shape::Shape {
+                        depth_m: r.shape_depth_m.min(4.0),
+                        out_m: r.shape_out_m.clamp(0.0, 1.0),
+                        block_m: r.shape_block_m.clamp(0.2, 20.0),
+                        ledges: r.shape_ledges.clamp(0.0, 1.0),
+                        edge_m: r.shape_edge_m.clamp(0.1, 4.0),
+                        fade_m: r.shape_fade_m.clamp(0.0, 10.0),
+                    }),
                     name: r.name,
                 })
             })
