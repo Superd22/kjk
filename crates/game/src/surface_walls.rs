@@ -76,7 +76,9 @@
 //! # stands out of KOTOR's face at most `shape_out_m` (default 0.1) near
 //! # the walkmesh and `shape_out_far_m` (default 1) from `shape_clear_m`
 //! # (default 1.5) away. The push fades in over `shape_fade_m` (default
-//! # 0.4) from the edges where the rock ends, which never move.
+//! # 0.4) from the edges where the rock ends, which never move. With
+//! # `shape_merge_m` (default 0), KOTOR's overlapping slabs that lie less
+//! # than that far apart are first made one rock surface.
 //! shape_macro_depth_m = 0.6
 //! shape_depth_m = 0.08
 //! ```
@@ -167,6 +169,8 @@ struct RockToml {
     shape_error_m: f32,
     #[serde(default = "default_shape_fade")]
     shape_fade_m: f32,
+    #[serde(default)]
+    shape_merge_m: f32,
 }
 
 fn default_shape_out() -> f32 {
@@ -348,6 +352,7 @@ impl Materials {
                             edge_m: r.shape_edge_m.clamp(0.03, 1.0),
                             error_m: r.shape_error_m.clamp(0.002, 0.5),
                             fade_m: r.shape_fade_m.clamp(0.0, 10.0),
+                            merge_m: r.shape_merge_m.clamp(0.0, 2.0),
                         }),
                     name: r.name,
                 })

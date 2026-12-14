@@ -42,6 +42,9 @@ pub struct Shape {
     pub error_m: f32,
     /// Over how many metres from the rock's edges the push fades in.
     pub fade_m: f32,
+    /// How far apart KOTOR's slabs may lie and still become one rock
+    /// surface (`surface_shell`), in metres; 0 keeps the slabs.
+    pub merge_m: f32,
 }
 
 /// A picture's height (its alpha), shrunk and so blurred, to sample
@@ -184,6 +187,9 @@ pub struct Face {
     pub uv1: Vec<[f32; 2]>,
     pub uv2: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
+    /// A number for each vertex that names the part of the input it came
+    /// from, when the caller gives one (`surface_shell`); empty otherwise.
+    pub tags: Vec<u32>,
 }
 
 /// The game's world (Z up) to Bevy's (Y up), as `scene::game_to_bevy`.
@@ -199,20 +205,48 @@ fn place_key(p: Vec3) -> Key {
     (r(p.x), r(p.y), r(p.z))
 }
 
-/// Points every 10 cm along the edges where the rock ends: the edges that
-/// only one triangle of all `faces` together has.
-pub fn rock_edges(faces: &[Face]) -> Vec<Vec3> {
+/// Points every 10 cm along the edges where the rock meets something else:
+/// the edges that only one triangle of all `faces` together has, where they
+/// lie within `near_m` of a triangle of `others` (the walkmesh and the
+/// rooms' other surfaces). KOTOR builds its cliffs from slabs that overlap
+/// like shingles; a slab's edge that only tucks behind the next slab is
+/// inside the rock and moves with it.
+pub fn rock_edges(faces: &[Face], others: &[[Vec3; 3]], near_m: f32) -> Vec<Vec3> {
     let mut count: HashMap<(Key, Key), (u32, Vec3, Vec3)> = HashMap::new();
     for face in faces {
         for tri in face.indices.chunks_exact(3) {
-            for (a, b) in [(tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0])] {
-                let (pa, pb) = (Vec3::from(face.positions[a as usize]), Vec3::from(face.positions[b as usize]));
+            let corners = [tri[0], tri[1], tri[2]].map(|v| Vec3::from(face.positions[v as usize]));
+            for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                let (pa, pb) = (corners[a], corners[b]);
                 let (ka, kb) = (place_key(pa), place_key(pb));
                 let key = if ka < kb { (ka, kb) } else { (kb, ka) };
                 count.entry(key).or_insert((0, pa, pb)).0 += 1;
             }
         }
     }
+    let cell = near_m.max(0.5);
+    let mut cubes: HashMap<(i32, i32, i32), Vec<usize>> = HashMap::new();
+    for (t, corners) in others.iter().enumerate() {
+        let lo = corners[0].min(corners[1]).min(corners[2]) - Vec3::splat(near_m);
+        let hi = corners[0].max(corners[1]).max(corners[2]) + Vec3::splat(near_m);
+        let (l, h) = (Grid::cube(lo, cell), Grid::cube(hi, cell));
+        if (h.0 - l.0) as i64 * (h.1 - l.1) as i64 * (h.2 - l.2) as i64 > 20_000 {
+            // A sky dome or another huge surface is never next to a wall.
+            continue;
+        }
+        for x in l.0..=h.0 {
+            for y in l.1..=h.1 {
+                for z in l.2..=h.2 {
+                    cubes.entry((x, y, z)).or_default().push(t);
+                }
+            }
+        }
+    }
+    let meets = |p: Vec3| {
+        cubes
+            .get(&Grid::cube(p, cell))
+            .is_some_and(|list| list.iter().any(|&t| point_triangle_distance(p, others[t]) < near_m))
+    };
     let mut points = Vec::new();
     for (n, pa, pb) in count.into_values() {
         if n != 1 {
@@ -220,10 +254,47 @@ pub fn rock_edges(faces: &[Face]) -> Vec<Vec3> {
         }
         let steps = (pa.distance(pb) / 0.1).ceil().max(1.0) as usize;
         for i in 0..=steps {
-            points.push(pa.lerp(pb, i as f32 / steps as f32));
+            let p = pa.lerp(pb, i as f32 / steps as f32);
+            if meets(p) {
+                points.push(p);
+            }
         }
     }
     points
+}
+
+/// The distance from `p` to the triangle `t`.
+pub fn point_triangle_distance(p: Vec3, t: [Vec3; 3]) -> f32 {
+    let [a, b, c] = t;
+    let (ab, ac, ap) = (b - a, c - a, p - a);
+    let (d1, d2) = (ab.dot(ap), ac.dot(ap));
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return p.distance(a);
+    }
+    let bp = p - b;
+    let (d3, d4) = (ab.dot(bp), ac.dot(bp));
+    if d3 >= 0.0 && d4 <= d3 {
+        return p.distance(b);
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return p.distance(a + ab * (d1 / (d1 - d3)));
+    }
+    let cp = p - c;
+    let (d5, d6) = (ab.dot(cp), ac.dot(cp));
+    if d6 >= 0.0 && d5 <= d6 {
+        return p.distance(c);
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return p.distance(a + ac * (d2 / (d2 - d6)));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        return p.distance(b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6))));
+    }
+    let denom = 1.0 / (va + vb + vc);
+    p.distance(a + ab * (vb * denom) + ac * (vc * denom))
 }
 
 /// Points about every 25 cm over the walkmesh's triangles (the game's
@@ -285,12 +356,77 @@ impl Grid {
     }
 }
 
-/// What the rock is pushed by: its heights, where it ends and where the
-/// walkmesh is.
+/// What the rock is pushed by: its heights, where it ends, where the
+/// walkmesh is and which way its faces look.
 pub struct Ground<'a> {
     pub heights: &'a RockHeights,
     pub edges: &'a Grid,
     pub walk: &'a Grid,
+    pub facing: &'a Facing,
+}
+
+/// Which way the rock looks, blurred over `radius` metres of its faces, so
+/// the push turns smoothly where KOTOR's large flat triangles meet instead
+/// of creasing along their edges.
+pub struct Facing {
+    radius: f32,
+    /// Points over the face triangles, each with its triangle's normal
+    /// times its share of the area, sorted into cubes `radius` across.
+    cubes: HashMap<(i32, i32, i32), Vec<(Vec3, Vec3)>>,
+}
+
+impl Facing {
+    pub fn new(faces: &[Face], radius: f32) -> Facing {
+        let mut cubes: HashMap<(i32, i32, i32), Vec<(Vec3, Vec3)>> = HashMap::new();
+        for face in faces {
+            for tri in face.indices.chunks_exact(3) {
+                let [a, b, c] = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
+                let [pa, pb, pc] = [a, b, c].map(|v| Vec3::from(face.positions[v]));
+                let mut n = (pb - pa).cross(pc - pa) * 0.5;
+                let stored: Vec3 = [a, b, c]
+                    .iter()
+                    .map(|&v| Vec3::from(face.normals.get(v).copied().unwrap_or([0.0, 0.0, 1.0])))
+                    .sum();
+                if n.dot(stored) < 0.0 {
+                    n = -n;
+                }
+                // Points spread over the triangle, about 75 cm apart, each
+                // with its share of the area.
+                let longest = pa.distance(pb).max(pb.distance(pc)).max(pc.distance(pa));
+                let k = (longest / 0.75).ceil().max(1.0) as usize;
+                let share = n / (k * k) as f32;
+                for i in 0..k {
+                    for j in 0..(k - i) {
+                        let (u, v) = ((i as f32 + 0.33) / k as f32, (j as f32 + 0.33) / k as f32);
+                        let at = pa + (pb - pa) * u + (pc - pa) * v;
+                        cubes.entry(Grid::cube(at, radius)).or_default().push((at, share));
+                    }
+                }
+            }
+        }
+        Facing { radius, cubes }
+    }
+
+    /// The blurred direction at `p`, or `fallback` where no face is near.
+    pub fn at(&self, p: Vec3, fallback: Vec3) -> Vec3 {
+        let (x, y, z) = Grid::cube(p, self.radius);
+        let mut sum = Vec3::ZERO;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    if let Some(tris) = self.cubes.get(&(x + dx, y + dy, z + dz)) {
+                        for (middle, n) in tris {
+                            let t = (middle.distance(p) / self.radius).min(1.0);
+                            let w = (1.0 - t * t) * (1.0 - t * t);
+                            sum += *n * w;
+                        }
+                    }
+                }
+            }
+        }
+        let sum = sum + fallback * 1e-4;
+        if sum.dot(fallback) <= 0.0 { fallback } else { sum.normalize_or(fallback) }
+    }
 }
 
 /// `face` split, pushed and simplified (the game's world).
@@ -300,7 +436,7 @@ pub fn reshape(face: &Face, shape: &Shape, ground: &Ground) -> Face {
     let game: Vec<Vec3> = mesh.positions.iter().map(|p| Vec3::from(*p)).collect();
     let normals = smooth_normals(&game, &mesh.indices, Some(&mesh.normals));
     for (v, p) in game.iter().enumerate() {
-        let n = normals[v];
+        let n = ground.facing.at(*p, normals[v]);
         // The edges' points lie 10 cm apart, so a vertex on an edge may be
         // up to 5 cm from the nearest one.
         let fade = smoothstep(0.06, shape.fade_m.max(0.07), ground.edges.nearest(*p));
@@ -315,13 +451,39 @@ pub fn reshape(face: &Face, shape: &Shape, ground: &Ground) -> Face {
         mesh.positions[v] = (*p + n * d * fade).to_array();
         mesh.normals[v] = n.to_array();
     }
-    let indices = simplify(&mesh.positions, &mesh.indices, shape.error_m);
-    let mut out = compact(&mesh, &indices);
-    let positions: Vec<Vec3> = out.positions.iter().map(|p| Vec3::from(*p)).collect();
-    out.normals = smooth_normals(&positions, &out.indices, Some(&out.normals))
+    // The normals of the dense pushed rock, which the simplified mesh
+    // keeps, so its long flat triangles shade like the rock they stand for.
+    let pushed: Vec<Vec3> = mesh.positions.iter().map(|p| Vec3::from(*p)).collect();
+    mesh.normals = smooth_normals(&pushed, &mesh.indices, Some(&mesh.normals))
         .iter()
         .map(|n| n.to_array())
         .collect();
+    // Each tagged part is simplified on its own, its edges held in place,
+    // so the parts keep the same vertices where they meet; meshoptimizer
+    // also works far better on parts than on one mesh of millions.
+    let mut parts: HashMap<u32, Vec<u32>> = HashMap::new();
+    for tri in mesh.indices.chunks_exact(3) {
+        let t = [tri[0], tri[1], tri[2]].map(|v| mesh.tags.get(v as usize).copied().unwrap_or(0));
+        let tag = if t[1] == t[2] { t[1] } else { t[0] };
+        parts.entry(tag).or_default().extend_from_slice(tri);
+    }
+    let mut tags: Vec<u32> = parts.keys().copied().collect();
+    tags.sort();
+    // Each part gets vertices of its own, all with its tag.
+    let mut out = Face::default();
+    for tag in tags {
+        let mut part = compact(&mesh, &parts[&tag]);
+        let kept = simplify(&part.positions, &part.indices, shape.error_m);
+        part.tags = vec![tag; part.positions.len()];
+        let part = compact(&part, &kept);
+        let base = out.positions.len() as u32;
+        out.positions.extend(part.positions);
+        out.normals.extend(part.normals);
+        out.uv1.extend(part.uv1);
+        out.uv2.extend(part.uv2);
+        out.tags.extend(part.tags);
+        out.indices.extend(part.indices.iter().map(|i| i + base));
+    }
     out
 }
 
@@ -342,6 +504,7 @@ fn weld(face: &Face) -> Face {
                 out.normals.push(face.normals.get(v).copied().unwrap_or([0.0, 0.0, 1.0]));
                 out.uv1.push(face.uv1.get(v).copied().unwrap_or([0.0; 2]));
                 out.uv2.push(face.uv2.get(v).copied().unwrap_or([0.0; 2]));
+                out.tags.push(face.tags.get(v).copied().unwrap_or(0));
                 out.positions.len() as u32 - 1
             })
         })
@@ -405,6 +568,7 @@ fn compact(mesh: &Face, indices: &[u32]) -> Face {
             out.normals.push(mesh.normals[i]);
             out.uv1.push(mesh.uv1[i]);
             out.uv2.push(mesh.uv2[i]);
+            out.tags.push(mesh.tags.get(i).copied().unwrap_or(0));
             out.positions.len() as u32 - 1
         });
         out.indices.push(j);
@@ -426,6 +590,7 @@ impl Face {
         self.normals.push(mid3(self.normals[a], self.normals[b]));
         self.uv1.push(mid2(self.uv1[a], self.uv1[b]));
         self.uv2.push(mid2(self.uv2[a], self.uv2[b]));
+        self.tags.push(self.tags[a]);
         let m = self.positions.len() as u32 - 1;
         made.insert(key, m);
         m
@@ -536,6 +701,7 @@ mod tests {
             uv1: vec![[0.0; 2]; 4],
             uv2: vec![[0.0; 2]; 4],
             indices: vec![0, 1, 2, 0, 2, 3],
+            tags: vec![0; 4],
         }
     }
 
@@ -567,15 +733,20 @@ mod tests {
             edge_m: 0.1,
             error_m: 0.02,
             fade_m: 0.4,
+            merge_m: 0.0,
         };
         let face = wall();
-        let edges = Grid::new(rock_edges(std::slice::from_ref(&face)), 0.4);
+        // The square stands on a floor along its bottom edge only.
+        let floor = [[Vec3::new(-1.0, -2.0, 0.0), Vec3::new(5.0, -2.0, 0.0), Vec3::new(5.0, 2.0, 0.0)],
+            [Vec3::new(-1.0, -2.0, 0.0), Vec3::new(5.0, 2.0, 0.0), Vec3::new(-1.0, 2.0, 0.0)]];
+        let edges = Grid::new(rock_edges(std::slice::from_ref(&face), &floor, 0.2), 0.4);
         let walk = Grid::new(Vec::new(), 1.5);
+        let facing = Facing::new(std::slice::from_ref(&face), 1.5);
         let h = heights();
-        let out = reshape(&face, &shape, &Ground { heights: &h, edges: &edges, walk: &walk });
+        let out = reshape(&face, &shape, &Ground { heights: &h, edges: &edges, walk: &walk, facing: &facing });
+        // The edge on the floor does not move.
         for p in &out.positions {
-            let border = p[0].abs() < 1e-4 || (p[0] - 4.0).abs() < 1e-4 || p[2].abs() < 1e-4 || (p[2] - 4.0).abs() < 1e-4;
-            if border {
+            if p[2].abs() < 1e-4 {
                 assert!(p[1].abs() < 1e-4, "{p:?}");
             }
         }

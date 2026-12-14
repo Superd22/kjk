@@ -120,6 +120,7 @@ pub mod grass;
 pub mod grass_blades;
 pub mod ground;
 pub mod surface_shape;
+pub mod surface_shell;
 pub mod surface_walls;
 mod grenade_view;
 pub mod grip_view;
