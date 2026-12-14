@@ -65,19 +65,20 @@
 //! moss_pbr = "rock/moss_pbr.png"
 //! moss = 0.6
 //! moss_tile_m = 1.5
-//! # Optional: the shape stage (`surface_shape`). When the area loads, the
-//! # rock's room faces are split until no edge is longer than
-//! # `shape_edge_m` (default 0.6), and further where the pushed rock strays
-//! # more than `shape_error_m` (default 0.02) from a straight edge, down to
-//! # `shape_min_edge_m` (default 0.12), so cracks get small triangles and
-//! # flat rock keeps large ones. The rock field: large blocks about
-//! # `shape_block_m` across (default 3) and smaller ones inside them, cut by
-//! # fractures, with uneven faces, chipped edges and ledges (`shape_ledges`,
-//! # 0 to 1, default 0.3). The rock sinks up to `shape_depth_m` behind
-//! # KOTOR's face and stands up to `shape_out_m` (default 0.1) in front of
-//! # it. The push fades in over `shape_fade_m` (default 0.4) from the
-//! # mesh's open edges, which never move.
-//! shape_depth_m = 0.6
+//! # Optional: the shape stage (`surface_shape`), which `kjk reshape-walls`
+//! # bakes into `rooms/<room>.glb` once. The rock's faces are split into
+//! # edges of `shape_edge_m` (default 0.1), pushed along their normal, and
+//! # simplified while the rock strays at most `shape_error_m` (default
+//! # 0.03) from the pushed shape. The push is the large picture's height
+//! # times `shape_macro_depth_m`, the rock picture's height times
+//! # `shape_depth_m`, and soft bulges 2 to 6 m across times
+//! # `shape_field_m`, each in metres either way (all default 0). The rock
+//! # stands out of KOTOR's face at most `shape_out_m` (default 0.1) near
+//! # the walkmesh and `shape_out_far_m` (default 1) from `shape_clear_m`
+//! # (default 1.5) away. The push fades in over `shape_fade_m` (default
+//! # 0.4) from the edges where the rock ends, which never move.
+//! shape_macro_depth_m = 0.6
+//! shape_depth_m = 0.08
 //! ```
 //!
 //! Only the first rock of the file is drawn for now.
@@ -149,45 +150,43 @@ struct RockToml {
     #[serde(default = "default_moss_tile")]
     moss_tile_m: f32,
     #[serde(default)]
+    shape_macro_depth_m: f32,
+    #[serde(default)]
     shape_depth_m: f32,
+    #[serde(default)]
+    shape_field_m: f32,
     #[serde(default = "default_shape_out")]
     shape_out_m: f32,
-    #[serde(default = "default_shape_block")]
-    shape_block_m: f32,
-    #[serde(default = "default_shape_ledges")]
-    shape_ledges: f32,
+    #[serde(default = "default_shape_out_far")]
+    shape_out_far_m: f32,
+    #[serde(default = "default_shape_clear")]
+    shape_clear_m: f32,
     #[serde(default = "default_shape_edge")]
     shape_edge_m: f32,
-    #[serde(default = "default_shape_fade")]
-    shape_fade_m: f32,
-    #[serde(default = "default_shape_min_edge")]
-    shape_min_edge_m: f32,
     #[serde(default = "default_shape_error")]
     shape_error_m: f32,
-}
-
-fn default_shape_min_edge() -> f32 {
-    0.12
-}
-
-fn default_shape_error() -> f32 {
-    0.02
+    #[serde(default = "default_shape_fade")]
+    shape_fade_m: f32,
 }
 
 fn default_shape_out() -> f32 {
     0.1
 }
 
-fn default_shape_block() -> f32 {
-    3.0
+fn default_shape_out_far() -> f32 {
+    1.0
 }
 
-fn default_shape_ledges() -> f32 {
-    0.3
+fn default_shape_clear() -> f32 {
+    1.5
 }
 
 fn default_shape_edge() -> f32 {
-    0.6
+    0.1
+}
+
+fn default_shape_error() -> f32 {
+    0.03
 }
 
 fn default_shape_fade() -> f32 {
@@ -280,8 +279,8 @@ pub struct Rock {
     pub moss_pbr: Option<PathBuf>,
     pub moss: f32,
     pub moss_tile_m: f32,
-    /// How its room faces are reshaped when the area loads
-    /// (`surface_shape`), or none to keep KOTOR's mesh.
+    /// How `kjk reshape-walls` reshapes its room faces (`surface_shape`),
+    /// or none to keep KOTOR's mesh.
     pub shape: Option<crate::surface_shape::Shape>,
 }
 
@@ -338,16 +337,18 @@ impl Materials {
                     moss_pbr: r.moss_pbr.as_deref().map(|p| folder.join(p)),
                     moss: r.moss.clamp(0.0, 2.0),
                     moss_tile_m: r.moss_tile_m.clamp(0.1, 50.0),
-                    shape: (r.shape_depth_m > 0.0).then(|| crate::surface_shape::Shape {
-                        depth_m: r.shape_depth_m.min(4.0),
-                        out_m: r.shape_out_m.clamp(0.0, 1.0),
-                        block_m: r.shape_block_m.clamp(0.2, 20.0),
-                        ledges: r.shape_ledges.clamp(0.0, 1.0),
-                        edge_m: r.shape_edge_m.clamp(0.1, 4.0),
-                        min_edge_m: r.shape_min_edge_m.clamp(0.02, 1.0),
-                        error_m: r.shape_error_m.clamp(0.002, 0.5),
-                        fade_m: r.shape_fade_m.clamp(0.0, 10.0),
-                    }),
+                    shape: (r.shape_macro_depth_m > 0.0 || r.shape_depth_m > 0.0 || r.shape_field_m > 0.0)
+                        .then(|| crate::surface_shape::Shape {
+                            macro_depth_m: r.shape_macro_depth_m.clamp(0.0, 4.0),
+                            depth_m: r.shape_depth_m.clamp(0.0, 1.0),
+                            field_m: r.shape_field_m.clamp(0.0, 4.0),
+                            out_m: r.shape_out_m.clamp(0.0, 1.0),
+                            out_far_m: r.shape_out_far_m.clamp(0.0, 4.0),
+                            clear_m: r.shape_clear_m.clamp(0.3, 10.0),
+                            edge_m: r.shape_edge_m.clamp(0.03, 1.0),
+                            error_m: r.shape_error_m.clamp(0.002, 0.5),
+                            fade_m: r.shape_fade_m.clamp(0.0, 10.0),
+                        }),
                     name: r.name,
                 })
             })

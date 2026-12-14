@@ -43,6 +43,7 @@ mod show;
 #[cfg(feature = "editor_tools")]
 mod talk_run;
 mod room_export;
+mod wall_reshape;
 mod texture_export;
 
 /// Declares modules built with the `editor_tools` feature, which the
@@ -559,6 +560,22 @@ enum Command {
         /// A `.glb` file (one room) or a folder
         #[arg(long)]
         out: Option<std::path::PathBuf>,
+    },
+    /// Give the rock faces of a module's rooms the shape of their rock
+    /// (the shape stage of `surface/materials.toml`) and write them as
+    /// `rooms/<room>.glb` in a mod folder. Opens no window.
+    ReshapeWalls {
+        /// Module, e.g. 402dxn
+        module: String,
+        /// The `surface/materials.toml` with the rock and its shape
+        #[arg(long)]
+        materials: std::path::PathBuf,
+        /// The mod folder to write `rooms/` into
+        #[arg(long)]
+        out: std::path::PathBuf,
+        /// k1 or tsl
+        #[arg(long, default_value = "tsl")]
+        game: String,
     },
     /// Write placeable and door models as `.glb` files, to make a mod's
     /// `models/<model>.glb` replacements from. Opens no window.
@@ -1551,6 +1568,12 @@ fn dispatch(cli: Cli, size: (u32, u32)) -> ExitCode {
             game,
             out,
         }) => room_export::run(&discover(), &game, &module, &rooms, out),
+        Some(Command::ReshapeWalls {
+            module,
+            materials,
+            out,
+            game,
+        }) => wall_reshape::run(&discover(), &game, &module, &materials, &out),
         Some(Command::ExportModel {
             models,
             module,

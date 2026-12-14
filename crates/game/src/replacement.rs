@@ -118,6 +118,9 @@ pub fn room_new_lightmaps(area_data: &AreaData, ir: &ModelIr) -> Vec<NewLightmap
 }
 
 /// The meshes of the file `bytes` fitted to the model `ir`.
+/// The most triangles a room's reshaped rock faces may have.
+const SHAPED_CAP: usize = 400_000;
+
 fn build_draw_override(ir: &ModelIr, bytes: &[u8], is_room: bool) -> Result<Vec<MeshIr>, String> {
     use crate::model_glb::{read_glb, transform_dir, transform_point};
     use asset_odyssey::model::invert_rigid;
@@ -130,6 +133,9 @@ fn build_draw_override(ir: &ModelIr, bytes: &[u8], is_room: bool) -> Result<Vec<
     };
     let mut out = ir.meshes.clone();
     let mut added = Vec::new();
+    // The rock faces `kjk reshape-walls` wrote (`surface_shape`), which
+    // count against a cap of their own.
+    let mut shaped = vec![false; out.len()];
     let opt = |s: &str| (!s.is_empty()).then(|| s.to_string());
     for g in &glb {
         if g.extras["kjk_walkmesh"].as_bool() == Some(true) || g.name == "WALKMESH" {
@@ -209,10 +215,20 @@ fn build_draw_override(ir: &ModelIr, bytes: &[u8], is_room: bool) -> Result<Vec<
             added.push(mesh);
         } else {
             out[slot] = mesh;
+            shaped[slot] = g.extras["kjk_shape"].as_bool() == Some(true);
         }
     }
+    let shaped_total: usize = (out.iter().zip(&shaped))
+        .filter(|(_, shaped)| **shaped)
+        .map(|(m, _)| m.indices.len() / 3)
+        .sum();
+    if shaped_total > SHAPED_CAP {
+        return Err(format!(
+            "{shaped_total} reshaped rock triangles over the cap of {SHAPED_CAP}"
+        ));
+    }
     out.extend(added);
-    let total: usize = out.iter().map(|m| m.indices.len() / 3).sum();
+    let total: usize = out.iter().map(|m| m.indices.len() / 3).sum::<usize>() - shaped_total;
     if total > cap {
         return Err(format!("{total} triangles over the cap of {cap}"));
     }
