@@ -68,8 +68,8 @@
 //! # Optional: the shape stage (`surface_shape`). When the area loads, the
 //! # rock's room faces are split until no edge is longer than
 //! # `shape_edge_m` (default 0.6), and further where the pushed rock strays
-//! # more than `shape_error_m` (default 0.015) from a straight edge, down to
-//! # `shape_min_edge_m` (default 0.08), so cracks get small triangles and
+//! # more than `shape_error_m` (default 0.02) from a straight edge, down to
+//! # `shape_min_edge_m` (default 0.12), so cracks get small triangles and
 //! # flat rock keeps large ones. The rock field: large blocks about
 //! # `shape_block_m` across (default 3) and smaller ones inside them, cut by
 //! # fractures, with uneven faces, chipped edges and ledges (`shape_ledges`,
@@ -167,11 +167,11 @@ struct RockToml {
 }
 
 fn default_shape_min_edge() -> f32 {
-    0.08
+    0.12
 }
 
 fn default_shape_error() -> f32 {
-    0.015
+    0.02
 }
 
 fn default_shape_out() -> f32 {

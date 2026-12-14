@@ -45,6 +45,12 @@ pub fn reshape(part: &MeshIr, to_game: Mat4, shape: &Shape) -> Option<MeshIr> {
         return None;
     }
     let mesh = push(Work::from(part), to_game, shape);
+    bevy::log::info!(
+        "surface shape: {} split from {} to {} triangles",
+        part.texture.as_deref().unwrap_or("?"),
+        part.indices.len() / 3,
+        mesh.indices.len() / 3
+    );
     let mut out = part.clone();
     out.positions = mesh.positions;
     out.normals = mesh.normals;
@@ -80,14 +86,14 @@ fn push(mut mesh: Work, to_game: Mat4, shape: &Shape) -> Work {
             *normal_at.entry(keys[v]).or_insert(Vec3::ZERO) += n;
         }
     }
-    let open = open_edge_points(&mesh.indices, &keys, &game);
+    let fade_m = shape.fade_m.max(0.01);
+    let open = Grid::new(open_edge_points(&mesh.indices, &keys, &game), fade_m);
     let mut moved: HashMap<(i64, i64, i64), Vec3> = HashMap::new();
     for (v, p) in game.iter().enumerate() {
         let key = keys[v];
         let to = *moved.entry(key).or_insert_with(|| {
             let n = normal_at.get(&key).copied().unwrap_or(Vec3::Z).normalize_or_zero();
-            let edge = open.iter().map(|q| q.distance(*p)).fold(f32::MAX, f32::min);
-            let fade = smoothstep(0.0, shape.fade_m.max(0.01), edge);
+            let fade = smoothstep(0.0, fade_m, open.nearest(*p, fade_m));
             *p + n * field(*p, shape) * fade
         });
         mesh.positions[v] = from_game.transform_point3(to).to_array();
@@ -127,8 +133,9 @@ fn push(mut mesh: Work, to_game: Mat4, shape: &Shape) -> Work {
 pub fn field(p: Vec3, shape: &Shape) -> f32 {
     let big = blocks(p, shape.block_m.max(0.2), 0.09, 0.35);
     let small = blocks(p + Vec3::new(31.7, 12.3, 7.9), shape.block_m.max(0.2) * 0.4, 0.05, 0.15);
-    // Uneven faces, from 60 cm down to 8 cm.
-    let rough = 0.5 * noise3(p / 0.6) + 0.3 * noise3(p / 0.25 + Vec3::splat(5.0)) + 0.2 * noise3(p / 0.08 + Vec3::splat(9.0));
+    // Uneven faces, from 1.2 m down to 20 cm; the rock's picture draws
+    // what is smaller.
+    let rough = 0.5 * noise3(p / 1.2) + 0.3 * noise3(p / 0.5 + Vec3::splat(5.0)) + 0.2 * noise3(p / 0.2 + Vec3::splat(9.0));
     let bed = (p.z + 0.12 * p.x + 0.05 * p.y) / (shape.block_m.max(0.2) * 0.3);
     let step = bed - bed.floor();
     let ledge = shape.ledges * (smoothstep(0.7, 0.95, step) - 0.5);
@@ -226,7 +233,7 @@ fn place_key(p: Vec3) -> (i64, i64, i64) {
 }
 
 /// Points along the mesh's open edges (edges of one triangle only, by
-/// place), every 25 cm, to measure how far a vertex is from them.
+/// place), every 10 cm, to measure how far a vertex is from them.
 fn open_edge_points(indices: &[u32], keys: &[(i64, i64, i64)], game: &[Vec3]) -> Vec<Vec3> {
     let mut count: HashMap<((i64, i64, i64), (i64, i64, i64)), (u32, usize, usize)> = HashMap::new();
     for tri in indices.chunks_exact(3) {
@@ -242,12 +249,53 @@ fn open_edge_points(indices: &[u32], keys: &[(i64, i64, i64)], game: &[Vec3]) ->
             continue;
         }
         let (pa, pb) = (game[a], game[b]);
-        let steps = (pa.distance(pb) / 0.25).ceil().max(1.0) as usize;
+        let steps = (pa.distance(pb) / 0.1).ceil().max(1.0) as usize;
         for i in 0..=steps {
             points.push(pa.lerp(pb, i as f32 / steps as f32));
         }
     }
     points
+}
+
+/// Points sorted into cubes `cell` metres across, to find the nearest one
+/// quickly.
+struct Grid {
+    cell: f32,
+    cubes: HashMap<(i32, i32, i32), Vec<Vec3>>,
+}
+
+impl Grid {
+    fn new(points: Vec<Vec3>, cell: f32) -> Grid {
+        let mut cubes: HashMap<(i32, i32, i32), Vec<Vec3>> = HashMap::new();
+        for p in points {
+            cubes.entry(Self::cube(p, cell)).or_default().push(p);
+        }
+        Grid { cell, cubes }
+    }
+
+    fn cube(p: Vec3, cell: f32) -> (i32, i32, i32) {
+        let c = (p / cell).floor();
+        (c.x as i32, c.y as i32, c.z as i32)
+    }
+
+    /// The distance from `p` to the nearest point, or `far` when none is
+    /// nearer than `far` (which is at most the cube's size).
+    fn nearest(&self, p: Vec3, far: f32) -> f32 {
+        let (x, y, z) = Self::cube(p, self.cell);
+        let mut best = far;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    if let Some(points) = self.cubes.get(&(x + dx, y + dy, z + dz)) {
+                        for q in points {
+                            best = best.min(q.distance(p));
+                        }
+                    }
+                }
+            }
+        }
+        best
+    }
 }
 
 /// A mesh being subdivided: its vertices' attributes and its triangles.
