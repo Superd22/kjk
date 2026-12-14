@@ -2882,7 +2882,7 @@ impl<'t> Spawner<'t> {
                     [w[0][2], w[1][2], w[2][2], 0.0],
                     [w[0][3], w[1][3], w[2][3], 1.0],
                 ]);
-                crate::surface_shape::reshape(part, model_transform.compute_matrix() * node_m, &shape)
+                crate::surface_shape::reshape(part, model_transform.to_matrix() * node_m, &shape)
             });
             let part = reshaped.as_ref().unwrap_or(part);
             let light = light.or_else(|| room_flat_light.get_mut(part_index)?.take());
