@@ -440,15 +440,25 @@ pub fn reshape(face: &Face, shape: &Shape, ground: &Ground) -> Face {
         // The edges' points lie 10 cm apart, so a vertex on an edge may be
         // up to 5 cm from the nearest one.
         let fade = smoothstep(0.06, shape.fade_m.max(0.07), ground.edges.nearest(*p));
-        let (rock, large) = ground.heights.at(to_bevy(*p), to_bevy(n));
-        let d = shape.field_m * (2.0 * soft_field(*p) - 1.0)
-            + shape.macro_depth_m * (2.0 * large - 1.0)
-            + shape.depth_m * (2.0 * rock - 1.0);
         let clear = smoothstep(0.3, shape.clear_m.max(0.31), ground.walk.nearest(*p));
         let out = shape.out_m + (shape.out_far_m - shape.out_m) * clear;
-        // An outward push eases into its limit instead of stopping flat.
-        let d = if d > 0.0 && out > 0.0 { out * (d / out).tanh() } else { d.min(0.0) };
-        mesh.positions[v] = (*p + n * d * fade).to_array();
+        let push = |at: Vec3| {
+            let (rock, large) = ground.heights.at(to_bevy(at), to_bevy(n));
+            let d = shape.field_m * (2.0 * soft_field(at) - 1.0)
+                + shape.macro_depth_m * (2.0 * large - 1.0)
+                + shape.depth_m * (2.0 * rock - 1.0);
+            // An outward push eases into its limit instead of stopping flat.
+            let d = if d > 0.0 && out > 0.0 { out * (d / out).tanh() } else { d.min(0.0) };
+            d * fade
+        };
+        // The shader samples the rock where the pushed vertex stands, so the
+        // height is taken there too: the push is measured again from where
+        // the first one put it, twice, so the picture sits on its own shape.
+        let mut d = push(*p);
+        for _ in 0..2 {
+            d = push(*p + n * d);
+        }
+        mesh.positions[v] = (*p + n * d).to_array();
         mesh.normals[v] = n.to_array();
     }
     // The normals of the dense pushed rock, which the simplified mesh

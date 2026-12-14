@@ -135,6 +135,10 @@ fn reshape(discovery: &Discovery, game: &str, module: &str, materials: &Path, ou
         return Err(format!("{module}: no room face has the rock's textures"));
     }
     let slabs = faces.len();
+    // Which way the rock faces, blurred over 2 m, from KOTOR's own slabs: a
+    // merged surface has a back side too, which would cancel its front.
+    let kotor: Vec<Face> = faces.iter().map(|f| f.face.clone()).collect();
+    let facing = surface_shape::Facing::new(&kotor, 2.0);
     if shape.merge_m > 0.0 {
         // One rock surface in place of KOTOR's slabs; a slab that keeps no
         // piece of it is drawn empty.
@@ -162,9 +166,6 @@ fn reshape(discovery: &Discovery, game: &str, module: &str, materials: &Path, ou
     println!("{module}: {:.0} m of edges where the rock ends", edge_points.len() as f32 * 0.1);
     let edges = Grid::new(edge_points, shape.fade_m.max(0.05));
     let walk = Grid::new(surface_shape::walk_points(&walk), shape.clear_m.max(0.31));
-    // Large flat faces are a few metres across: their directions are
-    // blurred over 2 m.
-    let facing = surface_shape::Facing::new(&all, 2.0);
     let ground = Ground { heights: &heights, edges: &edges, walk: &walk, facing: &facing };
 
     let mut by_room: Vec<Vec<model_glb::GlbMesh>> = (0..rooms.len()).map(|_| Vec::new()).collect();

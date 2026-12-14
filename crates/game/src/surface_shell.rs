@@ -4,9 +4,9 @@
 //! edges as grooves and steps. Here every slab is measured into a sparse
 //! grid of distances, and the surface `reach` metres in front of them is
 //! taken with surface nets: slabs that lie less than twice `reach` apart
-//! become one wall. Only the side that faces the way KOTOR's faces look is
-//! kept, and each new triangle takes its room, its mesh and its UVs from
-//! the slab nearest to it.
+//! become one wall. Both of its sides are kept, each moved back by `reach`,
+//! and each new triangle takes its room, its mesh and its UVs from the slab
+//! nearest to it.
 
 use std::collections::HashMap;
 
@@ -261,18 +261,22 @@ pub fn shell(faces: &[Face], cell: f32, reach: f32) -> Vec<ShellPiece> {
             // The side kept is the one that faces the way the rock around
             // it faces, over 2 m, not the way one slab faces: where slabs
             // overlap, the nearest one may face another way.
-            if n.dot(facing.at(middle, slab.front)) <= 0.0 {
-                continue;
-            }
+            // Both sides are kept: dropping the side that faces away cut
+            // holes wherever the choice flipped, and the renderer hides a
+            // side seen from behind anyway. The facing only tells which
+            // side is the front, for the move back below.
+            let front_side = n.dot(facing.at(middle, slab.front)) > 0.0;
             let (piece, index_of) = pieces.entry(slab.face).or_insert_with(|| (Face::default(), HashMap::new()));
             for i in tri {
                 let j = *index_of.entry(i).or_insert_with(|| {
                     let p = positions[i as usize];
                     let source = &faces[slab.face];
                     let (uv1, uv2) = uvs_at(p, slab, source);
-                    // Back by `reach`, to where KOTOR's slab stood.
-                    piece.positions.push((p - slab.front * reach).to_array());
-                    piece.normals.push(slab.front.to_array());
+                    // Back by `reach`, to where KOTOR's slab stood; the back
+                    // side, which faces the other way, moves behind the slab.
+                    let out = if front_side { slab.front } else { -slab.front };
+                    piece.positions.push((p - out * reach).to_array());
+                    piece.normals.push(out.to_array());
                     piece.uv1.push(uv1);
                     piece.uv2.push(uv2);
                     piece.positions.len() as u32 - 1
