@@ -28,6 +28,12 @@ pub struct Shape {
     pub ledges: f32,
     /// The longest edge after subdivision, in metres.
     pub edge_m: f32,
+    /// The shortest edge subdivision makes where the rock's shape needs it,
+    /// in metres.
+    pub min_edge_m: f32,
+    /// How far, in metres, the pushed rock may stray from a straight edge
+    /// before that edge is split again.
+    pub error_m: f32,
     /// Over how many metres from an open edge the push fades in.
     pub fade_m: f32,
 }
@@ -50,7 +56,7 @@ pub fn reshape(part: &MeshIr, to_game: Mat4, shape: &Shape) -> Option<MeshIr> {
 
 /// `mesh` subdivided and pushed (`reshape`).
 fn push(mut mesh: Work, to_game: Mat4, shape: &Shape) -> Work {
-    mesh.subdivide(shape.edge_m.max(0.05), to_game);
+    mesh.subdivide(shape, to_game);
     let from_game = to_game.inverse();
     let game: Vec<Vec3> = mesh.positions.iter().map(|p| to_game.transform_point3(Vec3::from(*p))).collect();
     // Vertices at one place (KOTOR splits them along UV seams) share one
@@ -112,45 +118,92 @@ fn push(mut mesh: Work, to_game: Mat4, shape: &Shape) -> Work {
 }
 
 /// The rock field at `p` (the game's world, metres): how far the face
-/// moves along its normal there, from `-depth_m` to `out_m`. Fracture
-/// planes cut the rock into blocks about `block_m` across; each block is a
-/// plane of its own, set back and tilted at random, with a crack along its
-/// border. Ledges step it along a slightly tilted bedding.
+/// moves along its normal there, from `-depth_m` to `out_m`. Large blocks
+/// (`block_m` across) are cut by fractures; each breaks into smaller blocks
+/// with fractures of their own. Each block's face is set back and tilted at
+/// random and is uneven at several scales, its edges are chipped back
+/// along the cracks, and ledges step the rock along a slightly tilted
+/// bedding.
 pub fn field(p: Vec3, shape: &Shape) -> f32 {
-    let cell = shape.block_m.max(0.1);
-    let q = p / cell;
+    let big = blocks(p, shape.block_m.max(0.2), 0.09, 0.35);
+    let small = blocks(p + Vec3::new(31.7, 12.3, 7.9), shape.block_m.max(0.2) * 0.4, 0.05, 0.15);
+    // Uneven faces, from 60 cm down to 8 cm.
+    let rough = 0.5 * noise3(p / 0.6) + 0.3 * noise3(p / 0.25 + Vec3::splat(5.0)) + 0.2 * noise3(p / 0.08 + Vec3::splat(9.0));
+    let bed = (p.z + 0.12 * p.x + 0.05 * p.y) / (shape.block_m.max(0.2) * 0.3);
+    let step = bed - bed.floor();
+    let ledge = shape.ledges * (smoothstep(0.7, 0.95, step) - 0.5);
+    let n = 0.55 * big.face + 0.25 * small.face + 0.35 * (rough - 0.5) + 0.3 * ledge
+        - 0.8 * big.crack
+        - 0.35 * small.crack
+        - 0.25 * big.chip
+        - 0.1 * small.chip;
+    let n = n.clamp(-1.0, 1.0);
+    // -1 sinks the rock fully, 1 brings it fully out.
+    if n < 0.0 { n * shape.depth_m } else { n * shape.out_m }
+}
+
+/// One scale of blocks at `p`: the face of the block `p` lies in (-0.5 to
+/// 0.5), how deep in the crack to the next block it is (0 to 1, the crack
+/// `crack_m` wide), and how far its edge is chipped back (0 to 1, over
+/// `chip_m` from the crack).
+struct Blocks {
+    face: f32,
+    crack: f32,
+    chip: f32,
+}
+
+fn blocks(p: Vec3, size_m: f32, crack_m: f32, chip_m: f32) -> Blocks {
+    let q = p / size_m;
     let base = q.floor();
     let (mut d1, mut d2) = (f32::MAX, f32::MAX);
-    let mut nearest = Vec3::ZERO;
+    let (mut nearest, mut second) = (Vec3::ZERO, Vec3::ZERO);
     for x in -1..=1 {
         for y in -1..=1 {
             for z in -1..=1 {
                 let c = base + Vec3::new(x as f32, y as f32, z as f32);
                 let at = c + hash3(c);
-                let d = at.distance(q);
+                let d = at.distance_squared(q);
                 if d < d1 {
                     d2 = d1;
+                    second = nearest;
                     d1 = d;
                     nearest = c;
                 } else if d < d2 {
                     d2 = d;
+                    second = c;
                 }
             }
         }
     }
+    // The distance to the border between the two nearest blocks, in metres:
+    // straight cracks, not the rounded ones of plain cell distances.
+    let a = nearest + hash3(nearest);
+    let b = second + hash3(second);
+    let across = (b - a).normalize_or_zero();
+    let border = (q - (a + b) * 0.5).dot(across).abs() * size_m;
     let h = hash3(nearest + Vec3::splat(17.0));
-    // The block's own face: set back by a random amount and tilted.
-    let tilt = (h - Vec3::splat(0.5)) * 0.9;
-    let face = h.x * 0.7 + tilt.dot(q - (nearest + hash3(nearest))) * 0.5;
-    // The crack between two blocks.
-    let crack = 1.0 - smoothstep(0.0, 0.12, d2 - d1);
-    // Ledges along a bedding tilted a few degrees.
-    let bed = (p.z + 0.12 * p.x + 0.05 * p.y) / (cell * 0.45);
-    let step = bed - bed.floor();
-    let ledge = shape.ledges * (smoothstep(0.75, 0.95, step) - 0.5);
-    let n = (face + 0.35 * ledge - 0.6 * crack).clamp(-1.0, 1.0);
-    // -1 sinks the rock fully, 1 brings it fully out.
-    if n < 0.0 { n * shape.depth_m } else { n * shape.out_m }
+    let tilt = (h - Vec3::splat(0.5)) * 0.8;
+    let face = (h.x - 0.5) + tilt.dot(q - a) * 0.5;
+    Blocks {
+        face: face.clamp(-0.5, 0.5),
+        crack: 1.0 - smoothstep(0.0, crack_m * 0.5, border),
+        chip: 1.0 - smoothstep(0.0, chip_m, border),
+    }
+}
+
+/// Value noise in three dimensions, from 0 to 1.
+fn noise3(p: Vec3) -> f32 {
+    let i = p.floor();
+    let f = p - i;
+    let u = f * f * (Vec3::splat(3.0) - 2.0 * f);
+    let v = |x: f32, y: f32, z: f32| hash3(i + Vec3::new(x, y, z)).x;
+    let x00 = v(0.0, 0.0, 0.0) + (v(1.0, 0.0, 0.0) - v(0.0, 0.0, 0.0)) * u.x;
+    let x10 = v(0.0, 1.0, 0.0) + (v(1.0, 1.0, 0.0) - v(0.0, 1.0, 0.0)) * u.x;
+    let x01 = v(0.0, 0.0, 1.0) + (v(1.0, 0.0, 1.0) - v(0.0, 0.0, 1.0)) * u.x;
+    let x11 = v(0.0, 1.0, 1.0) + (v(1.0, 1.0, 1.0) - v(0.0, 1.0, 1.0)) * u.x;
+    let y0 = x00 + (x10 - x00) * u.y;
+    let y1 = x01 + (x11 - x01) * u.y;
+    y0 + (y1 - y0) * u.z
 }
 
 fn hash3(c: Vec3) -> Vec3 {
@@ -237,14 +290,25 @@ impl Work {
     }
 
     /// Splits triangles until no edge is longer than `edge_m` in the game's
-    /// world. Each pass splits the longest edge of every triangle that is
-    /// too long, and the longest edge of every triangle next to a split
-    /// edge (Rivara's rule), so no triangle is left with a vertex on its
-    /// side.
-    fn subdivide(&mut self, edge_m: f32, to_game: Mat4) {
+    /// world, and none longer than `min_edge_m` along which the pushed rock
+    /// strays more than `error_m` from a straight line, so cracks and
+    /// ledges get small triangles and flat rock keeps large ones. Each pass
+    /// splits the longest edge of every such triangle, and the longest edge
+    /// of every triangle next to a split edge (Rivara's rule), so no
+    /// triangle is left with a vertex on its side.
+    fn subdivide(&mut self, shape: &Shape, to_game: Mat4) {
         let scale = to_game.transform_vector3(Vec3::X).length().max(1e-6);
-        let limit = edge_m / scale;
-        for _ in 0..24 {
+        let limit = shape.edge_m.max(0.05) / scale;
+        let floor = shape.min_edge_m.max(0.02) / scale;
+        let bends = |w: &Work, a: u32, b: u32| {
+            let (pa, pb) = (
+                to_game.transform_point3(Vec3::from(w.positions[a as usize])),
+                to_game.transform_point3(Vec3::from(w.positions[b as usize])),
+            );
+            let mid = field((pa + pb) * 0.5, shape);
+            (mid - (field(pa, shape) + field(pb, shape)) * 0.5).abs() > shape.error_m
+        };
+        for _ in 0..40 {
             let len = |w: &Work, a: u32, b: u32| Vec3::from(w.positions[a as usize]).distance(Vec3::from(w.positions[b as usize]));
             let edge_key = |w: &Work, a: u32, b: u32| {
                 let (ka, kb) = (place_key(Vec3::from(w.positions[a as usize])), place_key(Vec3::from(w.positions[b as usize])));
@@ -262,7 +326,11 @@ impl Work {
                 .collect();
             let mut marked = std::collections::HashSet::new();
             for t in &tris {
-                if len(self, t[0], t[1]) > limit {
+                let longest = len(self, t[0], t[1]);
+                let too_long = longest > limit;
+                let bent = longest > floor
+                    && (bends(self, t[0], t[1]) || bends(self, t[1], t[2]) || bends(self, t[2], t[0]));
+                if too_long || bent {
                     marked.insert(edge_key(self, t[0], t[1]));
                 }
             }
@@ -332,7 +400,7 @@ mod tests {
 
     #[test]
     fn subdivides_to_the_edge_and_keeps_the_border() {
-        let shape = Shape { depth_m: 0.5, out_m: 0.1, block_m: 1.5, ledges: 0.3, edge_m: 0.5, fade_m: 1.0 };
+        let shape = Shape { depth_m: 0.5, out_m: 0.1, block_m: 1.5, ledges: 0.3, edge_m: 0.5, min_edge_m: 0.5, error_m: 1.0, fade_m: 1.0 };
         let out = push(square(), Mat4::IDENTITY, &shape);
         for t in out.indices.chunks_exact(3) {
             for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
@@ -352,7 +420,7 @@ mod tests {
 
     #[test]
     fn the_field_stays_in_its_range() {
-        let shape = Shape { depth_m: 0.6, out_m: 0.1, block_m: 1.5, ledges: 0.3, edge_m: 0.25, fade_m: 1.0 };
+        let shape = Shape { depth_m: 0.6, out_m: 0.1, block_m: 1.5, ledges: 0.3, edge_m: 0.25, min_edge_m: 0.08, error_m: 0.015, fade_m: 1.0 };
         for i in 0..2000 {
             let p = Vec3::new(i as f32 * 0.37, (i as f32 * 0.11).sin() * 5.0, i as f32 * 0.07);
             let f = field(p, &shape);

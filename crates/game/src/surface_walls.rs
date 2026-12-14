@@ -67,12 +67,16 @@
 //! moss_tile_m = 1.5
 //! # Optional: the shape stage (`surface_shape`). When the area loads, the
 //! # rock's room faces are split until no edge is longer than
-//! # `shape_edge_m` (default 0.25) and pushed by a rock field: blocks about
-//! # `shape_block_m` across (default 1.5) cut by fractures, and ledges
-//! # (`shape_ledges`, 0 to 1, default 0.3). The rock sinks up to
-//! # `shape_depth_m` behind KOTOR's face and stands up to `shape_out_m`
-//! # (default 0.1) in front of it. The push fades in over `shape_fade_m`
-//! # (default 1) from the mesh's open edges, which never move.
+//! # `shape_edge_m` (default 0.6), and further where the pushed rock strays
+//! # more than `shape_error_m` (default 0.015) from a straight edge, down to
+//! # `shape_min_edge_m` (default 0.08), so cracks get small triangles and
+//! # flat rock keeps large ones. The rock field: large blocks about
+//! # `shape_block_m` across (default 3) and smaller ones inside them, cut by
+//! # fractures, with uneven faces, chipped edges and ledges (`shape_ledges`,
+//! # 0 to 1, default 0.3). The rock sinks up to `shape_depth_m` behind
+//! # KOTOR's face and stands up to `shape_out_m` (default 0.1) in front of
+//! # it. The push fades in over `shape_fade_m` (default 0.4) from the
+//! # mesh's open edges, which never move.
 //! shape_depth_m = 0.6
 //! ```
 //!
@@ -156,6 +160,18 @@ struct RockToml {
     shape_edge_m: f32,
     #[serde(default = "default_shape_fade")]
     shape_fade_m: f32,
+    #[serde(default = "default_shape_min_edge")]
+    shape_min_edge_m: f32,
+    #[serde(default = "default_shape_error")]
+    shape_error_m: f32,
+}
+
+fn default_shape_min_edge() -> f32 {
+    0.08
+}
+
+fn default_shape_error() -> f32 {
+    0.015
 }
 
 fn default_shape_out() -> f32 {
@@ -163,7 +179,7 @@ fn default_shape_out() -> f32 {
 }
 
 fn default_shape_block() -> f32 {
-    1.5
+    3.0
 }
 
 fn default_shape_ledges() -> f32 {
@@ -171,11 +187,11 @@ fn default_shape_ledges() -> f32 {
 }
 
 fn default_shape_edge() -> f32 {
-    0.25
+    0.6
 }
 
 fn default_shape_fade() -> f32 {
-    1.0
+    0.4
 }
 
 fn default_wet() -> f32 {
@@ -328,6 +344,8 @@ impl Materials {
                         block_m: r.shape_block_m.clamp(0.2, 20.0),
                         ledges: r.shape_ledges.clamp(0.0, 1.0),
                         edge_m: r.shape_edge_m.clamp(0.1, 4.0),
+                        min_edge_m: r.shape_min_edge_m.clamp(0.02, 1.0),
+                        error_m: r.shape_error_m.clamp(0.002, 0.5),
                         fade_m: r.shape_fade_m.clamp(0.0, 10.0),
                     }),
                     name: r.name,
