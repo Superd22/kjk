@@ -77,30 +77,11 @@ struct SsrParams {
 /// 16-byte vectors, so it has no padding, and `pass` writes them in order.
 const PARAMS_BYTES: usize = 80;
 const _: () = assert!(std::mem::size_of::< SsrParams > () == PARAMS_BYTES);
-fn debug_mode() -> u32 {
-    todo!()
-}
-fn rt_debug_mode() -> u32 {
-    todo!()
-}
 pub struct SsrPlugin;
 impl Plugin for SsrPlugin {
     fn build(&self, app: &mut App) {
         todo!()
     }
-}
-#[allow(clippy::type_complexity)]
-fn mark(
-    lighting: Option<Res<LightingMode>>,
-    visual: Option<Res<crate::visual_settings::VisualSettings>>,
-    mut needs: ResMut<PrepassNeeds>,
-    cameras: Query<
-        (Entity, Has<Hdr>, &Msaa, Has<SsrEnabled>),
-        (SceneCamera, With<DerivedPrepasses>),
-    >,
-    mut commands: Commands,
-) {
-    todo!()
 }
 #[derive(Resource)]
 struct Pipeline {
@@ -150,55 +131,6 @@ struct ViewSsrCache {
     comp_bind_groups: Vec<(SsrCompBindKey, BindGroup)>,
     surface_bind_group: Option<(SsrSurfaceBindKey, BindGroup)>,
 }
-fn create_half_target(
-    device: &RenderDevice,
-    size: UVec2,
-) -> (Texture, TextureView, UVec2) {
-    todo!()
-}
-fn init(
-    mut commands: Commands,
-    device: Res<RenderDevice>,
-    fullscreen: Res<FullscreenShader>,
-) {
-    todo!()
-}
-/// The trace pipeline `key` asks for, queued the first time.
-fn trace_pipeline(
-    pipeline: &mut Pipeline,
-    cache: &PipelineCache,
-    key: TraceKey,
-    ss_opt: bool,
-) -> CachedRenderPipelineId {
-    todo!()
-}
-/// Whether the area's surroundings picture is on the GPU. The reflection
-/// pass is built and drawn without it until it is.
-fn surroundings_on_gpu<'a>(
-    surroundings: Option<&crate::surroundings::AreaSurroundings>,
-    gpu_images: &'a RenderAssets<GpuImage>,
-) -> Option<&'a GpuImage> {
-    todo!()
-}
-#[allow(clippy::too_many_arguments)]
-fn prepare(
-    mut commands: Commands,
-    cache: Res<PipelineCache>,
-    visual: Option<Res<crate::visual_settings::VisualSettings>>,
-    queries: Option<Res<RayQueries>>,
-    (
-        surroundings,
-        rain,
-    ): (
-        Option<Res<crate::surroundings::AreaSurroundings>>,
-        Option<Res<crate::rain::RainArea>>,
-    ),
-    gpu_images: Res<RenderAssets<GpuImage>>,
-    mut pipeline: ResMut<Pipeline>,
-    views: Query<(Entity, &ExtractedView, Option<&PipelineId>), With<SsrEnabled>>,
-) {
-    todo!()
-}
 type SsrView = (
     &'static ExtractedView,
     &'static ExtractedCamera,
@@ -247,9 +179,6 @@ fn pass(
 /// is 2.25 times fewer rays. Frames up to 1440 pixels tall, ultrawide ones
 /// included, keep their full half resolution.
 pub(crate) const HALF_MAX_SHORT_EDGE: u32 = 720;
-pub(crate) fn half_target_size(vp_w: u32, vp_h: u32, ss_opt: bool) -> UVec2 {
-    todo!()
-}
 /// Pack `(roughness, refl)` into an exact `f16` opaque alpha tag (`>= 3.0`),
 /// matching `odyssey.wesl` and `ssr.wesl`. Returns `1.0` when surface should not
 /// receive SSR.

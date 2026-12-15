@@ -264,10 +264,6 @@ pub struct Ground {
     /// How wet and glossy the relief's hollows are, from 0 to 1.
     pub wet_hollows: f32,
 }
-/// The ground file of area `area` under the mod folder `root`.
-pub(crate) fn file_of(root: &Path, area: &str) -> Option<PathBuf> {
-    todo!()
-}
 impl Ground {
     pub fn read(file: &Path) -> Result<Ground, String> {
         todo!()
@@ -286,13 +282,6 @@ impl Ground {
     /// levels, `{tile}` and `{level}` in its picture's and its data's names
     /// standing for the tile's name and the level's percent.
     pub fn cover(&self) -> Result<Option<Cover>, String> {
-        todo!()
-    }
-    /// The picture `which` names for each surface layer, if any.
-    fn read_pictures(
-        &self,
-        which: impl Fn(&Layer) -> Option<&PathBuf>,
-    ) -> Result<Vec<Option<image::RgbaImage>>, String> {
         todo!()
     }
     /// Each layer's weight at `at` (game space) from its measures, in the
@@ -316,30 +305,6 @@ pub struct GroundMask {
     pub height: usize,
     pub data: Vec<u8>,
 }
-/// The walkable faces of the walkmesh worked out on the mask's grid: each
-/// cell's height and how upright its face is, where a face covers it.
-fn raster(
-    faces: &[(u32, [[f32; 3]; 3])],
-    min: Vec2,
-    cell: f32,
-    width: usize,
-    height: usize,
-) -> Vec<Option<(f32, f32)>> {
-    todo!()
-}
-/// Each cell's distance in metres to the nearest of `points`, up to
-/// `PLANTS_FAR_M`, on a grid of `width` by `height` cells of `cell` metres
-/// from `min`. It is a chamfer distance: within 8% of the true one.
-#[doc(hidden)]
-pub fn distance_to(
-    points: &[Vec2],
-    min: Vec2,
-    cell: f32,
-    width: usize,
-    height: usize,
-) -> Vec<f32> {
-    todo!()
-}
 impl GroundMask {
     /// The mask of `ground` over every room's walkmesh faces (game space,
     /// with their materials) and the flora's `plants` (game space, seen
@@ -353,19 +318,6 @@ impl GroundMask {
     ) -> Option<GroundMask> {
         todo!()
     }
-    fn image(&self) -> Image {
-        todo!()
-    }
-}
-/// Each picture of `pictures` with its mipmaps, one after the other, and
-/// `blank` in place of a missing one.
-pub(crate) fn with_mips(
-    pictures: Vec<Option<image::RgbaImage>>,
-    size: u32,
-    mips: u32,
-    blank: [u8; 4],
-) -> Vec<u8> {
-    todo!()
 }
 /// The surfaces' pictures as one texture array: each layer's slice with
 /// its mipmaps, layer after layer. Their colours are read as they are
@@ -380,11 +332,7 @@ pub struct Surfaces {
     /// occlusion in A.
     pub pbr: Vec<u8>,
 }
-impl Surfaces {
-    pub(crate) fn image(&self, data: &[u8]) -> Image {
-        todo!()
-    }
-}
+impl Surfaces {}
 /// Square pictures of one size as a texture array, each with its mipmaps,
 /// one after the other.
 pub struct TextureArray {
@@ -410,11 +358,7 @@ pub struct Cover {
     pub colour: TextureArray,
     pub data: TextureArray,
 }
-impl TextureArray {
-    fn image(&self) -> Image {
-        todo!()
-    }
-}
+impl TextureArray {}
 /// An area's ground as the loader made it: the file, its mask and its
 /// surfaces' pictures.
 pub struct AreaGround {
@@ -423,11 +367,7 @@ pub struct AreaGround {
     pub surfaces: Option<Surfaces>,
     pub cover: Option<Cover>,
 }
-impl AreaGround {
-    fn params(&self, view: GroundView) -> GroundParams {
-        todo!()
-    }
-}
+impl AreaGround {}
 /// What `odyssey.wesl` reads of the ground (`GroundParams` there).
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
 pub struct GroundParams {
@@ -493,29 +433,7 @@ pub enum GroundView {
     /// KOTOR's own texture, to compare with.
     Kotor = 3,
 }
-impl GroundView {
-    pub fn parse(word: &str) -> Option<GroundView> {
-        todo!()
-    }
-}
-/// A placeholder for the surfaces' pictures: one grey texel.
-pub(crate) fn empty_surfaces() -> Image {
-    todo!()
-}
-/// A placeholder mask: one empty cell.
-pub fn empty_image() -> Image {
-    todo!()
-}
-/// Uploads the loaded area's mask and its params, again when the view
-/// changes.
-fn update_ground(
-    scene: Res<crate::scene::SceneContent>,
-    view: Res<GroundView>,
-    mut images: ResMut<Assets<Image>>,
-    mut buffers: ResMut<Assets<ShaderBuffer>>,
-) {
-    todo!()
-}
+impl GroundView {}
 /// The ground's placeholders and its upload.
 pub struct GroundPlugin;
 impl Plugin for GroundPlugin {

@@ -69,10 +69,6 @@ pub const SLOT: MeshVertexAttribute = MeshVertexAttribute::new(
     988_540_920,
     VertexFormat::Float32,
 );
-/// A mesh of `count` vertices that hold nothing (`grass.wesl` pulls them).
-pub fn blank_mesh(count: usize) -> Mesh {
-    todo!()
-}
 /// One vertex of a tuft's shape. `place` is across the ground in quads
 /// (x, y, before the tuft's turn) and up as a share of the tuft's height
 /// (z); `sway` its share of the wind's push; `uv` its place on the picture
@@ -223,10 +219,6 @@ struct Quarter {
 fn quarters(rgba: &[u8], width: usize, height: usize) -> [Quarter; 4] {
     todo!()
 }
-/// A texture's first level as RGBA8, rows in stored order.
-fn rgba_of(texture: &TextureIr) -> Option<Vec<u8>> {
-    todo!()
-}
 /// A PNG as an RGBA8 texture whose row 0 is the picture's bottom row, so
 /// that v rises up the picture as it rises up a KOTOR grass quad.
 fn picture(path: &std::path::Path) -> Option<TextureIr> {
@@ -235,9 +227,6 @@ fn picture(path: &std::path::Path) -> Option<TextureIr> {
 /// A little generator for the shapes made here, the same every run.
 struct Dice(u32);
 impl Dice {
-    fn unit(&mut self) -> f32 {
-        todo!()
-    }
     fn between(&mut self, low: f32, high: f32) -> f32 {
         todo!()
     }
@@ -250,11 +239,6 @@ fn strip(rows: &[(ShapeVertex, ShapeVertex)], out: &mut Vec<ShapeVertex>) {
 /// Half the width, in quads, of the card that lies on the ground under a
 /// base layer tuft.
 const CARPET_HALF: f32 = 0.3;
-/// A square card lying on the ground under the tuft, turned by `angle`,
-/// showing the carpet from above.
-fn carpet_card(angle: f32, out: &mut Vec<ShapeVertex>) {
-    todo!()
-}
 /// A card `width` quads wide, standing at `angle` through the tuft's
 /// point, in `rows` rows, its middle bowed out along its face by `bow`
 /// quads at the top, and leaning along its face by `lean`.
@@ -295,20 +279,8 @@ fn padded(mut templates: Vec<Vec<ShapeVertex>>) -> (usize, Vec<Vec<ShapeVertex>>
 fn clumps(path: &std::path::Path) -> Option<Vec<Vec<ShapeVertex>>> {
     todo!()
 }
-/// Three curved cards through the tuft's point, cut from a sheet whose
-/// cells are as wide as they are tall (`flora`) or from a grass picture,
-/// with a card lying on the ground under the tuft when `carpet`; in six
-/// variations.
-fn curved_cards(dice: &mut Dice, square: bool, carpet: bool) -> Vec<Vec<ShapeVertex>> {
-    todo!()
-}
 /// The height (as a share of the plant's) at which its top card lies.
 const TOP_AT: f32 = 0.75;
-/// The card that lies across the plant at `TOP_AT` of its height, turned by
-/// `angle`, showing it from above.
-fn top_card(angle: f32, out: &mut Vec<ShapeVertex>) {
-    todo!()
-}
 /// The variants of a real mesh: each object (`o`) of an OBJ file, Z up, in
 /// metres, standing on its origin, as triangles with their own normals.
 /// Across and up are shares of `height` (the tallest variant's). A piece
@@ -353,18 +325,6 @@ pub fn find_fronds(template: &mut [ShapeVertex], ids: &[usize]) {
 fn smooth(low: f32, high: f32, x: f32) -> f32 {
     todo!()
 }
-/// Blades made here for a plant of the flora (`flora::KindShape::Blades`):
-/// `count` blades about the plant's point, up to its height, each `width`
-/// of its height wide at the root; in eight variations. Across is in
-/// shares of the plant's height.
-fn flora_blades(dice: &mut Dice, count: u32, width: f32) -> Vec<Vec<ShapeVertex>> {
-    todo!()
-}
-/// The mean colour of the solid texels of the lowest and highest thirds of
-/// `cell` (counted from the bottom left) of a sheet `columns` cells across.
-fn cell_colours(art: &TextureIr, columns: u32, cell: u32) -> Option<(Vec3, Vec3)> {
-    todo!()
-}
 /// What the shading (`flora::Shading`) needs to know of one vertex of a
 /// plant, measured on its whole shape.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -385,15 +345,6 @@ pub struct PlantMeasure {
 /// height: lower than half, so that most of a low, spreading plant faces
 /// up and only its lowest leaves face down.
 const MIDDLE_UP: f32 = 0.35;
-/// The measures of each vertex of `template`: its height against the
-/// plant's tallest point, its reach against the plant's widest, how far
-/// along the plant it is, and its way out from the plant's middle. The plant's root is the template's origin.
-/// The cards that lie on the ground or across the plant, and a template
-/// with no height, take neutral measures.
-#[doc(hidden)]
-pub fn plant_measures(template: &[ShapeVertex]) -> Vec<PlantMeasure> {
-    todo!()
-}
 /// The relief is made from a picture no wider than this many texels: a
 /// larger picture's smaller mip level is used.
 const RELIEF_MOST: u32 = 2048;
@@ -425,22 +376,6 @@ const RELIEF_CUT: f32 = 0.4;
 /// A relief slope of 1 (`relief`) is a rise of the whole height over this
 /// share of a typical leaf's half width.
 const RELIEF_WIDTH: f32 = 0.5;
-/// Each texel's distance, in texels, to the nearest texel outside the
-/// `inside` mask (0 outside), measured exactly (Felzenszwalb and
-/// Huttenlocher's two passes of lower parabolas).
-fn distance_to_outline(inside: &[bool], w: usize, h: usize) -> Vec<f32> {
-    todo!()
-}
-/// The squared distance transform of one line `f` (0 outside the mask, a
-/// huge number inside) into `out`.
-fn lower_envelope(f: &[f64], out: &mut [f64]) {
-    todo!()
-}
-/// A unit normal as two signed 16-bit numbers, folded onto an octahedron
-/// (`grass.wesl`'s `unfold`).
-fn octahedron_bits(n: Vec3) -> u32 {
-    todo!()
-}
 impl Shapes {
     /// The shapes of an area's flora (`flora::Flora`): curved cards cut
     /// from the file's sheet, for an area whose own grass texture is `area`
@@ -465,18 +400,6 @@ impl Shapes {
     pub fn split(mut self) -> Vec<Shapes> {
         todo!()
     }
-    /// The kinds the tufts are drawn as: each plant a layer grows, with
-    /// the layer's distances and how it fades. Returns the shapes and, per
-    /// layer and plant (an index of `Flora::kinds`), the kind its tufts are
-    /// drawn as (`tuft_bytes`). Past `KINDS` in all, a plant is drawn as
-    /// the first kind.
-    pub fn with_layers(
-        mut self,
-        flora: &crate::flora::Flora,
-        quad: f32,
-    ) -> (Shapes, Vec<Vec<u8>>) {
-        todo!()
-    }
     /// The shapes of the prototype `shape` for an area without a flora
     /// file, from the area's grass texture `area`.
     pub fn new(shape: Shape, area: &TextureIr) -> Option<Shapes> {
@@ -486,33 +409,6 @@ impl Shapes {
     pub fn bytes(&self) -> Vec<u8> {
         todo!()
     }
-    /// A patch's tufts as `grass.wesl`'s `tuft_list` reads them, each with
-    /// its kind (`kinds`, an index of the shapes' kinds; the tuft's own
-    /// quarter of the area's texture when none), its ground light, its
-    /// colour where the patch is lit per tuft, and the floor's colour under
-    /// it (alpha 0 where none is known).
-    pub fn tuft_bytes(
-        &self,
-        tufts: &[Tuft],
-        ground: &[[f32; 3]],
-        colours: Option<&[[f32; 4]]>,
-        kinds: Option<&[u8]>,
-        floor: Option<&[[f32; 4]]>,
-        light_ways: Option<&[u32]>,
-    ) -> Vec<u8> {
-        todo!()
-    }
-}
-/// The ground's normal across (x, y) as two signed 16-bit numbers, as
-/// `unpack2x16snorm` reads them.
-fn slope_bits(normal: [f32; 3]) -> u32 {
-    todo!()
-}
-/// The way the strongest of a probe's light comes from (Bevy's space), its
-/// length how much of the light comes that way (0 to 1), as three 10-bit
-/// numbers from -1 to 1, as the grass's `light_way_of` reads them.
-pub fn light_way_bits(way: [f32; 3]) -> u32 {
-    todo!()
 }
 /// How much of the way a prototype's new art is turned toward the area's
 /// own colour. All the way made the darkest of KOTOR's quarters (Dxun's
@@ -521,10 +417,6 @@ const TOWARD_AREA: f32 = 0.6;
 /// The colour that turns new art of mean `art` the share `share` of the
 /// way to `own`.
 fn toward(own: Vec3, art: Vec3, share: f32) -> Vec3 {
-    todo!()
-}
-/// The mean colour of a picture's solid texels.
-fn art_mean(art: &TextureIr) -> Vec3 {
     todo!()
 }
 /// Where a tuft stands among the area's walkmesh: metres to the nearest
@@ -577,31 +469,13 @@ enum Ground {
 /// The material given to a drawn water triangle (`water_faces`) among the
 /// walkmesh faces.
 pub const DRAWN_WATER: u32 = u32::MAX;
-fn ground_of(surfaces: Option<&collision_odyssey::Surfaces>, material: u32) -> Ground {
-    todo!()
-}
-/// Whether a walkmesh surface's label is water, which no plant grows on.
-pub fn is_water_label(label: &str) -> bool {
-    todo!()
-}
 /// Points along each face of a kind, on a grid of `FIELD_CELL_M` cells.
 struct PointGrid(std::collections::HashMap<(i32, i32), Vec<Vec2>>);
 impl PointGrid {
     fn cell(p: Vec2) -> (i32, i32) {
         todo!()
     }
-    fn add(&mut self, p: Vec2) {
-        todo!()
-    }
-    /// Points along a segment, no farther apart than half a cell.
-    fn add_segment(&mut self, a: Vec2, b: Vec2) {
-        todo!()
-    }
     fn nearest(&self, p: Vec2) -> f32 {
-        todo!()
-    }
-    /// The distance to the nearest point, at most `most`.
-    fn nearest_within(&self, p: Vec2, most: f32) -> f32 {
         todo!()
     }
 }
@@ -615,18 +489,10 @@ fn inside(outline: &[Vec2], p: Vec2) -> bool {
 struct FaceGrid(std::collections::HashMap<(i32, i32), Vec<[[f32; 3]; 3]>>);
 impl FaceGrid {
     const CELL_M: f32 = 2.0;
-    fn add(&mut self, t: [[f32; 3]; 3]) {
-        todo!()
-    }
     /// A triangle lies under or over `p` within 1.5 m of its height.
     fn covers(&self, p: [f32; 3]) -> bool {
         todo!()
     }
-}
-/// The point stands inside a water triangle seen from above and below its
-/// surface (with 5 cm to spare).
-fn under_water(pools: &[[[f32; 3]; 3]], p: [f32; 3]) -> bool {
-    todo!()
 }
 /// The area's walkmesh seen as distance fields (`Fields`): the grids of its
 /// water, obstacles, paths, walkable faces and gates, which a measure can be
@@ -697,16 +563,6 @@ impl SegmentGrid {
         let big = (hx - lx + 1) * (hy - ly + 1) > 4096;
         (lx..=hx).flat_map(move |x| (ly..=hy).map(move |y| (x, y))).filter(move |_| !big)
     }
-    pub fn add(&mut self, a: Vec2, b: Vec2) {
-        todo!()
-    }
-    pub fn add_triangle(&mut self, t: [Vec2; 3]) {
-        todo!()
-    }
-    /// The distance to the nearest segment, at most `most`.
-    fn nearest_within(&self, p: Vec2, most: f32) -> f32 {
-        todo!()
-    }
     /// Whether a triangle lies under `p`.
     fn inside(&self, p: Vec2) -> bool {
         todo!()
@@ -744,16 +600,6 @@ pub fn track_field(
 ) -> TrackField {
     todo!()
 }
-/// Grass covers the ground every metre from `from` to `to` (one gap of a
-/// metre allowed), and the ground never rises a metre above the line
-/// between them.
-fn clear_line(
-    floor: &std::collections::HashMap<(i32, i32), f32>,
-    from: Vec3,
-    to: Vec3,
-) -> bool {
-    todo!()
-}
 /// A medium layer tuft for `log_showcase`: its point, kind and light rank.
 type ShowTuft = ([f32; 3], u8, f32);
 /// A test (`KJK_GRASS_SHOWCASE`): log, for each part of the flora, the
@@ -785,16 +631,4 @@ impl FloorColours {
     ) -> [f32; 4] {
         todo!()
     }
-}
-/// The light a lightmap holds at `uv` (its first level, the nearest texel),
-/// as a brightness.
-pub fn light_at(map: &TextureIr, uv: [f32; 2]) -> Option<f32> {
-    todo!()
-}
-fn half_to_f32(h: u16) -> f32 {
-    todo!()
-}
-/// `values` as ranks from 0 to 1 among themselves.
-pub fn ranked(values: &[f32]) -> Vec<f32> {
-    todo!()
 }

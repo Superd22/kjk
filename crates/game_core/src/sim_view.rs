@@ -28,29 +28,6 @@ struct Look {
     seats: Vec<Handle<StandardMaterial>>,
     wanderer: Handle<StandardMaterial>,
 }
-/// Game space (Z up) to Bevy's (Y up), as the scene does it.
-fn to_bevy(position: [f32; 3]) -> Vec3 {
-    todo!()
-}
-fn unlit(color: Color) -> StandardMaterial {
-    todo!()
-}
-fn spawn_view(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    todo!()
-}
-/// A headless run renders into an image the scene made at startup; this
-/// camera draws into it too, so `screenshot` shows the sim.
-fn share_capture_target(
-    target: Option<Res<CaptureTarget>>,
-    cameras: Query<Entity, With<SimCamera>>,
-    mut commands: Commands,
-) {
-    todo!()
-}
 /// One box per entity in the presented snapshot: moved, added or removed.
 fn draw(
     presented: Res<PresentedSnapshot>,

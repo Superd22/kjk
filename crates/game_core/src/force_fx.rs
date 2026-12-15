@@ -42,16 +42,6 @@ pub fn effects(
 ) -> Effects {
     todo!()
 }
-/// The torso's aim (pitch, yaw) at `ms`: the last sample by then.
-fn torso_aim(angles: &[(f32, asset_ja::angles::Pose)], ms: f32) -> Angles {
-    todo!()
-}
-/// Quake's axis for (pitch, yaw, 0) (`sim::math::angle_vectors`), turned
-/// into game space (yaw 0 is KOTOR's +Y, Quake's +Y the player's left):
-/// forward, left, up.
-fn axis_of(angles: Angles) -> [Vec3; 3] {
-    todo!()
-}
 /// How the effect shaders' first stages blend, from the JA shader files.
 pub fn blends(
     files: &Files,

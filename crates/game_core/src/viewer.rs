@@ -337,31 +337,6 @@ pub struct WeatherModel {
     pub model: crate::fx_model::Model,
     pub textures: BTreeMap<String, TextureIr>,
 }
-/// KOTOR 2's install, which lends KOTOR 1 its weather: KOTOR 1 has no
-/// rain, snow or lightning models, nor thunder. kjk requires both games,
-/// and the models are read from the player's own KOTOR 2. A KOTOR 1 area
-/// a project gives a chance of rain, snow or lightning then has it.
-fn lent_weather() -> Option<Arc<crate::installs::Install>> {
-    todo!()
-}
-/// What an area's lightning plays (`weather::lightning`): from the area's
-/// own game where it has the lightning's model, else from KOTOR 2's
-/// (`lent_weather`), with KOTOR 2's thunder.
-fn weather_lightning(
-    resolver: &Resolver,
-    game: Game,
-    weather: &AreaWeather,
-) -> Option<crate::weather::Lightning> {
-    todo!()
-}
-/// The weather model of an area with `weather`: `fx_rain` while it has a
-/// chance of rain (rain wins), else `fx_snow` while it has one of snow; none
-/// for an area with neither (the executable makes no rain objects without a
-/// rain chance: Malachor's lightning falls on nothing) or an install without
-/// the model.
-fn weather_model(resolver: &Resolver, weather: &AreaWeather) -> Option<WeatherModel> {
-    todo!()
-}
 /// One room's grass: its tufts (world, game space), the lightmap of the
 /// walkmesh they stand on, and the room's origin (game space), from which
 /// the room's meshes judge which lights reach them, and each tuft's ground
@@ -743,9 +718,6 @@ pub struct TrailKey {
 }
 /// The ambient light (grey 0.2) of an area that sets none. Our chosen level.
 const DEFAULT_AMBIENT: [f32; 3] = [0.2; 3];
-fn game_of(key: &str) -> Result<Game, String> {
-    todo!()
-}
 pub fn resolver(
     discovery: &Discovery,
     game: Game,
@@ -787,12 +759,6 @@ impl<K: PartialEq, V> LruCache<K, V> {
             max_bytes,
         }
     }
-    fn get(&mut self, key: &K) -> Option<&V> {
-        todo!()
-    }
-    fn insert(&mut self, key: K, value: V, bytes: usize) {
-        todo!()
-    }
 }
 static PARSED_MODELS: Mutex<LruCache<ModelFileKey, Arc<Model>>> = Mutex::new(
     LruCache::new(96, 0),
@@ -806,47 +772,12 @@ static MODEL_FX: Mutex<LruCache<ModelFxKey, Arc<ModelFx>>> = Mutex::new(
 static TEXTURES: Mutex<LruCache<TextureKey, Arc<TextureIr>>> = Mutex::new(
     LruCache::new(1024, 192 * 1024 * 1024),
 );
-fn texture_byte_size(tex: &TextureIr) -> usize {
-    todo!()
-}
 /// The session crate's parallel map, which keeps the results in order.
 pub(crate) use session::par_map;
 pub fn texture(resolver: &Resolver, name: &str) -> Option<TextureIr> {
     todo!()
 }
-/// A companion map of a texture pack, read and decoded by its whole name
-/// (`Resolver::read_mod_only_texture`), with the numbers its TXI sets to
-/// tune the texture it belongs to (`material_maps::tuning_of`). It is not
-/// kept in the texture cache, whose keys are found by the cut name.
-fn companion_texture(resolver: &Resolver, name: &str) -> Option<TextureIr> {
-    todo!()
-}
-impl LoadedScene {
-    /// The lightmap the game's data stores under `name`: the one a baked
-    /// lightmap is drawn in the place of (`stored_lightmaps`), or the one
-    /// the area draws.
-    pub(crate) fn stored_lightmap(&self, name: &str) -> Option<&TextureIr> {
-        todo!()
-    }
-}
-/// The lightmap the game's data stores under `name`: from `stored`, the
-/// stored lightmaps a baked one is drawn in the place of, by name in lower
-/// case, else from `drawn`, the area's textures.
-pub(crate) fn stored_or_drawn<'a>(
-    stored: &'a BTreeMap<String, TextureIr>,
-    drawn: &'a BTreeMap<String, TextureIr>,
-    name: &str,
-) -> Option<&'a TextureIr> {
-    todo!()
-}
-/// The lines `<lightmap> <number>` of file `file` in `source`, by the
-/// lightmap's name in lower case.
-fn baked_numbers(
-    source: &crate::level_data::BakeSource,
-    file: &str,
-) -> BTreeMap<String, f32> {
-    todo!()
-}
+impl LoadedScene {}
 /// Key suffix used in `textures` for companion directional GI lightmaps
 /// loaded alongside a baked `.klm` or `.png` (`<name>.dir.png`).
 pub const DIR_LIGHTMAP_SUFFIX: &str = ".kjk_dir";
@@ -900,33 +831,6 @@ static VARIABLE_PATHS: std::sync::LazyLock<Vec<std::path::PathBuf>> = std::sync:
 static LOADED_DOWNLOAD_FOLDERS: std::sync::Mutex<
     BTreeMap<usize, Option<Arc<BakeFolder>>>,
 > = std::sync::Mutex::new(BTreeMap::new());
-/// Indexes one `BakeSource` (folder on disk or packed `.kjkmod` archive prefix)
-/// without writing any file to disk.
-fn load_bake_source(source: crate::level_data::BakeSource) -> Option<Arc<BakeFolder>> {
-    todo!()
-}
-/// Candidate bake sources for `(module, area)` ordered from lowest to highest
-/// priority (because `chosen_bake` and lightmap lookups prefer the last
-/// matching entry):
-/// 1. Official lighting download when Enhanced Lightmaps is active and not
-///    suppressed by D23 (`!classic && level_data.has_mod_lights(module)`)
-/// 2. Latest active mod's bake (`level_data.bake(module)`) when not Classic
-/// 3. Developer `KJK_BAKE_DIR` folders (`VARIABLE_PATHS`)
-/// 4. Explicit `--bake <folder>` override (`bake_override`)
-///
-/// Collecting all applicable tiers allows an area that does not match
-/// `--bake` (for example after transitioning to a different module) to fall
-/// back cleanly to its mod bake or the official download.
-fn candidate_bakes_for(
-    module: &str,
-    area: &str,
-    level_data: &crate::level_data::LevelData,
-    bake_override: Option<&std::path::Path>,
-    lightmaps: bool,
-    classic: bool,
-) -> Vec<Arc<BakeFolder>> {
-    todo!()
-}
 /// How much of a bake folder the game takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FolderUse {
@@ -966,28 +870,6 @@ fn judge(
 ) -> Judged {
     todo!()
 }
-/// Judges candidate bake sources against `resolver`'s files for `area` and
-/// returns the accepted `Used` entries in list order.
-fn resolve_used_bakes(
-    resolver: &Resolver,
-    area: &asset_odyssey::module::AreaIr,
-    candidates: Vec<Arc<BakeFolder>>,
-) -> Vec<Used> {
-    todo!()
-}
-/// Says in the log how the chosen set in folder `path` fits the files of
-/// area `area`: how many of its baked lightmaps match, each lightmap that
-/// differs with the room models that draw it, and whether its placeables
-/// differ.
-fn report_fit(area: &str, path: &str, fit: &crate::bake_fingerprint::Fit) {
-    todo!()
-}
-/// Of the folders stamped for one area, with each one's verdict in the
-/// list's order, the one the game takes: the last that matches whole, else
-/// the last whose lightmaps alone match. `None` when every one is refused.
-fn chosen_bake(verdicts: &[(usize, crate::bake_fingerprint::Verdict)]) -> Option<usize> {
-    todo!()
-}
 /// Whether the used folder `folder` holds a bake of area `area` (its
 /// resref) of module `module`. A folder with a fingerprint names its area
 /// there. A folder without one, which only a developer's variable lists, is
@@ -996,13 +878,6 @@ fn chosen_bake(verdicts: &[(usize, crate::bake_fingerprint::Verdict)]) -> Option
 /// set is the area's folder itself. The module's name counts too, for a
 /// folder named after it.
 fn holds_area(folder: &BakeFolder, area: &str, module: &str) -> bool {
-    todo!()
-}
-/// Whether area `area` (its resref) has a bake the game shows: a folder of
-/// `used` holds one (`choose_bakes`). A folder without a fingerprint counts
-/// for every area, as it is shown whole wherever its lightmaps' names
-/// match, and only a developer's variable lists one.
-fn takes_bake(used: &[Used], area: &str) -> bool {
     todo!()
 }
 /// Whether area `area` of module `module` has a used bake that asks for its
@@ -1040,13 +915,6 @@ struct LoadedBakedProbes {
     sun2: Option<(bevy::math::Vec3, bevy::math::Vec3)>,
     hybrid: bool,
 }
-fn baked_probes(
-    (stored, used): (Stored, &[Used]),
-    rooms: &[RoomView],
-    area_baked: bool,
-) -> LoadedBakedProbes {
-    todo!()
-}
 const DEAD_KLM_FLOOR: f32 = 0.85;
 /// Where an area's load finds its stored lightmaps: the resolver, and the
 /// stored lightmaps that baked ones replaced (`baked_lightmaps`).
@@ -1080,84 +948,14 @@ impl<'a> StoredFills<'a> {
     ) -> Option<(Vec3, Option<f32>, Option<f32>)> {
         todo!()
     }
-    /// One warning for the places whose stored lightmap did not read.
-    fn report(&self, what: &str) {
-        todo!()
-    }
 }
 /// Each lit placeable of the scene, by its object: its model's number in
 /// the scene, its name and which of its meshes the bake may light.
 type LitPlaceables = BTreeMap<u32, (usize, String, Arc<Vec<bool>>)>;
-/// The placeables of `lit` by the number under which a set's
-/// `placeables.txt` holds their light, each with its own object and its
-/// model's name. A set without exact lines names each placeable by its own
-/// number. A set with them names a placeable by the number of the baked
-/// placeable it matches (`Fit::placeables`), so a placeable that a mod adds
-/// before it does not take its light away. A placeable that matches none
-/// is left out and keeps its usual light.
-fn light_numbers<'a>(
-    lit: &'a LitPlaceables,
-    fit: Option<&crate::bake_fingerprint::Fit>,
-) -> BTreeMap<u32, (u32, &'a str)> {
-    todo!()
-}
-/// Under the baked trial, the baked light of the placeables in `lit` that
-/// the sets of `used` hold for area `area`, by each one's model in the
-/// scene. `lit` gives each placeable with a mesh the bake may light its
-/// model's number and name and which of its meshes those are, by its object
-/// (`placeable_light::bends`). A skinned or dangling mesh keeps the probes,
-/// whatever the set holds. Empty under `KJK_PLACEABLE_LIGHT=probes`.
-fn baked_placeables(
-    (stored, used): (Stored, &[Used]),
-    area: &str,
-    lit: &LitPlaceables,
-    models: &[Placed],
-    rooms: &[RoomView],
-    area_baked: bool,
-) -> BTreeMap<usize, Arc<crate::placeable_light::BakedPlaceable>> {
-    todo!()
-}
 /// The folders of baked lightmaps that `KJK_DETAIL_BAKES` names (one folder a
 /// line, for a run that goes through many areas such as `walk::step`). A line
 /// that starts with `#` is a comment. Single-area overrides use `--bake <folder>`.
 fn variable_folders() -> Vec<std::path::PathBuf> {
-    todo!()
-}
-/// Adds `fill` times the stored lightmap's linear light to a baked
-/// lightmap. A room with no lamp that the level art shows was lit by lamps
-/// the games never shipped, and its stored lightmap is all that is left of
-/// them. The bake holds the room's lamps alone, so that its files carry
-/// nothing of the game's own lightmaps, and the stored light comes from the
-/// player's files here.
-///
-/// The numbers are the bake's (`stored_fill`).
-/// With `floor` the stored light times `fill` is the least the texel shows,
-/// and not added (`BAKED_FLOORS`).
-fn add_stored_fill(
-    picture: &mut image::RgbaImage,
-    stored: &TextureIr,
-    fill: f32,
-    floor: bool,
-) {
-    todo!()
-}
-/// Adds the stored fill and floor to a `.klm` lightmap, on every mip level.
-/// A `.klm` texel is linear light at its whole level, with no 1 / `GAIN` and
-/// no easing, so the fill is added to it directly, as it is to a hybrid
-/// probe's linear light (`stored_fill::with_fill_linear`). The texel then
-/// shows its lamps plus `fill` times the stored light, and at least `floor`
-/// times the stored light. The sunlit share in alpha does not change.
-fn add_stored_fill_klm(
-    klm: &mut TextureIr,
-    stored: &TextureIr,
-    fill: Option<f32>,
-    floor: Option<f32>,
-) {
-    todo!()
-}
-/// True when a decoded `.klm` lightmap has near-zero linear brightness while
-/// the vanilla stored lightmap it replaces has usable illumination.
-pub(crate) fn klm_is_dead(klm: &TextureIr, stored: &TextureIr) -> bool {
     todo!()
 }
 /// Puts each baked lightmap of the folders `used` in the place of the
@@ -1171,12 +969,6 @@ fn baked_lightmaps(
     room_lightmaps: &BTreeSet<String>,
     textures: &mut BTreeMap<String, TextureIr>,
 ) -> (BTreeMap<String, TextureIr>, BTreeSet<String>) {
-    todo!()
-}
-fn load_dir_lightmap(
-    source: &crate::level_data::BakeSource,
-    file: &str,
-) -> Option<TextureIr> {
     todo!()
 }
 /// Where the picture of a lightmap of the area comes from (`lightmap_source`).
@@ -1215,15 +1007,6 @@ fn lightmap_source<'a>(
 ) -> Option<(&'a BakeFolder, Picture<'a>)> {
     todo!()
 }
-/// Decodes a single baked lightmap `name` directly from `source` (folder or
-/// packed archive) over the stored `texture`, without writing any file to disk.
-pub fn detail_baked_from_source(
-    source: &crate::level_data::BakeSource,
-    name: &str,
-    texture: &TextureIr,
-) -> Option<TextureIr> {
-    todo!()
-}
 /// The picture the game draws for the stored lightmap `texture` of name
 /// `name`, from the folders `used` (`lightmap_source`). `None` where the
 /// game keeps the stored lightmap. A PNG is the larger lightmap
@@ -1242,28 +1025,6 @@ fn detail_baked<'a>(
 ) -> Option<(TextureIr, Option<DirLightmapRef<'a>>)> {
     todo!()
 }
-fn detail_baked_with_fill<'a>(
-    used: &'a [Used],
-    room_lightmaps: &BTreeSet<String>,
-    name: &str,
-    texture: &TextureIr,
-) -> Option<(TextureIr, Option<DirLightmapRef<'a>>, bool)> {
-    todo!()
-}
-fn model_cache_key(resolver: &Resolver, name: &str) -> Option<ModelFileKey> {
-    todo!()
-}
-fn has_references(node: &fmt_odyssey::mdl::Node) -> bool {
-    todo!()
-}
-fn attach_references_cached(
-    resolver: &Resolver,
-    name: &str,
-    model: &mut Model,
-    chain: &mut Vec<String>,
-) {
-    todo!()
-}
 pub fn model(resolver: &Resolver, name: &str) -> Result<Option<ModelIr>, String> {
     todo!()
 }
@@ -1271,20 +1032,6 @@ pub(crate) fn model_arc(
     resolver: &Resolver,
     name: &str,
 ) -> Result<Option<Arc<ModelIr>>, String> {
-    todo!()
-}
-/// `model`'s own effects (`ModelFx::read`) with what its supermodel
-/// chain's clips key on its nodes: a creature's body plays its chain's
-/// clips (the welding droid's `weld` is its supermodel's).
-/// A supermodel that does not read ends the chain there.
-pub fn fx_through_chain(resolver: &Resolver, model: &Model) -> ModelFx {
-    todo!()
-}
-pub(crate) fn fx_through_chain_cached(
-    resolver: &Resolver,
-    name: &str,
-    model: &Model,
-) -> Arc<ModelFx> {
     todo!()
 }
 /// A model's MDL and MDX as parsed, with the models its reference nodes
@@ -1298,31 +1045,6 @@ pub(crate) fn parsed_arc(
     resolver: &Resolver,
     name: &str,
 ) -> Result<Option<Arc<Model>>, String> {
-    todo!()
-}
-/// `parsed` for a model an area places: a room, a door or a placeable. A
-/// model that does not read is logged and left out, as a missing one is,
-/// so that one broken model does not stop its whole area loading.
-fn parsed_or_left_out_arc(resolver: &Resolver, name: &str) -> Option<Arc<Model>> {
-    todo!()
-}
-/// `parsed`, inside the chain of models (`chain`, lower case) whose
-/// reference nodes led to `name`.
-fn parsed_under(
-    resolver: &Resolver,
-    name: &str,
-    chain: &mut Vec<String>,
-) -> Result<Option<Model>, String> {
-    todo!()
-}
-fn parsed_alone_arc(
-    resolver: &Resolver,
-    name: &str,
-) -> Result<Option<Arc<Model>>, String> {
-    todo!()
-}
-/// A model's MDL and MDX as parsed, its reference nodes left empty.
-fn parsed_alone(resolver: &Resolver, name: &str) -> Result<Option<Model>, String> {
     todo!()
 }
 /// Makes the last keys of a model's clip its rest pose: each keyed node
@@ -1350,36 +1072,6 @@ pub(crate) fn textures<'m>(
 /// - An env map: none.
 /// - A body texture: the body model's own textures (reone, Q-0132).
 pub fn stand_in(scene: &LoadedScene, name: &str) -> String {
-    todo!()
-}
-pub fn load_model(
-    discovery: &Discovery,
-    game: &str,
-    name: &str,
-    module: Option<&str>,
-) -> Result<LoadedScene, String> {
-    todo!()
-}
-/// `load_model`, with one clip looping on it: the clip's name, and the
-/// model whose chain holds it (the viewed model's own when none). What is
-/// drawn over the model is `loose` (`loose_view`).
-pub fn load_model_playing(
-    discovery: &Discovery,
-    game: &str,
-    name: &str,
-    module: Option<&str>,
-    clip_name: Option<(&str, Option<&str>)>,
-    loose: Option<crate::loose_view::Loose>,
-) -> Result<LoadedScene, String> {
-    todo!()
-}
-/// The clip named `wanted` (in any letter case) of `ir` or its supermodels.
-pub fn find_clip(
-    resolver: &Resolver,
-    game: Game,
-    ir: &ModelIr,
-    wanted: &str,
-) -> Result<Option<Arc<AnimationIr>>, String> {
     todo!()
 }
 pub struct ResolverSource<'a>(pub &'a Resolver);
@@ -1426,11 +1118,7 @@ pub(crate) struct OwnItems<'a> {
     pub(crate) scene: &'a ResolverSource<'a>,
     pub(crate) owner: Option<ResolverSource<'a>>,
 }
-impl OwnItems<'_> {
-    fn owner_for(&self, restype: ResType) -> Option<&ResolverSource<'_>> {
-        todo!()
-    }
-}
+impl OwnItems<'_> {}
 impl Source for OwnItems<'_> {
     fn read(&self, resref: &str, restype: ResType) -> Option<Vec<u8>> {
         todo!()
@@ -1448,24 +1136,6 @@ impl Source for OwnItems<'_> {
         todo!()
     }
 }
-pub fn load_module(
-    discovery: &Discovery,
-    game: &str,
-    module: &str,
-) -> Result<LoadedScene, String> {
-    todo!()
-}
-/// Like [`load_module`], opening the install with `profile` (when matching
-/// `game`) and an optional `--bake <folder>` override.
-pub fn load_module_with(
-    discovery: &Discovery,
-    game: &str,
-    module: &str,
-    profile: Option<&crate::profile::LoadedProfile>,
-    bake: Option<&std::path::Path>,
-) -> Result<LoadedScene, String> {
-    todo!()
-}
 /// The rooms of a module's entry area alone, placed as its scene places
 /// them (`module_scene_with`), with the area's remaster data: what `kjk
 /// bake-walls` shapes, without loading the rest of the area.
@@ -1474,48 +1144,10 @@ pub struct AreaRooms {
     pub models: Vec<Placed>,
     pub area_data: Arc<crate::area_data::AreaData>,
 }
-/// The rooms of `module`'s entry area (`AreaRooms`), opening the install
-/// with `profile` when it is of `game`.
-pub fn module_rooms(
-    discovery: &Discovery,
-    game: &str,
-    module: &str,
-    profile: Option<&crate::profile::LoadedProfile>,
-) -> Result<AreaRooms, String> {
-    todo!()
-}
-/// A room model's own clips: its `animloop…` clips in the model's order,
-/// and its `scriptloopNN` clips by NN.
-fn room_clips(ir: &ModelIr) -> (Vec<Arc<AnimationIr>>, BTreeMap<u8, Arc<AnimationIr>>) {
-    todo!()
-}
 /// The lightmaps, in lower case, that the room meshes of `rooms` draw: the
 /// meshes not hung under a reference node, as the renderer lights them as
 /// rooms.
 fn room_lightmaps(rooms: &[RoomView], models: &[Placed]) -> BTreeSet<String> {
-    todo!()
-}
-/// The lightmaps that the replacements of `rooms` add and the game files do
-/// not have (`replacement::room_new_lightmaps`).
-fn new_room_lightmaps(
-    area_data: &crate::area_data::AreaData,
-    rooms: &[RoomView],
-    models: &[Placed],
-) -> Vec<crate::replacement::NewLightmap> {
-    todo!()
-}
-/// The stored picture of a new lightmap (`new_room_lightmaps`): the light
-/// its mesh showed before, which a bake replaces.
-fn new_lightmap_picture(new: &crate::replacement::NewLightmap) -> TextureIr {
-    todo!()
-}
-/// The scene of `ir`'s area `area`: rooms, doors and placeables, creatures.
-pub fn module_scene(
-    resolver: &Resolver,
-    game: Game,
-    ir: &ModuleIr,
-    area: usize,
-) -> Result<LoadedScene, String> {
     todo!()
 }
 /// What an area's grass patches are placed by (`grass_setup`).
@@ -1564,55 +1196,6 @@ type RoomGrass = (
     Option<String>,
     Option<BladeTufts>,
 );
-/// The grass of `room`, whose model is `parsed` (as `ir`), placed by
-/// `setup`; none where nothing grows.
-fn room_grass(
-    parsed: &Model,
-    ir: &ModelIr,
-    room: &asset_odyssey::module::RoomIr,
-    setup: &GrassSetup,
-    area_data: &crate::area_data::AreaData,
-) -> Option<RoomGrass> {
-    todo!()
-}
-/// The walkable and the drawn water faces of `room`, whose model is
-/// `parsed`, in the area's place, which the shaped grass chooses its plants
-/// by.
-fn room_walk(
-    parsed: &Model,
-    room: &asset_odyssey::module::RoomIr,
-) -> Vec<(u32, [[f32; 3]; 3])> {
-    todo!()
-}
-/// Each shaped tuft's place among the area's water, obstacles, paths and
-/// gates (`grass_blades::place_fields`), from the walk faces of every room,
-/// and the area's flora with it.
-fn place_flora(
-    resolver: &Resolver,
-    area: &asset_odyssey::module::AreaIr,
-    drawn: &mut SceneGrass,
-    area_walk: &[(u32, [[f32; 3]; 3])],
-    flora: Option<crate::flora::Flora>,
-) {
-    todo!()
-}
-/// The area's doors and trigger zones, which plants above the hip keep
-/// clear of (`grass_blades::Gate`).
-fn area_gates(area: &asset_odyssey::module::AreaIr) -> Vec<crate::grass_blades::Gate> {
-    todo!()
-}
-/// The area's ground (`ground`): its file and the mask of its layers over
-/// the walkmesh `area_walk`, with the flora's `plants` (`grass::standing_plants`),
-/// when a mod has a ground file for the area.
-fn area_ground(
-    resolver: &Resolver,
-    area: &asset_odyssey::module::AreaIr,
-    area_data: &crate::area_data::AreaData,
-    area_walk: &[(u32, [[f32; 3]; 3])],
-    plants: &[Vec2],
-) -> Option<Arc<crate::ground::AreaGround>> {
-    todo!()
-}
 /// Tufts of one layer this close (metres) on every axis are one plant
 /// placed twice (`drop_twin_tufts`).
 const TWIN_M: f32 = 0.02;
@@ -1840,62 +1423,12 @@ impl CreatureLoad {
     ) -> Result<Option<CreatureView>, String> {
         todo!()
     }
-    /// `look` (`template`'s, as the notes name it), dressed for `aligned`
-    /// (`creature::align`), placed as `place` says.
-    fn place_look(
-        &mut self,
-        (resolver, game): (&Resolver, Game),
-        (
-            object,
-            template,
-            mut look,
-            aligned,
-            dressing,
-        ): (u32, &str, creature::CreatureLook, creature::Aligned, creature::Dressing),
-        (position, facing): ([f32; 3], f32),
-        models: &mut Vec<Placed>,
-    ) -> Result<Option<CreatureView>, String> {
-        todo!()
-    }
-    /// Body `name`'s emitters and lights (`Plays::Body`; `lit`: it has
-    /// lights), read the first time; `None` for a body with neither, or
-    /// whose model does not read.
-    fn body_fx(&mut self, resolver: &Resolver, name: &str, lit: bool) -> Option<OwnFx> {
-        todo!()
-    }
-}
-/// A death line's clip: a streamed sound, or a WAV in the archives.
-fn cry_clip(resolver: &Resolver, name: &str) -> Option<audio::Clip> {
-    todo!()
-}
-/// An ARE colour, packed with red in the low byte (as reone
-/// reads it).
-fn unpack_colour(packed: u32) -> [f32; 3] {
-    todo!()
 }
 /// The viewers' field of view (degrees): `camerastyle.2da`'s first row's
 /// view angle.
 pub const DEFAULT_VIEW_ANGLE: f32 = 55.0;
-/// `dialoganimations.2da`'s `CU_PB_Range`, row by row (0 where blank).
-pub fn pull_backs(resolver: &Resolver) -> Vec<f32> {
-    todo!()
-}
 /// Model + walkable world-space triangles exported for a single room.
 pub type RoomExport = (Option<ModelIr>, Vec<[[f32; 3]; 3]>);
-/// A room as `module_scene` builds it (same mesh order), with its walkable
-/// walkmesh faces in world space: what `kjk export-room` writes.
-pub fn room_for_export(resolver: &Resolver, room: &str) -> Result<RoomExport, String> {
-    todo!()
-}
-/// Any standalone placeable or door model as `kjk` builds it (same mesh
-/// order and node hierarchy): what `kjk export-model` writes.
-pub fn model_for_export(resolver: &Resolver, model: &str) -> Option<ModelIr> {
-    todo!()
-}
-/// Rows of `surfacemat.2da` whose `Walk` is set (`collision_odyssey::Surfaces`).
-fn walkable_surfaces(resolver: &Resolver) -> Vec<bool> {
-    todo!()
-}
 /// The walkable faces of a room's walkmesh. Room walkmeshes are stored in
 /// world space (reone adds them to the scene untransformed).
 fn floor(
@@ -1932,35 +1465,11 @@ pub fn hang_headgear(
 ) -> Result<Option<String>, String> {
     todo!()
 }
-/// Derives the default variation-1 model name (e.g. `w_hvyblstr_006` ->
-/// `w_hvyblstr_001`) when an equipped weapon model is missing or has no meshes.
-pub(crate) fn weapon_fallback_name(name: &str) -> Option<String> {
-    todo!()
-}
-/// Loads a creature's equipped weapon model (`name`), falling back to variation
-/// `_001` when a variation model is missing or has zero meshes (such as K1's
-/// `w_hvyblstr_006` used by heavy blaster pistols).
-pub(crate) fn load_weapon_model(
-    loaded: &mut BTreeMap<String, Option<ModelIr>>,
-    resolver: &Resolver,
-    name: &str,
-) -> Result<Option<ModelIr>, String> {
-    todo!()
-}
 pub fn cached(
     cache: &mut BTreeMap<String, Option<ModelIr>>,
     resolver: &Resolver,
     name: &str,
 ) -> Result<Option<ModelIr>, String> {
-    todo!()
-}
-/// A model in the per-load cache, read the first time, borrowed (a clip's
-/// lookup through a supermodel chain copies no model).
-fn read_into<'c>(
-    cache: &'c mut BTreeMap<String, Option<ModelIr>>,
-    resolver: &Resolver,
-    name: &str,
-) -> Result<Option<&'c ModelIr>, String> {
     todo!()
 }
 pub(crate) enum ModelCache<'a, 'b> {
@@ -1970,15 +1479,7 @@ pub(crate) enum ModelCache<'a, 'b> {
         extra: &'b mut BTreeMap<String, Option<ModelIr>>,
     },
 }
-impl ModelCache<'_, '_> {
-    fn get_or_load<'s>(
-        &'s mut self,
-        resolver: &Resolver,
-        name: &str,
-    ) -> Result<Option<&'s ModelIr>, String> {
-        todo!()
-    }
-}
+impl ModelCache<'_, '_> {}
 /// The clip `name` that the function `clip` finds in the chain of
 /// `models[at]`, as that model plays it. A model hung on another model, such
 /// as a head on its body, holds its rigid nodes at its own rest where the
@@ -2004,9 +1505,6 @@ pub fn clip(
     model: &ModelIr,
     name: &str,
 ) -> Result<Option<Arc<AnimationIr>>, String> {
-    todo!()
-}
-fn clips_for(game: Game, model: &ModelIr) -> Arc<HashMap<String, Arc<AnimationIr>>> {
     todo!()
 }
 pub(crate) fn clip_in(
@@ -2047,26 +1545,6 @@ fn unsafe_rigid_nodes_cached(
 ) -> Option<Arc<std::collections::HashSet<String>>> {
     todo!()
 }
-/// Adapts a clip borrowed from `parent` for `target`:
-/// - First, rigid nodes of `target` that the clip keys only at `parent`'s
-///   rest are held at `target`'s own rest (`held_at_rest`).
-/// - When `target` has no unsafe rigid-mesh nodes relative to `parent` (or the
-///   clip no longer turns any of them), returns that clip. It is the shared
-///   `Arc<AnimationIr>`, untouched, when no node was held.
-/// - For talking clips (`tlk*`), vetoes the borrowed clip so models like
-///   `n_rakata` keep their upright speaking pose (#682).
-/// - For non-talking borrowed clips (`die`, `listen`, `hturnl`, `meditate`,
-///   etc.), clears orientation keys only on the unsafe rigid-mesh tracks so
-///   the body keeps its animation while rigid eye meshes stay at rest.
-fn adapt_borrowed_clip(
-    game: Game,
-    target: &ModelIr,
-    parent: &ModelIr,
-    clip: Arc<AnimationIr>,
-    talking: bool,
-) -> Option<Arc<AnimationIr>> {
-    todo!()
-}
 /// `clip` as a model plays it when the rigid nodes in `turns` hold the
 /// model's own rest (`asset_odyssey::anim::clip_holding_rigid_rest`). It is
 /// `clip` itself when no node is held or there are no `turns`.
@@ -2098,16 +1576,6 @@ fn head_rest_turns_in_chain(
     body: &ModelIr,
     head: &ModelIr,
 ) -> Result<Option<Arc<RestTurns>>, String> {
-    todo!()
-}
-/// Calls `visit` on each supermodel down `body`'s chain, nearest first,
-/// stopping at the first one that is missing or already seen.
-fn for_each_supermodel(
-    cache: &mut BTreeMap<String, Option<ModelIr>>,
-    resolver: &Resolver,
-    body: &ModelIr,
-    mut visit: impl FnMut(&ModelIr),
-) -> Result<(), String> {
     todo!()
 }
 /// Both rules for `head`'s rigid nodes under the clips of `body`'s chain
@@ -2151,15 +1619,6 @@ pub fn scripted_clips(
 ) -> Result<Vec<(u16, Arc<AnimationIr>)>, String> {
     todo!()
 }
-fn scripted_clips_in(
-    cache: &mut ModelCache<'_, '_>,
-    resolver: &Resolver,
-    (game, creature): (Game, bool),
-    body: &ModelIr,
-    rows: &[(String, bool)],
-) -> Result<Vec<(u16, Arc<AnimationIr>)>, String> {
-    todo!()
-}
 /// A creature's clip: a creature model (types S and L) plays its `c…` name
 /// (`cpause1`) when its chain has it; otherwise the shared name (`pause1`)
 /// is played. reone and xoreos ask a creature model only for the `c…`
@@ -2176,17 +1635,6 @@ pub fn creature_clip(
 ) -> Result<Option<Arc<AnimationIr>>, String> {
     todo!()
 }
-fn creature_clip_in(
-    cache: &mut ModelCache<'_, '_>,
-    resolver: &Resolver,
-    game: Game,
-    model: &ModelIr,
-    creature_type: bool,
-    creature: &str,
-    shared: &str,
-) -> Result<Option<Arc<AnimationIr>>, String> {
-    todo!()
-}
 /// Every clip of `model`'s supermodel chain, its own first. A supermodel
 /// that does not load ends the chain.
 pub(crate) fn chain_clips(
@@ -2194,30 +1642,5 @@ pub(crate) fn chain_clips(
     resolver: &Resolver,
     model: &ModelIr,
 ) -> Result<Vec<AnimationIr>, String> {
-    todo!()
-}
-/// The first supermodel in a model's chain that does not load, if any.
-pub(crate) fn broken_chain(
-    cache: &mut BTreeMap<String, Option<ModelIr>>,
-    resolver: &Resolver,
-    model: &ModelIr,
-) -> Result<Option<String>, String> {
-    todo!()
-}
-/// The supermodel a chain steps to next: none at `null`, an empty name, or
-/// a model already seen.
-fn next_supermodel(model: &ModelIr, seen: &mut Vec<String>) -> Option<String> {
-    todo!()
-}
-/// Directory paths of candidate bake sources in priority order (lowest to
-/// highest), exposed for `approved_tests`.
-pub fn candidate_bake_paths_for(
-    module: &str,
-    area: &str,
-    level_data: &crate::level_data::LevelData,
-    bake_override: Option<&std::path::Path>,
-    lightmaps: bool,
-    classic: bool,
-) -> Vec<Option<std::path::PathBuf>> {
     todo!()
 }

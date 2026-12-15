@@ -110,32 +110,6 @@ impl Faces {
     fn near(&self, p: Vec3) -> Near {
         todo!()
     }
-    fn near_among(
-        &self,
-        p: Vec3,
-        c: [i32; 3],
-        ids: impl Iterator<Item = usize>,
-    ) -> Near {
-        todo!()
-    }
-}
-fn weld_key(p: Vec3) -> [i32; 3] {
-    todo!()
-}
-fn cell_key(p: Vec3) -> [i32; 3] {
-    todo!()
-}
-/// Every cell of `FADE_M` from `lo` to `hi` that the slab within `reach` of
-/// the plane of `t` crosses. A face whose plane is undefined, or a small
-/// box, gives every cell of the box.
-fn slab_cells(
-    t: &[Vec3; 3],
-    lo: [i32; 3],
-    hi: [i32; 3],
-    reach: f32,
-    mut each: impl FnMut([i32; 3]),
-) {
-    todo!()
 }
 /// A room mesh as the area holds it: its triangles in the game's space.
 pub struct RoomMesh<'a> {
@@ -185,20 +159,6 @@ impl AreaShape {
     pub fn shapes(&self, part: &asset_odyssey::model::MeshIr) -> bool {
         todo!()
     }
-    /// How many searches came from a place no cell was made for, and went
-    /// through every face. More than none means `build` was given the wrong
-    /// targets; the shape is still right.
-    pub fn searches_outside(&self) -> usize {
-        todo!()
-    }
-    /// The direction a corner at `p` (game space) moves out of the rock.
-    fn normal_at(&self, p: Vec3, fallback: Vec3) -> Vec3 {
-        todo!()
-    }
-    /// How high the soil piles against the rock at `p`.
-    fn soil_height(&self, p: Vec3) -> f32 {
-        todo!()
-    }
     /// How far the pile of soil stands out from the rock at `p`, a curve
     /// that is `SOIL_OUT_M` (times its height's share) on the floor and
     /// meets the rock at the top of the pile. The distance is the shortest
@@ -227,28 +187,10 @@ impl AreaShape {
     ) -> ([f32; 3], [f32; 3], f32) {
         todo!()
     }
-    /// `contact` for each corner of `part`, unshaped (`to_game` taking it
-    /// to the game's space): a rock wall that keeps its shape, because it
-    /// carries a light per corner, still blends into the soil.
-    pub fn contacts(
-        &self,
-        part: &asset_odyssey::model::MeshIr,
-        to_game: Mat4,
-    ) -> Vec<f32> {
-        todo!()
-    }
     /// `part` (in its node's space, `to_game` taking it to the game's) cut
     /// into pieces and pushed into the rock, with normals that follow the
     /// new shape.
     pub fn shaped(&self, part: &asset_odyssey::model::MeshIr, to_game: Mat4) -> Shaped {
-        todo!()
-    }
-    /// Every mesh of `targets` shaped, as `shaped`, on every core.
-    pub fn shape_all(&self, targets: &[RoomMesh]) -> Vec<Shaped> {
-        todo!()
-    }
-    /// The corners and triangles of `target` cut to the step.
-    fn cut_mesh(&self, target: &RoomMesh) -> Cut {
         todo!()
     }
     /// Halves the edges of `t` longer than the step, then each piece again.
@@ -284,37 +226,7 @@ impl Corner {
 pub fn tangents(normals: &[[f32; 3]], contact: &[f32]) -> Vec<[f32; 4]> {
     todo!()
 }
-/// `work` for every number below `count`, on every core, `chunk` numbers
-/// at a time, in order.
-pub(crate) fn on_all_cores<T: Send>(
-    count: usize,
-    chunk: usize,
-    work: impl Fn(usize) -> T + Sync,
-) -> Vec<T> {
-    todo!()
-}
-fn is_wall(textures: &[String], part: &asset_odyssey::model::MeshIr) -> bool {
-    todo!()
-}
-/// A face's normal in the game's space, area weighted, turned to agree
-/// with the mesh's own normals where it has them.
-fn face_normal(
-    part: &asset_odyssey::model::MeshIr,
-    to_game: Mat4,
-    t: &[u32],
-    p: [Vec3; 3],
-) -> Vec3 {
-    todo!()
-}
-/// The distance from `p` to triangle `t` (Ericson, Real-Time Collision
-/// Detection, 5.1.5).
-fn triangle_distance(p: Vec3, t: &[Vec3; 3]) -> f32 {
-    todo!()
-}
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
-    todo!()
-}
-fn hash(x: i32, y: i32, z: i32) -> f32 {
     todo!()
 }
 /// Value noise from 0 to 1, smooth, one cell per unit.
@@ -326,9 +238,5 @@ fn value(p: Vec3) -> f32 {
 /// cells wandering in size, shifted for every layer. Inside a block the
 /// value holds; it changes over the last 10 cm to the next block.
 fn blocks(p: Vec3, layer: f32) -> f32 {
-    todo!()
-}
-/// Octaves of `value`, each twice as fine and half as strong, from 0 to 1.
-fn fbm(p: Vec3, octaves: u32) -> f32 {
     todo!()
 }

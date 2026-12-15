@@ -112,16 +112,6 @@ impl Default for SkyHazeLook {
     }
 }
 use crate::look_file::number as get_f32;
-/// Reads a look file's `[sky_haze]` table.
-pub fn parse_look(table: &toml_edit::Table) -> Option<SkyHazeLook> {
-    todo!()
-}
-/// Whether the haze may run: `KJK_SKY_HAZE=off` turns it off in every
-/// area, for a benchmark that measures what it costs. The perf server can
-/// change it while kjk runs (`live_env`).
-fn enabled_by_env() -> bool {
-    todo!()
-}
 /// The area's haze tuning, and the fog grid density its look file was made
 /// with, which the weather's air is measured against.
 #[derive(Resource, Clone, Default)]
@@ -144,9 +134,6 @@ impl Plugin for SkyHazePlugin {
     fn build(&self, app: &mut App) {
         todo!()
     }
-}
-fn load(scene: Res<SceneContent>, mut area: ResMut<SkyHazeArea>) {
-    todo!()
 }
 fn gather(
     lighting: Option<Res<LightingMode>>,
@@ -174,17 +161,6 @@ struct Pipeline {
 }
 #[derive(Component)]
 struct CompositeId(CachedRenderPipelineId);
-fn uniform_size() -> std::num::NonZeroU64 {
-    todo!()
-}
-fn init(
-    mut commands: Commands,
-    cache: Res<PipelineCache>,
-    fullscreen: Res<FullscreenShader>,
-    device: Res<RenderDevice>,
-) {
-    todo!()
-}
 /// Each view's haze textures (`ViewHaze`), kept while the area has a haze
 /// and let go when it has none (`prepare`).
 #[derive(Resource, Default)]
@@ -197,13 +173,6 @@ fn prepare(
     views: Query<(Entity, &ExtractedView), With<VolumetricsEnabled>>,
     mut hazes: ResMut<ViewHazes>,
 ) {
-    todo!()
-}
-fn small_texture(
-    device: &RenderDevice,
-    size: UVec2,
-    label: &'static str,
-) -> TextureView {
     todo!()
 }
 struct ViewHaze {
@@ -226,26 +195,6 @@ struct ViewHaze {
     down_bg: Option<BindGroup>,
     settle_bg: [Option<BindGroup>; 2],
     composite_bg: [Option<(TextureViewId, BindGroup)>; 2],
-}
-fn push_f32s(bytes: &mut [u8], at: &mut usize, values: &[f32]) {
-    todo!()
-}
-fn push_u32s(bytes: &mut [u8], at: &mut usize, values: &[u32]) {
-    todo!()
-}
-/// Packs the uniform `sky_haze.wesl` reads (`SkyHaze`).
-#[allow(clippy::too_many_arguments)]
-fn pack_uniform(
-    clip_from_view: Mat4,
-    bounds: UVec4,
-    small: UVec2,
-    look: &SkyHazeLook,
-    tint: Vec3,
-    keep: f32,
-    to_previous: Mat3,
-    prev_proj: Vec4,
-) -> [u8; UNIFORM_BYTES] {
-    todo!()
 }
 /// The projection's x scale, y scale, x offset and y offset.
 fn projection(clip_from_view: Mat4) -> Vec4 {

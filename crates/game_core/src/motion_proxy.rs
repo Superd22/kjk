@@ -72,11 +72,6 @@ impl ProxyMaterials {
     ) -> Option<Handle<OdysseyMaterial>> {
         todo!()
     }
-    /// Each proxy material copied again where its source changed, and
-    /// dropped where its source is gone.
-    fn refresh(&mut self, materials: &mut Assets<OdysseyMaterial>) {
-        todo!()
-    }
 }
 /// A mesh entity a proxy may stand for, and what the proxy copies of it.
 type Source = (
@@ -128,13 +123,6 @@ fn follow(
     sources: Query<Source, Without<MotionProxy>>,
     materials: Res<ProxyMaterials>,
     (mut facts, dump_due): (ResMut<DumpFacts>, Res<DumpDue>),
-    mut commands: Commands,
-) {
-    todo!()
-}
-fn copy_bounds(
-    mut proxies: Query<(Entity, &MotionProxy, Option<&mut Aabb>)>,
-    sources: Query<&Aabb, Without<MotionProxy>>,
     mut commands: Commands,
 ) {
     todo!()

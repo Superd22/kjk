@@ -34,7 +34,7 @@ pub use collab::command_probes;
 use crate::lifecycle_view::OverlayCamera;
 use crate::scene::FrameSize;
 use crate::sound::{Added, Now};
-use crate::story_stage::{Kept, Scene, Staged, stage_with};
+use crate::story_stage::{Kept, Scene, Staged};
 use crate::ui_input::{Held, gather};
 use crate::ui_material::{UiMaterial, UiMaterialPlugin, UiParams};
 use crate::ui_sounds::Rows;
@@ -138,99 +138,7 @@ struct Catalogue {
     kept: Kept,
 }
 impl Catalogue {
-    fn open(start: &Start, overrides: bool) -> Result<Catalogue, String> {
-        todo!()
-    }
-    /// The story opened with its steps taken, in the window of `size`.
-    fn stage(
-        kept: Option<&mut Kept>,
-        discovery: &vfs::Discovery,
-        start: &Start,
-        size: Size,
-    ) -> Result<Staged, String> {
-        todo!()
-    }
-    /// The story of `start` opened as `stage` does, with `more` steps taken
-    /// after its own, or the list of stories when `list`. It uses the
-    /// assets of the screens shown now and of the games shown before, so
-    /// that the install's files are not read again. When it fails, the
-    /// screens shown draw as they did.
-    fn restage(
-        &mut self,
-        start: &Start,
-        more: &[Step],
-        list: bool,
-    ) -> Result<Staged, String> {
-        todo!()
-    }
-    /// `staged` shown in place of the screens so far. A change of game
-    /// is a change of assets, and the textures and sounds made from the
-    /// old ones belong to them (the new assets use the same texture
-    /// numbers), so what was made from those is forgotten.
-    fn replace(&mut self, staged: Staged) {
-        todo!()
-    }
-    /// The list of stories, with its cursor on the story of `start`.
-    fn stage_list(
-        kept: Option<&mut Kept>,
-        discovery: &vfs::Discovery,
-        start: &Start,
-        size: Size,
-    ) -> Result<Staged, String> {
-        todo!()
-    }
-    /// The list of stories shown, its cursor on the story that was open.
-    fn show_list(&mut self) {
-        todo!()
-    }
-    /// The story `module/name` of the list opened live, on the game shown
-    /// when it is drawn on it, else on its first game.
-    fn open_story(&mut self, module: &str, name: &str) {
-        todo!()
-    }
     fn size(&self) -> Size {
-        todo!()
-    }
-    /// What the bar says.
-    fn facts(&self) -> Facts {
-        todo!()
-    }
-    fn look(&self) -> Look {
-        todo!()
-    }
-    /// The part of the window the image is shown in: all of it but the bar.
-    fn area(&self) -> (f32, f32) {
-        todo!()
-    }
-    fn view(&self) -> View {
-        todo!()
-    }
-    /// Where the image stands in the window now.
-    fn placed(&self) -> Placement {
-        todo!()
-    }
-    /// The bar hidden or shown again. When the key hid it (`told`), a
-    /// notice says how to bring it back. The console's command shows none,
-    /// so a scripted picture taken at once has no notice over it.
-    fn hide_bar(&mut self, hidden: bool, told: bool) {
-        todo!()
-    }
-    /// The screens' setting for the overrides made to say what the key
-    /// chose. The stack reads its layouts again when it changes.
-    fn apply_overrides(&mut self) {
-        todo!()
-    }
-    fn set_overrides(&mut self, on: bool) {
-        todo!()
-    }
-    /// `shown` as the layers drawn and the screens they belong to.
-    fn show_frame(&mut self, shown: Vec<ui::over_play::Shown>) {
-        todo!()
-    }
-    fn set_size(&mut self, size: usize) {
-        todo!()
-    }
-    fn act(&mut self, action: Action) {
         todo!()
     }
     /// A `ui` command of the console for the catalogue itself. Whether it
@@ -238,55 +146,6 @@ impl Catalogue {
     fn command(&mut self, words: &[&str]) -> bool {
         todo!()
     }
-    /// A `ui` command of the console, for the screens or the catalogue.
-    fn request(&mut self, request: &[String]) {
-        todo!()
-    }
-}
-/// The window's logical size and its physical pixels to each logical one:
-/// from the camera that shows the image, else from the window, else from the
-/// headless frame.
-fn window_of(
-    camera: Option<&Camera>,
-    window: Option<&Window>,
-    frame: Option<&FrameSize>,
-) -> Option<WindowSize> {
-    todo!()
-}
-/// This frame's input for the screens, from the real devices and the
-/// console, and the catalogue's own keys taken out of it.
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
-fn step(
-    mut cat: ResMut<Catalogue>,
-    (
-        keys,
-        mouse,
-    ): (Option<Res<ButtonInput<KeyCode>>>, Option<Res<ButtonInput<MouseButton>>>),
-    (mut typed, mut wheel): (MessageReader<KeyboardInput>, MessageReader<MouseWheel>),
-    pads: crate::pad::Pads,
-    pad_map: Option<Res<crate::pad::PadMap>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<&Camera, With<WindowCamera>>,
-    (
-        frame,
-        time,
-        run,
-    ): (Option<Res<FrameSize>>, Res<Time>, Option<Res<console::RunFolder>>),
-    (
-        mut requests,
-        mut now,
-        mut added,
-        mut facts,
-        mut appended,
-    ): (
-        ResMut<UiRequests>,
-        ResMut<Now>,
-        ResMut<Added>,
-        ResMut<DumpFacts>,
-        ResMut<console::Appended>,
-    ),
-) {
-    todo!()
 }
 /// The camera that draws the screens into their image.
 #[derive(Component)]
@@ -322,13 +181,6 @@ struct Made {
     window: Entity,
     quad: Entity,
 }
-/// The image the screens are drawn into: a device's pixels, kept as drawn.
-fn target(pixels: (u32, u32)) -> Image {
-    todo!()
-}
-fn fixed(width: f32, height: f32) -> Projection {
-    todo!()
-}
 /// The 3D views the story's controls ask for (`gui_scene::want_staged`),
 /// drawn at the virtual screen's pixel size.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -351,26 +203,6 @@ fn views(
         Option<Res<crate::warmup::Warmup>>,
         Option<ResMut<console::States>>,
     ),
-) {
-    todo!()
-}
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn paint(
-    mut commands: Commands,
-    cat: Res<Catalogue>,
-    mut painting: ResMut<Painting>,
-    (
-        mut meshes,
-        mut materials,
-        mut images,
-    ): (ResMut<Assets<Mesh>>, ResMut<Assets<UiMaterial>>, ResMut<Assets<Image>>),
-    main: Query<Option<&RenderTarget>, (With<Camera2d>, Without<OverlayCamera>)>,
-    mut projections: Query<&mut Projection>,
-    mut cameras: Query<&mut Camera, With<ScreensCamera>>,
-    mut places: Query<&mut Transform>,
-    mut visibility: Query<&mut Visibility>,
-    mut scenes: ResMut<crate::gui_scene::GuiScenes>,
-    captures: Option<ResMut<console::Captures>>,
 ) {
     todo!()
 }

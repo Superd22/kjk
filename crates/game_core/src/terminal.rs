@@ -79,15 +79,6 @@ fn view(
 fn feeds(entry: &fmt_odyssey::dlg::Node, until_ms: u64) -> bool {
     todo!()
 }
-/// Whether this player's computer conversation is on a camera feed
-/// (`feeds`).
-fn on_feed(
-    snapshot: &sim::Snapshot,
-    (seat, followed): (sim::Seat, Option<sim::SimId>),
-    swap: &SceneSwap,
-) -> bool {
-    todo!()
-}
 fn show(
     presented: Option<Res<PresentedSnapshot>>,
     own: Option<Res<OwnSeat>>,
@@ -105,19 +96,6 @@ type AnswerInput<'a> = (
     Option<Res<'a, KeyMap>>,
     Option<Res<'a, ButtonInput<MouseButton>>>,
 );
-/// The screen's answers, for the command: a reply among those offered, the
-/// end of the line, or Leave (its row, or its key while the conversation
-/// may be left).
-fn answer(
-    ui: Res<Ui>,
-    mut intents: ResMut<UiIntents>,
-    mut input: ResMut<ReplyInput>,
-    (keys, map, buttons): AnswerInput,
-    mut swallowed: ResMut<crate::swallow::Swallowed>,
-    pad: Option<Res<crate::pad::PadPresses>>,
-) {
-    todo!()
-}
 /// The probes (`kjk sim probes --only "computer camera feeds"`): which of a
 /// computer conversation's lines step its screen aside for a camera feed.
 /// The DLG is written here as a GFF and read back. A placed-camera line

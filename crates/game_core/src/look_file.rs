@@ -85,17 +85,8 @@ impl Look {
 pub fn number(table: &toml_edit::Table, key: &str) -> Option<f32> {
     todo!()
 }
-/// Three numbers `key` holds in `table` as an array `[x, y, z]`, such as a
-/// position. A key that holds anything else is reported and left out.
-pub fn vec3(table: &toml_edit::Table, key: &str) -> Option<[f32; 3]> {
-    todo!()
-}
 /// `value` as a finite number, whether written as a float or an integer.
 pub(crate) fn finite(value: &toml_edit::Value) -> Option<f32> {
-    todo!()
-}
-/// Two numbers `key` holds in `table`, such as a wind.
-pub fn vec2(table: &toml_edit::Table, key: &str) -> Option<[f32; 2]> {
     todo!()
 }
 /// A count `key` holds in `table`.
@@ -266,32 +257,6 @@ impl AreaLook {
         todo!()
     }
 }
-/// How much rain falls at intensity `r`, from 0 (stopped) to 1 (a
-/// downpour), against a look file's drop counts and splash rate: 1 at 0.6
-/// (heavy rain), 2.5 at 1 and 0.2 at 0.25 (light rain).
-pub fn rain_amount(r: f32) -> f32 {
-    todo!()
-}
-/// How wet surfaces are at rain amount `amount`, against fully wet.
-/// Surfaces are soaked well before a downpour, and dry when no rain falls.
-pub fn wet_share(amount: f32) -> f32 {
-    todo!()
-}
-/// How full the puddles are at rain amount `amount`, against the look
-/// file's `water_amount`. They fill up to heavy rain and spread only a
-/// little past it.
-pub fn puddle_fill(amount: f32) -> f32 {
-    todo!()
-}
-/// The air and weather that a look file's `table` sets.
-pub fn area_of(table: &toml_edit::Table) -> AreaLook {
-    todo!()
-}
-/// The falling rain of a look file whose `[rain]` table is `rain`, or none
-/// when its `count` is 0.
-fn rain_config(table: &toml_edit::Table, rain: &toml_edit::Table) -> Option<RainConfig> {
-    todo!()
-}
 /// Whether an enabled mod of `loaded` holds a look file
 /// (`looks/<module>.toml`) with rain (`Look::has_rain`), whether it is a mod
 /// folder or a packed mod. A look file that only tunes texture maps does
@@ -300,13 +265,5 @@ fn rain_config(table: &toml_edit::Table, rain: &toml_edit::Table) -> Option<Rain
 /// (`atmosphere::rain_materials_wanted`), and a profile has only a few look
 /// files to parse.
 pub fn profile_has_rain(loaded: &crate::profile::LoadedProfile) -> bool {
-    todo!()
-}
-/// Whether the look file at `path` has rain (`Look::has_rain`).
-fn file_has_rain(path: &std::path::Path) -> bool {
-    todo!()
-}
-/// Whether the look file whose bytes are `bytes` has rain (`Look::has_rain`).
-fn text_has_rain(bytes: &[u8]) -> bool {
     todo!()
 }

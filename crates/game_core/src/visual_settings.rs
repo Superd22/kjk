@@ -204,16 +204,7 @@ impl AreaVisual {
 pub fn resolve(player: VisualSettings, area: &AreaVisual) -> VisualSettings {
     todo!()
 }
-impl VisualSettings {
-    /// These settings in an area whose look file sets `area`. The look file
-    /// gives the value the area wants where the player keeps the default. A
-    /// player who moved the exposure keeps their offset from the default,
-    /// and a player who moved a strength keeps their share of it. Each value
-    /// stays in its option's range.
-    fn in_area(mut self, area: &AreaVisual) -> Self {
-        todo!()
-    }
-}
+impl VisualSettings {}
 impl Default for VisualSettings {
     fn default() -> Self {
         todo!()
@@ -255,12 +246,6 @@ pub struct EnvOverrides {
     pub rt_reflections: Option<bool>,
     pub overlay_key: Option<OverlayKey>,
 }
-fn parse_bool(value: &str) -> bool {
-    todo!()
-}
-fn parse_f32_clamped(value: &str, min: f32, max: f32) -> Option<f32> {
-    todo!()
-}
 impl EnvOverrides {
     /// Cached process-wide overrides read once at startup.
     /// The perf server can change them while kjk runs (`live_env`); each
@@ -286,16 +271,6 @@ impl Plugin for VisualSettingsPlugin {
     fn build(&self, app: &mut App) {
         todo!()
     }
-}
-/// In a run without the game's settings (a viewer run), the area's look
-/// file still tunes the default visual settings. With the settings,
-/// `settings::follow_area` does this.
-fn follow_area_without_settings(
-    scene: Res<crate::scene::SceneContent>,
-    mut visual: ResMut<VisualSettings>,
-    mut area_visual: ResMut<AreaVisual>,
-) {
-    todo!()
 }
 #[cfg(feature = "probes")]
 pub fn probes() -> sim::probe::Checks {

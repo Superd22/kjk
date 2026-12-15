@@ -98,9 +98,6 @@ impl Default for Display {
 pub fn size_named(name: &str) -> Option<UVec2> {
     todo!()
 }
-fn size_name(size: UVec2) -> String {
-    todo!()
-}
 /// A display as the resolution page names it (`Window 1280 x 720`).
 fn label(mode: DisplayMode, size: Option<UVec2>) -> String {
     todo!()
@@ -118,15 +115,6 @@ fn label(mode: DisplayMode, size: Option<UVec2>) -> String {
 /// larger than this. A minimized window is still 0 by 0 pixels, and Bevy
 /// draws nothing into it.
 pub const SMALLEST_WINDOW: Vec2 = Vec2::new(320.0, 240.0);
-/// The limits the game's window is resized within (`SMALLEST_WINDOW`).
-pub fn window_limits() -> WindowResizeConstraints {
-    todo!()
-}
-/// Whether a window of `size` fits a screen of `full`, with room for its
-/// title bar.
-fn fits_window(size: UVec2, full: UVec2) -> bool {
-    todo!()
-}
 /// The brightness slider's gamma: a half to twice, 1 in the middle.
 pub fn gamma(fraction: f32) -> f32 {
     todo!()
@@ -169,29 +157,6 @@ impl Default for ScreenModes {
 }
 /// The smallest fullscreen mode offered.
 const SMALLEST: UVec2 = UVec2::new(800, 600);
-/// The mode the game's window is made in. It is borderless when the saved
-/// settings ask for borderless, or for fullscreen on a system that takes
-/// fullscreen as borderless. It is a window when the settings ask for
-/// anything else, or when the last start did not get going with its
-/// display (its trial's file is still there).
-///
-/// A window made borderless does not switch to borderless at startup. On
-/// Windows, v0.22.0 made that switch 76 ms after the window was made, and
-/// the window then kept drawing at its first size of 1280 x 720.
-pub fn opening_mode() -> WindowMode {
-    todo!()
-}
-/// `opening_mode` for a saved `mode` and `size`. A mode that needs the
-/// screen to be known (a window of a size, a screen's own mode) is made as
-/// a window, and `show` puts it to the window later.
-fn opening(
-    mode: DisplayMode,
-    size: Option<UVec2>,
-    on_trial: bool,
-    exclusive: bool,
-) -> WindowMode {
-    todo!()
-}
 /// How long a borderless window may differ from its screen's size before
 /// `fill_screen` puts it to the screen's size.
 const FILL_SECONDS: f64 = 1.0;
@@ -239,27 +204,11 @@ const PLAY_CEILING: u32 = 240;
 /// window is in the background. A menu draws little, so without this it
 /// would draw many hundreds of frames a second for nothing.
 const RESTING_CEILING: u32 = 60;
-/// Whether the safety ceilings are switched off (`KJK_UNCAPPED=1`). The
-/// benchmark sets it, because it measures how fast the game can draw.
-pub(crate) fn uncapped() -> bool {
-    todo!()
-}
 /// The frame rate the pacer holds frames to, or none to leave them alone.
 /// The player's own limit counts first. When v-sync is off and no limit is
 /// set, play is held to `PLAY_CEILING`. A screen or a background window is
 /// held to `RESTING_CEILING` whether v-sync is on or off.
 fn paced_rate(display: &Display, resting: bool, ceilings: bool) -> Option<u32> {
-    todo!()
-}
-/// Effective real-frame pacer target when `fg_generating` is active: halves
-/// the play ceiling so the player's `frame_limit` (and `PLAY_CEILING`) caps
-/// **presented** output frames rather than real frames alone.
-pub fn paced_rate_for_fg(
-    display: &Display,
-    resting: bool,
-    ceilings: bool,
-    fg_generating: bool,
-) -> Option<u32> {
     todo!()
 }
 /// The most frames a second `pace` lets the game draw in this run, as the
@@ -287,13 +236,6 @@ fn pace(
     mut ceilings: Local<Option<bool>>,
     mut next: Local<Option<Instant>>,
 ) {
-    todo!()
-}
-/// How long a frame ending at `now` waits, and when the next frame is due:
-/// a period after the one before, so a frame that waited too long is made
-/// up by the next one's shorter wait. A frame later than a whole period
-/// waits for nothing and starts the count again from itself.
-fn paced(due: Option<Instant>, now: Instant, period: Duration) -> (Duration, Instant) {
     todo!()
 }
 /// Every camera drawing to the window takes the window's new size in the
@@ -454,21 +396,6 @@ pub(crate) fn choices(
 ) -> Vec<DisplayChoice> {
     todo!()
 }
-/// The one choice of a run with no window: a window as large as the frame
-/// it draws.
-fn headless_choice(frame: (f32, f32)) -> DisplayChoice {
-    todo!()
-}
-/// Whether the area being played has water that Modern Water draws and
-/// grass, for the graphics menu's descriptions. Nothing outside an area.
-/// It is looked at only while a screen is open, as nothing else reads it.
-fn area_has(
-    ui: Option<ResMut<Ui>>,
-    scene: Option<Res<crate::scene::SceneContent>>,
-    materials: Option<Res<crate::scene::AnimatedMaterials>>,
-) {
-    todo!()
-}
 /// The resolution page's choices, for the screen the window is on now. Also
 /// the anti-aliasing choices, Shadows at Ultra and Volumetrics at Ultra this
 /// machine offers in this area, and
@@ -482,23 +409,6 @@ fn offer(
     rays: Option<Res<crate::ray_structures::RayQueries>>,
     fog_grid: Option<Res<crate::fog_grid::FogGridArea>>,
 ) {
-    todo!()
-}
-/// Alt+Enter: the window borderless, or back to a window. The choice is
-/// saved at once and shown on the options pages. It went through the
-/// screens' intents before, which the frame could drop unheard when this
-/// system ran after the settings had taken theirs.
-fn alt_enter(
-    keys: Res<ButtonInput<KeyCode>>,
-    settings: Option<ResMut<Settings>>,
-    mut display: ResMut<Display>,
-    ui: Option<ResMut<Ui>>,
-) {
-    todo!()
-}
-/// A window made borderless, or a borderless or fullscreen one put back to
-/// a window, and saved.
-fn switch_window(settings: &mut Settings) {
     todo!()
 }
 /// Where `show` puts the window: its mode, the size a window takes (none:
@@ -571,27 +481,6 @@ impl Trial {
         todo!()
     }
 }
-/// The trial's file: `TRIAL` beside the settings' file.
-fn trial_file() -> Option<PathBuf> {
-    todo!()
-}
-/// Notes `tried` on trial by this process in `file`.
-fn begin_trial(file: &Path, tried: &str) {
-    todo!()
-}
-/// Removes `file` when this process wrote it (another may be trying its
-/// own: the menu's next process, started as this one ends).
-fn end_trial(file: &Path) {
-    todo!()
-}
-/// A display on trial that has run `TRIAL_SECONDS` of frames is good.
-fn trial_settles(mut trial: ResMut<Trial>, time: Res<Time<Real>>) {
-    todo!()
-}
-/// The run ended well: a display still on trial did no harm.
-pub fn ended_well() {
-    todo!()
-}
 /// The display the last start tried and did not get going with, put back
 /// to a window: what the main menu tells (`crash::notice`).
 #[derive(Resource, Debug, Clone, PartialEq, Eq)]
@@ -605,9 +494,6 @@ impl DisplayReset {
 /// (the trial's file is there): the window's mode and size back to their
 /// defaults, saved; nothing else changes.
 pub(crate) fn recover(settings: &mut Settings) -> Option<DisplayReset> {
-    todo!()
-}
-fn recover_from(settings: &mut Settings, file: &Path) -> Option<DisplayReset> {
     todo!()
 }
 /// `kjk --reset-display`: the window's mode and size back to their
@@ -662,15 +548,6 @@ fn low_health(
     mut composites: Query<&mut UiComposite>,
     (mut facts, dump_due): (ResMut<console::DumpFacts>, Res<console::DumpDue>),
     mut fade: Local<VignetteFade>,
-) {
-    todo!()
-}
-/// `dump`'s `display`: the window as it is, and what the options ask.
-fn facts(
-    display: Res<Display>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>,
-    mut facts: ResMut<console::DumpFacts>,
 ) {
     todo!()
 }

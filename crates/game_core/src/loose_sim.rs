@@ -26,29 +26,6 @@ struct Stats {
     resets: u64,
     seconds: f64,
 }
-/// The solver set up on a scene's first model, once it is spawned.
-fn start(
-    mut commands: Commands,
-    scene: Option<Res<SceneContent>>,
-    added: Query<(Entity, &SceneModel), Added<SceneModel>>,
-) {
-    todo!()
-}
-/// One step of the solver on each body, by the time the clip plays at, and
-/// the new turns of its loose bones.
-fn solve(
-    (
-        time,
-        held,
-        slow,
-    ): (Res<Time>, Res<AnimationTime>, Option<Res<crate::loose_view::Slow>>),
-    mut bodies: Query<(&mut Simulated, &SceneModel, &Transform)>,
-    mut transforms: Query<&mut Transform, Without<Simulated>>,
-    mut facts: ResMut<DumpFacts>,
-    wind: Option<Res<crate::wind::Wind>>,
-) {
-    todo!()
-}
 pub(crate) struct LooseSimPlugin;
 impl Plugin for LooseSimPlugin {
     fn build(&self, app: &mut App) {

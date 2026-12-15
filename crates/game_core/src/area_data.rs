@@ -159,38 +159,6 @@ trait Part: Sized {
     fn read(mods: &[ModSource], area: &str) -> Self;
     fn print(&self) -> u64;
 }
-/// Reads `part` again into its place, and notes its system in `changed`
-/// when its files changed.
-fn renew<P: Part>(
-    part: &mut P,
-    mods: &[ModSource],
-    area: &str,
-    changed: &mut Vec<System>,
-) {
-    todo!()
-}
-/// The latest of `mods` that holds `folder/<area>.<ext>`, with that file.
-fn latest_file(
-    mods: &[ModSource],
-    folder: &str,
-    area: &str,
-    ext: &str,
-) -> Option<ModFileRef> {
-    todo!()
-}
-/// The text of `file`, or why it does not read.
-fn text_of(file: &ModFileRef) -> Result<String, String> {
-    todo!()
-}
-/// A print of a file by its place, size and time: for pictures and models,
-/// which are too big to read for a print.
-fn stamp(file: &ModFileRef, hasher: &mut DefaultHasher) {
-    todo!()
-}
-/// A print of a file on disk by its place, size and time.
-fn stamp_path(path: &Path, hasher: &mut DefaultHasher) {
-    todo!()
-}
 /// The flora file (`flora`): `flora/<area>.toml`, or its test variant
 /// `flora/<area>.<variant>.toml` when `KJK_FLORA_VARIANT` names one, in the
 /// latest mod folder that has one. A flora file names its sheet of plant

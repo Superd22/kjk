@@ -52,9 +52,6 @@ pub(crate) const OUTPUT_BYTES: u64 = HEADER_BYTES + (RT_DI_PIXELS as u64) * TEXE
 const RESERVOIRS_BYTES: u64 = (RT_DI_PIXELS as u64) * RESERVOIR_BYTES;
 const IRRAD_HIST_BYTES: u64 = (RT_DI_PIXELS as u64) * HISTORY_BYTES;
 const PARAMS_BYTES: usize = 128;
-fn debug_mode() -> u32 {
-    todo!()
-}
 #[derive(Component, ExtractComponent, Clone, Copy)]
 #[extract_app(bevy::render::RenderApp)]
 pub(crate) struct RtDirectEnabled;
@@ -76,11 +73,7 @@ pub struct RtDirectResources {
     spatial_pipeline: CachedComputePipelineId,
     bind_groups: Vec<(RtDirectBindKey, BindGroup)>,
 }
-impl RtDirectResources {
-    pub(crate) fn output(&self) -> &Buffer {
-        todo!()
-    }
-}
+impl RtDirectResources {}
 /// Extracted frame state controlling `rt_direct.wesl`.
 #[derive(Resource, ExtractResource, Clone, Default)]
 #[extract_app(bevy::render::RenderApp)]
@@ -102,39 +95,6 @@ impl Plugin for RtDirectPlugin {
     fn finish(&self, app: &mut App) {
         todo!()
     }
-}
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn update_state(
-    lighting: Option<Res<LightingMode>>,
-    visual: Option<Res<crate::visual_settings::VisualSettings>>,
-    queries: Option<Res<RayQueries>>,
-    scene: Option<Res<SceneContent>>,
-    scene_lights: Option<Res<SceneLights>>,
-    cameras: Query<
-        (Entity, Has<bevy::camera::Hdr>, &Msaa, Has<RtDirectEnabled>),
-        SceneCamera,
-    >,
-    mut last_gen: Local<(u32, bool)>,
-    mut state: ResMut<RtDirectState>,
-    mut commands: Commands,
-) {
-    todo!()
-}
-fn init(mut commands: Commands, device: Res<RenderDevice>, cache: Res<PipelineCache>) {
-    todo!()
-}
-fn write_words(bytes: &mut [u8], at: &mut usize, words: [u32; 4]) {
-    todo!()
-}
-fn pack_params(
-    state: &RtDirectState,
-    active_dims: UVec2,
-    bounds: Vec4,
-    tex_dims: UVec2,
-    frame: u32,
-    reset: bool,
-) -> [u8; PARAMS_BYTES] {
-    todo!()
 }
 type RtDirectView = (
     &'static ExtractedCamera,

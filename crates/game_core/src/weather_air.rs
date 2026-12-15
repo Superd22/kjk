@@ -62,9 +62,6 @@ pub enum AirKind {
     Ash,
 }
 impl AirKind {
-    fn named(name: &str) -> Option<AirKind> {
-        todo!()
-    }
     /// The colour this air gives to the light it scatters. Dust and sand
     /// are warm, rain and mist grey-blue.
     fn colour(self) -> Vec3 {
@@ -79,11 +76,7 @@ pub struct Curve<T> {
     pub at_rain: T,
     pub downpour: T,
 }
-impl<T: Copy> Curve<T> {
-    pub fn constant(value: T) -> Self {
-        todo!()
-    }
-}
+impl<T: Copy> Curve<T> {}
 impl<T> Curve<T>
 where
     T: Copy + std::ops::Sub<Output = T> + std::ops::Add<Output = T>
@@ -153,51 +146,8 @@ pub struct WeatherProfile {
     /// Places where the air is denser, the steam plumes among them.
     pub pockets: Vec<Pocket>,
 }
-fn num(value: &toml_edit::Value) -> Option<f32> {
-    todo!()
-}
-fn colour_of(value: &toml_edit::Value) -> Option<Vec3> {
-    todo!()
-}
-/// A number, or three numbers for clear weather, the profile's rain and a
-/// downpour.
-fn number_curve(table: &toml_edit::Table, key: &str) -> Option<Curve<f32>> {
-    todo!()
-}
-/// A colour, or three colours for clear weather, the profile's rain and a
-/// downpour.
-fn colour_curve(table: &toml_edit::Table, key: &str) -> Option<Curve<Vec3>> {
-    todo!()
-}
-/// The fog an area's surfaces are made with: the area file's `fog`, under
-/// the look file's `fog_*` values (`viewer::LoadedScene::area_light`).
-pub fn look_fog(
-    mut fog: Option<crate::material::Fog>,
-    look: Option<&crate::look_file::AreaLook>,
-) -> Option<crate::material::Fog> {
-    todo!()
-}
-/// The weather that `KJK_WEATHER` forces, if any.
-pub fn forced() -> Option<Fall> {
-    todo!()
-}
-/// How often the weather of an area with a profile is rolled again, in
-/// milliseconds (`KJK_WEATHER_ROLL_S`, else the executable's 300 s).
-pub fn roll_ms() -> u64 {
-    todo!()
-}
-use crate::look_file::{number, puddle_fill, rain_amount, wet_share};
-impl WeatherProfile {
-    /// The profile of `scene`, with its look file's air and weather `look`
-    /// and that file's table `doc`.
-    pub fn new(
-        scene: &crate::viewer::LoadedScene,
-        look: &crate::look_file::AreaLook,
-        doc: &toml_edit::Table,
-    ) -> WeatherProfile {
-        todo!()
-    }
-}
+use crate::look_file::number;
+impl WeatherProfile {}
 /// The area's profile and what its surfaces were made with.
 #[derive(Resource, Default)]
 pub struct AreaProfile {
@@ -240,43 +190,10 @@ pub struct AirNow {
     pub air: Option<Air>,
     last_params: Option<RainMapParams>,
 }
-impl AreaProfile {
-    /// The wind the game's own rain and snow drift with (game space), or
-    /// `None` without a profile.
-    pub fn wind_game(&self) -> Option<Vec2> {
-        todo!()
-    }
-}
+impl AreaProfile {}
 pub struct WeatherAirPlugin;
 impl Plugin for WeatherAirPlugin {
     fn build(&self, app: &mut App) {
         todo!()
     }
-}
-/// Reads the new area's profile.
-fn load(
-    scene: Res<SceneContent>,
-    mut area: ResMut<AreaProfile>,
-    mut now: ResMut<AirNow>,
-) {
-    todo!()
-}
-/// Moves the rain toward the weather the roll gives, and hands what it
-/// sets to the surfaces, the rain, the splashes, the runoff and the air.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn step(
-    time: Res<Time>,
-    area: Res<AreaProfile>,
-    weather: Res<crate::weather::WeatherNow>,
-    mut now: ResMut<AirNow>,
-    mut intensity: ResMut<RainIntensity>,
-    mut buffers: ResMut<Assets<ShaderBuffer>>,
-    map_params: Res<crate::rain::MapParams>,
-    mut clear: Option<ResMut<crate::scene::AreaFogColor>>,
-    mut rains: Option<ResMut<Assets<crate::rain_fall::RainMaterial>>>,
-    mut runoff: Option<ResMut<crate::rain_runoff::RunoffShare>>,
-    (mut facts, dump_due): (ResMut<console::DumpFacts>, Res<console::DumpDue>),
-    (timeline, scripted): (Res<console::Timeline>, Res<console::RainSet>),
-) {
-    todo!()
 }

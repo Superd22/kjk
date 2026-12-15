@@ -271,10 +271,6 @@ pub struct Materials {
     pub file: PathBuf,
     pub rocks: Vec<Rock>,
 }
-/// The material file under the mod folder `root`.
-pub(crate) fn file_of(root: &Path) -> Option<PathBuf> {
-    todo!()
-}
 impl Materials {
     pub fn read(file: &Path) -> Result<Materials, String> {
         todo!()
@@ -310,15 +306,6 @@ impl AreaWalls {
     fn params(&self, view: GroundView) -> GroundParams {
         todo!()
     }
-}
-/// Uploads the loaded area's rock pictures and params.
-fn update_walls(
-    scene: Res<crate::scene::SceneContent>,
-    view: Res<GroundView>,
-    mut images: ResMut<Assets<Image>>,
-    mut buffers: ResMut<Assets<ShaderBuffer>>,
-) {
-    todo!()
 }
 /// The rock's placeholders and its upload.
 pub struct SurfaceWallsPlugin;

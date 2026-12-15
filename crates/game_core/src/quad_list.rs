@@ -42,6 +42,3 @@ impl QuadList {
         todo!()
     }
 }
-fn blank(quads: usize, coloured: bool) -> Mesh {
-    todo!()
-}

@@ -43,16 +43,3 @@ pub struct AirLightParams {
 }
 /// The size in bytes of `AirLightParams` as the shader reads it.
 pub const PARAMS_BYTES: usize = 64 + 32;
-/// The empty grid, until the fog grid's first frame fills it.
-pub(crate) fn empty_grid(size: UVec3) -> Image {
-    todo!()
-}
-/// Puts the empty grid and its params in place, so every material that
-/// binds them finds them (`fog_grid::FogGridPlugin`).
-pub(crate) fn init(app: &mut App, size: UVec3) {
-    todo!()
-}
-/// The params' bytes as the shader reads them.
-pub(crate) fn params_bytes(view_from_world: Mat4, proj: Vec4, grid: Vec4) -> Vec<u8> {
-    todo!()
-}

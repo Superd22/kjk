@@ -139,29 +139,6 @@ impl SplashLook {
     }
 }
 use crate::look_file::number as get_f32;
-/// The splashes of an area's look file `file`, which fall only with its
-/// rain (`[rain]` with drops).
-fn read_look(file: &crate::look_file::Look) -> Option<SplashLook> {
-    todo!()
-}
-fn load_on_scene(
-    scene: Option<Res<SceneContent>>,
-    mut look: ResMut<SplashLook>,
-    mut images: ResMut<Assets<Image>>,
-) {
-    todo!()
-}
-/// Decodes the splash sheet for an area with splashes, and lets it go in
-/// an area without them.
-fn load_sheet(on: bool, images: &mut Assets<Image>) {
-    todo!()
-}
-/// The sheet with its mip chain. Each smaller level averages the colour by
-/// coverage, so the clear texels around the water do not darken its edge or
-/// pull its normals flat.
-fn sheet_image() -> Result<Image, image::ImageError> {
-    todo!()
-}
 /// Marks a single-sample HDR scene camera that draws rain splashes.
 #[derive(Component, ExtractComponent, Clone, Copy)]
 #[extract_app(bevy::render::RenderApp)]
@@ -171,25 +148,6 @@ pub struct SplashesEnabled;
 #[derive(Resource, ExtractResource, Clone, Copy, Default)]
 #[extract_app(bevy::render::RenderApp)]
 pub struct SplashClock(pub f32);
-#[allow(clippy::type_complexity)]
-fn mark(
-    look: Res<SplashLook>,
-    (
-        time,
-        held,
-        mut clock,
-    ): (Res<Time>, Res<console::AnimationTime>, ResMut<SplashClock>),
-    intensity: Res<crate::rain::RainIntensity>,
-    lighting: Option<Res<crate::rolloff::LightingMode>>,
-    mut needs: ResMut<PrepassNeeds>,
-    cameras: Query<
-        (Entity, Has<Hdr>, &Msaa, Has<SplashesEnabled>),
-        (SceneCamera, With<DerivedPrepasses>),
-    >,
-    mut commands: Commands,
-) {
-    todo!()
-}
 pub struct RainSplashesPlugin;
 impl Plugin for RainSplashesPlugin {
     fn build(&self, app: &mut App) {
@@ -205,9 +163,6 @@ struct Pipeline {
 }
 #[derive(Component)]
 struct DrawPipeline(CachedRenderPipelineId);
-fn init(mut commands: Commands, cache: Res<PipelineCache>) {
-    todo!()
-}
 fn prepare(
     mut commands: Commands,
     cache: Res<PipelineCache>,
@@ -234,13 +189,6 @@ struct ViewCache {
     extra_of: Option<Arc<Vec<ExtraSplash>>>,
     place: Vec<(BindKey, BindGroup)>,
     draw: Vec<(BindKey, BindGroup)>,
-}
-fn cached(
-    list: &mut Vec<(BindKey, BindGroup)>,
-    key: BindKey,
-    make: impl FnOnce() -> BindGroup,
-) -> &BindGroup {
-    todo!()
 }
 #[allow(clippy::too_many_arguments)]
 fn pass(

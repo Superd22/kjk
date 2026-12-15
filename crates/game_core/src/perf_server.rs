@@ -46,12 +46,6 @@ use crate::visual_settings::VisualSettings;
 pub(crate) fn folder() -> Option<PathBuf> {
     todo!()
 }
-/// How long the server may stay idle before it ends by itself, from
-/// `KJK_PERF_IDLE_EXIT` in seconds. `perf-job` gives it to the servers that
-/// only one job uses, so they end even when that job's client is killed.
-fn idle_limit() -> Option<Duration> {
-    todo!()
-}
 /// Queries in the timer's query set (wgpu's most for one set).
 const QUERIES: u32 = 4096;
 /// The most passes one frame can time (`KJK_PERF_PASSES` overrides it).
@@ -151,76 +145,9 @@ struct Slot {
     /// change was not written again.
     last: Arc<Mutex<Vec<u64>>>,
 }
-/// How many frames may be on the GPU at once: 3, as a swapchain allows, or
-/// 1 for frames whose passes are timed, so that no pass's interval holds
-/// another frame's work. Headless, nothing else keeps the CPU from running
-/// far ahead of the GPU, which makes frame times come in bursts.
-fn limit_in_flight(
-    device: Res<RenderDevice>,
-    tag: Option<Res<Tag>>,
-    shared: Res<Shared>,
-) {
-    todo!()
-}
-/// Counts this frame as submitted, and as finished once the GPU is done
-/// with it.
-fn mark_submitted(queue: Res<RenderQueue>, shared: Res<Shared>) {
-    todo!()
-}
-/// Counts a frame of block `tag` that was not timed, and why.
-fn untimed(shared: &Shared, tag: u64, why: &str) {
-    todo!()
-}
-fn open_frame(timer: Option<ResMut<Timer>>, tag: Option<Res<Tag>>, shared: Res<Shared>) {
-    todo!()
-}
-fn close_frame(
-    timer: Option<ResMut<Timer>>,
-    mut pending: ResMut<PendingCommandBuffers>,
-    shared: Res<Shared>,
-) {
-    todo!()
-}
-fn read_back(timer: Option<Res<Timer>>, shared: Res<Shared>) {
-    todo!()
-}
-/// Writes one frame's raw timestamps to the log, in µs from the frame's
-/// earliest, in the order the passes were encoded.
-fn dump(passes: &[(String, u32)], stamps: &[u64], last: &[u64], period_ns: f64) {
-    todo!()
-}
-/// One frame's passes and their timestamps as a `GpuFrame`. A pass whose
-/// timestamps were not written this frame is dropped.
-/// `after` is where the previous frame's passes ended (0: unknown). The GPU
-/// finishes frames in order, so time before it belongs to the previous
-/// frame, even when this frame's first passes were scheduled during it.
-fn attribute(
-    passes: &[(String, u32)],
-    stamps: &[u64],
-    last: &[u64],
-    period_ns: f64,
-    after: u64,
-) -> Option<GpuFrame> {
-    todo!()
-}
-fn count_pipelines(cache: Res<PipelineCache>, shared: Res<Shared>) {
-    todo!()
-}
 /// When this render frame's schedule started, and its tag.
 #[derive(Resource, Default)]
 struct RenderClock(Option<(Instant, Option<f64>, u64)>);
-/// This thread's CPU time so far, in ms (`None` where it cannot be read).
-fn thread_cpu_ms() -> Option<f64> {
-    todo!()
-}
-/// Exclusive, so it runs before every system of the later render sets.
-fn render_started(world: &mut World) {
-    todo!()
-}
-/// Exclusive, so it runs after every system of the earlier render sets.
-fn render_ended(world: &mut World) {
-    todo!()
-}
 /// The main world's samples by tag: wall ms between frame starts and the
 /// main schedules' ms.
 #[derive(Resource, Default)]
@@ -233,12 +160,6 @@ struct MainSamples {
     tag: u64,
     wall: HashMap<u64, Vec<f32>>,
     main: HashMap<u64, Vec<f32>>,
-}
-fn frame_started(mut samples: ResMut<MainSamples>) {
-    todo!()
-}
-fn frame_ended(mut samples: ResMut<MainSamples>, tag: Res<Tag>) {
-    todo!()
 }
 /// Each graphics option, and the settings that override it from the
 /// environment, its master switches included. A variant that changes an
@@ -267,33 +188,8 @@ const OPTION_SETTINGS: &[(&str, &[&str])] = &[
     ("display.overlay_key", &["KJK_OVERLAY_KEY"]),
     ("display.msaa", &["KJK_AA"]),
 ];
-/// Refuses a job this server cannot run as asked. A variant's option must
-/// have a row on the Graphics options screen: a job ends by putting back
-/// the options it started with, and only those rows are put back
-/// (`settings::RESTORE`), so another option would outlive the job. A
-/// variant's shader folder needs a server that reads its shaders from
-/// `KJK_SHADER_DIR`.
-fn runnable_here(job: &Job) -> Result<(), String> {
-    todo!()
-}
 /// The settings that turn off a group of effects when they are off.
 const MASTER_SWITCHES: &[&str] = &["KJK_PHASE5", "KJK_RT", "KJK_PHASE6"];
-/// Whether a setting's value turns its effect off, as `EnvOverrides` reads
-/// it.
-fn is_off(value: &str) -> bool {
-    todo!()
-}
-/// `base` with every field that differs between `before` and `after` taken
-/// from `after`. `base` is what the run showed (the area's look file
-/// changes some of it); `before` and `after` are what the options and the
-/// settings make of it before and after a switch.
-fn merge(
-    base: VisualSettings,
-    before: VisualSettings,
-    after: VisualSettings,
-) -> VisualSettings {
-    todo!()
-}
 enum Phase {
     /// Waiting for the world and the warm-up.
     Loading { frames: u32 },
@@ -364,15 +260,7 @@ struct Travel {
     left: bool,
     warm: u32,
 }
-impl Travel {
-    fn new() -> Travel {
-        todo!()
-    }
-    /// True once the world is up again and warm.
-    fn arrived(&mut self, world: bool, waiting: usize) -> bool {
-        todo!()
-    }
-}
+impl Travel {}
 #[derive(Resource)]
 struct Server {
     folder: PathBuf,
@@ -383,11 +271,7 @@ struct Server {
     /// When the server last became idle.
     idle_since: Option<Instant>,
 }
-impl Server {
-    fn new(folder: PathBuf) -> Server {
-        todo!()
-    }
-}
+impl Server {}
 /// What a running job reaches of the world.
 #[derive(bevy::ecs::system::SystemParam)]
 struct Reach<'w> {
@@ -409,11 +293,6 @@ struct Reach<'w> {
     photo: Option<ResMut<'w, crate::photo_mode::PhotoMode>>,
 }
 impl Reach<'_> {
-    /// What the options, the area's look file and the `KJK_*` overrides
-    /// make of the visual settings now.
-    fn options_visual(&self) -> VisualSettings {
-        todo!()
-    }
     fn waiting(&self) -> usize {
         todo!()
     }
@@ -426,17 +305,6 @@ impl Reach<'_> {
     fn module(&self) -> Option<String> {
         todo!()
     }
-    fn graphics_options(&self) -> BTreeMap<String, String> {
-        todo!()
-    }
-}
-fn serve(
-    mut server: ResMut<Server>,
-    mut world: Reach,
-    mut commands: Commands,
-    mut exit: MessageWriter<AppExit>,
-) {
-    todo!()
 }
 /// The settings `variant` runs with: its own, and every setting that
 /// overrides an option the options now differ in from the job's start.
@@ -447,92 +315,7 @@ fn overrides(
 ) -> BTreeMap<String, Option<String>> {
     todo!()
 }
-/// `overrides`, with the environment read through `env`.
-fn overrides_from(
-    variant: Option<&Variant>,
-    baseline: &BTreeMap<String, String>,
-    now: &BTreeMap<String, String>,
-    env: impl Fn(&str) -> Option<String>,
-) -> BTreeMap<String, Option<String>> {
-    todo!()
-}
-/// Puts `variant` in place (or the run's own state, for `None`): its
-/// shaders, its options and its settings. Gives the step that follows.
-fn put_in_place(
-    run: &mut Running,
-    variant: Option<usize>,
-    world: &mut Reach,
-) -> Result<Step, String> {
-    todo!()
-}
-/// `options` in the order they must be set. A preset sets many options at
-/// once, so it comes first, and the options a variant names beside it
-/// change the preset's values instead of being overwritten by them.
-fn preset_first(
-    options: &BTreeMap<String, String>,
-) -> impl Iterator<Item = (&String, &String)> {
-    let preset = options.get_key_value(PRESET_KEY);
-    preset
-        .into_iter()
-        .chain(options.iter().filter(|(key, _)| key.as_str() != PRESET_KEY))
-}
 /// The option a variant's `preset=NAME` becomes.
 const PRESET_KEY: &str = "display.preset";
-/// Once the options are in place: the settings, then the wait for
-/// pipelines.
-fn settle_settings(
-    run: &mut Running,
-    variant: Option<usize>,
-    world: &mut Reach,
-) -> Step {
-    todo!()
-}
-/// The area's remaster files read again (`area_data`), once a variant's
-/// settings are in place: a file changed since the last variant, or a
-/// setting names another file (`KJK_FLORA_VARIANT`). A change of the flora
-/// alone places the plants again in the loaded area
-/// (`viewer::rebuild_flora`). True when another change needs the area
-/// loaded again.
-fn reload_area_data(world: &mut Reach) -> bool {
-    todo!()
-}
-/// Moves a running job on by one frame. True when it is done.
-fn advance(
-    run: &mut Running,
-    next_tag: &mut u64,
-    world: &mut Reach,
-    commands: &mut Commands,
-    folder: &Path,
-) -> Result<bool, String> {
-    todo!()
-}
 /// How long a client may go without touching its job's heartbeat file.
 const CLIENT_SILENCE: Duration = Duration::from_secs(15);
-/// Whether the client of the job file `job` (`<name>.json`) is still
-/// there: it touches `<name>.alive` every second while it waits.
-fn client_alive(job: &Path) -> bool {
-    todo!()
-}
-/// Stops a job before its last block: the blocks left are skipped, and the
-/// run is put back as it was before the result says why.
-fn stop_job(run: &mut Running, why: String) {
-    todo!()
-}
-/// The oldest job file waiting, by name.
-fn next_job(folder: &Path) -> Option<PathBuf> {
-    todo!()
-}
-/// Writes `value` to `path` through a temporary file, so a reader never
-/// sees half of it.
-fn write_atomically(path: &Path, value: &impl serde::Serialize) {
-    todo!()
-}
-fn write_result(folder: &Path, name: &str, value: &JobResult) {
-    todo!()
-}
-fn write_status(folder: &Path, state: &str, detail: serde_json::Value) {
-    todo!()
-}
-fn status_every_second(server: &mut Server, state: &str, detail: serde_json::Value) {
-    todo!()
-}

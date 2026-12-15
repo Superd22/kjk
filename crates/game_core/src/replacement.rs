@@ -25,17 +25,6 @@ use crate::area_data::AreaData;
 /// A built replacement, by the file it was built from and when that file
 /// last changed.
 type Built = (Option<std::time::SystemTime>, Option<Arc<Vec<MeshIr>>>);
-/// The meshes the room or model `ir` is drawn with, when a mod replaces it:
-/// its own meshes with the file's in their place, and the file's added
-/// meshes after them. `None` draws the model's own. A result is kept until
-/// its file changes, so the loader thread can build it first.
-pub fn draw_meshes(
-    area_data: &AreaData,
-    ir: &ModelIr,
-    is_room: bool,
-) -> Option<Arc<Vec<MeshIr>>> {
-    todo!()
-}
 /// A lightmap that a room's replacement gives its added meshes and that no
 /// mesh of the room's own model names, such as the lightmap of a ground
 /// that had none and was given lightmap coordinates. The game files hold
@@ -51,17 +40,5 @@ pub struct NewLightmap {
 }
 /// The new lightmaps of the meshes `drawn` that replace room `ir`'s.
 pub fn new_lightmaps(ir: &ModelIr, drawn: &[MeshIr]) -> Vec<NewLightmap> {
-    todo!()
-}
-/// The new lightmaps of room `ir`'s replacement, empty when it has none.
-pub fn room_new_lightmaps(area_data: &AreaData, ir: &ModelIr) -> Vec<NewLightmap> {
-    todo!()
-}
-/// The meshes of the file `bytes` fitted to the model `ir`.
-fn build_draw_override(
-    ir: &ModelIr,
-    bytes: &[u8],
-    is_room: bool,
-) -> Result<Vec<MeshIr>, String> {
     todo!()
 }

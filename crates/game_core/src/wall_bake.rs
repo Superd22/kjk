@@ -30,14 +30,6 @@ pub const FORMAT: &str = "kjk wall shape 1";
 const MAGIC: &[u8; 8] = b"KJKWALL1";
 /// A BLAKE3 hash.
 pub type Key = [u8; 32];
-/// The bake of `area` in the mod folder `root`.
-pub fn file_in(root: &Path, area: &str) -> PathBuf {
-    todo!()
-}
-/// The shape the rock asks for, or none when it asks for no shaping.
-pub fn shape_of(rock: &Rock) -> Option<Shape> {
-    todo!()
-}
 /// What an area's bake was made from, each part hashed apart, so a stale
 /// bake can say which part changed.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -57,30 +49,6 @@ impl AreaKey {
     ) -> AreaKey {
         todo!()
     }
-    /// The parts of `self` that differ from `other`, in words.
-    fn changes(&self, other: &AreaKey) -> Vec<&'static str> {
-        todo!()
-    }
-    fn all(&self) -> Key {
-        todo!()
-    }
-}
-/// The key of shaping `mesh` in an area of key `area`.
-pub fn mesh_key(area: &AreaKey, mesh: &RoomMesh) -> Key {
-    todo!()
-}
-fn put_str(h: &mut blake3::Hasher, s: &str) {
-    todo!()
-}
-fn hash_mesh(h: &mut blake3::Hasher, mesh: &RoomMesh) {
-    todo!()
-}
-fn put_floats(h: &mut blake3::Hasher, values: &[f32]) {
-    todo!()
-}
-/// Every room mesh of a scene in the game's space, as the spawn places it.
-pub fn room_meshes<'a>(rooms: &[RoomView], models: &'a [Placed]) -> Vec<RoomMesh<'a>> {
-    todo!()
 }
 /// A rock wall mesh the spawn may shape: a room's own, or a mod's
 /// replacement of it (`replacement`).
@@ -90,11 +58,7 @@ pub struct Candidate {
     pub part: MeshIr,
     pub to_game: Mat4,
 }
-impl Candidate {
-    pub fn room_mesh(&self) -> RoomMesh<'_> {
-        todo!()
-    }
-}
+impl Candidate {}
 /// Every mesh of the rooms with one of `textures` (lower case), drawn as
 /// the room's own or as its replacement.
 pub fn candidates(
@@ -153,66 +117,18 @@ impl<'a> Inputs<'a> {
     fn key(&self) -> AreaKey {
         todo!()
     }
-    /// The candidates by their key, each key once, in order.
-    fn unique(&self, key: &AreaKey) -> Vec<(Key, &Candidate)> {
-        todo!()
-    }
-}
-/// The floor's textures: the ground system's, which the foot of a wall
-/// blends into.
-pub fn floor_textures(ground: Option<&crate::ground::AreaGround>) -> Vec<String> {
-    todo!()
 }
 /// Shapes the rock walls of `area` (`wall_shape`) into a bake.
 pub fn bake(area: &AreaRooms) -> Result<(Bake, Report), String> {
     todo!()
 }
-impl Bake {
-    /// The file's bytes: a magic word and a header, then each mesh
-    /// compressed apart, its numbers in byte planes (all first bytes, then
-    /// all second bytes, ...), which compress far better than whole numbers.
-    pub fn encode(&self) -> Vec<u8> {
-        todo!()
-    }
-    /// The bake in `bytes`, or why it does not read.
-    pub fn decode(bytes: &[u8]) -> Result<Bake, String> {
-        todo!()
-    }
-    /// The bake's numbers, for the log: its meshes, corners and time.
-    pub fn summary(&self) -> String {
-        todo!()
-    }
-}
-fn put_bytes(w: &mut Vec<u8>, bytes: &[u8]) {
-    todo!()
-}
-/// `values` as their count, then their first bytes, then their second
-/// bytes, and so on.
-fn put_planes(w: &mut Vec<u8>, values: impl ExactSizeIterator<Item = u32> + Clone) {
-    todo!()
-}
+impl Bake {}
 struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
 }
 impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        todo!()
-    }
-    fn u32(&mut self) -> Result<u32, String> {
-        todo!()
-    }
-    fn u64(&mut self) -> Result<u64, String> {
-        todo!()
-    }
     fn key(&mut self) -> Result<Key, String> {
-        todo!()
-    }
-    fn bytes(&mut self) -> Result<&'a [u8], String> {
-        todo!()
-    }
-    /// Numbers written by `put_planes`.
-    fn planes(&mut self) -> Result<Vec<u32>, String> {
         todo!()
     }
 }

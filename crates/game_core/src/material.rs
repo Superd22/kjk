@@ -213,38 +213,6 @@ pub const SOFT_PARTICLES_BIT: u32 = 64;
 pub const RT_DIRECT_BIT: u32 = 128;
 pub const RT_GI_BIT: u32 = 256;
 pub const RT_REFLECTIONS_BIT: u32 = 512;
-/// Whether Phase 4 PBR material response, normal mapping, and directional GI
-/// shading are enabled under Enhanced mode (`KJK_PBR=off` disables for A/B).
-pub fn pbr_enabled() -> bool {
-    todo!()
-}
-pub(crate) fn env_enabled(var: &str) -> bool {
-    todo!()
-}
-/// Master Phase 5 toggle (`KJK_PHASE5=off` or `0` disables all Phase 5 effects).
-pub fn phase5_enabled() -> bool {
-    todo!()
-}
-/// Whether Phase 5 screen-space contact shadows are enabled (`KJK_CONTACT_SHADOWS=off` disables).
-pub fn contact_shadows_enabled() -> bool {
-    todo!()
-}
-/// Whether Phase 5 modern physical water is enabled (`KJK_WATER=off` reverts to Classic water).
-pub fn modern_water_enabled() -> bool {
-    todo!()
-}
-/// Whether Phase 5 screen-space reflections are enabled (`KJK_SSR=off` disables).
-pub fn ssr_enabled() -> bool {
-    todo!()
-}
-/// Whether Phase 5 volumetric light shafts and atmosphere scattering are enabled (`KJK_VOLUMETRICS=off` disables).
-pub fn volumetrics_enabled() -> bool {
-    todo!()
-}
-/// Whether Phase 5 depth-softened & room-lit particles are enabled (`KJK_SOFT_PARTICLES=off` disables).
-pub fn soft_particles_enabled() -> bool {
-    todo!()
-}
 /// Overdraw heatmap debug mode (`KJK_OVERDRAW_DEBUG`):
 /// - `0` (default): off
 /// - `1`: count all fragment draws into additive RGB buckets (R=opaque/cutout, G=OpaqueAlpha/grass, B=blended)
@@ -253,41 +221,10 @@ pub fn soft_particles_enabled() -> bool {
 pub(crate) fn overdraw_debug() -> u32 {
     todo!()
 }
-/// Divisor used by `OVERDRAW_DEBUG` (`KJK_OVERDRAW_SCALE`, default `32`, clamped `1..=256`).
-pub(crate) fn overdraw_scale() -> u32 {
-    todo!()
-}
-/// Whether Enhanced lighting draws an `OpaqueAlpha` surface as a `Cutout` when its texture's
-/// alpha is close to on or off (`TextureFacts::binary_alpha`). It is on unless
-/// `KJK_BINARY_CUTOUT=off` is set.
-pub(crate) fn binary_cutout_enabled() -> bool {
-    todo!()
-}
-/// Whether Enhanced lighting gives cut-out textures rescaled mip levels, so that thin cut-outs
-/// keep the same coverage at a distance (`TextureIr::rescale_alpha_mips_for_coverage`). It is
-/// on unless `KJK_ALPHA_MIP_COVERAGE=off` is set.
-pub(crate) fn alpha_mip_coverage_enabled() -> bool {
-    todo!()
-}
 /// Whether particle quads are shrunk to the part of their sprite that has visible texels, and
 /// particles that are fully faded or have no size are left out. It is on unless
 /// `KJK_PARTICLE_TRIM=off` is set.
 pub(crate) fn particle_trim_enabled() -> bool {
-    todo!()
-}
-/// Whether blended surfaces skip pixels that would not change the image. An alpha-blended
-/// surface skips pixels with alpha 0, and an additive surface skips black pixels. It is on
-/// unless `KJK_BLEND_DISCARD=off` is set.
-pub(crate) fn blend_discard_enabled() -> bool {
-    todo!()
-}
-/// Whether Enhanced lighting with MSAA draws `Cutout` surfaces with alpha to coverage, which
-/// smooths their edges. It is on unless `KJK_A2C=off` is set.
-pub(crate) fn a2c_enabled() -> bool {
-    todo!()
-}
-/// Master Phase 6 HW RT toggle (`KJK_RT=off` or `KJK_PHASE6=off` disables all Phase 6 RT passes).
-pub fn phase6_enabled() -> bool {
     todo!()
 }
 /// Live ReSTIR DI direct lighting mode under HW RT (`KJK_RT_DIRECT=off|auto|all`).
@@ -303,43 +240,6 @@ pub enum RtDirectMode {
 pub(crate) fn rt_direct_mode_from(phase6: bool, value: Option<&str>) -> RtDirectMode {
     todo!()
 }
-/// Active `KJK_RT_DIRECT` mode.
-pub fn rt_direct_mode() -> RtDirectMode {
-    todo!()
-}
-/// Whether Phase 6 live DDGI dynamic bounce global illumination is enabled (`KJK_RTGI=off` disables).
-pub fn rt_gi_enabled() -> bool {
-    todo!()
-}
-/// Whether Phase 6 1-spp HW RT reflection fallback on SSR misses is enabled (`KJK_RT_REFLECTIONS=off` disables).
-pub fn rt_reflections_enabled() -> bool {
-    todo!()
-}
-/// Whether static room sub-meshes sharing a material and spatial cell are merged at spawn
-/// (`KJK_MERGE_ROOMS=off` disables).
-pub(crate) fn merge_rooms_enabled() -> bool {
-    todo!()
-}
-/// Whether rigid static placeable sub-meshes sharing a material inside one model are merged
-/// at spawn (`KJK_MERGE_PROPS=off` disables).
-pub(crate) fn merge_props_enabled() -> bool {
-    todo!()
-}
-/// Whether identical immutable meshes are deduplicated across instances for hardware instancing
-/// (`KJK_SHARE_MESHES=off` disables).
-pub(crate) fn share_meshes_enabled() -> bool {
-    todo!()
-}
-/// Horizontal game-XY cell size in metres for static room mesh merging (`KJK_MERGE_CELL_M`,
-/// default `0.0` which merges the whole room per material since rooms are already VIS-culled).
-pub(crate) fn merge_cell_meters() -> f32 {
-    todo!()
-}
-/// Whether intermediate static `NodeIr` entities are omitted on pure-static unreferenced rooms
-/// (`KJK_PRUNE_ROOM_NODES=off` disables).
-pub(crate) fn prune_room_nodes_enabled() -> bool {
-    todo!()
-}
 /// Whether adjacent full-screen `PostProcess` passes (`rolloff`, `sharpen`, `ui_composite`)
 /// fuse into a single full-screen pass (`KJK_FUSE_POST=off` disables).
 pub(crate) fn fuse_post_enabled() -> bool {
@@ -348,17 +248,6 @@ pub(crate) fn fuse_post_enabled() -> bool {
 /// Whether `heat_haze` skips its pre-transparent full-screen `ViewTransmissionTexture` copy
 /// when neither modern water nor speed blur is active (`KJK_SKIP_IDLE_TRANSMISSION=off` disables).
 pub(crate) fn skip_idle_transmission_enabled() -> bool {
-    todo!()
-}
-/// Whether `OdysseyMaterial` specializes `odyssey.wesl` by lightmap, directional
-/// lightmap, PBR RM map, shadow, and plain-unlit features to cut fragment VGPR
-/// pressure (`KJK_SPLIT_SHADERS=off` disables).
-pub(crate) fn split_shaders_enabled() -> bool {
-    todo!()
-}
-/// Whether main-camera screen-space `32x18` tiled local light culling and
-/// precomputed `LightList` category bitmasks are active (`KJK_TILED_LIGHTS=off` disables).
-pub(crate) fn tiled_lights_enabled() -> bool {
     todo!()
 }
 /// What `OdysseyParams::self_illum`'s w part holds on a level editor
@@ -434,16 +323,6 @@ pub fn fight_kind(ambient_only: bool) -> UVec4 {
 pub fn lamp_kind(ambient_only: bool, dynamic_type: u32) -> UVec4 {
     todo!()
 }
-/// The `GpuLight::kind` of an animated room or placeable lamp: preserves its
-/// model's `dynamic_type` and ranks as an ordinary lamp in `pick_lights`.
-/// Only lamps that light everything (`dynamic_type == LIGHT_DYNAMIC_ALL`)
-/// take `LIGHT_COMBAT` to illuminate baked room surfaces; people-only lamps
-/// (`dynamic_type == 2`, e.g. Taris cantinas `m02ae_09a` / `m03ae_09a`) stay
-/// non-combat so they animate on characters without strobing baked rooms or
-/// RT GI.
-pub fn animated_lamp_kind(ambient_only: bool, dynamic_type: u32) -> UVec4 {
-    todo!()
-}
 /// The lights a material is lit by, as the shader reads them: the
 /// lightning's flash, and the first `count` of `lights`.
 #[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
@@ -500,20 +379,10 @@ impl AreaLights {
         todo!()
     }
 }
-/// Exact 2D projected tangent bounds for a sphere `(a, d, r)` with `d > r`
-/// onto NDC via focal length `f` (positive).
-fn project_sphere_axis(a: f32, d: f32, r: f32, f: f32) -> (f32, f32) {
-    todo!()
-}
 impl LightList {
     /// The first `MAX_LIGHTS` of `lights`, tracking leading combat lights,
     /// category bitmasks, and the dominant non-combat outdoor sun lamp in O(1).
     pub fn of(lights: impl IntoIterator<Item = GpuLight>) -> LightList {
-        todo!()
-    }
-    /// Projects all active `LIGHT_COMBAT` bounding spheres into the main camera's
-    /// `32x18` screen-space tile grid (`tile_masks`).
-    pub fn update_tiles(&mut self, view_from_world: Mat4, proj: Mat4, viewport: Vec4) {
         todo!()
     }
 }
@@ -735,35 +604,6 @@ impl Plugin for OdysseyMaterialPlugin {
         todo!()
     }
 }
-/// Frees the bind group of each material about to be prepared again.
-///
-/// A material that makes its bind group itself (`as_bind_group`) is given
-/// a new bind group each time it changes. Bevy 0.19 then keeps the old one
-/// too, with its uniform buffer and the textures it binds. It frees the old
-/// one only for a material whose bind group Bevy makes. This material makes
-/// its own on a card with ray queries (`ray_structures::available`). So every
-/// change to a material kept another bind group and buffer on the GPU for
-/// good, and every area's textures stayed alive after the area was left.
-/// On Peragus, a minute of standing still kept about 18,000 more bind
-/// groups and 18,000 more buffers, since a few materials change every
-/// frame. An area change to the next level and back kept about 4,000 more
-/// of each and 145 more textures. Only going back to the main menu, which
-/// starts the program again, let them go (issue 445). This frees
-/// the old bind group first, as Bevy does for the materials whose bind
-/// groups it makes.
-fn free_rebound(
-    extracted: Res<
-        bevy::render::erased_render_asset::ExtractedAssets<
-            MeshMaterial3d<OdysseyMaterial>,
-        >,
-    >,
-    mut bindings: ResMut<bevy::render::material_bind_groups::RenderMaterialBindings>,
-    mut allocators: ResMut<
-        bevy::render::material_bind_groups::MaterialBindGroupAllocators,
-    >,
-) {
-    todo!()
-}
 /// How a surface is drawn. A new one goes in `Surface::ALL` too, so the
 /// pipeline warm-up (`warmup`) compiles it before play.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
@@ -876,44 +716,9 @@ pub fn surface(
 ) -> Surface {
     todo!()
 }
-/// Like [`surface`], choosing water blending by lighting mode: under Classic,
-/// `wateralpha >= 1.0` textures draw as blended water (matching `main`), while
-/// under Enhanced they remain opaque so reflections and shore SDFs work.
-pub fn surface_for_lighting(
-    (hint, skinned): (u32, bool),
-    mesh_alpha: f32,
-    (diffuse, loaded): (Option<&TextureFacts>, &[&TextureFacts]),
-    enhanced: bool,
-) -> Surface {
-    todo!()
-}
-/// A mesh's self-illumination as the games light it. A mesh whose diffuse
-/// texture's TXI says `decal 1` glows at full light, whatever the model
-/// gives it. KOTOR 2's executable sets the emitted colour of such a mesh
-/// to white when it sets up the mesh's material. So a decal is drawn at its
-/// texture's own colours, in a dark place too (a mod's glowing blade
-/// texture, `decal 1` with `envmaptexture`).
-pub fn decal_glow(self_illum: [f32; 3], diffuse: Option<&TextureFacts>) -> [f32; 3] {
-    todo!()
-}
 /// A diffuse texture drawn as water (`OdysseyMaterial::water`): its TXI's
 /// `wateralpha` below 1 and the bump map it names, when it also names an env map.
 pub fn water(diffuse: Option<&TextureFacts>) -> Option<(f32, &str)> {
-    todo!()
-}
-/// Like [`water`], accepting `wateralpha >= 1.0` under Classic lighting so
-/// ocean/water surfaces (`LMA_ocean`, `LUN_water01..03`, `LUZ_water02`,
-/// `TEL_water01`) keep their bump-map ripples exactly as on `main`.
-pub fn water_for_lighting(
-    diffuse: Option<&TextureFacts>,
-    enhanced: bool,
-) -> Option<(f32, &str)> {
-    todo!()
-}
-/// Painted ocean/sea texture names that ship without `wateralpha` TXIs
-/// (such as Lehon's `lun_sea01..02` and Manaan's `lma_sea01..06`, `lma_ocean2`),
-/// excluding unrelated props/creatures (`lma_seat01`, `c_seabeast01`, `lun_waves`).
-fn is_painted_sea_name(name: &str) -> bool {
     todo!()
 }
 /// Opaque ocean/water surfaces (`wateralpha >= 1.0` with bump + envmap, e.g.
@@ -931,79 +736,6 @@ pub fn is_opaque_water(texture: Option<&str>, diffuse: Option<&TextureFacts>) ->
 /// (`231teld` `Box12`), so it matches even if a texture mod replaces it
 /// without an alpha channel.
 pub fn is_shore_water(texture: Option<&str>, diffuse: Option<&TextureFacts>) -> bool {
-    todo!()
-}
-/// Legacy flat shoreline wave-sprite emitter textures (`lun_waves`,
-/// `lma_waves*`, `lda_waves*`), suppressed in Enhanced Modern Water mode.
-pub fn is_legacy_wave_emitter(texture: &str) -> bool {
-    todo!()
-}
-/// Whether a mesh is drawn, given whether it is part of a room, whether it
-/// names a diffuse texture and a lightmap, and whether each of them loaded.
-/// A room's mesh that names neither (its diffuse is `NULL`) is drawn
-/// untextured in its material's colours. KOTOR 2's executable draws such a
-/// mesh on its flat path, because its trimesh draw never asks for a
-/// texture. The Ebon Hawk's rooms lie over such a plane. With the plane left
-/// out, the hyperspace sky showed blue through the seams of the floor (issue
-/// 441). Such a mesh that casts shadows (`shadow`) is not drawn: it is a
-/// shadow caster, not a surface. Each room of the Dantooine enclave has one,
-/// a box around the room whose faces look in. Drawn, its lid hid the sky
-/// above the council chamber's round opening, where the original game shows
-/// the sky. The Ebon Hawk's plane casts no shadow. A mesh that names a
-/// texture of which none loaded is not drawn, as xoreos loads textures. An
-/// untextured mesh of a creature, a placeable or a door is not drawn either,
-/// a kjk choice until the original is compared.
-pub fn mesh_drawn(
-    (room, shadow): (bool, bool),
-    (texture_named, texture_loaded): (bool, bool),
-    (lightmap_named, lightmap_loaded): (bool, bool),
-) -> bool {
-    todo!()
-}
-/// A weapon's surface, as kjk draws it (`rules::weapons_in_hand::look::SOLID`):
-/// a texture with alpha that no TXI gives a meaning to (no env map, bump
-/// map, blending, decal or animation) is drawn solid. A kjk choice, not
-/// KOTOR's: its executable blends such a mesh by its alpha over what is
-/// behind it, and mods that leave out their TXIs (High Quality Blasters,
-/// whose alpha is an env-map mask) showed the world through their guns
-/// (issue 171). Any other surface, and every surface of a model that is not
-/// a weapon (`weapon`), is `surface` unchanged.
-pub fn weapon_surface(
-    surface: Surface,
-    loaded: &[&TextureFacts],
-    weapon: bool,
-) -> Surface {
-    todo!()
-}
-/// A creature's body or head (`worn`: its appearance asks for an env map,
-/// `viewer::WornEnvMap`) drawn as kjk draws it (`rules::creatures::look::SOLID`):
-/// a texture with alpha that no TXI gives a meaning to is drawn solid, in an
-/// area with no env map for the alpha to mask. A kjk choice, not KOTOR's:
-/// its executable sets no env map on such a creature and blends by the
-/// alpha. Blended, the alpha (an env map's mask, mostly 0.85 to 1) kept the
-/// motion proxy (`PROXY_SOLID`) from writing depth and motion there, and
-/// under a temporal resolve the world behind showed through the creature
-/// as it moved (Bastila's shoulders in the Taris Sith base). A mesh asking
-/// to be transparent (`hint`, its transparency hint) keeps its surface, a
-/// texture whose alpha is zero everywhere stays invisible, and so does any
-/// other model.
-pub fn worn_surface(
-    surface: Surface,
-    loaded: &[&TextureFacts],
-    worn: bool,
-    hint: u32,
-) -> Surface {
-    todo!()
-}
-/// `surface` drawn solid when `solid` and it blends by a texture alpha that
-/// no TXI gives a meaning to (no env map, bump map, blending, decal or
-/// animation), unless every texel is completely transparent (`all_transparent`).
-fn solid_if_untold(surface: Surface, loaded: &[&TextureFacts], solid: bool) -> Surface {
-    todo!()
-}
-/// Whether `model` is a weapon's: every weapon model the games' items name
-/// (`baseitems.2da` `defaultmodel`, a variation added) begins `w_`.
-pub fn is_weapon_model(model: &str) -> bool {
     todo!()
 }
 #[derive(Clone, Copy, Debug, ShaderType)]
@@ -1312,23 +1044,11 @@ fn extended(
 ) -> BindGroupLayoutDescriptor {
     todo!()
 }
-/// `GroundBound`'s bindings, read by the fragment stage alone.
-fn ground_entries() -> [BindGroupLayoutEntry; 8] {
-    todo!()
-}
-/// `MapsBound`'s bindings, read by the fragment stage alone.
-fn maps_entries() -> [BindGroupLayoutEntry; 4] {
-    todo!()
-}
 /// The binding of the rain map's sampler (`odyssey.wesl`'s
 /// `rain_map_sampler`), which `as_bind_group` adds to `WeatherBound`'s.
 const RAIN_MAP_SAMPLER_BINDING: u32 = 39;
 /// The rain map's sampler: nearest, so it does not filter.
 fn rain_map_sampler(device: &RenderDevice) -> Sampler {
-    todo!()
-}
-/// `WeatherBound`'s bindings, read by the fragment stage alone.
-fn weather_entries() -> [BindGroupLayoutEntry; 6] {
     todo!()
 }
 /// The binding of the scene's acceleration structure (`odyssey.wesl`'s
@@ -1355,33 +1075,7 @@ impl OdysseyMaterial {
         todo!()
     }
 }
-impl OdysseyMaterial {
-    fn maps_bound(&self) -> Option<MapsBound> {
-        todo!()
-    }
-    fn ground_bound(&self) -> Option<GroundBound> {
-        todo!()
-    }
-    fn weather_bound(&self) -> Option<WeatherBound> {
-        todo!()
-    }
-}
-/// The bindings a `BindGroupBuilder` collected, as a `PreparedBindGroup`
-/// keeps them. Bevy's own conversion (`into_binding_resources`) is private
-/// to Bevy, so this does the same.
-///
-/// A shader buffer is kept as the buffer it is on the card now, not as its
-/// handle. Bevy 0.20 makes a bind group anew from these bindings alone when
-/// a shader buffer it binds is made anew, and the four bindings that
-/// `as_bind_group` adds for ray queries are not among them. A bind group
-/// with no handle in its bindings is never made anew, so the material keeps
-/// the buffers it was prepared with, as it did on Bevy 0.19.
-pub(crate) fn owned_bindings(
-    builder: BindGroupBuilder,
-    shader_buffers: &RenderAssets<GpuShaderBuffer>,
-) -> BindingResources {
-    todo!()
-}
+impl OdysseyMaterial {}
 /// With the structures not available, the bind group is `OdysseyBound`'s
 /// alone, made as Bevy makes a derived one. With them available, Bevy's
 /// bind groups cannot hold an acceleration structure, so the material makes
@@ -1634,19 +1328,8 @@ impl OdysseyMaterial {
     pub fn is_unlit_unshadowed(&self) -> bool {
         todo!()
     }
-    /// The fields of this material that affect render pipeline specialization.
-    pub(crate) fn warmup_spec(&self) -> WarmupSpec {
-        todo!()
-    }
-    pub(crate) fn has_discard_zero_alpha(&self) -> bool {
-        todo!()
-    }
     #[cfg(feature = "probes")]
     pub(crate) fn has_shadowed_and_opaque_flags(&self) -> bool {
-        todo!()
-    }
-    /// Stand-in material matching a `WarmupSpec` for pipeline warm-up.
-    pub(crate) fn warmup_stand_in(spec: WarmupSpec) -> OdysseyMaterial {
         todo!()
     }
     /// Whether its texture's alpha is its coverage: a surface cut out by
@@ -1759,10 +1442,6 @@ pub struct MotionFacts {
     surface: Surface,
     culled: bool,
     near_cut: bool,
-}
-/// The flags a surface draws with (`OdysseyMaterial::new`).
-fn surface_flags(surface: Surface) -> u32 {
-    todo!()
 }
 /// `kjk sim probes`' cut-out group. The prepass decides which pixels a
 /// cut-out surface covers, and the main pass then draws only those pixels.
@@ -1985,37 +1664,8 @@ impl From<&OdysseyMaterial> for OdysseyKey {
         todo!()
     }
 }
-/// Whether a surface writes depth: the opaque ones, and the blended ones
-/// drawn as the opaque pass is (`OpaqueAlpha`); what is truly see-through
-/// does not, so its order among the see-through decides what shows.
-pub fn writes_depth(surface: Surface) -> bool {
-    todo!()
-}
 /// How a surface blends with what is drawn: none for an opaque one.
 pub fn blend(surface: Surface) -> Option<BlendState> {
-    todo!()
-}
-fn swayed(
-    descriptor: &mut RenderPipelineDescriptor,
-    layout: &MeshVertexBufferLayoutRef,
-) -> Result<(), SpecializedMeshPipelineError> {
-    todo!()
-}
-fn list_shader(key: OdysseyKey) -> Handle<Shader> {
-    todo!()
-}
-fn shader_def_name(def: &ShaderDefVal) -> &str {
-    todo!()
-}
-/// Sorts and deduplicates fragment `shader_defs` so identical def sets always
-/// hash to the same `ShaderCache` entry regardless of insertion order.
-fn canonicalize_shader_defs(defs: &mut Vec<ShaderDefVal>) {
-    todo!()
-}
-/// Strips vertex-only and unused Bevy PBR defs from the fragment stage so
-/// meshes with different skinning, blend-mode, or unused PBR flags share one
-/// compiled fragment shader variant.
-fn prune_fragment_defs(defs: &mut Vec<ShaderDefVal>, prepass: bool) {
     todo!()
 }
 impl Material for OdysseyMaterial {

@@ -78,20 +78,9 @@ impl Collab {
     pub fn outlines(&self) -> bool {
         todo!()
     }
-    /// The name of the backdrop behind the screens.
-    pub fn backdrop_name(&self) -> &'static str {
-        todo!()
-    }
-    pub fn new(start: &Start) -> Collab {
-        todo!()
-    }
     /// Another story of `module` opened: its file is the one watched, and
     /// what was recorded of the last tryout goes.
     pub fn opened(&mut self, module: &str) {
-        todo!()
-    }
-    /// The story opened again: what was recorded of the last tryout goes.
-    pub fn restaged(&mut self) {
         todo!()
     }
 }
@@ -102,32 +91,11 @@ pub enum Tool {
     Backdrop,
     SaveTryout,
 }
-/// The catalogue's key for `tool` was pressed.
-pub fn act(cat: &mut Catalogue, tool: Tool) {
-    todo!()
-}
 fn log(cat: &mut Catalogue, source: &str, change: &str, detail: Value) {
-    todo!()
-}
-/// Where the input of this frame came from.
-pub fn source_of(
-    keyboard: bool,
-    mouse: bool,
-    pad: bool,
-    scripted: bool,
-) -> &'static str {
-    todo!()
-}
-/// The start of a frame: the bridge opened on the first one, the files
-/// that changed on disk read again, and the agent's commands taken.
-pub fn begin(cat: &mut Catalogue, run: Option<&std::path::Path>, dt: f32) {
     todo!()
 }
 /// One line of the command file.
 fn command(cat: &mut Catalogue, line: &str) -> Result<(), String> {
-    todo!()
-}
-fn switch(word: &str) -> Result<Option<bool>, String> {
     todo!()
 }
 /// The story `module/name` opened, on the game it is on now when it is
@@ -159,21 +127,10 @@ pub fn before(cat: &mut Catalogue, input: &UiInput, source: &'static str) {
 pub fn end(cat: &mut Catalogue, input: &UiInput, dt: f32) {
     todo!()
 }
-/// What the catalogue shows differently from the last look is logged, with
-/// the source that asked for it, and taken as the new look. The first look
-/// logs nothing.
-fn log_changes(cat: &mut Catalogue) {
-    todo!()
-}
 /// The control tree of the frame is built when the frame's controls changed
 /// and have stayed as they are for `TREE_SETTLE` seconds. Whether the tree
 /// is of this frame.
 fn tree(cat: &mut Catalogue) -> bool {
-    todo!()
-}
-/// The state file, rewritten when anything but the revision differs from
-/// what it holds.
-fn publish(cat: &mut Catalogue) {
     todo!()
 }
 /// What the screens' image is drawn from: the screens, with the backdrop
@@ -190,15 +147,6 @@ impl Composed<'_> {
     pub fn lists(&self) -> Vec<&DrawList> {
         todo!()
     }
-}
-pub fn composed(cat: &Catalogue) -> Composed<'_> {
-    todo!()
-}
-/// The still of the game world that the play backdrop needs, asked for
-/// and looked at once a frame. It is made in the background, so the
-/// screens show the plain backdrop until it is ready.
-fn still_tick(cat: &mut Catalogue) {
-    todo!()
 }
 /// The still the play backdrop shows now, with its name, once it is made.
 pub fn still(cat: &Catalogue) -> Option<(&str, &backdrop::Picture)> {

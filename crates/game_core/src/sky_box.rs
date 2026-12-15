@@ -17,10 +17,6 @@ pub struct SkyBoxPlugin;
 /// name ends in `asset_ja::sky::SUFFIX`.
 #[derive(Component)]
 pub struct SkyBox;
-/// Whether a model of this name is a sky box.
-pub fn is_sky(model: &str) -> bool {
-    todo!()
-}
 impl Plugin for SkyBoxPlugin {
     fn build(&self, app: &mut App) {
         todo!()
@@ -40,14 +36,3 @@ type Skies<'w, 's> = Query<
     (Entity, &'static mut Transform),
     (With<SkyBox>, Without<Camera3d>),
 >;
-/// Moves each sky model to the camera that draws the world, and keeps its
-/// meshes from being culled.
-fn follow_camera(
-    mut commands: Commands,
-    cameras: Cameras,
-    mut skies: Skies,
-    children: Query<&Children>,
-    meshes: Query<(), (With<Mesh3d>, Without<NoFrustumCulling>)>,
-) {
-    todo!()
-}

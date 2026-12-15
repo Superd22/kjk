@@ -64,19 +64,6 @@ pub struct RemoteView {
     live: BTreeMap<Seat, Spawned>,
     ready: BTreeMap<Seat, [u64; 3]>,
 }
-/// TSL's remote and its textures, from TSL's own data.
-fn read_remote() -> Read {
-    todo!()
-}
-/// Where `remote` is drawn (metres), `since_ms` past its snapshot: ahead
-/// along its way.
-fn drawn_at(remote: &Remote, since_ms: f32) -> Vec3 {
-    todo!()
-}
-/// `remote`'s place (metres) bobbing at `ms`.
-fn bobbed(remote: &Remote, ms: f32) -> Vec3 {
-    todo!()
-}
 /// Where the kit's presses go: their sounds, the bolt's tracer, the
 /// effects at a place; and the blasters' table.
 type Kit<'w> = (
@@ -85,21 +72,3 @@ type Kit<'w> = (
     Option<ResMut<'w, HookVisuals>>,
     Option<Res<'w, WeaponSounds>>,
 );
-#[allow(clippy::too_many_arguments)]
-fn draw(
-    mut view: ResMut<RemoteView>,
-    presented: Res<PresentedSnapshot>,
-    swap: Res<SceneSwap>,
-    scene: Res<SceneContent>,
-    roots: Query<Entity, With<SceneRoot>>,
-    (mut assets, mut hazes): (ModelAssets, ResMut<Assets<HeatHazeMaterial>>),
-    mut transforms: Query<&mut Transform>,
-    mut visibility: Query<&mut Visibility>,
-    seen: Query<&InheritedVisibility>,
-    (own_seat, own_remote): (Option<Res<OwnSeat>>, Res<OwnRemote>),
-    (mut cues, mut shots, mut hooks, kotor): Kit,
-    (mut facts, dump_due): (ResMut<console::DumpFacts>, Res<console::DumpDue>),
-    mut commands: Commands,
-) {
-    todo!()
-}

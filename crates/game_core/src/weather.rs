@@ -139,13 +139,6 @@ pub(crate) fn lightning(
 ) -> Option<Lightning> {
     todo!()
 }
-/// The node `name` at or under `node`.
-fn named<'a>(node: &'a Node, name: &str) -> Option<&'a Node> {
-    todo!()
-}
-fn controller(node: &Node, kind: u32) -> Option<&Controller> {
-    todo!()
-}
 /// The storm's clock: the next check, and the flash playing.
 pub(crate) struct Storm {
     rand: MsvcRand,
@@ -171,27 +164,8 @@ impl Storm {
     pub(crate) fn new(seed: u32) -> Storm {
         todo!()
     }
-    /// The countdown to the next check: 5 to 10 s.
-    fn arm(&mut self) {
-        todo!()
-    }
     /// Up to 9.9 m either way.
     fn aside(&mut self) -> f32 {
-        todo!()
-    }
-    /// Advance `dt` seconds with lightning chance `chance` (0: none);
-    /// a check every 5 + (rand % 5000) / 1000 s; `rand % 100 < chance` passes;
-    /// then even `rand`: distant thunder only; odd: a flash with clip
-    /// `rand % 3 + 1` and offset (±(rand % 100) / 10, ±(rand % 100) / 10, 10),
-    /// each sign a further `rand & 1`. A flash re-arms the countdown when it ends.
-    /// Last, the thunder's coin (`rand & 1`), drawn whether or not it is
-    /// heard, so the storm goes alike with sound or without.
-    pub(crate) fn step(
-        &mut self,
-        dt: f32,
-        chance: i32,
-        clip_length: impl Fn(u8) -> f32,
-    ) -> Option<Strike> {
         todo!()
     }
     /// The flash playing: its clip, the time into it and its offset.
@@ -237,28 +211,6 @@ pub(crate) fn rig_offsets(yaw: f32) -> [Vec3; 6] {
 pub(crate) fn wrapped(at: Vec3, centre: Vec2) -> Vec3 {
     todo!()
 }
-/// The clock the weather goes by (ms): the presented sim's, else the
-/// scene's.
-fn clock_ms(
-    presented: Option<&PresentedSnapshot>,
-    time: &Time,
-    held: &AnimationTime,
-) -> f64 {
-    todo!()
-}
-/// A new scene: what was out went with the old one, and its storm. The
-/// area's thunder goes into the bank.
-fn forget(
-    mut held: ResMut<Held>,
-    scene: Res<SceneContent>,
-    added: Option<ResMut<Added>>,
-) {
-    todo!()
-}
-/// The bank's name for a thunder sound.
-fn thunder_name(resref: &str) -> String {
-    todo!()
-}
 /// The lightning: the storm stepped while the weather has a chance of it
 /// and the controlled character stands outdoors; a strike counted, its thunder heard
 /// while the area's ambient sound plays; and the flash's light over the
@@ -294,41 +246,6 @@ fn now(
     (time, animation): (Res<Time>, Res<AnimationTime>),
     (mut now, mut held): (ResMut<WeatherNow>, ResMut<Held>),
 ) {
-    todo!()
-}
-/// Makes the six copies when rain or snow falls outdoors and none are out,
-/// and takes them away indoors at once, or 6 s after the weather stops.
-fn keep(
-    mut held: ResMut<Held>,
-    (now, scene): (Res<WeatherNow>, Option<Res<SceneContent>>),
-    roots: Query<Entity, With<SceneRoot>>,
-    (mut assets, mut hazes): (ModelAssets, ResMut<Assets<HeatHazeMaterial>>),
-    mut commands: Commands,
-) {
-    todo!()
-}
-/// Moves the copies round the camera and draws them, their particles kept
-/// to the square round it and pushed by the wind, and puts the weather in
-/// the dump.
-fn hold(
-    mut held: ResMut<Held>,
-    (now, at, room): (Res<WeatherNow>, Res<ControlledAt>, Res<ControlledRoom>),
-    profile: Option<Res<crate::weather_air::AreaProfile>>,
-    cameras: Query<Entity, SceneCamera>,
-    mut posing: ParamSet<(Query<&mut Transform>, Drawing)>,
-    (mut facts, dump_due): (ResMut<DumpFacts>, Res<DumpDue>),
-) {
-    todo!()
-}
-/// The rig under `root` and the six copies of the area's weather model on
-/// it, each root marked `WeatherEmitter`.
-fn make(
-    model: &Arc<crate::viewer::WeatherModel>,
-    root: Entity,
-    scene: &crate::viewer::LoadedScene,
-    (assets, hazes): (&mut ModelAssets, &mut Assets<HeatHazeMaterial>),
-    commands: &mut Commands,
-) -> Out {
     todo!()
 }
 /// Whether every point of `want` is in `got` (within 0.001), as many of each.

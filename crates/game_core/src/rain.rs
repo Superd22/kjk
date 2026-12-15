@@ -90,14 +90,6 @@ fn wet_u32_hash(v: u32) -> u32 {
 fn wet_hash22(i: IVec2) -> Vec2 {
     todo!()
 }
-/// The puddles' gradient noise (`odyssey.wesl`'s `puddle_gnoise2`).
-fn puddle_noise(p: Vec2) -> f32 {
-    todo!()
-}
-/// Turns `p` by the puddles' octave rotation (`odyssey.wesl`'s `rot`).
-fn puddle_turn(p: Vec2) -> Vec2 {
-    todo!()
-}
 /// Four octaves of the puddles' noise (`odyssey.wesl`'s `puddle_fbm`).
 fn puddle_fbm(p_in: Vec2) -> f32 {
     todo!()
@@ -155,19 +147,9 @@ pub struct RainMapParams {
     /// What the fog colour now adds to the one the surfaces were made with.
     pub fog_shift: Vec4,
 }
-impl RainMapParams {
-    /// No map, and no weather setting the surfaces.
-    pub fn unweathered() -> Self {
-        todo!()
-    }
-}
+impl RainMapParams {}
 impl RainMap {
     fn height(&self, x: i64, z: i64) -> f32 {
-        todo!()
-    }
-    /// The share of four cells around `cell` that leave a point at `y` open,
-    /// weighted as a bilinear sample weighs them.
-    fn open_bilinear(&self, cell: Vec2, y: f32) -> f32 {
         todo!()
     }
     /// As `rain_exposure` in `odyssey.wesl` answers it.
@@ -175,14 +157,6 @@ impl RainMap {
         todo!()
     }
     fn params(&self) -> RainMapParams {
-        todo!()
-    }
-    fn image(&self) -> Image {
-        todo!()
-    }
-    /// The puddles' field as a picture the size of the map, filtered
-    /// between cells; the empty picture without puddles.
-    fn puddle_image(&self) -> Image {
         todo!()
     }
 }
@@ -223,48 +197,6 @@ pub struct RainArea(pub bool);
 #[derive(Resource, ExtractResource, Clone, Copy, Default, PartialEq)]
 #[extract_app(bevy::render::RenderApp)]
 pub struct RainClock(pub Option<f32>);
-fn tick_clock(
-    area: Res<RainArea>,
-    time: Res<Time>,
-    held: Res<console::AnimationTime>,
-    mut clock: ResMut<RainClock>,
-) {
-    todo!()
-}
-/// A placeholder `PUDDLE_MAP`: one cell. The surfaces then work the field
-/// out themselves (`RainMapParams::info`'s w is 0).
-pub fn empty_puddle_image() -> Image {
-    todo!()
-}
-/// A placeholder `RAIN_MAP`: one open cell.
-pub fn empty_image() -> Image {
-    todo!()
-}
-/// Draws the area's rain occlusion map from its rooms', doors' and
-/// placeables' solid meshes. `None` for a scene with no walkable room.
-pub fn build(scene: &LoadedScene) -> Option<Arc<RainMap>> {
-    todo!()
-}
-/// Whether `scene` has a rain map: its look file has rain, with drops.
-pub fn wanted(scene: &LoadedScene) -> bool {
-    todo!()
-}
-/// Uploads the loaded area's rain map and hands it to `RainExposure`.
-pub(crate) fn update_rain_map(
-    scene: Res<crate::scene::SceneContent>,
-    mut exposure: ResMut<RainExposure>,
-    (mut intensity, mut area): (ResMut<RainIntensity>, ResMut<RainArea>),
-    mut map_params: ResMut<MapParams>,
-    mut images: ResMut<Assets<Image>>,
-    mut buffers: ResMut<Assets<ShaderBuffer>>,
-) {
-    todo!()
-}
-/// Loads the rain map's and the ripples' shaders, which `odyssey.wesl`
-/// imports under `MATERIAL_WEATHER`, and `ssr.wesl` under `RAIN_RINGS`.
-pub(crate) fn load_shaders(app: &mut App) {
-    todo!()
-}
 /// The rain map and the rain's intensity, added by
 /// `atmosphere::WeatherAndFogPlugin`.
 pub struct RainPlugin;

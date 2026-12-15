@@ -117,16 +117,6 @@ pub struct AirLight {
     pub aim: Vec4,
     pub way: Vec4,
 }
-/// Reads a look file's `[[beam]]` entries.
-pub fn parse_marks(table: &toml_edit::Table) -> Vec<BeamMark> {
-    todo!()
-}
-/// Whether `KJK_FOG_BEAMS=off` turns the beams' shadow maps off, for a
-/// benchmark that measures what they cost. The perf server can change it
-/// while kjk runs (`live_env`).
-pub(crate) fn switched_off() -> bool {
-    todo!()
-}
 /// One face of a map: where it looks from and how wide.
 #[derive(Clone, Copy, Debug)]
 struct Face {
@@ -141,11 +131,7 @@ struct Face {
     /// Depths farther than this are left out.
     far: f32,
 }
-impl Face {
-    fn looking(from: Vec3, forward: Vec3, up_hint: Vec3) -> Mat4 {
-        todo!()
-    }
-}
+impl Face {}
 /// The area's beam maps, while the grid uses them (`make_maps`).
 #[derive(Resource, Default)]
 pub struct BeamMaps {
@@ -183,9 +169,6 @@ impl Plugin for FogBeamsPlugin {
         todo!()
     }
 }
-fn map_image(layers: usize, depths: &[f32]) -> Image {
-    todo!()
-}
 /// The beam maps of an area, drawn on the loader thread
 /// (`prebuild`), or on the main thread when the area's lights, marks or
 /// grid change while it is loaded.
@@ -203,24 +186,11 @@ pub struct Built {
 /// What a set of beam maps was drawn from: the fitted lights' count, the
 /// marks, the sun and the beams' cone and reach.
 type BuiltKey = (usize, Vec<BeamMark>, Option<Vec3>, f32, f32);
-/// The sun of `scene` that the sun's map looks down from, if it has one.
-fn scene_sun(scene: &LoadedScene) -> Option<Vec3> {
-    todo!()
-}
 /// Draws the beam maps of a loaded area on the loader thread, when its look
 /// file has a fog grid and its fitted lights were made there too
 /// (`viewer::LoadedScene::beams`). The main thread then only uploads them
 /// (`make_maps`).
 pub fn prebuild(scene: &LoadedScene) -> Option<std::sync::Arc<Built>> {
-    todo!()
-}
-/// Draws the maps of the lights in `fitted` that `marks` chooses.
-fn build(
-    scene: &LoadedScene,
-    fitted: &[crate::fitted_lights::GridLight],
-    marks: &[BeamMark],
-    tuning: &crate::fog_grid::FogGridLook,
-) -> Built {
     todo!()
 }
 /// Puts the area's beam maps in place when the area, its lights, its look
@@ -241,48 +211,8 @@ fn make_maps(
 ) {
     todo!()
 }
-impl BeamMaps {
-    /// How much of the `k`th chosen light's light reaches `p`, from its maps,
-    /// as `fog_grid.wesl`'s `beam_lit` gives it. `along` is where on the
-    /// light's line its light comes from, and `half_length` half the line.
-    pub(crate) fn lit(&self, k: usize, p: Vec3, along: f32, half_length: f32) -> f32 {
-        todo!()
-    }
-}
-impl Built {
-    fn lit(&self, k: usize, p: Vec3, along: f32, half_length: f32) -> f32 {
-        todo!()
-    }
-    fn face_lit(&self, f: u32, p: Vec3) -> f32 {
-        todo!()
-    }
-}
-/// The sun's map: it looks down the sun's way over the walkable rooms.
-fn sun_face_for(tris: &[[Vec3; 3]], way: Vec3) -> Option<Face> {
-    todo!()
-}
-/// The area's solid triangles in Bevy space, as the rain map takes them.
-fn solid_triangles(scene: &LoadedScene) -> Vec<[Vec3; 3]> {
-    todo!()
-}
-/// Writes each face's map as a grey picture (`KJK_FOG_BEAMS_DUMP`): black
-/// at the lamp, white at its reach or where nothing stands.
-fn dump(dir: &std::path::Path, faces: &[Face], depths: &[f32]) {
-    todo!()
-}
-/// Draws every face's map on Bevy's compute threads, so a machine with
-/// few cores, such as a Steam Deck, runs no more threads than it has.
-fn draw_faces(faces: &[Face], tris: &[[Vec3; 3]]) -> Vec<f32> {
-    todo!()
-}
-/// Draws one face: the nearest depth along its look in each texel.
-fn draw_face(face: &Face, tris: &[[Vec3; 3]], out: &mut [f32]) {
-    todo!()
-}
-/// Fills the texels whose centres a triangle on the map covers.
-fn fill(ortho: bool, a: Vec3, b: Vec3, c: Vec3, out: &mut [f32]) {
-    todo!()
-}
+impl BeamMaps {}
+impl Built {}
 /// Writes this frame's beams for the grid. `quality` is the Volumetrics
 /// setting; `traced` says whether the ray-traced structures are traced.
 pub(crate) fn frame(

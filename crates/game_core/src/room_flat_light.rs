@@ -49,10 +49,6 @@ struct Lit<'a> {
     normal: Vec3,
     map: &'a (StoredTexels, f32),
 }
-/// Whether mesh `part` of room `ir` is drawn as `Lighting::room_flat`.
-pub fn is_room_flat(ir: &ModelIr, part: &MeshIr) -> bool {
-    todo!()
-}
 /// The brightest self-illumination a mesh may have and still take the
 /// bake's light. `nar_tr03`'s 0.3 is a dim fill. A brighter glow is a lamp
 /// or a screen, which shows its own light.
@@ -82,18 +78,5 @@ pub fn light(
 /// The baked light at the nearest point of the triangles of `lit` whose
 /// plane holds `at` and that face the way of `normal`.
 fn read(lit: &[&Lit], at: Vec3, normal: Option<Vec3>) -> Option<[f32; 3]> {
-    todo!()
-}
-/// Applies a row-major matrix to a point.
-fn transform_point(m: &Matrix, p: [f32; 3]) -> [f32; 3] {
-    todo!()
-}
-/// Applies a row-major matrix's rotation to a direction, renormalised.
-fn transform_dir(m: &Matrix, d: [f32; 3]) -> [f32; 3] {
-    todo!()
-}
-/// The point of triangle `t` nearest `p`, and its barycentric weights
-/// (Ericson, Real-Time Collision Detection, 5.1.5).
-fn closest(t: [Vec3; 3], p: Vec3) -> (Vec3, [f32; 3]) {
     todo!()
 }

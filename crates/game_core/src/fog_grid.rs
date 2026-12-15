@@ -77,10 +77,6 @@ const GRID_Y: u32 = 90;
 const GRID_Z: u32 = 64;
 /// The grid's cells at Volumetrics Low (`fog_grid.wesl`'s `FOG_LOW`).
 const LOW_GRID: UVec3 = UVec3::new(80, 45, 32);
-/// The grid's cells across, down and in depth.
-fn grid_dims(low: bool) -> UVec3 {
-    todo!()
-}
 /// A block of cells shares one list of lights (`fog_grid.wesl`'s `BLOCK_*`).
 /// 8 * 3 * 4 = 96 threads = 3 full SIMD-32 groups on Apple GPUs, dividing both grids.
 const BLOCK: UVec3 = UVec3::new(8, 3, 4);
@@ -150,19 +146,6 @@ impl Default for FogGridLook {
     }
 }
 use crate::look_file::number as get_f32;
-/// Reads a look file's `[fog_grid]` table.
-pub fn parse_look(table: &toml_edit::Table) -> Option<FogGridLook> {
-    todo!()
-}
-/// Whether `KJK_FOG_GRID=off` turns the grid off in every area, for a
-/// benchmark that measures what it costs. The perf server can change it
-/// while kjk runs (`live_env`).
-pub(crate) fn switched_off() -> bool {
-    todo!()
-}
-fn debug_mode() -> u32 {
-    todo!()
-}
 /// The area's fog grid tuning, set when an area loads
 /// (`atmosphere::spawn_atmosphere`).
 #[derive(Resource, Clone, Default)]
@@ -195,11 +178,7 @@ struct DropLightGrid {
     beam_lights: usize,
     cells: HashMap<(i32, i32), Vec<u32>>,
 }
-impl DropLightGrid {
-    fn build(beam_lights: &[FogLight], static_lights: &[FogLight]) -> Self {
-        todo!()
-    }
-}
+impl DropLightGrid {}
 /// One frame of the grid's input, sent to the render world.
 #[derive(Resource, ExtractResource, Clone, Default)]
 #[extract_app(bevy::render::RenderApp)]
@@ -219,15 +198,6 @@ pub(crate) struct FogGridFrame {
     /// How many of the first lights have maps (`fog_beams.rs`).
     beam_lights: usize,
 }
-fn eval_drop_light(
-    light: &FogLight,
-    p: Vec3,
-    core2: f32,
-    plain_core: f32,
-    beam: Option<(usize, &crate::fog_beams::BeamMaps)>,
-) -> Vec3 {
-    todo!()
-}
 impl FogGridFrame {
     pub(crate) fn active(&self) -> bool {
         todo!()
@@ -245,12 +215,6 @@ impl FogGridFrame {
         todo!()
     }
 }
-/// The light in the air (`air_light::AIR_LIGHT`), the size of the grid in
-/// an area with a grid, and one texel in any other, so an area without a
-/// grid keeps none of its 7 MB.
-pub(crate) fn size_air_light(area: Res<FogGridArea>, mut images: ResMut<Assets<Image>>) {
-    todo!()
-}
 pub struct FogGridPlugin;
 impl Plugin for FogGridPlugin {
     fn build(&self, app: &mut App) {
@@ -266,11 +230,7 @@ struct TuningLightKey {
     beam_cone: u32,
     replace_cones: bool,
 }
-impl TuningLightKey {
-    fn from_look(t: &FogGridLook) -> Self {
-        todo!()
-    }
-}
+impl TuningLightKey {}
 struct StaticLightEntry {
     luma_reach: f32,
     bound: f32,
@@ -281,39 +241,6 @@ struct StaticLightCache {
     beam_entries: Vec<(f32, FogLight)>,
     fitted_entries: Vec<StaticLightEntry>,
     drop_grid: Arc<DropLightGrid>,
-}
-fn make_static_light(
-    tuning: &FogGridLook,
-    pos: Vec3,
-    radius: f32,
-    colour: Vec3,
-    aim: Vec4,
-    way: Vec4,
-) -> Option<(f32, f32, FogLight)> {
-    todo!()
-}
-#[allow(clippy::too_many_arguments)]
-fn gather(
-    lighting: Option<Res<LightingMode>>,
-    visual: Option<Res<crate::visual_settings::VisualSettings>>,
-    area: Res<FogGridArea>,
-    fitted: Res<FittedVolumeLights>,
-    blades: Option<Res<BladeLights>>,
-    air: Option<Res<crate::weather_air::AirNow>>,
-    (time, held): (Res<Time>, Res<console::AnimationTime>),
-    cameras: Query<(&GlobalTransform, Has<VolumetricsEnabled>), SceneCamera>,
-    beam_maps: Res<crate::fog_beams::BeamMaps>,
-    rays: Option<Res<crate::ray_structures::RayQueries>>,
-    mut scored: Local<Vec<(f32, FogLight)>>,
-    mut static_cache: Local<Option<StaticLightCache>>,
-    mut beam_cache: Local<
-        Option<(u64, crate::visual_settings::VolumetricsQuality, bool, bool)>,
-    >,
-    mut logged: Local<Option<(u32, usize)>>,
-    mut frame: ResMut<FogGridFrame>,
-    mut beams: ResMut<crate::fog_beams::FogBeamFrame>,
-) {
-    todo!()
 }
 #[derive(Resource)]
 pub(crate) struct Pipeline {
@@ -339,44 +266,8 @@ pub(crate) struct Pipeline {
     composites_sky: HashMap<(TextureFormat, bool), CachedRenderPipelineId>,
     sampler: Sampler,
 }
-/// Whether `fog_grid::pass` is guaranteed to run and merge `sky_haze_composite`
-/// into its own fullscreen composite pass for this view.
-pub(crate) fn can_merge_sky_haze(
-    frame: &FogGridFrame,
-    pipeline: Option<&Pipeline>,
-    compiled: &crate::warmup::Compiled,
-    cache: &PipelineCache,
-    images: &bevy::render::render_asset::RenderAssets<bevy::render::texture::GpuImage>,
-    format: TextureFormat,
-) -> bool {
-    todo!()
-}
-/// Whether the grid's light texture (`air_light::AIR_LIGHT`) has the grid's
-/// size yet (`size_air_light`). Until then the grid pass cannot run.
-fn air_light_sized(
-    images: &bevy::render::render_asset::RenderAssets<bevy::render::texture::GpuImage>,
-) -> bool {
-    todo!()
-}
 #[derive(Component)]
 struct CompositeId(CachedRenderPipelineId);
-fn uniform_size() -> std::num::NonZeroU64 {
-    todo!()
-}
-fn beams_uniform_size() -> std::num::NonZeroU64 {
-    todo!()
-}
-fn sky_haze_uniform_size() -> std::num::NonZeroU64 {
-    todo!()
-}
-fn init(
-    mut commands: Commands,
-    cache: Res<PipelineCache>,
-    fullscreen: Res<FullscreenShader>,
-    device: Res<RenderDevice>,
-) {
-    todo!()
-}
 /// Each view's grid textures and buffers (`ViewGrid`), kept while the area
 /// has a fog grid and let go when it has none (`prepare`).
 #[derive(Resource, Default)]
@@ -400,12 +291,6 @@ fn prepare(
 }
 struct GridTexture {
     view: TextureView,
-}
-fn grid_texture(device: &RenderDevice, label: &'static str, dims: UVec3) -> GridTexture {
-    todo!()
-}
-fn depth_bounds_texture(device: &RenderDevice, dims: UVec3) -> TextureView {
-    todo!()
 }
 struct ViewGrid {
     uniform: Buffer,
@@ -432,35 +317,6 @@ struct ViewGrid {
     composite_bg: Option<(TextureViewId, BindGroup)>,
     sky_haze_bg: [Option<(BufferId, TextureViewId, BindGroup)>; 2],
     sky_haze_next: usize,
-}
-fn push_f32s(bytes: &mut [u8], at: &mut usize, values: &[f32]) {
-    todo!()
-}
-fn push_u32s(bytes: &mut [u8], at: &mut usize, values: &[u32]) {
-    todo!()
-}
-/// Gribb-Hartmann view-space frustum side planes (left, right, bottom, top),
-/// normalized so `plane.xyz.dot(c) + plane.w` is signed distance inside frustum.
-fn view_frustum_planes(clip_from_view: Mat4) -> [Vec4; 4] {
-    todo!()
-}
-/// Packs the uniform `fog_grid.wesl` reads (`FogGrid`).
-#[allow(clippy::too_many_arguments)]
-fn pack_uniform(
-    world_from_view: Mat4,
-    view_from_world: Mat4,
-    clip_from_view: Mat4,
-    previous: Option<(Mat4, Vec4)>,
-    tuning: &FogGridLook,
-    drop_core: f32,
-    air: Option<&crate::weather_air::Air>,
-    time: f32,
-    strength: f32,
-    light_count: u32,
-    frame: u32,
-    bounds: UVec4,
-) -> [u8; UNIFORM_BYTES] {
-    todo!()
 }
 type FogGridView = (
     &'static ExtractedView,

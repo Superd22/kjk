@@ -50,15 +50,6 @@ fn kept(name: &str) -> &'static str {
 pub fn names(level_data: Option<&LevelData>) -> Vec<&'static str> {
     todo!()
 }
-/// The axis an effect plays along: forward, then its two sides (game
-/// space).
-fn axis_of(effect: &AreaEffect) -> [Vec3; 3] {
-    todo!()
-}
-/// The game's generator for the `play`th play of the effect at `at`.
-fn seed(at: [f32; 3], play: i64) -> Rng {
-    todo!()
-}
 /// Lays out `effects` in `scene` for kjk Studio's view: each one played every
 /// `every` seconds over a loop of `PREVIEW_MS`, and once more a loop earlier,
 /// so the loop goes round without a seam. The effect files and the effects

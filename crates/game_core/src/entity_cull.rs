@@ -66,9 +66,6 @@ enum Mode {
     Count,
     Prune,
 }
-fn mode() -> Mode {
-    todo!()
-}
 pub struct EntityCullPlugin;
 impl Plugin for EntityCullPlugin {
     fn build(&self, app: &mut App) {
@@ -115,31 +112,6 @@ impl Owners<'_, '_> {
         todo!()
     }
 }
-/// Whether `current` extended more than `move_m` past `found_for` on any axis.
-/// Shrinking strictly inside `found_for` (e.g. when sibling meshes are
-/// frustum-culled as the camera turns) does NOT trigger a recompute, preventing
-/// partially visible multi-mesh objects from popping out.
-fn expanded_beyond(found_for: (Vec3, Vec3), current: (Vec3, Vec3), move_m: f32) -> bool {
-    todo!()
-}
-/// Whether an object that stands in the rooms `meeting` stands only in
-/// hidden ones. An object in no room is never hidden.
-fn only_hidden(meeting: &[usize], shows: impl Fn(usize) -> bool) -> bool {
-    todo!()
-}
-fn abs(m: Mat3) -> Mat3 {
-    todo!()
-}
-/// A mesh's box in game space: its own box placed by its transform.
-/// `to_game` turns Bevy's axes into the game's; `abs_to_game` is `abs(to_game)`.
-fn game_box(
-    to_game: Mat3,
-    abs_to_game: Mat3,
-    global: &GlobalTransform,
-    aabb: &Aabb,
-) -> (Vec3, Vec3) {
-    todo!()
-}
 /// The rooms an object stands in, and the box they were found for.
 #[derive(Default)]
 struct Membership {
@@ -149,11 +121,6 @@ struct Membership {
 /// One frame's object: the box of its meshes that have one, and how many
 /// meshes it draws.
 type Seen = (Option<(Vec3, Vec3)>, u32);
-/// Adds one of an object's meshes to what the frame has seen of it. A mesh
-/// with no box (`mesh_box` is `None`) is counted but leaves the box alone.
-fn add_mesh((bounds, count): &mut Seen, mesh_box: Option<(Vec3, Vec3)>) {
-    todo!()
-}
 /// Marker additions that change whether an entity belongs to a room or sky.
 type AddedMarkers = Or<(Added<RoomOf>, Added<GrassOf>, Added<SkyBox>)>;
 /// Hierarchy-change signals that invalidate the per-mesh `Owner` cache.
@@ -162,31 +129,7 @@ struct HierarchyChanges<'w, 's> {
     parents: Query<'w, 's, (), Changed<ChildOf>>,
     markers: Query<'w, 's, (), AddedMarkers>,
 }
-impl HierarchyChanges<'_, '_> {
-    fn any(&self) -> bool {
-        todo!()
-    }
-}
-#[allow(clippy::too_many_arguments)]
-fn cull(
-    scene: Option<Res<SceneContent>>,
-    culling: Res<Culling>,
-    entities: &Entities,
-    mut cameras: Query<(&mut VisibleEntities, &GlobalTransform), With<FlyCamera>>,
-    meshes: Query<(&GlobalTransform, Option<&Aabb>, Option<&MotionProxy>)>,
-    owners_of: Owners,
-    changes: HierarchyChanges,
-    (models, own): (Query<&SceneModel>, Option<Res<OwnBody>>),
-    mut tally: ResMut<Tally>,
-    mut facts: ResMut<DumpFacts>,
-    mut memberships: Local<HashMap<Entity, Membership>>,
-    mut owner_cache: Local<HashMap<Entity, Owner>>,
-    mut seen: Local<HashMap<Entity, Seen>>,
-    mut owners: Local<Vec<Owner>>,
-    mut hidden: Local<HashSet<Entity>>,
-) {
-    todo!()
-}
+impl HierarchyChanges<'_, '_> {}
 #[cfg(feature = "probes")]
 pub fn probes() -> sim::probe::Checks {
     todo!()

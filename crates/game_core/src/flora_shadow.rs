@@ -40,13 +40,3 @@ pub struct FloraSun;
 fn casts(scene: &SceneContent) -> bool {
     todo!()
 }
-/// The light while the flora casts on the Ultra path, along the sun's way
-/// (Bevy space, toward the sun), else none.
-fn keep_light(
-    scene: Option<Res<SceneContent>>,
-    contact: Res<crate::grass::GrassContact>,
-    mut lights: Query<(Entity, &mut Transform, &mut DirectionalLight), With<FloraSun>>,
-    mut commands: Commands,
-) {
-    todo!()
-}

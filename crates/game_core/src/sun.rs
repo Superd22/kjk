@@ -9,13 +9,3 @@ use level_data::area::Sun;
 use crate::level_data::LevelData;
 use crate::scene::{placement, to_mat4};
 use crate::viewer::Placed;
-/// The sun set for `module` in `level_data`, if any.
-pub fn of_area(level_data: &LevelData, module: &str) -> Option<Sun> {
-    todo!()
-}
-/// The game's sun among `models` (game space): the first light of a model
-/// that reaches `shadows::SUN_RADIUS` or more and lights more than its
-/// ambient, as the scene gathers its lights.
-pub fn found(models: &[Placed]) -> Option<Sun> {
-    todo!()
-}

@@ -37,26 +37,11 @@ impl Bridge {
     pub fn log(&mut self, source: &str, change: &str, detail: Value) {
         todo!()
     }
-    /// The command lines written since the last look, at most every
-    /// `POLL` seconds. A last line without its newline is left for the next
-    /// look, and a file that became shorter is read from its start.
-    pub fn new_commands(&mut self, dt: f32) -> Vec<String> {
-        todo!()
-    }
-    /// `state` written whole, so that a reader never sees half of it.
-    pub fn write_state(&self, state: &Value) {
-        todo!()
-    }
 }
 impl Drop for Bridge {
     fn drop(&mut self) {
         todo!()
     }
-}
-/// The pointers in `pointers` whose process is not running any more, taken
-/// away.
-fn forget_dead(pointers: &Path) {
-    todo!()
 }
 /// The agent's command lines, numbered from the first the bridge read, and
 /// which of them run this frame. The screens are drawn after the frame's
@@ -70,17 +55,6 @@ pub struct Queue {
     undrawn: bool,
 }
 impl Queue {
-    /// The lines that run this frame: those held from the last frame, then
-    /// `new`, the first of which is line `first`. `reloaded` says that a
-    /// story was staged again this frame before the commands.
-    pub fn due(
-        &mut self,
-        first: u64,
-        new: Vec<String>,
-        reloaded: bool,
-    ) -> Vec<(u64, String)> {
-        todo!()
-    }
     /// The screens drawn after every line that ran.
     pub fn drawn(&mut self) {
         todo!()

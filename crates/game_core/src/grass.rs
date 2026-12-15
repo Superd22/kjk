@@ -208,16 +208,6 @@ impl FloraView {
         todo!()
     }
 }
-/// The view's flags put in every shaped patch's material when the view
-/// changes or a patch is spawned.
-fn flora_view(
-    view: Res<FloraView>,
-    added: Query<(), Added<GrassShaped>>,
-    patches: Query<&MeshMaterial3d<GrassMaterial>, With<GrassShaped>>,
-    mut materials: ResMut<Assets<GrassMaterial>>,
-) {
-    todo!()
-}
 /// A room's grass mesh: the room's index in `LoadedScene::rooms`.
 #[derive(Component)]
 pub struct GrassOf(pub usize);
@@ -315,11 +305,7 @@ pub struct GrassBound {
 }
 /// The binding of the bounce light's probe volume (`grass.wesl`'s `ddgi`).
 const DDGI_BINDING: u32 = 8;
-impl GrassMaterial {
-    fn bound(&self) -> GrassBound {
-        todo!()
-    }
-}
+impl GrassMaterial {}
 impl AsBindGroup for GrassMaterial {
     type Data = GrassKey;
     type Param = (
@@ -426,20 +412,6 @@ impl Material for GrassMaterial {
         todo!()
     }
 }
-/// The patch's quads in game space (`GRASS_SHAPE`): with `d` the tuft's
-/// turn, the bottom edge `quad` wide on its point, the top edge `quad ×
-/// size` wide and as high; a quarter of the texture each (the variant's:
-/// u from 0.5 when odd, v from 0.5 from the third), its v rising up the
-/// quad as the game's do (the other way round stands the tufts on their
-/// heads: flowers at the ground).
-fn patch_mesh(
-    tufts: &[Tuft],
-    ground: &[[f32; 3]],
-    colors: Option<&[[f32; 4]]>,
-    quad: f32,
-) -> Mesh {
-    todo!()
-}
 /// Each tuft's ground light: the self-illumination of the mesh drawn under
 /// it, where that mesh has no lightmap. Such a mesh of a room is lit by its
 /// self-illumination and the lights meant for static meshes
@@ -461,26 +433,11 @@ pub fn ground_light(
 ) -> Vec<[f32; 3]> {
     todo!()
 }
-/// The texture of the mesh drawn under each tuft (among `drawn`, meshes of
-/// `ir`'s nodes) and the tuft's place on it, for the flora's pieces that
-/// take the floor's colour (`flora::Kind::floor`). None over no mesh.
-pub fn ground_texture(
-    ir: &asset_odyssey::model::ModelIr,
-    drawn: &[asset_odyssey::model::MeshIr],
-    origin: [f32; 3],
-    tufts: &[Tuft],
-) -> Vec<Option<(String, [f32; 2])>> {
-    todo!()
-}
 /// The place a tuft over a drawn mesh with no lightmap takes on the
 /// patch's ground lightmap: off the map, so that the shader lights that
 /// tuft as it lights a patch with no lightmap (`GROUND_UNLIT` in
 /// `grass.wesl`), as KOTOR lights that mesh.
 pub const GROUND_UNLIT: [f32; 2] = [-8.0, -8.0];
-/// Whether a tuft's place on its patch's ground lightmap is `GROUND_UNLIT`.
-pub fn is_ground_unlit(place: [f32; 2]) -> bool {
-    todo!()
-}
 /// The lightmap of the meshes drawn under the room's grass, and each tuft's
 /// place on it, where the walkmesh the grass grows on has no lightmap but
 /// a mesh drawn under it has one. A new lightmap of the room's replacement
@@ -498,16 +455,6 @@ pub fn ground_lightmap(
 ) -> Option<(String, Vec<[f32; 2]>)> {
     todo!()
 }
-/// The lightmap that `takes` the meshes under the most tufts, and each
-/// tuft's place on it, as `ground_lightmap` gives them.
-fn lightmap_under(
-    drawn: &[asset_odyssey::model::MeshIr],
-    tufts: &[Tuft],
-    under: &[Option<Under>],
-    takes: impl Fn(&asset_odyssey::model::MeshIr) -> bool,
-) -> Option<(String, Vec<[f32; 2]>)> {
-    todo!()
-}
 /// The triangle of `meshes` drawn under a tuft: its mesh, its corners, and
 /// the tuft's place on it.
 struct Under {
@@ -516,64 +463,9 @@ struct Under {
     u: f32,
     v: f32,
 }
-/// For each tuft, the triangle of `meshes` (meshes of `ir`'s nodes) whose
-/// height under or over the tuft is the nearest, within `GROUND_REACH_M`.
-fn under_tufts(
-    ir: &asset_odyssey::model::ModelIr,
-    meshes: &[asset_odyssey::model::MeshIr],
-    origin: [f32; 3],
-    tufts: &[Tuft],
-) -> Vec<Option<Under>> {
-    todo!()
-}
-/// The way the room's light around a tuft at `at` (game space) mostly
-/// comes from, packed for the leaves' sheen (`grass_blades::light_way_bits`):
-/// its probes' six sides (Bevy's axes) weighed against each other. Its
-/// length is how much brighter the brightest side is than the mean, so a
-/// tuft lit evenly from all sides gets a short way and little sheen from
-/// it. Zero where no probe is near.
-fn probe_light_way(loaded: &LoadedScene, room: usize, at: [f32; 3]) -> u32 {
-    todo!()
-}
-/// Linear HDR irradiance for a tuft in a room without a lightmap, sampled from
-/// `AreaProbes` (or room ambient fallback when no probe is near).
-fn unlightmapped_tuft_color(
-    loaded: &LoadedScene,
-    room: usize,
-    at: [f32; 3],
-) -> [f32; 4] {
-    todo!()
-}
 /// The tufts' points grown on every side by a top edge's height, or by how
 /// far the wind pushes a top edge aside (`wind` quads at most) and a little.
 fn bounds(tufts: &[Tuft], quad: f32, wind: f32) -> Aabb {
-    todo!()
-}
-/// The area's parameters for a patch, its lightmap's flag set when it has
-/// one.
-fn params(
-    grass: &SceneGrass,
-    scene: &LoadedScene,
-    lightmapped: bool,
-    ground_lightmap: bool,
-    linear_lightmap: bool,
-    vertex_lit: bool,
-    origin: [f32; 3],
-) -> GrassParams {
-    todo!()
-}
-/// The plant (an index of the flora's kinds, or `flora::NONE`) of each
-/// shaped tuft of each patch, by its layer's rules
-/// (`flora::Layer::choose`). A tuft's light is the light under it, ranked
-/// among the tufts the layers grow on the walkmesh: 0 the darkest, 1 the
-/// brightest. A tuft beside the walkmesh takes the rank its light would
-/// have among them. A plant above the hip (`flora::HIP_M`) is left out
-/// within its layer's `clear_m` of a path, a door or a trigger zone.
-fn choose_plants(
-    textures: &std::collections::BTreeMap<String, asset_odyssey::texture::TextureIr>,
-    grass: &SceneGrass,
-    flora: &crate::flora::Flora,
-) -> Vec<Option<Vec<u8>>> {
     todo!()
 }
 /// The side (metres) of the squares Enhanced lighting cuts each room's
@@ -606,40 +498,11 @@ fn grass_art(art: &asset_odyssey::texture::TextureIr, enhanced: bool) -> Image {
 fn chunks(tufts: &[Tuft], side: f32) -> Vec<Vec<usize>> {
     todo!()
 }
-/// The grid position of the square `side` metres wide that holds `tuft`.
-fn square_of(tuft: &Tuft, side: f32) -> (i32, i32) {
-    todo!()
-}
 /// How far a camera can be from the middle of a chunk's box before none of
 /// its tufts is within `FAR_M`, where the shader has faded them out. A
 /// chunk farther away than that is not drawn (`VisibilityRange`), which
 /// leaves the picture as it was.
 fn chunk_range(bounds: &Aabb) -> VisibilityRange {
-    todo!()
-}
-/// The grass under the new scene's root: under Classic lighting one entity
-/// per room patch, as before, and under Enhanced lighting one per square of
-/// each patch (`chunks`). A change between the two lighting kinds spawns
-/// the grass again, with the texture that kind draws (`grass_art`). An
-/// area's shaped grass (`grass_blades`) is one entity per patch and per
-/// kind of layer, those that cast shadows and those that do not.
-#[allow(clippy::too_many_arguments)]
-fn spawn(
-    mut commands: Commands,
-    scene: Option<Res<SceneContent>>,
-    culling: Res<Culling>,
-    display: Option<Res<Display>>,
-    lighting: Option<Res<crate::rolloff::LightingMode>>,
-    roots: Query<Entity, With<SceneRoot>>,
-    old: Query<Entity, With<GrassOf>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<GrassMaterial>>,
-    mut images: ResMut<Assets<Image>>,
-    mut buffers: ResMut<Assets<ShaderBuffer>>,
-    contact: Res<GrassContact>,
-    redraw: Res<FloraRedraw>,
-    mut spawned_enhanced: Local<Option<bool>>,
-) {
     todo!()
 }
 /// What drawing the flora needs apart from the entities: the shapes of
@@ -673,43 +536,12 @@ impl PartialEq for Prepared {
         todo!()
     }
 }
-/// Where the plants of `grass`'s flora stand (game space, seen from above),
-/// from the kinds `prepared` chose: every plant of a layer above the first,
-/// the one that carpets the ground.
-pub fn standing_plants(grass: &SceneGrass, prepared: &PreparedFlora) -> Vec<Vec2> {
-    todo!()
-}
 /// The shapes and the chosen kinds of `grass`'s flora, using `textures` for
 /// the grass texture and the lightmaps.
 pub fn prepare(
     textures: &std::collections::BTreeMap<String, asset_odyssey::texture::TextureIr>,
     grass: &SceneGrass,
 ) -> PreparedFlora {
-    todo!()
-}
-/// The components of one grass entity: its room, its mesh of `tufts`, its
-/// material, and its box grown by the sway (`bounds`). The box is marked
-/// `NoAutoAabb`, because Bevy would otherwise replace it with the mesh's own
-/// box, which leaves out how far the wind pushes the blades' tops. Initial
-/// visibility matches the grass option and room culling so rebuilt patches
-/// neither flash in hidden rooms nor disappear for a frame in shown ones.
-fn patch_bundle(
-    room: usize,
-    (tufts, ground): (&[Tuft], &[[f32; 3]]),
-    colors: Option<&[[f32; 4]]>,
-    grass: &SceneGrass,
-    visibility: Visibility,
-    (meshes, material): (&mut Assets<Mesh>, &Handle<GrassMaterial>),
-) -> (
-    GrassOf,
-    Mesh3d,
-    MeshMaterial3d<GrassMaterial>,
-    Aabb,
-    NoAutoAabb,
-    Transform,
-    Visibility,
-    bevy::light::NotShadowCaster,
-) {
     todo!()
 }
 /// Each room's grass shown when the room is (and the option is on: while
@@ -735,12 +567,6 @@ fn show(
 ) {
     todo!()
 }
-/// The share of the grass texture's first-level texels whose alpha is at
-/// most the alpha test (0.4), between it and 0.95, and at least 0.95, in
-/// percent, for the dump.
-fn alpha_shares(art: &asset_odyssey::texture::TextureIr) -> [f64; 3] {
-    todo!()
-}
 /// The options' grass: hidden while it is off, and let go (shown, for
 /// `show` to narrow to the visible rooms) when it comes on, at once and
 /// for patches that have just arrived. Only `Visibility` changes: nothing
@@ -755,22 +581,6 @@ fn option(
 /// Whether the grass is drawn on the Ultra path (see the module docs).
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
 pub struct GrassContact(pub bool);
-/// The Ultra path's choice, made again each frame, and every patch's
-/// material moved to it when it changes.
-fn contact_mode(
-    lighting: Option<Res<crate::rolloff::LightingMode>>,
-    visual: Option<Res<crate::visual_settings::VisualSettings>>,
-    cameras: Query<(), (With<MotionVectorPrepass>, crate::lifecycle_view::SceneCamera)>,
-    mut contact: ResMut<GrassContact>,
-    patches: Query<
-        &MeshMaterial3d<GrassMaterial>,
-        (With<GrassOf>, Without<GrassShaped>),
-    >,
-    shaped: Query<(), With<GrassShaped>>,
-    mut materials: ResMut<Assets<GrassMaterial>>,
-) {
-    todo!()
-}
 /// The motion twins, one under each patch or chunk while a scene camera
 /// has a motion prepass and the grass is off the Ultra path, none
 /// otherwise (see the module docs). The chunks of one patch share one twin

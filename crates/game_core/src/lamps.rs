@@ -36,49 +36,10 @@ impl BuiltInLamps {
     pub(crate) fn read(text: &str) -> Self {
         todo!()
     }
-    pub(crate) fn of_area(&self, game: &str, module: &str) -> &[Lamp] {
-        todo!()
-    }
-}
-/// The lamps of `game`'s module `module` under decision D23:
-/// - Under Classic lighting (`classic == true`), both built-in and mod lamps
-///   stay off.
-/// - Under Enhanced lighting, a mod's `[[lamp]]` entries add to the built-in
-///   lamps of `fittings.toml`, unless `own_lights = true`, which turns off the
-///   built-in lamps first.
-pub fn of_area(
-    game: Game,
-    module: &str,
-    level_data: &LevelData,
-    classic: bool,
-) -> Vec<Lamp> {
-    todo!()
-}
-/// How a lamp's mesh is drawn: without the lightmap of the place it came
-/// from, and casting no shadow. A light mesh (`glow`) that does not glow
-/// in its files glows fully.
-fn lamp_look(mesh: &mut MeshIr, glow: bool) {
-    todo!()
 }
 /// `lamp`'s model as it is drawn: the whole model, or its one mesh with
 /// the mesh's middle at the model's origin.
 pub fn model(resolver: &Resolver, lamp: &Lamp) -> Result<ModelIr, String> {
-    todo!()
-}
-/// The mesh of `ir`'s node `node` alone, as a model of one node: its
-/// vertices in the model's space, then moved so the middle of its bounds is
-/// at the origin.
-pub fn light_mesh(ir: ModelIr, node: &str) -> Result<ModelIr, String> {
-    todo!()
-}
-/// A lamp's pitch and roll as the turn its model takes under its yaw
-/// (`Placed::attach`, which `scene::placement` applies after the facing):
-/// its roll about X first, then its pitch about Y. `None` for a lamp that
-/// is neither tipped nor rolled.
-pub fn tilt(lamp: &Lamp) -> Option<asset_odyssey::model::Matrix> {
-    todo!()
-}
-fn label(lamp: &Lamp) -> String {
     todo!()
 }
 /// Adds `game`'s module `module`'s lamps to `models` (a module's scene

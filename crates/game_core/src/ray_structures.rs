@@ -178,11 +178,6 @@ const DOOR_MASK: u8 = 8;
 /// character-only rays (such as baked-room fitted light shadows) skip
 /// placeables and doors in hardware BVH traversal.
 const CHAR_MASK: u8 = 16;
-/// What `KJK_RAYS` asks for: Some(true) for `on`, Some(false) for `off`,
-/// and None when it is unset.
-pub fn asked() -> Option<bool> {
-    todo!()
-}
 /// Whether the structures can be built this run. It is set when the
 /// plugins finish (`RayStructuresPlugin::finish`). The material's static
 /// functions read it, as they cannot read a resource.
@@ -194,15 +189,6 @@ static TRACED_IN_SHADERS: AtomicBool = AtomicBool::new(false);
 /// The Odyssey material's layout then has the top-level structure, and a
 /// build can read Bevy's buffers.
 pub fn available() -> bool {
-    todo!()
-}
-/// Whether ray-traced structures are actively traced (`RayQueries::traced`).
-pub fn traced_in_shaders() -> bool {
-    todo!()
-}
-/// Records whether ray-traced structures are actively traced for material
-/// key specialization.
-pub fn set_traced_in_shaders(traced: bool) {
     todo!()
 }
 /// Whether the card offers ray queries, whether the structures can be
@@ -266,18 +252,6 @@ pub struct RayTriLocal {
 /// emission, and true geometric normals without enabling `ALLOW_RAY_HIT_VERTEX_RETURN`.
 #[derive(Component, Clone)]
 pub struct RayTriSurface(pub Arc<Vec<RayTriLocal>>);
-/// Packs linear RGB albedo (`[0..1]`) as sRGB8 in the low 24 bits and `has_emissive` in bit 24.
-pub fn pack_albedo_flags(linear_rgb: [f32; 3], has_emissive: bool) -> u32 {
-    todo!()
-}
-/// Packs non-negative HDR linear RGB radiance into standard shared-exponent RGB9E5.
-pub fn pack_rgb9e5(rgb: [f32; 3]) -> u32 {
-    todo!()
-}
-/// Encodes a unit world-space normal into 2x16-bit octahedral snorm (`pack2x16snorm` layout).
-pub fn pack_oct_normal(n: Vec3) -> u32 {
-    todo!()
-}
 /// One room mesh: its mesh, where it is placed, its room index, and optional per-triangle surface data.
 #[derive(Clone)]
 struct RoomDraw {
@@ -384,15 +358,6 @@ impl Plugin for RayStructuresPlugin {
 fn choose(
     settings: Res<crate::shadows::ShadowSettings>,
     temporal: Option<Res<crate::temporal::Temporal>>,
-    mut queries: ResMut<RayQueries>,
-) {
-    todo!()
-}
-/// Copies whether the structures are traced and whether the scene is held for
-/// pipeline warm-up into the render world.
-fn extract_traced(
-    main: Extract<Res<RayQueries>>,
-    hold: Extract<Option<Res<crate::lifecycle_view::SceneHold>>>,
     mut queries: ResMut<RayQueries>,
 ) {
     todo!()
@@ -528,14 +493,6 @@ pub struct RayStructures {
     frame: u32,
 }
 impl RayStructures {
-    /// The top-level structure, which ray-tracing Odyssey materials bind.
-    pub(crate) fn tlas(&self) -> &Tlas {
-        todo!()
-    }
-    /// Always-empty top-level structure for materials that never trace rays.
-    pub(crate) fn empty_tlas(&self) -> &Tlas {
-        todo!()
-    }
     /// The numbers of the merged placeables' geometries, which the Odyssey
     /// material binds.
     pub(crate) fn numbers(&self) -> &Buffer {
@@ -549,38 +506,6 @@ impl RayStructures {
     pub(crate) fn room_tris(&self) -> &Buffer {
         todo!()
     }
-}
-/// Makes the top-level structure, the empty stand-in structure, and the
-/// numbers buffer. Builds both top-level structures empty once, as a structure
-/// must be built before a shader may read it.
-fn init(mut commands: Commands, device: Res<RenderDevice>, queue: Res<RenderQueue>) {
-    todo!()
-}
-/// Lists the casting meshes of the shown placeables and doors, each with
-/// where it is placed, while the structures are traced. A placeable casts
-/// when it has a shadow box (`shadows::ShadowBox`), which is what gets its
-/// kept tiles. A skinned mesh is left out.
-#[allow(clippy::type_complexity)]
-fn gather_props(
-    queries: Res<RayQueries>,
-    roots: Query<
-        (&crate::scene::SceneModel, &InheritedVisibility, Has<DoorModel>),
-        Or<(With<crate::shadows::ShadowBox>, With<DoorModel>)>,
-    >,
-    models: Res<ModelMeshes>,
-    meshes: Query<
-        (
-            &Mesh3d,
-            &GlobalTransform,
-            &InheritedVisibility,
-            &MeshMaterial3d<OdysseyMaterial>,
-        ),
-        Without<SkinnedMesh>,
-    >,
-    materials: Res<Assets<OdysseyMaterial>>,
-    mut props: ResMut<RayProps>,
-) {
-    todo!()
 }
 /// Lists the rooms' meshes, each with where it is placed, while the
 /// structures are traced. The list is made again only on a frame on which
@@ -608,11 +533,6 @@ fn gather_rooms(
 ) {
     todo!()
 }
-/// Takes this frame's placeables and doors into the render world, and the
-/// rooms' meshes when their list was made again.
-fn extract(mut main: ResMut<MainWorld>, structures: Option<ResMut<RayStructures>>) {
-    todo!()
-}
 /// `placed` as an instance's transform: three rows of four.
 fn rows(placed: Mat4) -> [f32; 12] {
     todo!()
@@ -628,13 +548,6 @@ fn matrix_bytes(rows: [f32; 12], metal: bool) -> [u8; MATRIX_BYTES as usize] {
 }
 /// A placed vertex is already in the world.
 const IDENTITY: [f32; 12] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-/// The geometry flags of a mesh. A mesh cut by a texture is not opaque, so
-/// a later part can reject a hit on it. Under Ultra every hit comes as a
-/// candidate, and such a mesh casts whole (`odyssey.wesl`'s
-/// `ray_visibility`).
-fn geometry_flags(opaque: bool) -> AccelerationStructureGeometryFlags {
-    todo!()
-}
 /// Where a mesh's triangles lie in Bevy's buffers, for building its
 /// structure from them. None when its position is not the first three
 /// floats of its vertex, it has no indices, or a buffer was made without
@@ -643,39 +556,6 @@ struct Source<'a> {
     vertices: Option<(&'a Buffer, u32, u64)>,
     indices: (&'a Buffer, u32),
     size: BlasTriangleGeometrySizeDescriptor,
-}
-/// The mesh `id` as a structure reads it from Bevy's buffers. With
-/// `placed`, the vertices are the skin-once pass's instead: that buffer, the
-/// mesh's first vertex in it, and how many it has.
-fn source_of<'a>(
-    id: AssetId<Mesh>,
-    (meshes, allocator): (&RenderAssets<RenderMesh>, &'a MeshAllocator),
-    placed: Option<(u32, u32)>,
-    opaque: bool,
-) -> Option<Source<'a>> {
-    todo!()
-}
-/// A new bottom-level structure for one mesh of `size`.
-fn new_blas(
-    device: &RenderDevice,
-    size: &BlasTriangleGeometrySizeDescriptor,
-    fast: bool,
-) -> Blas {
-    todo!()
-}
-/// The mesh `id` as one geometry of a merged structure, placed by `placed`.
-/// None when it cannot have a structure yet, or at all (`source_of`).
-fn input_of(
-    id: AssetId<Mesh>,
-    buffers: (&RenderAssets<RenderMesh>, &MeshAllocator),
-    opaque: bool,
-    placed: [f32; 12],
-) -> Option<Input> {
-    todo!()
-}
-/// The most geometries one merged structure may hold on this device.
-fn geometries_per(device: &RenderDevice) -> usize {
-    todo!()
 }
 /// New merged structures for `inputs`, with at most `per` geometries in
 /// each. Each geometry's matrix is written to the structure's transform
@@ -695,29 +575,6 @@ fn part_entries<'a>(
     inputs: &'a [Input],
     per: usize,
 ) -> Vec<BlasBuildEntry<'a>> {
-    todo!()
-}
-/// Builds one merged `Part` for `inputs` at numbers-buffer offset `base`.
-fn merged_one_part(
-    device: &RenderDevice,
-    inputs: &[Input],
-    (base, metal): (u32, bool),
-    label: &'static str,
-) -> Part {
-    todo!()
-}
-/// The entry that builds one merged `part` from `inputs`.
-fn one_part_entry<'a>(part: &'a Part, inputs: &'a [Input]) -> BlasBuildEntry<'a> {
-    todo!()
-}
-/// Which of the placeables' (0) or doors' (1) chunked merged structures a
-/// mesh of `number` belongs in.
-fn kind_of(number: u32) -> usize {
-    todo!()
-}
-/// The numbers-buffer region `(from, capacity)` and chunk size for placeables
-/// (`kind == 0`) or doors (`kind == 1`).
-fn region_and_chunk(kind: usize, device_per: usize) -> (usize, usize, usize) {
     todo!()
 }
 /// Keeps the placeables' (`kind == 0`) or doors' (`kind == 1`) chunked merged
@@ -773,23 +630,6 @@ pub(crate) fn build(
     ): (Res<RenderAssets<GpuShaderBuffer>>, Option<Res<crate::dangly::SwayWrites>>),
     mut ctx: RenderContext,
 ) {
-    todo!()
-}
-/// Drops every structure while nothing is traced, so their memory is given
-/// back. The top-level structure is built empty once. A frame that traces
-/// again builds them all anew.
-fn forget(structures: &mut RayStructures, ctx: &mut RenderContext) {
-    todo!()
-}
-/// Makes the structure of the mesh `id` with no skin in `held` if there is
-/// none yet, to be built this frame. False when the mesh cannot have one.
-fn still_structure(
-    (held, frame): (&mut HashMap<AssetId<Mesh>, Still>, u32),
-    id: AssetId<Mesh>,
-    buffers: (&RenderAssets<RenderMesh>, &MeshAllocator),
-    opaque: bool,
-    device: &RenderDevice,
-) -> bool {
     todo!()
 }
 /// Gives the dump the structures' counts. `instances` are the top-level

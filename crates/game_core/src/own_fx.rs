@@ -205,19 +205,6 @@ impl Look {
     fn place(&mut self, state: u8, clips: &BTreeMap<String, Arc<AnimationIr>>) {
         todo!()
     }
-    /// What the snapshot of `at` (sim ms) says of it: its look and the hit
-    /// points it lost. The first snapshot places it. Its loop starts at its
-    /// first key from that snapshot, with no way there. This holds after a
-    /// load too. A later look its model has no loop for is not taken up. A
-    /// change plays its way there first.
-    fn see(
-        &mut self,
-        (state, damage): (u8, u16),
-        clips: &BTreeMap<String, Arc<AnimationIr>>,
-        at: f64,
-    ) -> bool {
-        todo!()
-    }
     /// The clip it plays, as `Mover::moments` holds it. `now` is the sim's
     /// time in ms and `sim_dt` its step. `seconds` is the animations' clock
     /// and `dt` its step. It plays its way to its look once. While it is
@@ -234,31 +221,6 @@ impl Look {
     ) -> Option<(Arc<AnimationIr>, f32, f32, f32)> {
         todo!()
     }
-    /// A blow's `damage` clip at its end, once the placeable has taken a
-    /// blow: what its emitters are keyed by before the clip it plays now. A
-    /// blow's `damage` turns a footlocker's sparks up and back down by its
-    /// end. A blow that breaks the footlocker open cuts the clip short, and
-    /// its sparks stayed at the rate they had then, falling for good.
-    fn after_damage(
-        &self,
-        clips: &BTreeMap<String, Arc<AnimationIr>>,
-    ) -> Option<(Arc<AnimationIr>, f32)> {
-        todo!()
-    }
-}
-/// Binds each model's clips and spawns its emitters' sprays once its
-/// model is spawned: a new scene's from its start, a placeable made in
-/// play (`made`, which adds to the scene's `own_fx` unnoticed) as it
-/// comes; one whose model left the scene is dropped.
-fn bind(
-    scene: Res<SceneContent>,
-    models: Query<(Entity, &SceneModel)>,
-    mut movers: ResMut<Movers>,
-    mut assets: ModelAssets,
-    mut hazes: ResMut<Assets<HeatHazeMaterial>>,
-    mut commands: Commands,
-) {
-    todo!()
 }
 /// Each placeable's look as the presented snapshot has it; as placed
 /// where no sim runs (`kjk module`).
@@ -304,35 +266,6 @@ type DrawVisuals<'w> = (
     ResMut<'w, DumpFacts>,
     Res<'w, DumpDue>,
 );
-/// Keys each model's emitters by the clips it plays, steps their particles
-/// and draws a shown model's, facing the camera as placed.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn draw(
-    (scene, room_light): (Res<SceneContent>, crate::particle_light::ParticleLight),
-    mut movers: ResMut<Movers>,
-    (transforms, globals): (Query<&Transform>, Query<&GlobalTransform>),
-    cameras: Query<
-        (Entity, &Projection, Option<&Camera>, Option<&MipBias>),
-        SceneCamera,
-    >,
-    mut visibility: Query<
-        (
-            &mut Visibility,
-            Option<&mut crate::legacy_blend::DynamicLegacyBounds>,
-            Option<&mut Aabb>,
-            Has<NoFrustumCulling>,
-            Has<NoAutoAabb>,
-        ),
-    >,
-    mut commands: Commands,
-    (
-        mut stores,
-        mut body_lights,
-    ): (model_fx::SprayStores, ResMut<crate::scene::BodyLights>),
-    (lighting, visual, mut facts, dump_due): DrawVisuals<'_>,
-) {
-    todo!()
-}
 /// The room that plays a script's clip, and its number: Peragus's
 /// `103pert`, whose `scriptloop01` keys its three puffs' birth rate (none
 /// at rest).
@@ -361,20 +294,5 @@ fn loop_start_probe() -> Result<String, String> {
 /// have particles.
 #[cfg(feature = "probes")]
 fn script_room_clip_probe() -> Result<String, String> {
-    todo!()
-}
-/// Light `light` of a body, room, or placeable (its node `node`, lowercase,
-/// in `fx`'s model) where `at` (game space, the node's transform) puts it, its
-/// colour, radius and multiplier as the last of the clips playing (`playing`,
-/// by lowercase name and moment) to key each leaves it, else at rest: the
-/// welding droid's `auroralight01` flickering under `weld` or a room's
-/// flickering `animloop` lights.
-fn body_light(
-    (fx, node): (&model_fx::ModelFx, &str),
-    light: &asset_odyssey::model::LightIr,
-    playing: &[(&str, f32)],
-    at: Mat4,
-    lit_rooms: bool,
-) -> crate::material::GpuLight {
     todo!()
 }

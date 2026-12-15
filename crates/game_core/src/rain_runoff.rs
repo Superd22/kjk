@@ -105,9 +105,6 @@ const PIECE_M: f32 = 0.6;
 const GAP_BEND: f32 = 1.2;
 /// A flat patch bigger than this (square metres) is a floor with drains.
 const FLOOR_M2: f32 = 60.0;
-fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
-    todo!()
-}
 /// The look file's `[rain_runoff]`, with the rain's light and wind.
 #[derive(Clone, Debug)]
 struct RunoffLook {
@@ -150,14 +147,6 @@ struct RunoffLook {
     cones: Vec<(Vec3, Vec3, f32, f32, Vec3)>,
 }
 use crate::look_file::number as get_f32;
-/// The runoff of an area's look file `file`, which runs only with its rain
-/// (`[rain]` with drops).
-fn read_look(file: &crate::look_file::Look) -> Option<RunoffLook> {
-    todo!()
-}
-fn debug_view() -> bool {
-    todo!()
-}
 /// One face of the welded meshes, in Bevy space.
 struct Face {
     v: [u32; 3],
@@ -215,19 +204,11 @@ struct Grid {
     floor: f32,
 }
 impl Grid {
-    fn new(tris: Vec<[Vec3; 3]>, faces: Vec<u32>) -> Self {
-        todo!()
-    }
     /// The first hit along the segment `p` to `q`, as a share of it, and
     /// the face hit.
     fn hit(&self, p: Vec3, q: Vec3) -> Option<(f32, u32)> {
         todo!()
     }
-}
-/// Where the segment `p` to `q` crosses the triangle, as a share of it
-/// (Möller and Trumbore, both faces).
-fn segment_hit(p: Vec3, q: Vec3, t: &[Vec3; 3]) -> Option<f32> {
-    todo!()
 }
 /// Where water launched at `origin` with `launch` is after `t` seconds, as
 /// `rain_runoff.wesl`'s `arc` has it.
@@ -238,9 +219,6 @@ fn arc(origin: Vec3, launch: Vec3, wind: Vec3, t: f32) -> Vec3 {
 /// or `None` when it falls further than `LONGEST_FALL_S` or below every
 /// triangle.
 fn landing(grid: &Grid, origin: Vec3, launch: Vec3, wind: Vec3) -> Option<f32> {
-    todo!()
-}
-fn in_zones(zones: &[(Vec3, Vec3)], p: Vec3) -> bool {
     todo!()
 }
 /// The drip edges of `scene`'s static meshes and their water, as drip
@@ -330,10 +308,6 @@ impl RunoffMaterial {
     pub(crate) fn stand_in(sheet: bool) -> RunoffMaterial {
         todo!()
     }
-    /// Whether it draws the sheets (`RunoffMaterial::sheet`).
-    pub(crate) fn is_sheet(&self) -> bool {
-        todo!()
-    }
 }
 impl Material for RunoffMaterial {
     fn vertex_shader() -> ShaderRef {
@@ -366,46 +340,11 @@ impl Material for RunoffMaterial {
         todo!()
     }
 }
-/// `count` × `SLOTS` quads, each vertex holding its corner in x and y and
-/// its quad's number in z.
-fn quads_mesh(count: u32) -> Mesh {
-    todo!()
-}
 #[derive(Component)]
 struct RunoffEntity;
 /// Rows a sheet is drawn in down its fall (`rain_runoff.wesl`'s
 /// `SHEET_ROWS`).
 const SHEET_ROWS: u32 = 16;
-/// The sheets of the drip points `sheets`: `SHEET_ROWS` quads each, every
-/// vertex holding its corner in x and y and its point's row in z.
-fn sheet_mesh(sheets: &[u32]) -> Mesh {
-    todo!()
-}
-/// The splash slots for where `p`'s water lands. A drip point's splashes
-/// land with its drops, as `rain_runoff.wesl` times them. A stream's land
-/// at random, a little apart.
-fn splash_slots(
-    p: &Point,
-    seed: f32,
-    look: &RunoffLook,
-) -> Vec<crate::rain_splashes::ExtraSplash> {
-    todo!()
-}
-#[allow(clippy::too_many_arguments)]
-fn spawn_runoff(
-    mut commands: Commands,
-    scene: Res<SceneContent>,
-    old: Query<Entity, With<RunoffEntity>>,
-    mut splashes: ResMut<crate::rain_splashes::ExtraSplashes>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<RunoffMaterial>>,
-    (
-        mut buffers,
-        drawn,
-    ): (ResMut<Assets<ShaderBuffer>>, Option<Res<crate::atmosphere::RainInProfile>>),
-) {
-    todo!()
-}
 /// Writes the weather's clock (`CLOCK`) each frame it changes, in an area
 /// with runoff or rain. The materials are left alone, so their bind groups are not
 /// made again. When no water runs, the runoff is hidden, so its sheets do

@@ -27,36 +27,10 @@ pub enum Backdrop {
 impl Backdrop {
     /// Every backdrop in the order the key cycles them.
     pub const ALL: [Backdrop; 3] = [Backdrop::Plain, Backdrop::Stripes, Backdrop::Play];
-    pub fn name(self) -> &'static str {
-        todo!()
-    }
-    pub fn named(name: &str) -> Option<Backdrop> {
-        todo!()
-    }
-    pub fn next(self) -> Backdrop {
-        todo!()
-    }
-    /// What is drawn under the screens in a window of `window` logical
-    /// pixels, if anything.
-    pub fn list(self, window: (f32, f32)) -> Option<DrawList> {
-        todo!()
-    }
 }
 /// Stripes that run down to the right at 45 degrees, their width half their
 /// spacing, 1/16 of the window's height apart.
 fn stripes(window: (f32, f32)) -> DrawList {
-    todo!()
-}
-/// The stage a still of `game` is made on when the story's capture names
-/// none: a place in the first area of each game that has light and floor.
-fn default_stage(game: vfs::Game) -> &'static str {
-    todo!()
-}
-/// The stage a still behind a story is made on. The stage is the one
-/// whose area the story's capture was taken in, read from the start of
-/// the capture's name (`taris-arena`, `nar-shaddaa-target`), and the game's
-/// default stage when the name is none of those.
-pub fn stage_for(game: vfs::Game, capture: Option<&str>) -> &'static str {
     todo!()
 }
 /// A still as the screens' camera draws it: the picture's pixels, in the
@@ -95,9 +69,6 @@ pub enum State<'a> {
     Failed(&'a str),
 }
 impl Stills {
-    pub fn ready(&self, key: &str) -> Option<&Picture> {
-        todo!()
-    }
     /// The still of `stage` at `pixels`, started when it is not yet, and
     /// the state it is in. `key` names the still on disk and in memory.
     pub fn of(
@@ -108,28 +79,6 @@ impl Stills {
     ) -> (String, State<'_>) {
         todo!()
     }
-}
-/// The picture of `file`, made first by a run of this program when the file
-/// is not there.
-fn still_picture(
-    stage: &str,
-    pixels: (u32, u32),
-    file: &Path,
-    stopped: &AtomicBool,
-) -> Result<Picture, String> {
-    todo!()
-}
-/// A headless `kjk play` on `stage`, its HUD hidden, whose picture of the
-/// world is moved to `file`. The run's own folder is made apart, named
-/// after the still and this program, and taken away when the picture is
-/// out of it. It is not started once the catalogue has closed.
-fn render(
-    stage: &str,
-    pixels: (u32, u32),
-    file: &Path,
-    stopped: &AtomicBool,
-) -> Result<(), String> {
-    todo!()
 }
 /// The quad that shows a still under the screens, and the still it shows.
 #[derive(Default)]

@@ -460,26 +460,9 @@ fn steepest_beside() -> f32 {
 fn kotor_fade() -> [f32; 2] {
     todo!()
 }
-/// The file of area `area` under `root`, following `same_as`, with
-/// `variant` (`KJK_FLORA_VARIANT`) tried first.
-pub(crate) fn file_of(
-    root: &Path,
-    area: &str,
-    variant: Option<&str>,
-) -> Option<PathBuf> {
-    todo!()
-}
 impl Flora {
     /// Reads `file` (under the remaster's `root`).
     pub fn read(root: &Path, file: &Path, density: f32) -> Result<Flora, String> {
-        todo!()
-    }
-    fn from_toml(
-        root: &Path,
-        file: PathBuf,
-        t: FileToml,
-        density: f32,
-    ) -> Result<Flora, String> {
         todo!()
     }
     /// The flora of the file text `text`, as if read from `file` under
@@ -510,10 +493,6 @@ impl Kind {
         todo!()
     }
 }
-/// The height of the tallest object of an OBJ file (Z up), in its units.
-fn obj_height(path: &Path) -> Result<f32, String> {
-    todo!()
-}
 /// An area's flora as a scene holds it: shared, and equal to another when
 /// it is the same.
 #[derive(Clone, Debug)]
@@ -534,10 +513,6 @@ impl std::ops::Deref for Shared {
         todo!()
     }
 }
-/// `name = expression`, defined into `names`.
-fn definition(line: &str, names: &mut Names) -> Result<(usize, Expr), String> {
-    todo!()
-}
 /// What a tuft's plant is chosen from: its measures, in `MEASURES`'s order,
 /// and where it stands (game space, metres).
 #[derive(Clone, Copy, Debug)]
@@ -547,10 +522,6 @@ pub struct Place {
     /// No plant grows here: under drawn water, or a beside layer's tuft over
     /// the walkmesh.
     pub barred: bool,
-}
-/// A number from 0 to 1 that stays with the point `p`.
-pub fn point_dice(p: [f32; 3], salt: u32) -> f32 {
-    todo!()
 }
 impl Layer {
     /// The plants the layer grows (indices of `Flora::kinds`), each once,

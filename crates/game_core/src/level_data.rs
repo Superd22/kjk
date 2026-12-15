@@ -145,12 +145,6 @@ impl LevelData {
     ) -> Result<Self, String> {
         todo!()
     }
-    /// Reads solid Jedi Academy prop collision triangles once, deduplicating
-    /// MD3 parses by lowercase path and recording each module's prop mesh
-    /// digest for `areas_sim`.
-    fn build_solid_ja_prop_collision(&mut self) -> Result<(), String> {
-        todo!()
-    }
     /// Lazily opens and caches the Jedi Academy [`vfs::ja::JaStack`] from the
     /// explicit Jedi Academy install supplied to this [`LevelData`].
     pub fn ja_stack(&self) -> Result<Arc<vfs::ja::JaStack>, String> {
@@ -228,12 +222,4 @@ impl LevelData {
     pub fn has_mod_lights(&self, module: &str) -> bool {
         todo!()
     }
-}
-/// Transforms a solid Jedi Academy prop's MD3 surface triangles into world
-/// space using portable trigonometry (`collision::trig::sin_cos_deg`) and
-/// `collision::UNIT`. Surfaces named `tag_*` carry no geometry and are skipped.
-/// Winding is flipped from Quake 3 clockwise to counter-clockwise so normals
-/// face outward.
-pub fn prop_md3_triangles(prop: &Prop, md3: &fmt_ja::md3::Md3) -> Vec<[[f32; 3]; 3]> {
-    todo!()
 }

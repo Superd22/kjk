@@ -76,15 +76,6 @@ impl Plugin for SurroundingsPlugin {
         todo!()
     }
 }
-/// Takes the loaded area's surroundings when the scene changes, and drops
-/// them when no scene is loaded.
-fn show_on_scene(
-    scene: Option<Res<SceneContent>>,
-    mut images: ResMut<Assets<Image>>,
-    mut area: ResMut<AreaSurroundings>,
-) {
-    todo!()
-}
 /// The surroundings of `module`, when a mod of the profile has a picture
 /// of them (`env/<module>.png`, the latest mod in the load order winning),
 /// tuned by the area's look file `look`. A picture that does not read, or
@@ -93,28 +84,6 @@ fn show_on_scene(
 pub fn read(
     resolver: &vfs::resolver::Resolver,
     module: &str,
-    look: Option<&toml_edit::Table>,
-) -> Option<Surroundings> {
-    todo!()
-}
-/// The surroundings in the picture `file`, which the area's remaster data
-/// found (`area_data`), tuned by the area's look file `look`, as `read`
-/// gives them.
-pub fn read_file(
-    file: &crate::level_data::ModFileRef,
-    look: Option<&toml_edit::Table>,
-) -> Option<Surroundings> {
-    todo!()
-}
-/// The strength of the surroundings that the look file `look` asks for.
-fn strength_of(look: Option<&toml_edit::Table>) -> f32 {
-    todo!()
-}
-/// The surroundings in the picture `bytes` read from `place`, tuned by the
-/// look file `look`.
-fn decode(
-    place: &str,
-    bytes: Result<Vec<u8>, String>,
     look: Option<&toml_edit::Table>,
 ) -> Option<Surroundings> {
     todo!()
@@ -135,9 +104,5 @@ fn blurred(
 }
 /// `picture`'s sRGB colours in linear light. Its alpha stays as it is.
 fn linear(picture: &image::RgbaImage) -> image::Rgba32FImage {
-    todo!()
-}
-/// `picture`'s linear colours back in sRGB.
-fn srgb(picture: &image::Rgba32FImage) -> image::RgbaImage {
     todo!()
 }

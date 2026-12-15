@@ -66,53 +66,10 @@ impl Mode {
 fn variable() -> Option<&'static str> {
     todo!()
 }
-/// The mode `KJK_FITTED_LIGHTS` names for every area: `off` is `Off`,
-/// `baked` is `Baked`, `lamps` is `LampsOnly`, and any other value is
-/// `Live`. `None` when the variable is not set.
-fn variable_mode() -> Option<Mode> {
-    todo!()
-}
 /// The mode chosen for every area: the one `KJK_FITTED_LIGHTS` names.
 /// `None` when the variable is not set. Each area is then lit as the
 /// options say (`baked_area`).
 pub fn chosen() -> Option<Mode> {
-    todo!()
-}
-/// The mode an area is drawn in, where `baked` says whether it is drawn
-/// under the bake (`LoadedScene::baked`): the chosen mode (`chosen`), else
-/// `Baked` for an area under the bake of Enhanced Lightmaps and `Off` for
-/// any other.
-pub fn mode_of_area(baked: bool) -> Mode {
-    todo!()
-}
-/// Whether the player's Lighting option is Classic (rather than Enhanced or
-/// Enhanced Lightmaps). Under Classic lighting (decision D23), mod lights,
-/// mod lamps, and mod bakes stay off.
-pub fn classic() -> bool {
-    todo!()
-}
-/// Resolves the fitted-lights `Mode` and whether baked lightmaps are active
-/// (`LoadedScene::baked`) for a module under decision D23.
-///
-/// Priority when `override_mode` (`KJK_FITTED_LIGHTS`) is `None`:
-/// - Explicit `--bake <folder>` override with an accepted bake: `(Mode::Baked, true)`.
-/// - Classic lighting: `(Mode::Off, false)` (mod lights, lamps, and bakes stay off).
-/// - Mod bake present and accepted: `(Mode::Baked, true)`.
-/// - Mod adds `[[light]]` or `[[lamp]]` or sets `own_lights = true` with no
-///   accepted mod bake: `(Mode::Live, false)` (live lighting instead of the
-///   official bake).
-/// - Enhanced Lightmaps (`lightmaps`) with an accepted official bake:
-///   `(Mode::Baked, true)`.
-/// - Otherwise: `(Mode::Off, false)`.
-pub fn resolve_mode(
-    override_mode: Option<Mode>,
-    classic: bool,
-    lightmaps: bool,
-    has_bake_override: bool,
-    has_mod_bake: bool,
-    has_mod_lights: bool,
-    has_accepted_bake: bool,
-) -> (Mode, bool) {
     todo!()
 }
 /// Whether an area is drawn under the baked trial, where `lightmaps` says
@@ -130,35 +87,6 @@ pub fn resolve_mode(
 /// one the download lacks, one of the other game, or one whose files differ
 /// from the bake's, is drawn as under Enhanced.
 pub fn baked_area(lightmaps: bool, has_bake: bool) -> bool {
-    todo!()
-}
-/// Whether the fitted lights shine in an area whose resolved mode is `mode`.
-pub fn wanted_in_mode(mode: Mode) -> bool {
-    todo!()
-}
-/// Whether the fitted lights grid should be built for an area whose resolved
-/// mode is `mode`, including unbaked areas running under Phase 6 HW RT
-/// (`RayStructures` available so live toggles work).
-pub fn wanted_in_rt_mode(mode: Mode, baked: bool) -> bool {
-    todo!()
-}
-/// Whether the fitted lights shine in an area, where `baked` says whether
-/// the area is drawn under the baked trial (`LoadedScene::baked`). A
-/// chosen mode other than `Off` turns them on in every area. Without a
-/// chosen mode they shine only in an area under the bake.
-pub fn wanted_in(baked: bool) -> bool {
-    todo!()
-}
-/// Whether the fitted lights grid should be built for an area, including unbaked
-/// areas running under Phase 6 HW RT (`RayStructures` available so live toggles work).
-pub fn wanted_in_rt(baked: bool) -> bool {
-    todo!()
-}
-/// Whether an area may show a bake: under `KJK_FITTED_LIGHTS=baked`, or,
-/// without the variable, when the area loads with Enhanced Lightmaps
-/// (`lightmaps`). The download's folders are read then
-/// (`viewer::bake_folders_for`).
-pub fn baked_anywhere(lightmaps: bool) -> bool {
     todo!()
 }
 /// Whether the currently drawn scene uses fitted lights (`Mode != Mode::Off`).
@@ -190,13 +118,6 @@ pub fn note_scene_mode(mode: Mode) {
 /// the answer changes, the game prepares every material again
 /// (`settings::follow_area`).
 pub fn in_shaders() -> bool {
-    todo!()
-}
-/// The shaders' trial for an area, where `baked` says whether it is drawn
-/// under the bake (`LoadedScene::baked`). A chosen mode decides for every
-/// area (`Mode::trial`). Without one it is 8 for an area under the bake of
-/// Enhanced Lightmaps, and 0 for any other (`shadows::ShadowDebug`).
-pub fn trial_of_area(baked: bool) -> u32 {
     todo!()
 }
 /// Whether the fitted lights' grid holds lights (`note_grid`).
@@ -419,26 +340,6 @@ const FIELD_CHROMA: f32 = 0.5;
 fn unnamed() -> Kind {
     todo!()
 }
-/// How much of its kind's strength a room's lamp that the files do not set
-/// to glow shines at, from 0 to 1 (`ON_FROM`). `stored` is the lightmap the
-/// game's data stores for the mesh. `wanted` says whether the area's
-/// fitted lights shine (`wanted_in`). Without them, and for a mesh that
-/// glows, a mesh of no lamp or a faint kind's mesh, it gives 0.
-pub fn switched_on(
-    mesh: &asset_odyssey::model::MeshIr,
-    wanted: bool,
-    stored: impl FnOnce() -> Option<TextureIr>,
-) -> f32 {
-    todo!()
-}
-fn switched_on_with(
-    mesh: &asset_odyssey::model::MeshIr,
-    wanted: bool,
-    all_kinds: &[Kinds; 2],
-    stored: impl FnOnce() -> Option<TextureIr>,
-) -> f32 {
-    todo!()
-}
 /// Each game's kinds, read once from the tables built into the program.
 fn kinds() -> &'static [Kinds; 2] {
     todo!()
@@ -455,53 +356,10 @@ impl std::ops::Deref for KindsRef {
         todo!()
     }
 }
-fn kind_from_shine(shine: &level_data::kinds::Shine) -> Kind {
-    todo!()
-}
-fn kinds_for(
-    game: Option<vfs::Game>,
-    level_data: &crate::level_data::LevelData,
-) -> KindsRef {
-    todo!()
-}
 fn number(item: Option<&toml_edit::Item>) -> Option<f32> {
     todo!()
 }
 fn three(item: Option<&toml_edit::Item>) -> Option<Vec3> {
-    todo!()
-}
-fn read_kinds(text: &str) -> Option<Kinds> {
-    todo!()
-}
-/// The module a scene's name names. Play's scene is named for the
-/// player's body and the module (`play pmbal in danm13`, `play::compose`);
-/// a module's own scene is named for the module alone.
-fn module_of(scene: &str) -> &str {
-    todo!()
-}
-/// The lights placed by hand in `module` under decision D23:
-/// - Under Classic lighting (`classic == true`), both built-in and mod lights
-///   stay off.
-/// - Under Enhanced lighting, a mod's `[[light]]` entries add to the built-in
-///   `[[placed]]` entries of `fittings.toml`, unless the mod sets
-///   `own_lights = true`, which turns off the built-in lights first.
-pub fn placed_for_area(
-    module: &str,
-    level_data: &crate::level_data::LevelData,
-    classic: bool,
-) -> Vec<Light> {
-    todo!()
-}
-/// The area a scene shows: its ARE's resref. A play scene's name is
-/// "play <who> in <module>", and a K1 module's name is not its area's, so
-/// the area's light file is found by the resref.
-fn area_of(loaded: &LoadedScene) -> String {
-    todo!()
-}
-/// The `[[placed]]` lights of an area's light file `text`, each with the
-/// texture it stands in for (`instead_of`), if any. An entry that names an
-/// area other than `area` is left out.
-fn placed_in(text: &str, area: &str) -> Vec<(Light, Option<String>)> {
     todo!()
 }
 /// How the area's light file changes its fitted lights, after `level`. A
@@ -552,40 +410,10 @@ fn brightness(texel: &[f32; 3]) -> f32 {
 fn strongest(texel: &[f32; 3]) -> f32 {
     todo!()
 }
-/// The lights of one kind's fittings. A fitting is as `parts` gives a
-/// lamp.
-fn lights_of(kind: &Kind, fittings: &[[f32; 14]], cut: &[bool], out: &mut Vec<Light>) {
-    todo!()
-}
-/// How much of a fight's light is left at a distance (`odyssey.wesl`,
-/// `fight_falloff`).
-pub(crate) fn falloff(distance: f32, radius: f32) -> f32 {
-    todo!()
-}
 /// The fitted lights of a scene: a light on each lamp of each kind the
 /// rule data knows, the lights placed by hand in its area, and the rooms'
 /// hidden lamps (the module doc).
 pub fn lights(loaded: &LoadedScene) -> Vec<Light> {
-    todo!()
-}
-/// `lights`, each with where it comes from: its kind's texture for a
-/// fitting's light, `placed` for one placed by hand, `hidden lamp` for a
-/// room's hidden lamp; and whether its fitting is on a placeable (the
-/// kind's `on`).
-pub fn explained(loaded: &LoadedScene) -> Vec<(Light, String, bool)> {
-    todo!()
-}
-/// Writes `loaded`'s lights to `path` as `KJK_FITTED_DUMP` would have the
-/// game write them, for `kjk detail-bake --lights`, lit as under the live
-/// trial (`Mode::Live`) without mutating any global mode state (finding 85).
-pub fn dump_lights(loaded: &LoadedScene, path: &str) {
-    todo!()
-}
-fn explain(
-    loaded: &LoadedScene,
-    dump_to: Option<&str>,
-    force_live: bool,
-) -> Vec<(Light, String, bool)> {
     todo!()
 }
 /// What `light` gives a surface at `at` that faces `normal`, by its
@@ -625,41 +453,6 @@ fn level(
 /// (`odyssey.wesl`): half of the baked light, and the lights' sum read as a
 /// stored level, added as linear light.
 fn shown(baked: f32, given: f32) -> f32 {
-    todo!()
-}
-/// `KJK_FITTED_DUMP=<file>`: every textured mesh of the rooms and
-/// placeables (its model, texture, glow, middle and size) and every fitted
-/// light (what it is from, its place, colour and reach), a line each, to
-/// find why a fitting gives no light. Each light also has a line that
-/// starts with `fitted`, which `kjk detail-bake --lights` reads. It holds,
-/// in full precision and in game space, the light's place (3 numbers), its
-/// colour (3), its radius, the way a strip runs (3), half the strip's
-/// length, the way the light shines (3) and its cone. The lights are
-/// written after `level` has made them weaker, so they are the lights the
-/// shader's grid is built from. A room's lamp that shines although the
-/// files do not set it to glow (`switched_on`) has a line that starts with
-/// `switched`: its model, the number of its mesh in the model, and how much
-/// it shines. The bake lets such a lamp glow as the game does.
-fn dump(
-    loaded: &LoadedScene,
-    lights: &[Light],
-    sources: &[String],
-    switched: &BTreeMap<(usize, usize), f32>,
-    path: &str,
-) {
-    todo!()
-}
-/// The room whose floor lies under `at` (game space).
-fn room_over(loaded: &LoadedScene, at: Vec3) -> Option<usize> {
-    todo!()
-}
-/// The rooms' hidden lamps as lights that reach the rooms. Each room has
-/// its own strength, which puts back the half of that room's baked light.
-/// One strength for the
-/// whole area made a room with many far-reaching lamps, the Harbinger's
-/// medical bay, twice as bright as it is today (the owner, 17 November
-/// 2026: "this area is too bright").
-fn fill(loaded: &LoadedScene, lit_rooms: &BTreeSet<usize>) -> Vec<Light> {
     todo!()
 }
 /// A texel whose strongest channel is at least this (0 to 1, as stored) is
@@ -716,11 +509,6 @@ pub struct LampTexture {
     bright: f32,
 }
 impl LampTexture {
-    /// A texture of `width` by `height` texels, row by row, each 0 to 1
-    /// as stored.
-    pub fn new(width: usize, height: usize, texels: Vec<[f32; 3]>) -> LampTexture {
-        todo!()
-    }
     /// The texel at `uv`, nearest, repeating.
     fn at(&self, uv: [f32; 2]) -> [f32; 3] {
         todo!()
@@ -765,34 +553,9 @@ fn thickness(points: &[Vec3], centre: Vec3, way: Vec3) -> f32 {
 fn whole(piece: &[Vec3]) -> Option<Found> {
     todo!()
 }
-/// Bright texels' colours as a light's colour: the strongest channel is 1.
-/// `sum` is their colours added up, each weighed by how coloured it is, so
-/// a tube's white middle does not wash out its red rim.
-fn light_colour(sum: Vec3) -> Vec3 {
-    todo!()
-}
-/// The bright places of a welded piece, given its triangles' corners and
-/// texture coordinates three by three, and how far apart the places are
-/// (metres). About `budget` places are tried at most. Where that allows,
-/// they lie closer than half a texel.
-fn bright_spots(
-    piece: &[Vec3],
-    uv: &[Vec2],
-    texture: &LampTexture,
-    budget: usize,
-) -> (Vec<Spot>, f32) {
-    todo!()
-}
 /// The lamps among a piece's bright places: places nearer each other than
 /// one and a half `step` are one lamp. Specks are left out.
 fn patches(spots: &[Spot], step: f32) -> Vec<Found> {
-    todo!()
-}
-/// Joins tubes that lie end to end (`JOIN_THICK`). Each join is the first
-/// pair, in the order of `found`, that lies end to end. A pair already
-/// found apart is looked at again only when a join changed one of its two
-/// lamps.
-fn join_tubes(found: &mut Vec<Found>) {
     todo!()
 }
 /// The most pieces and the most lamps one glowing mesh gives. No stock mesh
@@ -800,11 +563,6 @@ fn join_tubes(found: &mut Vec<Found>) {
 /// keeps a mod's mesh of many thousand glowing pieces from slowing an
 /// area's load, as joining tubes compares lamps two by two.
 const MOST_PER_MESH: usize = 2048;
-/// Keeps the `most` items of `items` with the largest `area`, in their
-/// order.
-fn keep_largest<T>(items: &mut Vec<T>, most: usize, area: impl Fn(&T) -> f32) {
-    todo!()
-}
 /// The pieces and the lamps of a mesh, given its triangles' corners three
 /// by three, and their texture coordinates and the texture where the mesh
 /// has them.
@@ -858,9 +616,6 @@ fn lengths(piece: Vec<Vec3>, uv: Vec<Vec2>) -> Vec<(Vec<Vec3>, Vec<Vec2>)> {
 /// their length that way. The way is found by multiplying a guess by the
 /// corners' spread a few times, which turns it to the longest axis.
 pub fn longest(corners: &[Vec3], centre: Vec3) -> [f32; 4] {
-    todo!()
-}
-fn find(parent: &mut [usize], mut at: usize) -> usize {
     todo!()
 }
 /// The fitted lights as the shader reads them (`odyssey.wesl`, `fitted`):
@@ -920,14 +675,6 @@ pub struct GridLight {
     /// How much it lights the air (`Light::air`).
     pub air: f32,
 }
-/// The grid with no light in it.
-pub fn no_grid() -> Vec<u8> {
-    todo!()
-}
-/// `NO_GRID`'s buffer: the grid's heads read as no light.
-pub fn empty_grid() -> Vec<u8> {
-    todo!()
-}
 /// The grid a material binds when it is prepared: `GRID` once it is made,
 /// else `NO_GRID`.
 ///
@@ -948,33 +695,9 @@ pub struct Prebuilt {
     pub grid: Vec<u8>,
     pub placed: Vec<GridLight>,
 }
-/// Builds `(grid, placed)` for `fitted` using `fight`'s room links.
-pub(crate) fn prebuild_from_lights(
-    loaded: &LoadedScene,
-    fight: &crate::fight_rooms::FightRooms,
-    fitted: &[Light],
-) -> Prebuilt {
-    todo!()
-}
-/// Computes each room's receiving direct-light linear scale (`0.5..=6.0`),
-/// matching Enhanced Lightmaps set `b` (`detail_bake/gpu.rs::room_levels`).
-///
-/// Baked areas with `probes-hybrid.bin` already carry each room's exact
-/// `RoomLevels::scale` in `Probe::direct_scale`. Rooms without hybrid probes
-/// (unbaked areas or rescued rooms) fall back to the same unshadowed set `b`
-/// formula (`B_MEAN = 0.484`).
-fn room_direct_scales(loaded: &LoadedScene, fitted: &[Light]) -> Vec<f32> {
-    todo!()
-}
 const GRID_CACHE_FORMAT: &str = "fitted-lights-v5";
 /// The bytes of one placed light in the grid's cache.
 const PLACED_BYTES: usize = 68;
-fn encode_prebuilt(prebuilt: &Prebuilt) -> Vec<u8> {
-    todo!()
-}
-fn decode_prebuilt(bytes: &[u8]) -> Option<Prebuilt> {
-    todo!()
-}
 /// What a scene's fitted lights are read from besides the scene itself
 /// (`lights`). The key of the grid kept on disk (`grid_key`) covers each
 /// of them.
@@ -993,10 +716,6 @@ pub struct LightInputs {
     pub level: Option<[u8; 32]>,
 }
 impl LightInputs {
-    /// The inputs of a scene with no active mod level data.
-    pub fn of_run() -> LightInputs {
-        todo!()
-    }
     /// The inputs of `module`'s scene using `level_data`.
     pub fn of(module: &str, level_data: &crate::level_data::LevelData) -> LightInputs {
         todo!()
@@ -1015,25 +734,11 @@ pub fn grid_key(
 ) -> store::Key {
     todo!()
 }
-/// Computes (or loads from `store`) the fitted lights GPU grid buffer and
-/// colocated volumetric lights off the main thread.
-pub fn build_for_scene(loaded: &LoadedScene, game_key: &str) -> Prebuilt {
-    todo!()
-}
 /// Puts `grid` (`grid`) in `GRID`, and makes `GRID` the first time.
 pub fn fill_grid(
     buffers: &mut bevy::asset::Assets<bevy::render::storage::ShaderBuffer>,
     grid: Vec<u8>,
 ) {
-    todo!()
-}
-/// How far from a light it still gives a surface `FAINT` or more.
-fn shown_to(light: &GridLight) -> f32 {
-    todo!()
-}
-/// A direction as three signed bytes in the low bytes of a word, which
-/// `odyssey.wesl` reads back with `unpack4x8snorm`.
-fn bytes_of(way: Vec3) -> u32 {
     todo!()
 }
 /// The square of how far the line from `from` to `to` is from the

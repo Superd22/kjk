@@ -50,10 +50,6 @@ const READING: u8 = 2;
 fn window() -> u32 {
     todo!()
 }
-/// Whether this run measures its passes.
-pub(crate) fn wanted() -> bool {
-    todo!()
-}
 pub(crate) struct PassTimesPlugin;
 impl Plugin for PassTimesPlugin {
     fn build(&self, app: &mut App) {
@@ -163,30 +159,4 @@ impl PassTimes {
     pub(crate) fn used(&self, name: &'static str, used: u32) {
         todo!()
     }
-}
-fn begin(times: Option<Res<PassTimes>>) {
-    todo!()
-}
-fn resolve(times: Option<Res<PassTimes>>, mut pending: ResMut<PendingCommandBuffers>) {
-    todo!()
-}
-fn map_recorded(inner: &Inner) {
-    todo!()
-}
-fn read_back(times: Option<Res<PassTimes>>) {
-    todo!()
-}
-fn log_totals(totals: &mut Totals) {
-    todo!()
-}
-/// Adds one frame's readings, and logs the means every `log_window` frames.
-fn add(
-    totals: &mut Totals,
-    passes: &[(&'static str, u32, u32)],
-    stamps: &[u64],
-    last: &[u64],
-    period_ns: f64,
-    log_window: u32,
-) {
-    todo!()
 }

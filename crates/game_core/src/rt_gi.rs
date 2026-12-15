@@ -83,30 +83,6 @@ pub(crate) const VOLUME_BYTES: u64 = HEADER_BYTES
     + (DDGI_TOTAL_COUNT as u64) * PROBE_BYTES;
 /// `DdgiHeader` (128 B = 8 vec4) + 4 sun vec4s (64 B) + `combat_bounds` (16 B) = 208 B (13 vec4).
 const PARAMS_BYTES: usize = 208;
-fn debug_mode() -> u32 {
-    todo!()
-}
-/// Symmetrically snaps a cascade origin along one axis with hysteresis.
-///
-/// Guarantees `|center / spacing - (origin + dim / 2)| <= 0.5 + ORIGIN_HYSTERESIS`
-/// so both ends of `[origin, origin + dim - 1]` keep at least `dim / 2 - 1.25`
-/// cells of margin around the continuous center.
-fn snap_origin_axis(center: f32, spacing: f32, dim: u32, prev: Option<i32>) -> i32 {
-    todo!()
-}
-fn snap_origin(
-    center: Vec3,
-    spacing: [f32; 3],
-    dims: [u32; 3],
-    prev: Option<IVec3>,
-) -> IVec3 {
-    todo!()
-}
-/// Computes a conservative world-space bounding sphere `(center, radius)` around all active
-/// combat lights plus `COMBAT_BOUNCE_MARGIN`, or `Vec4::ZERO` when no combat lights exist.
-fn combat_bounding_sphere(area: Option<&AreaLights>) -> (bool, Vec4) {
-    todo!()
-}
 /// Marks the one scene camera whose view updates the DDGI volume, so the probe update runs
 /// once per frame and not again for every overlay camera.
 #[derive(Component, ExtractComponent, Clone, Copy)]
@@ -158,52 +134,6 @@ impl Plugin for RtGiPlugin {
     fn finish(&self, app: &mut App) {
         todo!()
     }
-}
-fn decode_22_color(c: [f32; 3]) -> Vec3 {
-    todo!()
-}
-#[allow(clippy::too_many_arguments)]
-fn update_state(
-    lighting: Option<Res<LightingMode>>,
-    visual: Option<Res<crate::visual_settings::VisualSettings>>,
-    queries: Option<Res<RayQueries>>,
-    scene: Option<Res<SceneContent>>,
-    scene_lights: Option<Res<SceneLights>>,
-    area_lights: Option<Res<AreaLights>>,
-    msaa_q: Query<&Msaa, SceneCamera>,
-    cam_q: Query<(Entity, &GlobalTransform, Has<RtGiEnabled>), SceneCamera>,
-    mut last_gen: Local<(u32, bool, bool)>,
-    mut prev_origins: Local<Option<(IVec3, IVec3)>>,
-    mut combat_tail: Local<u32>,
-    mut state: ResMut<RtGiState>,
-    mut commands: Commands,
-) {
-    todo!()
-}
-fn init(mut commands: Commands, device: Res<RenderDevice>, cache: Res<PipelineCache>) {
-    todo!()
-}
-fn write_words(bytes: &mut [u8], at: &mut usize, words: [u32; 4]) {
-    todo!()
-}
-fn pack_params(state: &RtGiState, frame: u32) -> [u8; PARAMS_BYTES] {
-    todo!()
-}
-#[allow(clippy::too_many_arguments)]
-fn update_pass(
-    view: Option<ViewQuery<(), With<RtGiEnabled>>>,
-    state: Res<RtGiState>,
-    queries: Res<RayQueries>,
-    res: Option<ResMut<RtGiResources>>,
-    structures: Option<Res<RayStructures>>,
-    shader_buffers: Res<RenderAssets<GpuShaderBuffer>>,
-    compiled: Res<crate::warmup::Compiled>,
-    cache: Res<PipelineCache>,
-    device: Res<RenderDevice>,
-    queue: Res<RenderQueue>,
-    mut ctx: RenderContext,
-) {
-    todo!()
 }
 /// CPU verification probes for 2-cascade DDGI toroidal mapping, symmetric origin hysteresis,
 /// Chebyshev visibility, relocation bounds, and buffer byte layout.

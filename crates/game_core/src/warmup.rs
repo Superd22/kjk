@@ -164,14 +164,6 @@ impl Compiled {
 /// Active module name used to key persisted `(MaterialSpec, MeshLayout)` pairs.
 #[derive(Resource, Default, Clone)]
 pub(crate) struct WarmupModule(pub Option<String>);
-/// The module whose pairs a scene's meshes are remembered under. A play
-/// scene is named after its bodies and its module ("play pmbal in
-/// end_m01aa", `play::compose`), but the loading screen's pre-warm knows only
-/// the module (`kjk play --stage end_m01aa`). Both must use the same key, or
-/// the pre-warm never finds what the scenes remembered.
-pub(crate) fn module_of(scene: &str) -> String {
-    todo!()
-}
 /// Pairs already warmed in this process for the current camera pipeline key.
 #[derive(Resource, Default)]
 pub(crate) struct WarmedSet {
@@ -198,18 +190,7 @@ pub(crate) struct Warmup {
     /// player then loads.
     module: Option<String>,
 }
-impl Warmup {
-    fn begin(
-        compiled: &Compiled,
-        stand_ins: Vec<Entity>,
-        phase: &'static str,
-        scene: bool,
-        camera_key: crate::scene::CameraPipelineKey,
-        lines: Vec<String>,
-    ) -> Warmup {
-        todo!()
-    }
-}
+impl Warmup {}
 /// A mesh entity's mesh, skin and layers.
 type MeshData = (
     &'static Mesh3d,
@@ -232,35 +213,14 @@ pub(crate) struct WarmMaterials<'w> {
     /// None in a run without the game's screens (`kjk view`, `kjk module`).
     ui: Option<ResMut<'w, Assets<UiMaterial>>>,
 }
-fn canonical_surface(surface: Surface) -> Surface {
-    todo!()
-}
 /// How many flags an `odyssey` pair line has between its surface and its
 /// shape. Each flag is written as 0 or 1.
 const ODYSSEY_FLAGS: usize = 21;
-/// A `WarmupSpec`'s flags, in the order an `odyssey` pair line writes them.
-fn odyssey_flags(spec: WarmupSpec) -> [bool; ODYSSEY_FLAGS] {
-    todo!()
-}
-/// The `WarmupSpec` of a surface with the flags `odyssey_flags` lists.
-fn odyssey_spec(surface: Surface, flags: [bool; ODYSSEY_FLAGS]) -> WarmupSpec {
-    todo!()
-}
 fn format_odyssey_pair(spec: WarmupSpec, shape: &str) -> String {
-    todo!()
-}
-fn parse_bool_flag(word: &str) -> Option<bool> {
     todo!()
 }
 #[derive(Component)]
 pub(crate) struct StandIn;
-fn spawn_one_stand_in<M: Material>(
-    commands: &mut Commands,
-    (mesh, skin): &Sample,
-    material: Handle<M>,
-) -> Entity {
-    todo!()
-}
 fn spawn_pair_stand_ins(
     commands: &mut Commands,
     pairs: &[String],
@@ -305,44 +265,6 @@ type RainEntity<'w, 's> = Query<
         Without<StandIn>,
     ),
 >;
-/// The pair lines of the rain's materials (`RainEntity`): `rain`, `runoff`
-/// or `sheet` (`RunoffMaterial::sheet`), then the mesh's shape.
-fn rain_pairs(
-    read: (&Assets<Mesh>, &Shapes),
-    runoff_assets: Option<&Assets<RunoffMaterial>>,
-    rainy: &RainEntity,
-) -> Vec<String> {
-    todo!()
-}
-fn collect_pairs<'a>(
-    read: (&Assets<Mesh>, &Shapes),
-    odyssey_assets: &Assets<OdysseyMaterial>,
-    glow_assets: &Assets<GlowMaterial>,
-    odyssey: impl Iterator<
-        Item = (
-            &'a Mesh3d,
-            &'a MeshMaterial3d<OdysseyMaterial>,
-            Option<&'a SkinnedMesh>,
-            Option<&'a RenderLayers>,
-        ),
-    >,
-    glow: impl Iterator<
-        Item = (
-            &'a Mesh3d,
-            &'a MeshMaterial3d<GlowMaterial>,
-            Option<&'a SkinnedMesh>,
-            Option<&'a RenderLayers>,
-        ),
-    >,
-    refracting: impl Iterator<
-        Item = (&'a Mesh3d, Option<&'a SkinnedMesh>, Option<&'a RenderLayers>),
-    >,
-    grassy: impl Iterator<
-        Item = (&'a Mesh3d, Option<&'a SkinnedMesh>, Option<&'a RenderLayers>),
-    >,
-) -> Vec<String> {
-    todo!()
-}
 /// Spawns stand-ins only for the exact `(MaterialSpec, MeshLayout)` pairs the
 /// spawned scene uses (or skips in 0 ms when already warm in `WarmedSet`).
 #[allow(clippy::too_many_arguments)]
@@ -366,34 +288,6 @@ pub(crate) fn start(
     features: crate::scene::SceneCameraFeatures,
     warmed: Res<WarmedSet>,
     module: Option<Res<WarmupModule>>,
-) {
-    todo!()
-}
-/// Takes the pairs that `pairs` does not use out of a running pre-warm's
-/// queue, and out of the pairs it will count as warm. The pre-warm was for
-/// another module, and without this the loading screen would also wait for
-/// that module's pairs.
-fn drop_unused_pairs(
-    pairs: &[String],
-    prewarm: &mut Warmup,
-    queue: Option<&mut PrewarmQueue>,
-) {
-    todo!()
-}
-/// The stand-ins go once the render world has drawn them and gone quiet.
-/// With `KJK_LOAD_PACE_OPT` on (the default), that is 2 frames after they
-/// were spawned, once a frame compiled nothing and left nothing waiting.
-/// With it off, it is 4 frames after, once 2 such frames have passed. A
-/// material or shader that is not ready yet holds its pipeline back a frame
-/// or more, and the render world counts that pipeline as waiting.
-fn finish(
-    mut commands: Commands,
-    warmup: Res<Warmup>,
-    compiled: Res<Compiled>,
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    mut warmed: ResMut<WarmedSet>,
-    queue: Option<Res<PrewarmQueue>>,
-    disk_cache: Option<Res<crate::pipeline_disk_cache::SharedPipelineCache>>,
 ) {
     todo!()
 }
@@ -471,9 +365,6 @@ const TOPOLOGIES: [(&str, PrimitiveTopology); 5] = [
     ("points", PrimitiveTopology::PointList),
 ];
 const PAIRS: &str = "warmup/pairs";
-fn pairs_key(module: &str) -> store::Key {
-    todo!()
-}
 /// Core dismemberment pipelines warmed on every scene so the first planar cut
 /// never hits a late pipeline compile or 1-frame prepass/opaque black flash.
 const DISMEMBER_PAIRS: [&str; 9] = [
@@ -510,10 +401,6 @@ const CORE_PAIRS: [&str; 19] = [
     "odyssey add_one 0 1 1 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 triangles rigid position,normal,uv0,uv1,colour",
     "odyssey modulate 0 1 1 0 0 0 0 0 0 0 0 0 1 1 0 0 0 0 0 0 0 triangles rigid position,normal,uv0,uv1,colour",
 ];
-/// A triangle with the screens' vertex layout (`ui_view::run_mesh`).
-fn screens_mesh() -> Mesh {
-    todo!()
-}
 /// A mesh's vertex layout: its attributes, their formats and its topology
 /// (what a mesh brings to its pipeline).
 type Shape = (Vec<(MeshVertexAttributeId, VertexFormat)>, PrimitiveTopology);
@@ -526,77 +413,6 @@ fn shape(data: &Mesh) -> Option<Shape> {
 /// it is drawn, so a warm-up after that could not tell its layout.
 #[derive(Resource, Default)]
 pub(crate) struct Shapes(HashMap<AssetId<Mesh>, Shape>);
-/// Notes the layout of each mesh added or changed this frame, and forgets
-/// the meshes that are gone. It runs after the asset events are sent and
-/// before the frame's meshes go to the render world.
-fn note_shapes(
-    mut events: MessageReader<AssetEvent<Mesh>>,
-    meshes: Res<Assets<Mesh>>,
-    mut shapes: ResMut<Shapes>,
-) {
-    todo!()
-}
-/// A mesh's layout, read from its data. A mesh whose data has gone to the
-/// render world falls back to the layout noted in `Shapes`.
-fn shape_of(
-    meshes: &Assets<Mesh>,
-    shapes: &Shapes,
-    mesh: &Handle<Mesh>,
-) -> Option<Shape> {
-    todo!()
-}
-fn shape_line(
-    (meshes, shapes): (&Assets<Mesh>, &Shapes),
-    mesh: &Handle<Mesh>,
-    skin: Option<&SkinnedMesh>,
-) -> Option<String> {
-    todo!()
-}
-fn remembered_pairs(store: &store::Store, module: &str) -> Vec<String> {
-    todo!()
-}
-/// Adds `new` to the exact pairs remembered for `module` in the store.
-fn remember_pairs(module: &str, new: &[String]) {
-    todo!()
-}
-/// Spawns stand-ins for any dynamic scene entities added while a scene warm-up
-/// is still in progress so their pipelines compile behind the loading screen.
-#[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn extend(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
-    mut materials: WarmMaterials,
-    shapes: Option<Res<Shapes>>,
-    compiled: Option<Res<Compiled>>,
-    mut warmup: ResMut<Warmup>,
-    warmed: Res<WarmedSet>,
-    module: Option<Res<WarmupModule>>,
-    odyssey: OdysseyEntity<
-        (Without<StandIn>, Or<(Added<Mesh3d>, Changed<MeshMaterial3d<OdysseyMaterial>>)>),
-    >,
-    glow: GlowEntity<
-        (Without<StandIn>, Or<(Added<Mesh3d>, Changed<MeshMaterial3d<GlowMaterial>>)>),
-    >,
-    refracting: Query<
-        MeshData,
-        (
-            With<MeshMaterial3d<RefractionMaterial>>,
-            Without<StandIn>,
-            Or<(Added<Mesh3d>, Changed<MeshMaterial3d<RefractionMaterial>>)>,
-        ),
-    >,
-    grassy: Query<
-        MeshData,
-        (
-            With<MeshMaterial3d<GrassMaterial>>,
-            Without<StandIn>,
-            Or<(Added<Mesh3d>, Changed<MeshMaterial3d<GrassMaterial>>)>,
-        ),
-    >,
-) {
-    todo!()
-}
 /// Remembers exact pairs of meshes spawned after a scene's warm-up.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn learn(
@@ -629,16 +445,6 @@ fn learn(
     >,
     mut known: Local<HashSet<String>>,
 ) {
-    todo!()
-}
-/// A mesh of one triangle with the given topology, skinning and attributes.
-fn made_shape(
-    topology: &str,
-    skinned: &str,
-    attrs: &str,
-    meshes: &mut Assets<Mesh>,
-    bindposes: &mut Assets<SkinnedMeshInverseBindposes>,
-) -> Option<Sample> {
     todo!()
 }
 /// How many pairs `prewarm` draws for the first time in one frame. On macOS
@@ -699,26 +505,7 @@ struct PrewarmStands<'a, 'w, 's, 'm> {
     bindposes: &'a mut Assets<SkinnedMeshInverseBindposes>,
     materials: &'a mut WarmMaterials<'m>,
 }
-impl PrewarmStands<'_, '_, '_, '_> {
-    /// Draws `pairs` through a camera of their own that carries the scene's
-    /// camera features and draws into `target` (none: the window). The
-    /// first `PREWARM_BATCH` pairs are drawn now, and `prewarm_more` draws
-    /// the rest, a batch a frame. `module` is the module the pairs are
-    /// remembered for. Returns the camera.
-    #[allow(clippy::too_many_arguments)]
-    fn begin(
-        self,
-        compiled: &Compiled,
-        features: &crate::scene::SceneCameraFeatures,
-        target: Option<RenderTarget>,
-        module: Option<String>,
-        pairs: Vec<String>,
-        include_ui: bool,
-        phase: &'static str,
-    ) -> Entity {
-        todo!()
-    }
-}
+impl PrewarmStands<'_, '_, '_, '_> {}
 /// While a module installs during play (an area change, or a save loaded in
 /// play), the pairs remembered for it that this run has not drawn yet are
 /// drawn behind the loading screen, as `prewarm` draws a session's. The

@@ -83,43 +83,11 @@ impl Default for VolumetricState {
         todo!()
     }
 }
-fn debug_mode() -> u32 {
-    todo!()
-}
 pub struct VolumetricsPlugin;
 impl Plugin for VolumetricsPlugin {
     fn build(&self, app: &mut App) {
         todo!()
     }
-}
-#[allow(clippy::type_complexity)]
-fn mark(
-    lighting: Option<Res<LightingMode>>,
-    visual: Option<Res<crate::visual_settings::VisualSettings>>,
-    mut needs: ResMut<PrepassNeeds>,
-    cameras: Query<
-        (Entity, Has<Hdr>, &Msaa, Has<VolumetricsEnabled>),
-        (SceneCamera, With<DerivedPrepasses>),
-    >,
-    mut commands: Commands,
-) {
-    todo!()
-}
-#[allow(clippy::too_many_arguments)]
-fn gather_volumetric_lights(
-    lighting: Option<Res<LightingMode>>,
-    visual: Option<Res<crate::visual_settings::VisualSettings>>,
-    scene: Option<Res<SceneContent>>,
-    fitted: Res<FittedVolumeLights>,
-    scene_lights: Option<Res<SceneLights>>,
-    blades: Option<Res<BladeLights>>,
-    fog_grid: Option<Res<crate::fog_grid::FogGridArea>>,
-    air: Option<Res<crate::weather_air::AirNow>>,
-    cameras: Query<(&GlobalTransform, Has<VolumetricsEnabled>), SceneCamera>,
-    mut candidates: Local<Vec<(f32, VolLight)>>,
-    mut state: ResMut<VolumetricState>,
-) {
-    todo!()
 }
 #[derive(Resource)]
 struct Pipeline {
@@ -146,27 +114,6 @@ struct ViewVolumetricsCache {
     march_rt_bind_groups: Vec<((TextureViewId, BufferId), BindGroup)>,
     comp_bind_groups: Vec<((TextureViewId, TextureViewId, BufferId), BindGroup)>,
 }
-fn create_half_target(device: &RenderDevice, size: UVec2) -> (Texture, TextureView) {
-    todo!()
-}
-fn init(
-    mut commands: Commands,
-    cache: Res<PipelineCache>,
-    fullscreen: Res<FullscreenShader>,
-) {
-    todo!()
-}
-fn prepare(
-    mut commands: Commands,
-    cache: Res<PipelineCache>,
-    mut pipeline: ResMut<Pipeline>,
-    views: Query<(Entity, &ExtractedView), With<VolumetricsEnabled>>,
-) {
-    todo!()
-}
-fn write_words(bytes: &mut [u8], at: &mut usize, words: [u32; 4]) {
-    todo!()
-}
 /// Frustum-culled volumetric draw plan for the active camera.
 #[derive(Clone, Debug)]
 pub(crate) struct CulledVolumetrics {
@@ -177,34 +124,6 @@ pub(crate) struct CulledVolumetrics {
     /// visible and visible local light spheres cover a strict sub-rect of the
     /// viewport. `None` means draw full viewport.
     pub(crate) scissor: Option<[u32; 4]>,
-}
-/// Tests whether any ray inside a perspective view frustum can have a positive
-/// dot product with world-space `sun_dir`.
-pub(crate) fn sun_in_frustum(view_from_world: Mat4, proj: Mat4, sun_dir: Vec3) -> bool {
-    todo!()
-}
-/// Frustum-culls volumetric suns and local light spheres against `extracted`,
-/// sorts surviving lights by front-of-sphere distance `(|to_c| - radius)`
-/// ascending for exact shader early-break, and computes a conservative
-/// screen-space scissor rectangle when only local lights are visible.
-pub(crate) fn cull_volumetrics(
-    state: &VolumetricState,
-    world_from_view: Mat4,
-    proj: Mat4,
-    bounds: UVec4,
-) -> CulledVolumetrics {
-    todo!()
-}
-fn pack_uniform(
-    state: &VolumetricState,
-    culled: Option<&CulledVolumetrics>,
-    cam_pos: Vec3,
-    bounds: UVec4,
-    frame_count: u32,
-    strength: f32,
-    quality: u32,
-) -> [u8; UNIFORM_BYTES] {
-    todo!()
 }
 type VolumetricsView = (
     &'static ExtractedView,

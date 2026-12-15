@@ -81,49 +81,12 @@ pub enum Scene {
 struct TraceGuard(#[allow(dead_code)] std::sync::Mutex<tracing_chrome::FlushGuard>);
 #[derive(Resource)]
 struct Manifest(serde_json::Value);
-/// Parses `KJK_VULKAN_EXTRA_EXTS` (comma-separated Vulkan device extension names),
-/// filtering invalid entries and preserving first-seen order without duplicates.
-pub(crate) fn parse_vulkan_extra_exts(raw: &str) -> Vec<String> {
-    todo!()
-}
-fn configure_vulkan_extra_exts(app: &mut App) {
-    todo!()
-}
 pub fn run(options: RunOptions) -> AppExit {
     todo!()
 }
 /// The game's screens' assets being opened on a thread (`open_screens`).
 static SCREENS: Mutex<Option<JoinHandle<Result<GuiAssets, String>>>> = Mutex::new(None);
-/// Starts opening the screens' assets of `campaign` (the game the run plays:
-/// its tables, talk table and items; on the install the run shares,
-/// `installs`) on a thread, so they open while a run loads.
-/// The game's window as it is first made. The player cannot drag it smaller
-/// than `display::SMALLEST_WINDOW`.
-pub(crate) fn game_window() -> Window {
-    todo!()
-}
 pub fn open_screens(campaign: vfs::Game) {
-    todo!()
-}
-fn spawn_default_screens() -> JoinHandle<Result<GuiAssets, String>> {
-    todo!()
-}
-/// Starts opening the default campaign's screens' assets (the newest save's
-/// game, else KOTOR 1, falling back to KOTOR 2) on a background thread so
-/// desktop launches warm them during startup.
-pub fn open_screens_default() {
-    todo!()
-}
-/// Returns either an already-finished `GuiAssets` result (`Ok`) or the
-/// in-flight background `JoinHandle` (`Err`) for non-blocking windowed startup.
-fn take_or_start_screens() -> Result<
-    Result<GuiAssets, String>,
-    JoinHandle<Result<GuiAssets, String>>,
-> {
-    todo!()
-}
-/// The screens' assets: those `open_screens` started, else opened now.
-fn screen_assets() -> Result<GuiAssets, String> {
     todo!()
 }
 /// The screens moved to `campaign`'s data (`GuiAssets::set_campaign`, on
@@ -145,56 +108,6 @@ pub fn set_campaign_with_profile(
 ) {
     todo!()
 }
-/// Explicit profile reload entry point for the currently active campaign.
-pub fn reload_profile(
-    ui: &mut crate::ui_view::Ui,
-    profile: Option<&crate::profile::LoadedProfile>,
-) {
-    todo!()
-}
-/// Opens KOTOR 2's skin resolver with any active profile overlays mounted so
-/// `Source::Skin` layouts and textures resolve mod assets in both K1 and TSL.
-/// In a KOTOR 1 campaign, only the mods' UI files, UI art, and fonts are
-/// layered onto KOTOR 2's base resolver so a K1 mod's `dialog.tlk` or other
-/// non-UI files never replace KOTOR 2 skin data.
-fn skin_resolver_with_profile(
-    discovery: &vfs::Discovery,
-    profile: Option<&crate::profile::LoadedProfile>,
-    campaign_overlays: &[(String, std::sync::Arc<vfs::DirIndex>)],
-) -> Result<vfs::resolver::Resolver, String> {
-    todo!()
-}
-/// The screens' assets on `campaign`'s shared install (its index, base
-/// resolver and talk table: the menu's is KOTOR 1's), skinned (`skinned`).
-fn campaign_screens(campaign: vfs::Game) -> Result<GuiAssets, String> {
-    todo!()
-}
-/// The campaign's screens in KOTOR 2's layouts and art: KOTOR 2 is
-/// required.
-pub fn skinned(
-    assets: GuiAssets,
-    discovery: &vfs::Discovery,
-) -> Result<GuiAssets, String> {
-    todo!()
-}
-/// Like [`skinned`], mounting any active profile onto KOTOR 2's skin resolver.
-pub fn skinned_with_profile(
-    mut assets: GuiAssets,
-    discovery: &vfs::Discovery,
-    profile: Option<&crate::profile::LoadedProfile>,
-) -> Result<GuiAssets, String> {
-    todo!()
-}
-/// Before a player's game first touches the saves with a new release, the
-/// whole saves' folder kept in `save-backups` beside it
-/// (`saves::backup_on_new_version`); not for saves elsewhere (`KJK_SAVES`).
-fn back_saves_up() -> Result<(), String> {
-    todo!()
-}
-/// The games' facts into the manifest the run wrote.
-fn add_games(path: &std::path::Path, games: serde_json::Value) {
-    todo!()
-}
 /// The engine's crates that open a span per system, per schedule, per
 /// render pass and per parallel query, every frame. Logged from warnings
 /// up, those spans are never made: at Bevy's `info`, the log's layers took
@@ -208,14 +121,6 @@ const SPANNING: [&str; 6] = [
     "bevy_app",
     "rapier3d",
 ];
-/// The log's filter: Bevy's, and the spanning crates' spans off unless a
-/// trace is wanted (`RUST_LOG` still overrides it all).
-fn log_filter() -> String {
-    todo!()
-}
-fn perf_enabled() -> bool {
-    todo!()
-}
 /// Where what the runs write goes (run folders, checkpoints, extracts,
 /// caches), under the working folder.
 pub fn artifacts() -> &'static Path {
@@ -226,40 +131,6 @@ pub const KEPT_RUNS: usize = 10;
 /// Where every run's folder is made: under the working folder, or in a
 /// player's build the user's own folder's `logs`.
 pub fn runs() -> PathBuf {
-    todo!()
-}
-/// A player's build's oldest runs removed, so `keep` are left beside the
-/// one about to be made, and the recent crashes (`crash::kept`). Their
-/// names sort by their start.
-fn prune_runs(runs: &Path, keep: usize) {
-    todo!()
-}
-/// A folder named after the start time (UTC) and the process id.
-pub fn create_run_folder() -> std::io::Result<PathBuf> {
-    todo!()
-}
-/// The run's log file, and with `KJK_PERF=1` a Chrome/Perfetto trace, as
-/// extra layers beside the console output.
-fn run_layers(app: &mut App) -> Option<BoxedLayer> {
-    todo!()
-}
-fn log_render_adapter(adapter: Res<RenderAdapterInfo>, mut facts: ResMut<DumpFacts>) {
-    todo!()
-}
-fn write_manifest(
-    manifest: Res<Manifest>,
-    folder: Res<RunFolder>,
-    facts: Res<DumpFacts>,
-) {
-    todo!()
-}
-/// Writes `facts` to `facts.json` in a new run folder, and says where;
-/// the folder.
-pub fn write_facts(facts: serde_json::Value) -> Option<std::path::PathBuf> {
-    todo!()
-}
-/// Writes `facts` to `facts.json` in `folder`, and says where.
-pub fn write_facts_in(folder: &Path, mut facts: serde_json::Value) {
     todo!()
 }
 /// A probe's checks, and its scenes' replays.

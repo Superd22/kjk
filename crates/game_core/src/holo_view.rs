@@ -19,13 +19,7 @@ use crate::sim_host::PresentedSnapshot;
 pub struct Holograms {
     by: BTreeMap<SimId, Glow>,
 }
-impl Holograms {
-    /// How many characters it draws as holograms, and how many of their
-    /// meshes it covers.
-    pub fn counts(&self) -> (usize, usize) {
-        todo!()
-    }
-}
+impl Holograms {}
 /// The characters of `snapshot` drawn as holograms: those of the module's
 /// creatures whose view (`views`) is a hologram's.
 pub fn holograms(

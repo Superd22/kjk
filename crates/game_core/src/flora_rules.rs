@@ -84,9 +84,6 @@ impl Expr {
         todo!()
     }
 }
-fn eval(node: &Node, slots: &[f32], at: Vec2) -> f32 {
-    todo!()
-}
 /// 0 below `edge0`, 1 above `edge1`, a smooth step between.
 pub fn smooth(edge0: f32, edge1: f32, x: f32) -> f32 {
     todo!()
@@ -95,31 +92,9 @@ pub fn smooth(edge0: f32, edge1: f32, x: f32) -> f32 {
 pub fn drift(p: Vec2, scale_m: f32, seed: u32) -> f32 {
     todo!()
 }
-fn tokens(text: &str) -> Result<Vec<String>, String> {
-    todo!()
-}
 struct Parser<'a> {
     tokens: &'a [String],
     at: usize,
     names: &'a Names,
 }
-impl Parser<'_> {
-    fn peek(&self) -> Option<&str> {
-        todo!()
-    }
-    fn take(&mut self, token: &str) -> bool {
-        todo!()
-    }
-    fn sum(&mut self) -> Result<Node, String> {
-        todo!()
-    }
-    fn product(&mut self) -> Result<Node, String> {
-        todo!()
-    }
-    fn unary(&mut self) -> Result<Node, String> {
-        todo!()
-    }
-    fn atom(&mut self) -> Result<Node, String> {
-        todo!()
-    }
-}
+impl Parser<'_> {}

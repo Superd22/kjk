@@ -40,18 +40,6 @@ impl<'a> SceneProp<'a> {
     pub fn scale(&self) -> f32 {
         todo!()
     }
-    pub fn is_ja(&self) -> bool {
-        todo!()
-    }
-    pub fn kind_prefix(&self) -> &'static str {
-        todo!()
-    }
-    pub fn key(&self) -> String {
-        todo!()
-    }
-    pub fn shape_key(&self) -> String {
-        todo!()
-    }
 }
 /// The light a prop gives itself, 0 to 1 of its texture's own colour, where
 /// the room's light at it is not known (`room_glow`): an area whose rooms
@@ -86,42 +74,9 @@ struct RoomFloorBounds {
 struct FloorIndex {
     rooms: Vec<RoomFloorBounds>,
 }
-impl FloorIndex {
-    fn new(scene: &LoadedScene) -> Self {
-        todo!()
-    }
-    /// Where a prop standing at `at` reads its light: the room and the place a
-    /// metre over the floor (`PROBE_RISE`). Skips rooms whose 2D AABB does not
-    /// contain `(at[0], at[1])` before scanning triangles, and only scans for
-    /// the nearest floor centroid when no floor lies directly under `at`.
-    fn floor_for(
-        &self,
-        scene: &LoadedScene,
-        at: [f32; 3],
-    ) -> Option<(usize, bevy::math::Vec3)> {
-        todo!()
-    }
-}
+impl FloorIndex {}
 /// The side of a triangle's block in a prop's grid lightmap, in texels.
 const GRID_BLOCK: usize = 2;
-/// Lights the prop `made` (placed as `prop`) with the Jedi Academy light
-/// `light` of the room it stands in, whose yaw is `room_yaw` (degrees), as
-/// Jedi Academy lights a model: each corner takes the ambient light and
-/// the directed light by how much its normal faces it
-/// (`ModelLight::shade`). The light is stored as a lightmap of its own,
-/// named `name`, a block of 2 by 2 texels for each triangle with its
-/// corners' light, as the level's converter stores a model's light in a
-/// room. Each mesh's corners are made its triangles' own, so each has its
-/// place in the lightmap. The prop then glows not at all: its lightmap is
-/// its light, as a room's is.
-fn lit_by_grid(
-    made: &mut Placed,
-    prop: SceneProp<'_>,
-    (light, room_yaw): (&asset_ja::light_grid::ModelLight, f32),
-    name: &str,
-) -> TextureIr {
-    todo!()
-}
 /// A corner whose light from above is less than this share of the middle
 /// value of its prop's corners read a pocket the rest of the prop is not in
 /// (`lit_by_probes`).
@@ -137,52 +92,14 @@ fn lit_by_probes(
 ) -> TextureIr {
     todo!()
 }
-/// Gives the prop `made` a lightmap of its own named `name`, laid out as a
-/// block of 2 by 2 texels for each triangle. Returns the lightmap's side in
-/// texels.
-pub fn lay_out(made: &mut Placed, name: &str) -> usize {
-    todo!()
-}
-/// Lights the prop `made` by `shade`, kept as a lightmap of its own named
-/// `name` (`lay_out`).
-fn lit_per_corner(
-    made: &mut Placed,
-    name: &str,
-    shade: &dyn Fn([f32; 3], bevy::math::Vec3) -> [u8; 3],
-) -> TextureIr {
-    todo!()
-}
-/// A lightmap of `width` by `height` texels from its RGBA bytes.
-fn lightmap_of(width: u32, height: u32, rgba: Vec<u8>) -> TextureIr {
-    todo!()
-}
-/// The collision-free name of the lightmap a bake gives `prop`
-/// (`kjk detail-bake`). Appends an 8-hex-digit BLAKE3 suffix over the prop's
-/// kind and full un-sanitized name so names differing only in case,
-/// punctuation, or kind (`Prop` vs `Panel`) never collide (finding 79).
-pub fn baked_name(prop: SceneProp<'_>) -> String {
-    todo!()
-}
 /// The file beside a bake's lightmaps that lists the props it baked
 /// (`kjk detail-bake`).
 pub const BAKED_PROPS: &str = "props.txt";
-/// The line of `BAKED_PROPS` for `prop`, whose lightmap is `name`.
-pub fn baked_line(prop: SceneProp<'_>, name: &str) -> String {
-    todo!()
-}
 /// A [`BakeSource`] and its `BAKED_PROPS` lines indexed into a `HashSet` for
 /// O(1) lookup per prop (finding 61).
 struct BakedProps {
     source: BakeSource,
     lines: HashSet<String>,
-}
-/// Reads `BAKED_PROPS` from each bake source in `bakes` (last winning first).
-fn baked_props(bakes: &[BakeSource]) -> Vec<BakedProps> {
-    todo!()
-}
-/// The lightmap a bake gives `prop`, read exclusively through [`BakeSource`].
-fn baked_lightmap(prop: SceneProp<'_>, bakes: &[BakedProps]) -> Option<TextureIr> {
-    todo!()
 }
 /// A prop's model read once: its meshes at scale 1 (metres) and the
 /// textures they name.
@@ -215,11 +132,6 @@ pub struct Sources<'a> {
     pub ja: Option<&'a Files<'a>>,
     pub game: Option<&'a Resolver>,
 }
-/// `prop`'s model, read from where its source keeps it. A panel's is a panel
-/// of the default size with its texture: `placed` shapes it.
-pub fn read_prop(sources: Sources, prop: SceneProp<'_>) -> Result<PropModel, String> {
-    todo!()
-}
 /// A point moved by a node's matrix (`NodeIr::world`).
 fn moved(
     matrix: &asset_odyssey::model::Matrix,
@@ -233,22 +145,9 @@ fn moved(
 pub fn kotor_model(resolver: &Resolver, name: &str) -> Result<PropModel, String> {
     todo!()
 }
-/// The box round `model`'s meshes (its own space, metres): its low and its
-/// high corner.
-pub fn bounds(model: &PropModel) -> Option<([f32; 3], [f32; 3])> {
-    todo!()
-}
-/// A panel's model with the game's texture `texture`.
-pub fn panel_model(resolver: &Resolver, texture: &str) -> Result<PropModel, String> {
-    todo!()
-}
 /// A panel's mesh: a box `size` long along X, Y and Z, its underside's
 /// middle at the origin, drawn with `texture`.
 pub fn panel_mesh(texture: &str, size: [f32; 3], tile: f32, offset: [f32; 2]) -> MeshIr {
-    todo!()
-}
-/// A model named `name` with one node at rest and nothing else.
-fn one_node(name: &str) -> ModelIr {
     todo!()
 }
 /// The model at `path` in Jedi Academy's archives, with its textures.
@@ -258,21 +157,6 @@ pub fn read(files: &Files, path: &str) -> Result<PropModel, String> {
 /// `prop` placed: its model scaled, at its position, turned by its yaw. A
 /// panel's model is shaped here, to its own size, tile and offset.
 pub fn placed(model: &PropModel, prop: SceneProp<'_>) -> Placed {
-    todo!()
-}
-/// Adds `props` to `scene`, reading each model once into `cache`. When
-/// `grid_light` is given, props standing in a Jedi Academy room (outside a
-/// bake) are lit by that room's Jedi Academy light grid (`lit_by_grid`).
-/// Returns each prop's model index in the scene (`None` for one that does not
-/// read) and why each that does not read.
-pub fn add(
-    scene: &mut LoadedScene,
-    sources: Sources,
-    bake_sources: &[BakeSource],
-    grid_light: Option<(&map_build::MapProvider, &str)>,
-    cache: &mut BTreeMap<String, Result<PropModel, String>>,
-    props: &[SceneProp<'_>],
-) -> (Vec<Option<usize>>, Vec<String>) {
     todo!()
 }
 /// Adds the props and panels of `module` from `level_data` to `scene`,
