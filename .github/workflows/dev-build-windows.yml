@@ -16,6 +16,9 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The sim's build script numbers the pending bump files from the history.
+          fetch-depth: 0
 
       - name: Toolchain
         run: rustup toolchain install
