@@ -122,7 +122,7 @@ impl Weights {
     /// `seconds` into the run (for the noise's motion). Then the sparkles,
     /// `sparkle_seconds` (their own clock, which keeps running while a broken
     /// off run fades), and two unused values.
-    pub(crate) fn words(&self, seconds: f32, sparkle_seconds: f32) -> [f32; 12] {
+    pub fn words(&self, seconds: f32, sparkle_seconds: f32) -> [f32; 12] {
         [
             self.tint,
             self.pulse,
@@ -218,7 +218,7 @@ pub(crate) const FORCE_DURATION_S: f32 = 1.0;
 
 /// How long after a Heal is cast (sim ms) the player's health rising counts
 /// as that Heal landing on the player.
-const HEAL_WINDOW_MS: u64 = 600;
+pub const HEAL_WINDOW_MS: u64 = 600;
 
 /// The Force Heal effect's weights `t` of the way through its run (0 to 1;
 /// outside it none): the medpac's cyan-blue vignette in one slow swell,
@@ -284,7 +284,7 @@ impl Kind {
 
     /// How fast the vignette's ripple moves, as a share of its seconds: the
     /// Force Heal's drifts slower.
-    fn ripple(self) -> f32 {
+    pub fn ripple(self) -> f32 {
         match self {
             Kind::Stim => 1.0,
             Kind::ForceHeal | Kind::ForceBuff => 0.35,
@@ -382,7 +382,7 @@ impl StimFx {
     }
 
     /// Moves the run on by `seconds`, ending it at its end.
-    fn advance(&mut self, seconds: f32) {
+    pub fn advance(&mut self, seconds: f32) {
         self.sparkle_s += seconds;
         let duration = self.kind.duration();
         if let Some(run) = self.run.as_mut() {
@@ -435,7 +435,7 @@ impl StimFx {
     /// switch to another character starts afresh: its health is not compared
     /// with the last one's, so a healthier companion is not taken as healed,
     /// and the last one's use is not taken as its own.
-    fn watch_as(
+    pub fn watch_as(
         &mut self,
         id: sim::SimId,
         fighter: &sim::combat::Fighter,
@@ -453,7 +453,7 @@ impl StimFx {
         self.watch(fighter, now_ms, on, casts);
     }
 
-    fn watch(
+    pub fn watch(
         &mut self,
         fighter: &sim::combat::Fighter,
         now_ms: u64,
@@ -535,7 +535,7 @@ impl StimFx {
     }
 }
 
-pub(crate) struct StimFxPlugin;
+pub struct StimFxPlugin;
 
 impl Plugin for StimFxPlugin {
     fn build(&self, app: &mut App) {
@@ -547,7 +547,7 @@ impl Plugin for StimFxPlugin {
 /// run on, and hands the weights to the composite (`UiComposite::stim`).
 /// A photo mode shot leaves it out.
 #[allow(clippy::too_many_arguments)]
-fn run(
+pub fn run(
     time: Res<Time>,
     presented: Option<Res<PresentedSnapshot>>,
     seat: Option<Res<OwnSeat>>,

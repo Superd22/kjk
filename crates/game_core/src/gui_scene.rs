@@ -106,12 +106,12 @@ pub struct GuiScenePlugin;
 
 /// The systems that keep the catalogue's 3D views going each frame, after
 /// `want_staged` has spawned them (the catalogue's own system calls it).
-pub(crate) struct StagedViewsPlugin;
+pub struct StagedViewsPlugin;
 
 /// The catalogue's views' systems, so the catalogue can order its own
 /// around them.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct StagedViews;
+pub struct StagedViews;
 
 impl Plugin for StagedViewsPlugin {
     fn build(&self, app: &mut App) {
@@ -289,7 +289,7 @@ impl GuiScenes {
     /// could not be read. The catalogue's state `views` waits on it, then
     /// on the views being drawn whole (docs/UI.md, "3D views in the
     /// catalogue").
-    pub(crate) fn all_read(&self, layers: &[DrawList], gui: &GuiAssets) -> bool {
+    pub fn all_read(&self, layers: &[DrawList], gui: &GuiAssets) -> bool {
         let read =
             |state: Option<&State>| matches!(state, Some(State::Shown { .. } | State::Failed));
         (layers.iter().flat_map(|layer| &layer.quads))
@@ -1117,7 +1117,7 @@ fn member(
 /// and head of the player portrait `portrait` (its texture) gives `class`,
 /// else the default main character's, in plain clothes, on the sheet's stage
 /// in `alignment`'s pose.
-fn stand_in_figure(
+pub fn stand_in_figure(
     resolver: Resolver,
     game: Game,
     (portrait, class): (Option<String>, u8),
@@ -1274,7 +1274,7 @@ fn want(
 /// draws them. The party member the character sheet shows is the story's
 /// stand-in, as no game runs (`stand_in_figure`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn want_staged(
+pub fn want_staged(
     commands: &mut Commands,
     scenes: &mut GuiScenes,
     (layers, gui, vm): (&[DrawList], &GuiAssets, &ui::vm::ViewModel),
@@ -1311,7 +1311,7 @@ pub(crate) fn want_staged(
 
 /// Every view and its image put away and forgotten, for screens drawn from
 /// other assets (their texture ids name other views).
-pub(crate) fn forget_views(commands: &mut Commands, scenes: &mut GuiScenes) {
+pub fn forget_views(commands: &mut Commands, scenes: &mut GuiScenes) {
     for state in (scenes.views.values_mut().map(|live| &mut live.state))
         .chain(scenes.menus.values_mut().map(|scene| &mut scene.state))
     {

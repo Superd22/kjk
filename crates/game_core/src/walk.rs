@@ -78,7 +78,7 @@ pub(crate) fn level(level: sim::Level) -> sim::Level {
 /// The modules Page Down and Page Up step through, in lower case:
 /// `KJK_WALK_MODULES` names a file with one module a line. A line that
 /// starts with `#` is a comment. Without the variable the keys do nothing.
-static MODULES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
+pub static MODULES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
     let Some(path) = std::env::var_os("KJK_WALK_MODULES").filter(|path| !path.is_empty()) else {
         return Vec::new();
     };
@@ -97,7 +97,7 @@ static MODULES: std::sync::LazyLock<Vec<String>> = std::sync::LazyLock::new(|| {
 /// Where `step` is in the list: the module it last asked for, and the
 /// scene it last named in the window's title.
 #[derive(Default)]
-pub(crate) struct Stepped {
+pub struct Stepped {
     asked: Option<usize>,
     named: Option<u32>,
 }
@@ -108,7 +108,7 @@ pub(crate) struct Stepped {
 /// place in the list, so a person knows where a report was made. The
 /// owner asked on 21 November 2026 for "a stepper to the walker so we can
 /// step through the modules without closing it down".
-pub(crate) fn step(
+pub fn step(
     keys: Res<ButtonInput<KeyCode>>,
     swap: Option<Res<crate::sim_host::SceneSwap>>,
     request: Option<ResMut<console::ModuleRequest>>,

@@ -66,11 +66,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static ENHANCED_IN_SHADERS: AtomicBool = AtomicBool::new(false);
 
 /// Whether Enhanced lighting is currently active for shader pipeline selection.
-pub(crate) fn enhanced_in_shaders() -> bool {
+pub fn enhanced_in_shaders() -> bool {
     ENHANCED_IN_SHADERS.load(Ordering::Relaxed)
 }
 
-pub(crate) fn set_enhanced_in_shaders(enhanced: bool) {
+pub fn set_enhanced_in_shaders(enhanced: bool) {
     ENHANCED_IN_SHADERS.store(enhanced, Ordering::Relaxed);
 }
 
@@ -201,7 +201,7 @@ fn bloom(intensity: f32, tonemap: crate::visual_settings::TonemapMode) -> Bloom 
     }
 }
 
-pub(crate) fn apply_initial_to_camera(
+pub fn apply_initial_to_camera(
     camera: &mut EntityCommands,
     lighting: Option<&LightingMode>,
     visual: &crate::visual_settings::VisualSettings,

@@ -53,7 +53,7 @@ pub(crate) use compose::{ComposeUiInputs, FgComposeSnapshot, FgDeferredNoise};
 pub(crate) use render::FrameGenPlugin;
 
 #[cfg(not(feature = "fsr"))]
-pub(crate) struct FrameGenPlugin;
+pub struct FrameGenPlugin;
 
 #[cfg(not(feature = "fsr"))]
 impl Plugin for FrameGenPlugin {

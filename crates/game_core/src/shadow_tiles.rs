@@ -430,7 +430,7 @@ pub(crate) const PLACE_3: MeshVertexAttribute =
 
 /// The fewest meshes a shadow mesh is made of. One mesh alone is one draw
 /// call either way.
-const LEAST_BAKED: usize = 2;
+pub const LEAST_BAKED: usize = 2;
 
 /// On a character's model's root: its shadow meshes (`bake`).
 #[derive(Component)]
@@ -465,7 +465,7 @@ pub struct Baked {
 
 /// One mesh of a model as the scene spawned it: its place in the model's
 /// meshes, its entity, its mesh, its material and whether it got a skin.
-pub(crate) struct SpawnedPart {
+pub struct SpawnedPart {
     pub part: usize,
     pub entity: Entity,
     pub mesh: AssetId<Mesh>,
@@ -478,7 +478,7 @@ pub(crate) struct SpawnedPart {
 /// grouped by the texture that cuts them, and each group of `LEAST_BAKED`
 /// or more becomes one shadow mesh. A danglymesh is left out, because its
 /// vertices move. So is a cut mesh with no texture coordinates.
-pub(crate) fn bake(
+pub fn bake(
     commands: &mut Commands,
     (meshes, materials): (&mut Assets<Mesh>, &Assets<OdysseyMaterial>),
     (ir, nodes, root): (&ModelIr, &[Entity], Entity),
@@ -547,7 +547,7 @@ pub(crate) fn bake(
 /// shadow matches the body. None when a mesh's skin cannot be joined so: an
 /// inverse bind pose that is not a plain placement, or a weighted joint the
 /// skin does not have.
-fn shadow_mesh(
+pub fn shadow_mesh(
     ir: &ModelIr,
     parts: &[&SpawnedPart],
     cut: bool,
@@ -1440,19 +1440,19 @@ impl Default for Ready {
 
 impl Ready {
     /// The casting characters' meshes for their acceleration structures.
-    pub(crate) fn ray_pieces(&self) -> &[RayPiece] {
+    pub fn ray_pieces(&self) -> &[RayPiece] {
         &self.pieces
     }
 
     /// The matrices the pass's shaders read this frame. A rigid piece's
     /// matrix (`RayPlaced::Rigid`) is among them.
-    pub(crate) fn matrices(&self) -> &[Mat4] {
+    pub fn matrices(&self) -> &[Mat4] {
         self.layer.matrices.values()
     }
 
     /// Whether the skin-once pass places the characters' vertices again
     /// this frame.
-    pub(crate) fn moved(&self) -> bool {
+    pub fn moved(&self) -> bool {
         self.posed
     }
 }

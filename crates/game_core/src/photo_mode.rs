@@ -402,7 +402,7 @@ pub struct PhotoMode {
 impl PhotoMode {
     /// The perf server's pictures: no corner line, as after it has faded,
     /// so a picture needs no wait for it.
-    pub(crate) fn set_quiet(&mut self, quiet: bool) {
+    pub fn set_quiet(&mut self, quiet: bool) {
         self.quiet = quiet;
     }
 
@@ -765,7 +765,7 @@ enum Coop {
 /// a screenshot, as the device in use names them.
 /// The corner lines as photo mode shows them first in a world of one,
 /// with `device` played (the catalogue's step `photo on`).
-pub(crate) fn first_lines(device: Device) -> ui::screens::photo::Lines {
+pub fn first_lines(device: Device) -> ui::screens::photo::Lines {
     ui::screens::photo::Lines {
         words: line_words(Speed::default(), None, device),
         alpha: 1.0,

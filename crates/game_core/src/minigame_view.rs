@@ -108,7 +108,7 @@ pub struct MinigameView {
 
 impl MinigameView {
     /// Whether the minigame view currently owns the scene camera.
-    pub(crate) fn is_drawn(&self) -> bool {
+    pub fn is_drawn(&self) -> bool {
         matches!(self.state, State::Drawn(_))
     }
 }

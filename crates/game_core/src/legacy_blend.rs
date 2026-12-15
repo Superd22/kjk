@@ -74,11 +74,11 @@ use bevy::shader::ShaderDefVal;
 
 use crate::effects_quality::HalfFrame;
 
-const SHADER: Handle<Shader> = uuid_handle!("9d4e71a2-6c38-4b09-a2f5-8e1c4d7b3a91");
-const TARGET_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
+pub const SHADER: Handle<Shader> = uuid_handle!("9d4e71a2-6c38-4b09-a2f5-8e1c4d7b3a91");
+pub const TARGET_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 
 /// The most half runs (see the module docs) a frame draws.
-const MAX_HALF_RUNS: usize = 4;
+pub const MAX_HALF_RUNS: usize = 4;
 
 /// Marks a single-sample linear HDR scene camera that routes legacy
 /// non-depth-writing transparents through the two-texture composite pass.
@@ -128,14 +128,14 @@ pub(crate) struct LegacyTransparencyMasks(
 );
 
 impl LegacyTransparencyMasks {
-    fn clear_view(&self, key: RetainedViewEntity) {
+    pub fn clear_view(&self, key: RetainedViewEntity) {
         self.0
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
             .remove(&key);
     }
 
-    fn set_view(&self, key: RetainedViewEntity, tex: bevy::render::render_resource::Texture) {
+    pub fn set_view(&self, key: RetainedViewEntity, tex: bevy::render::render_resource::Texture) {
         self.0
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
@@ -152,7 +152,7 @@ impl LegacyTransparencyMasks {
     }
 }
 
-pub(crate) struct LegacyBlendPlugin;
+pub struct LegacyBlendPlugin;
 
 impl Plugin for LegacyBlendPlugin {
     fn build(&self, app: &mut App) {
@@ -188,7 +188,7 @@ impl Plugin for LegacyBlendPlugin {
 /// blend states for two `Rgba16Float` targets.
 ///
 /// Returns `None` for blend modes outside the supported legacy transparent set.
-fn mrt_blend(original: BlendState) -> Option<(BlendState, BlendState, bool)> {
+pub fn mrt_blend(original: BlendState) -> Option<(BlendState, BlendState, bool)> {
     if original.color.operation != BlendOperation::Add {
         return None;
     }
@@ -245,7 +245,7 @@ fn mrt_blend(original: BlendState) -> Option<(BlendState, BlendState, bool)> {
 
 /// Builds a two-target (`accum_colour`, `transmittance`) variant of `original`
 /// when `original` represents a legacy non-depth-writing transparent draw.
-fn mrt_copy(original: &RenderPipelineDescriptor) -> Option<RenderPipelineDescriptor> {
+pub fn mrt_copy(original: &RenderPipelineDescriptor) -> Option<RenderPipelineDescriptor> {
     let fragment = original.fragment.as_ref()?;
     let sid = fragment.shader.id();
     let known_shader = sid == crate::material::SHADER.id()
@@ -303,7 +303,7 @@ fn mrt_copy(original: &RenderPipelineDescriptor) -> Option<RenderPipelineDescrip
 /// its two-target copy drawn into one texture, the colour blended as the
 /// first target blends it and the alpha as the second target blends its
 /// colour. `None` for a pipeline that stays full size.
-fn half_copy(original: &RenderPipelineDescriptor) -> Option<RenderPipelineDescriptor> {
+pub fn half_copy(original: &RenderPipelineDescriptor) -> Option<RenderPipelineDescriptor> {
     let particles = original.vertex.shader.id() == crate::material::PARTICLES_SHADER.id();
     let on_top = original
         .depth_stencil
@@ -342,18 +342,18 @@ fn half_copy(original: &RenderPipelineDescriptor) -> Option<RenderPipelineDescri
 }
 
 #[derive(Clone, Copy)]
-enum EntityBound {
+pub enum EntityBound {
     Empty,
     Box(Mat4, Vec3, Vec3),
 }
 
 #[derive(Resource, Default)]
-struct LegacyBounds {
+pub struct LegacyBounds {
     by_entity: HashMap<MainEntity, EntityBound>,
 }
 
 #[allow(clippy::type_complexity)]
-fn extract_bounds(
+pub fn extract_bounds(
     static_meshes: Extract<
         Query<
             (Entity, &GlobalTransform, &Aabb, &ViewVisibility),
@@ -412,7 +412,7 @@ fn extract_bounds(
 }
 
 #[derive(Clone)]
-struct CompositePass {
+pub struct CompositePass {
     layout: BindGroupLayoutDescriptor,
     pipeline: CachedRenderPipelineId,
     pipeline_reactive: CachedRenderPipelineId,
@@ -423,7 +423,7 @@ struct CompositePass {
 }
 
 #[derive(Resource, Default)]
-struct Variants {
+pub struct Variants {
     /// Original pipeline -> `Some((mrt_id, is_particle))` for legacy transparents,
     /// `None` for HDR glows / depth-writing / non-legacy pipelines.
     mrt: HashMap<CachedRenderPipelineId, Option<(CachedRenderPipelineId, bool)>>,
@@ -439,7 +439,7 @@ struct Variants {
 }
 
 impl Variants {
-    fn mrt(
+    pub fn mrt(
         &mut self,
         cache: &PipelineCache,
         id: CachedRenderPipelineId,
@@ -475,7 +475,7 @@ impl Variants {
     /// The half-size copy of `id` when it is compiled, asked for the first
     /// time it is needed. A copy that failed to compile is forgotten, so its
     /// items are drawn full size.
-    fn half(
+    pub fn half(
         &mut self,
         cache: &PipelineCache,
         id: CachedRenderPipelineId,
@@ -496,7 +496,7 @@ impl Variants {
 
     /// The half runs' passes when they are compiled, asked for the first time
     /// they are needed.
-    fn half_passes(
+    pub fn half_passes(
         &mut self,
         compiled: &crate::warmup::Compiled,
         cache: &PipelineCache,
@@ -518,7 +518,7 @@ impl Variants {
         ready.then(|| passes.clone())
     }
 
-    fn composite(
+    pub fn composite(
         &mut self,
         cache: &PipelineCache,
         fullscreen: &FullscreenShader,
@@ -533,7 +533,7 @@ impl Variants {
 /// Queues the composite into the linear frame while kjk starts. A camera
 /// with `LinearLegacyBlend` always draws into `Rgba16Float`, so a switch of
 /// the Lighting during play finds the composite compiled.
-fn queue_composite(
+pub fn queue_composite(
     cache: Res<PipelineCache>,
     fullscreen: Res<FullscreenShader>,
     mut variants: ResMut<Variants>,
@@ -541,7 +541,7 @@ fn queue_composite(
     variants.composite(&cache, &fullscreen, TextureFormat::Rgba16Float);
 }
 
-fn make_composite(
+pub fn make_composite(
     cache: &PipelineCache,
     fullscreen: &FullscreenShader,
     format: TextureFormat,
@@ -671,7 +671,7 @@ fn make_composite(
     }
 }
 
-struct LegacyFrame {
+pub struct LegacyFrame {
     /// Full-res MRT targets, allocated only when the frame has a full-size
     /// `Kind::Legacy` run.
     accum: Option<CachedTexture>,
@@ -686,7 +686,7 @@ struct LegacyFrame {
 
 /// How a held item is drawn.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
-enum Kind {
+pub enum Kind {
     /// Straight into the linear frame (HDR glows, modern water).
     #[default]
     Other,
@@ -697,14 +697,14 @@ enum Kind {
 }
 
 #[derive(Clone)]
-struct RunInfo {
+pub struct RunInfo {
     kind: Kind,
     has_particles: bool,
     range: Range<usize>,
 }
 
 #[derive(Resource, Default)]
-struct Held {
+pub struct Held {
     /// Every item from the first legacy item on, in sorted order. Legacy items
     /// carry their two-target pipeline.
     items: SortedRenderPhase<Transparent3d>,
@@ -720,7 +720,7 @@ struct Held {
     frame: Option<LegacyFrame>,
 }
 
-type HeldView = (
+pub type HeldView = (
     &'static ExtractedView,
     &'static ExtractedCamera,
     &'static ViewTarget,
@@ -729,7 +729,7 @@ type HeldView = (
     Has<crate::effects_quality::HalfSizeParticles>,
 );
 
-fn drawn_extent(
+pub fn drawn_extent(
     camera: &ExtractedCamera,
     target: &ViewTarget,
     resolution: Option<&MainPassResolutionOverride>,
@@ -747,7 +747,7 @@ fn drawn_extent(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn hold_back(
+pub fn hold_back(
     view: ViewQuery<HeldView, With<LinearLegacyBlend>>,
     mut phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
     mut held: ResMut<Held>,
@@ -948,13 +948,13 @@ fn hold_back(
 }
 
 #[derive(PartialEq, Eq)]
-enum RunRect {
+pub enum RunRect {
     Empty,
     Scissor([u32; 4]),
     Full,
 }
 
-fn project_run_rect(
+pub fn project_run_rect(
     clip_from_world: Mat4,
     cam_world: Vec3,
     vp: [u32; 4],
@@ -1054,7 +1054,7 @@ fn project_run_rect(
     RunRect::Scissor([x0, y0, x1, y1])
 }
 
-type DrawnView = (
+pub type DrawnView = (
     &'static ExtractedView,
     &'static ExtractedCamera,
     &'static ViewTarget,
@@ -1062,14 +1062,14 @@ type DrawnView = (
     Option<&'static MainPassResolutionOverride>,
 );
 
-struct ViewLegacyBlendCache {
+pub struct ViewLegacyBlendCache {
     bounds_buf: Buffer,
     bind_groups: Vec<([TextureViewId; 3], BindGroup)>,
     half_downsample_bgs: Vec<(TextureViewId, BindGroup)>,
     half_composite_bgs: Vec<([TextureViewId; 4], BindGroup)>,
 }
 
-fn get_or_create_half_downsample_bg<'a>(
+pub fn get_or_create_half_downsample_bg<'a>(
     entry: &'a mut ViewLegacyBlendCache,
     device: &RenderDevice,
     cache: &PipelineCache,
@@ -1103,7 +1103,7 @@ fn get_or_create_half_downsample_bg<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn get_or_create_half_composite_bg<'a>(
+pub fn get_or_create_half_composite_bg<'a>(
     entry: &'a mut ViewLegacyBlendCache,
     device: &RenderDevice,
     cache: &PipelineCache,
@@ -1141,7 +1141,7 @@ fn get_or_create_half_composite_bg<'a>(
     &entry.half_composite_bgs[entry.half_composite_bgs.len() - 1].1
 }
 
-fn get_or_create_bind_group<'a>(
+pub fn get_or_create_bind_group<'a>(
     entry: &'a mut ViewLegacyBlendCache,
     device: &RenderDevice,
     cache: &PipelineCache,
@@ -1178,7 +1178,7 @@ fn get_or_create_bind_group<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_legacy_blend(
+pub fn draw_legacy_blend(
     world: &World,
     view: ViewQuery<DrawnView, With<LinearLegacyBlend>>,
     held: Res<Held>,
@@ -1599,7 +1599,7 @@ fn draw_legacy_blend(
 /// ping-pong pass. Both paths update the FSR 3.1 / DLSS reactive mask when
 /// `reactive` is present.
 #[allow(clippy::too_many_arguments)]
-fn composite_half_run(
+pub fn composite_half_run(
     ctx: &mut RenderContext,
     (cache, device): (&PipelineCache, &RenderDevice),
     entry: &mut ViewLegacyBlendCache,
@@ -1806,7 +1806,7 @@ fn composite_half_run(
     }
 }
 
-fn give_back(
+pub fn give_back(
     view: ViewQuery<&ExtractedView, With<LinearLegacyBlend>>,
     mut phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
     mut held: ResMut<Held>,

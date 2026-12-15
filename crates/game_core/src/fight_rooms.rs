@@ -51,7 +51,7 @@ pub(crate) fn linked(rooms: &[RoomView], a: usize, b: usize) -> bool {
 }
 
 /// Side length (metres) of each cell in a room floor's 2D spatial grid.
-const FLOOR_GRID_CELL: f32 = 4.0;
+pub const FLOOR_GRID_CELL: f32 = 4.0;
 
 /// Coarse 2D grid over a room's walkable floor triangles so `room_of` only tests
 /// the handful of triangles overlapping `(at.x, at.y)` instead of the whole room.
@@ -67,7 +67,7 @@ struct FloorGrid {
 }
 
 impl FloorGrid {
-    fn build(floor: &[[[f32; 3]; 3]], low: Vec3, high: Vec3) -> Self {
+    pub fn build(floor: &[[[f32; 3]; 3]], low: Vec3, high: Vec3) -> Self {
         let span_x = (high.x - low.x).max(0.0);
         let span_y = (high.y - low.y).max(0.0);
         let cell = FLOOR_GRID_CELL.max(span_x / 64.0).max(span_y / 64.0);
@@ -138,7 +138,7 @@ pub(crate) struct FightRooms {
 
 impl FightRooms {
     /// The masks and bounds of `rooms`, whose models span `bounds`.
-    pub(crate) fn new(rooms: &[RoomView], bounds: &[Option<(Vec3, Vec3)>]) -> FightRooms {
+    pub fn new(rooms: &[RoomView], bounds: &[Option<(Vec3, Vec3)>]) -> FightRooms {
         let unseen = (0..rooms.len())
             .map(|here| {
                 let mut bits = [0u32; 4];

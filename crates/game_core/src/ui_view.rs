@@ -451,7 +451,7 @@ pub(crate) struct Drawn {
 
 impl Drawn {
     /// Whether a shown run shows a 3D view, which moves of itself.
-    pub(crate) fn live(&self) -> bool {
+    pub fn live(&self) -> bool {
         self.live
     }
 
@@ -2516,7 +2516,7 @@ fn datapad_art(mut ui: ResMut<Ui>, mut open: Local<bool>) {
 
 /// The size of the window the screens were last laid out in, or of the
 /// frame a run with no window draws.
-pub(crate) fn frame_size(ui: &Ui) -> (f32, f32) {
+pub fn frame_size(ui: &Ui) -> (f32, f32) {
     ui.floating.window
 }
 
@@ -2812,7 +2812,7 @@ impl Drawn {
     /// assets they were made from were replaced by others. The new assets
     /// number their textures from the start again, so each run is given its
     /// material again even where the texture's number is the same.
-    pub(crate) fn forget_all(&mut self) {
+    pub fn forget_all(&mut self) {
         self.images.clear();
         self.materials.clear();
         self.layers.clear();

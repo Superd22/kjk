@@ -106,7 +106,7 @@ impl GlowMaterial {
     /// pipeline warm-up (`warmup`) draws them. They are a glow or a mark
     /// blended as each surface, a distortion, and a hologram's shell and its
     /// depth shell.
-    pub(crate) fn stand_ins() -> Vec<GlowMaterial> {
+    pub fn stand_ins() -> Vec<GlowMaterial> {
         let shell = |push: Vec4, surface: Surface, depth_only: bool| GlowMaterial {
             push,
             texture: None,
@@ -132,7 +132,7 @@ impl GlowMaterial {
     }
 
     /// Index into `GlowMaterial::stand_ins()` for pipeline warm-up.
-    pub(crate) fn warmup_index(&self) -> Option<usize> {
+    pub fn warmup_index(&self) -> Option<usize> {
         if self.solid || self.mask {
             None
         } else if self.distorts() {

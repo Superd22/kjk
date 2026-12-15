@@ -477,7 +477,7 @@ fn bar_fill(done: f32) -> Transform {
 /// never flash the full screen), or immediately when handed over from the
 /// menu/session loading screen.
 /// Whether the loading screen of the install under way covers the area left.
-pub(crate) fn screen_up(loading: &Loading) -> bool {
+pub fn screen_up(loading: &Loading) -> bool {
     up(loading, false)
 }
 

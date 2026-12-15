@@ -374,7 +374,7 @@ pub(crate) struct Passes {
 /// downsample, ping-pong composite, scissored in-place copy/composite, and
 /// reactive-mask variants for FSR 3.1 / DLSS.
 #[derive(Clone)]
-pub(crate) struct LegacyPasses {
+pub struct LegacyPasses {
     pub(crate) base: Passes,
     pub(crate) composite_reactive: CachedRenderPipelineId,
     pub(crate) copy_touched: CachedRenderPipelineId,
@@ -611,7 +611,7 @@ impl Variants {
 /// The passes `legacy_blend` draws half-size particles with, for a frame of
 /// `format` and one sample a pixel: ping-pong composite, scissored in-place
 /// copy/composite, and reactive-mask variants.
-pub(crate) fn legacy_passes(
+pub fn legacy_passes(
     cache: &PipelineCache,
     fullscreen: &FullscreenShader,
     format: TextureFormat,

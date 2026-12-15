@@ -14,9 +14,9 @@ use bevy::render::RenderApp;
 use bevy::render::render_resource::PipelineCache;
 use bevy::render::renderer::{RenderAdapterInfo, RenderDevice};
 
-const KIND: &str = "cache/wgpu-pipeline-cache";
+pub const KIND: &str = "cache/wgpu-pipeline-cache";
 
-fn enabled() -> bool {
+pub fn enabled() -> bool {
     std::env::var("KJK_PIPELINE_CACHE").map_or(true, |value| {
         let trimmed = value.trim();
         !trimmed.eq_ignore_ascii_case("off") && trimmed != "0"
@@ -26,11 +26,11 @@ fn enabled() -> bool {
 /// Shared handle to the persistent `wgpu::PipelineCache` and its store key,
 /// installed in both the main world and the render world when supported.
 #[derive(Resource, Clone)]
-pub(crate) struct SharedPipelineCache {
+pub struct SharedPipelineCache {
     inner: Arc<Inner>,
 }
 
-struct Inner {
+pub struct Inner {
     cache: Arc<wgpu::PipelineCache>,
     key: store::Key,
     last_hash: Mutex<Option<[u8; 32]>>,
@@ -44,7 +44,7 @@ impl SharedPipelineCache {
     }
 
     /// Saves updated pipeline cache bytes to the store on a background thread.
-    pub(crate) fn save_async(&self) {
+    pub fn save_async(&self) {
         if self.inner.saving.swap(true, Ordering::AcqRel) {
             return;
         }
@@ -59,12 +59,12 @@ impl SharedPipelineCache {
     }
 
     /// Saves updated pipeline cache bytes synchronously (called on exit).
-    pub(crate) fn save_sync(&self) {
+    pub fn save_sync(&self) {
         save_inner(&self.inner);
     }
 }
 
-fn save_inner(inner: &Inner) {
+pub fn save_inner(inner: &Inner) {
     let Some(bytes) = inner.cache.get_data() else {
         return;
     };
@@ -104,7 +104,7 @@ fn save_inner(inner: &Inner) {
 /// Flushes the pipeline cache when the app exits so pipelines compiled after
 /// warm-up (or in short runs) persist too.
 #[derive(Resource)]
-struct SaveOnDrop(SharedPipelineCache);
+pub struct SaveOnDrop(SharedPipelineCache);
 
 impl Drop for SaveOnDrop {
     fn drop(&mut self) {
@@ -112,7 +112,7 @@ impl Drop for SaveOnDrop {
     }
 }
 
-pub(crate) struct PipelineDiskCachePlugin;
+pub struct PipelineDiskCachePlugin;
 
 impl Plugin for PipelineDiskCachePlugin {
     fn build(&self, _app: &mut App) {}

@@ -205,7 +205,7 @@ fn debug() -> u32 {
 #[derive(Resource, Clone, Copy, Default)]
 pub(crate) struct Supported(pub(crate) bool);
 
-pub(crate) fn active_level(
+pub fn active_level(
     setting: AmbientOcclusion,
     visual: Option<&crate::visual_settings::VisualSettings>,
     lighting: Option<LightingMode>,

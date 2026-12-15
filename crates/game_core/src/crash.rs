@@ -26,8 +26,8 @@ pub const SEEN: &str = "seen";
 pub const PLAYER: &str = "player";
 
 /// How long a crashed run is kept past the pruning, and how many of them.
-const CRASH_DAYS: u64 = 30;
-const CRASHES_KEPT: usize = 10;
+pub const CRASH_DAYS: u64 = 30;
+pub const CRASHES_KEPT: usize = 10;
 
 /// Whether the run is a player's: a window and no script (`kjk`, `kjk
 /// play`, `host`, `join`). Only those back saves up, autosave and tell of
@@ -667,7 +667,7 @@ pub struct BackupFailed(pub String);
 /// and on a player's, of the last run that ended unexpectedly, once
 /// (`unexpected_end`, then `SEEN`), of saves not backed up, and of a
 /// display put back to a window (`display::recover`).
-pub(crate) fn notice(
+pub fn notice(
     mut commands: bevy::prelude::Commands,
     player: bevy::prelude::Res<PlayerRun>,
     folder: bevy::prelude::Res<console::RunFolder>,
@@ -723,7 +723,7 @@ pub(crate) fn run_folders(runs: &Path) -> Vec<PathBuf> {
 
 /// Which of `folders` the pruning keeps: the newest `keep`, and of the
 /// rest the newest `CRASHES_KEPT` that crashed within `CRASH_DAYS` of `now`.
-pub(crate) fn kept(mut folders: Vec<PathBuf>, keep: usize, now: SystemTime) -> Vec<PathBuf> {
+pub fn kept(mut folders: Vec<PathBuf>, keep: usize, now: SystemTime) -> Vec<PathBuf> {
     folders.sort();
     let old = folders.len().saturating_sub(keep);
     let recent = |folder: &PathBuf| {

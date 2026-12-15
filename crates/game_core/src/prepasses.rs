@@ -466,7 +466,7 @@ fn check_gpu_load(
     );
 }
 
-pub(crate) fn apply_initial_to_camera(
+pub fn apply_initial_to_camera(
     camera: &mut EntityCommands,
     forced: &Forced,
     check: &LoadCheck,

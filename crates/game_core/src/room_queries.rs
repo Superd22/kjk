@@ -60,69 +60,69 @@ use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 
 /// How far each room's box is grown, in metres, so a room an opening
 /// starts to show is asked about a little before it shows.
-const MARGIN: f32 = 0.5;
+pub const MARGIN: f32 = 0.5;
 
 /// How many frames a room stays drawn after its last answer that it is
 /// visible, so a room seen through a gap that flickers shut is not popped.
-const HOLD: u32 = 15;
+pub const HOLD: u32 = 15;
 
 /// How many frames old an answer can be and still hide a room. Answers
 /// normally arrive two to four frames after their query. They stop coming
 /// when a read back fails or the GPU falls behind, and the rooms they hid
 /// are then drawn again.
-const MAX_AGE: u32 = 30;
+pub const MAX_AGE: u32 = 30;
 
 /// A camera that moves farther than this in one frame, in metres, has cut
 /// to a new view. Every room is then drawn until fresh answers arrive.
-const CUT_DISTANCE: f32 = 1.0;
+pub const CUT_DISTANCE: f32 = 1.0;
 
 /// A camera that turns farther than this in one frame, in radians, has cut.
-const CUT_TURN: f32 = 0.18;
+pub const CUT_TURN: f32 = 0.18;
 
 /// Whether a camera that stood at `before` and now stands at `now` has cut
 /// to a new view. Each is a place and a turn in Bevy's space. The camera
 /// has cut when it moved more than `CUT_DISTANCE` (1 metre) or turned more
 /// than `CUT_TURN` (0.18 radians) between the two.
-pub(crate) fn is_cut(before: (Vec3, Quat), now: (Vec3, Quat)) -> bool {
+pub fn is_cut(before: (Vec3, Quat), now: (Vec3, Quat)) -> bool {
     before.0.distance(now.0) > CUT_DISTANCE || before.1.angle_between(now.1) > CUT_TURN
 }
 
 /// Minimum angular velocity (radians/frame) that triggers predictive frustum
 /// inflation for off-screen rooms.
-const ANGULAR_LOOKAHEAD_MIN: f32 = 0.04;
+pub const ANGULAR_LOOKAHEAD_MIN: f32 = 0.04;
 
 /// Maximum predicted eye advance distance (metres) used to pre-reveal rooms.
-const PREDICT_MAX_MOVE: f32 = 3.0;
+pub const PREDICT_MAX_MOVE: f32 = 3.0;
 
 /// Consecutive frames of zero occlusion before auto-bypass engages in open areas.
-const BYPASS_AFTER_FRAMES: u32 = 60;
+pub const BYPASS_AFTER_FRAMES: u32 = 60;
 
 /// Frames between periodic occlusion re-probes while auto-bypassed.
-const BYPASS_REPROBE_FRAMES: u32 = 30;
+pub const BYPASS_REPROBE_FRAMES: u32 = 30;
 
 /// Camera travel distance (metres) that wakes an auto-bypassed occlusion check early.
-const BYPASS_MOVE_DIST: f32 = 4.0;
+pub const BYPASS_MOVE_DIST: f32 = 4.0;
 
 /// How many rooms a frame asks about at most. A room past it is drawn.
-const MAX_QUERIES: u32 = 256;
+pub const MAX_QUERIES: u32 = 256;
 
 /// How many frames of queries can be in flight at once. It also bounds the
 /// answers waiting for the culling.
-const SLOTS: usize = 3;
+pub const SLOTS: usize = 3;
 
 /// The 36 vertices of a box's 12 triangles, two for each of its 6 faces.
 /// Each is an index into the box's 8 corners (`corners`).
-const BOX_TRIANGLES: [usize; 36] = [
+pub const BOX_TRIANGLES: [usize; 36] = [
     0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5,
     7, 1, 7, 3,
 ];
 
 /// The bytes of one frame's boxes at most, 4 floats for each vertex.
-const VERTEX_BYTES: u64 = MAX_QUERIES as u64 * BOX_TRIANGLES.len() as u64 * 16;
+pub const VERTEX_BYTES: u64 = MAX_QUERIES as u64 * BOX_TRIANGLES.len() as u64 * 16;
 
-const SHADER: &str = "@vertex fn main(@location(0) clip: vec4<f32>) -> @builtin(position) vec4<f32> { return clip; }";
+pub const SHADER: &str = "@vertex fn main(@location(0) clip: vec4<f32>) -> @builtin(position) vec4<f32> { return clip; }";
 
-pub(crate) struct RoomQueriesPlugin;
+pub struct RoomQueriesPlugin;
 
 impl Plugin for RoomQueriesPlugin {
     fn build(&self, app: &mut App) {
@@ -150,16 +150,16 @@ impl Plugin for RoomQueriesPlugin {
     }
 }
 
-fn enabled() -> bool {
+pub fn enabled() -> bool {
     std::env::var("KJK_ROOM_QUERIES").as_deref() != Ok("off")
 }
 
-fn read_only_depth_enabled() -> bool {
+pub fn read_only_depth_enabled() -> bool {
     static RO: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *RO.get_or_init(|| std::env::var("KJK_ROOM_QUERIES_RO_DEPTH").as_deref() != Ok("off"))
 }
 
-fn auto_bypass_enabled() -> bool {
+pub fn auto_bypass_enabled() -> bool {
     static BYPASS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *BYPASS.get_or_init(|| std::env::var("KJK_ROOM_QUERIES_BYPASS").as_deref() != Ok("off"))
 }
@@ -179,22 +179,22 @@ pub(crate) fn corners(low: Vec3, high: Vec3) -> [Vec3; 8] {
 /// Marks the scene camera, whose view the rooms are asked about from.
 #[derive(Component, Clone, ExtractComponent)]
 #[extract_app(bevy::render::RenderApp)]
-pub(crate) struct QueryView;
+pub struct QueryView;
 
-fn mark_view(add: On<Add<crate::scene::FlyCamera>>, mut commands: Commands) {
+pub fn mark_view(add: On<Add<crate::scene::FlyCamera>>, mut commands: Commands) {
     commands.entity(add.entity).insert(QueryView);
 }
 
 /// The rooms one frame asks about. Each has its index and its grown box in
 /// Bevy's space. `scene` tells one scene's rooms from the next one's.
 #[derive(Resource, Default)]
-pub(crate) struct QueryBoxes {
+pub struct QueryBoxes {
     scene: u32,
     frame: u32,
     boxes: Vec<(u16, Vec3, Vec3)>,
 }
 
-fn extract_boxes(main: Extract<Res<QueryBoxes>>, mut ours: ResMut<QueryBoxes>) {
+pub fn extract_boxes(main: Extract<Res<QueryBoxes>>, mut ours: ResMut<QueryBoxes>) {
     if main.is_changed() {
         ours.scene = main.scene;
         ours.frame = main.frame;
@@ -203,7 +203,7 @@ fn extract_boxes(main: Extract<Res<QueryBoxes>>, mut ours: ResMut<QueryBoxes>) {
 }
 
 /// One frame's answers, as the GPU gave them.
-struct Answer {
+pub struct Answer {
     scene: u32,
     frame: u32,
     rooms: Vec<u16>,
@@ -213,12 +213,12 @@ struct Answer {
 /// The answers read back and waiting for the culling. The main world and
 /// the render world share them.
 #[derive(Resource, Clone, Default)]
-pub(crate) struct Answers(Arc<Mutex<Vec<Answer>>>);
+pub struct Answers(Arc<Mutex<Vec<Answer>>>);
 
 impl Answers {
     /// Keeps `answer`, dropping the oldest one when `SLOTS` already wait,
     /// so answers no culling takes do not pile up.
-    fn push(&self, answer: Answer) {
+    pub fn push(&self, answer: Answer) {
         let Ok(mut waiting) = self.0.lock() else {
             return;
         };
@@ -269,7 +269,7 @@ pub(crate) struct RoomQueries {
 }
 
 impl RoomQueries {
-    fn new(on: bool) -> RoomQueries {
+    pub fn new(on: bool) -> RoomQueries {
         RoomQueries {
             on,
             scene: 0,
@@ -297,7 +297,7 @@ impl RoomQueries {
 
     /// Starts a new scene whose rooms have the `bounds` (game space). Every
     /// earlier answer is dropped.
-    pub(crate) fn reset(&mut self, bounds: &[Option<(Vec3, Vec3)>]) {
+    pub fn reset(&mut self, bounds: &[Option<(Vec3, Vec3)>]) {
         let rooms = bounds.len();
         let margin = Vec3::splat(MARGIN);
         let rotate = crate::scene::game_to_bevy();
@@ -334,7 +334,7 @@ impl RoomQueries {
     }
 
     /// Whether room `room`'s newest answer hides it this frame.
-    fn hides(&self, room: usize) -> bool {
+    pub fn hides(&self, room: usize) -> bool {
         self.answered[room].is_some_and(|answered| {
             answered >= self.fresh_from[room]
                 && self.frame.wrapping_sub(answered) <= MAX_AGE
@@ -342,7 +342,7 @@ impl RoomQueries {
         })
     }
 
-    fn learn(&mut self, answer: &Answer) {
+    pub fn learn(&mut self, answer: &Answer) {
         for (&room, &seen) in answer.rooms.iter().zip(&answer.visible) {
             let room = usize::from(room);
             if room >= self.answered.len() {
@@ -359,7 +359,7 @@ impl RoomQueries {
     }
 }
 
-fn picked_signature(picked: &[bool], exempt: &[bool]) -> u64 {
+pub fn picked_signature(picked: &[bool], exempt: &[bool]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for (&p, &e) in picked.iter().zip(exempt) {
         let byte = (u64::from(p)) | (u64::from(e) << 1);
@@ -369,18 +369,18 @@ fn picked_signature(picked: &[bool], exempt: &[bool]) -> u64 {
     hash
 }
 
-fn box_contains(low: Vec3, high: Vec3, p: Vec3) -> bool {
+pub fn box_contains(low: Vec3, high: Vec3, p: Vec3) -> bool {
     p.cmpge(low).all() && p.cmple(high).all()
 }
 
-fn box_distance_sq(low: Vec3, high: Vec3, p: Vec3) -> f32 {
+pub fn box_distance_sq(low: Vec3, high: Vec3, p: Vec3) -> f32 {
     let clamped = p.clamp(low, high);
     p.distance_squared(clamped)
 }
 
 impl RoomQueries {
     #[allow(clippy::too_many_arguments)]
-    fn decide_inner(
+    pub fn decide_inner(
         &mut self,
         picked: &[bool],
         exempt: &[bool],
@@ -534,40 +534,40 @@ impl RoomQueries {
 
 /// The culling's use of the occlusion queries (`scene::cull_rooms`).
 #[derive(bevy::ecs::system::SystemParam)]
-pub(crate) struct Occlusion<'w> {
+pub struct Occlusion<'w> {
     queries: ResMut<'w, RoomQueries>,
     answers: Res<'w, Answers>,
     boxes: ResMut<'w, QueryBoxes>,
 }
 
 impl Occlusion<'_> {
-    pub(crate) fn on(&self) -> bool {
+    pub fn on(&self) -> bool {
         self.queries.on
     }
 
-    pub(crate) fn bypassed(&self) -> bool {
+    pub fn bypassed(&self) -> bool {
         self.queries.bypassed
     }
 
-    pub(crate) fn asked_count(&self) -> u32 {
+    pub fn asked_count(&self) -> u32 {
         self.queries.last_asked_count
     }
 
-    pub(crate) fn predicted_reveals(&self) -> u32 {
+    pub fn predicted_reveals(&self) -> u32 {
         self.queries.last_predicted_reveals
     }
 
-    pub(crate) fn cut_triggers(&self) -> u32 {
+    pub fn cut_triggers(&self) -> u32 {
         self.queries.last_cut_triggers
     }
 
     /// The frames between a query and its answer, last time.
-    pub(crate) fn lag(&self) -> Option<u32> {
+    pub fn lag(&self) -> Option<u32> {
         self.queries.lag
     }
 
     /// Stops asking about rooms while the culling has no scene or camera.
-    pub(crate) fn stop(&mut self) {
+    pub fn stop(&mut self) {
         if !self.boxes.boxes.is_empty() {
             self.boxes.boxes.clear();
         }
@@ -579,7 +579,7 @@ impl Occlusion<'_> {
     /// `camera` is the camera's place and rotation, to tell a cut, and
     /// `frustum` its view. `occluders_changed` is true when a door or
     /// dynamic occluder moved since the last frame.
-    pub(crate) fn decide(
+    pub fn decide(
         &mut self,
         picked: &[bool],
         exempt: &[bool],
@@ -612,12 +612,12 @@ impl Occlusion<'_> {
 
 /// A slot's state. It is free, or its queries were recorded this frame, or
 /// its answers are being read back.
-const FREE: u8 = 0;
-const RECORDED: u8 = 1;
-const READING: u8 = 2;
+pub const FREE: u8 = 0;
+pub const RECORDED: u8 = 1;
+pub const READING: u8 = 2;
 
 /// One frame's queries and the buffers their boxes and answers go through.
-struct Slot {
+pub struct Slot {
     set: wgpu::QuerySet,
     vertices: Buffer,
     resolved: Buffer,
@@ -631,7 +631,7 @@ struct Slot {
 /// The render world's queries. It holds the box pipeline for each sample
 /// count and depth format, and the slots in flight.
 #[derive(Resource, Default)]
-struct QueryGpu {
+pub struct QueryGpu {
     shader: Option<ShaderModule>,
     pipelines: Vec<(u32, wgpu::TextureFormat, RenderPipeline)>,
     slots: Vec<Slot>,
@@ -640,7 +640,7 @@ struct QueryGpu {
 }
 
 impl QueryGpu {
-    fn pipeline(
+    pub fn pipeline(
         &mut self,
         device: &RenderDevice,
         samples: u32,
@@ -699,7 +699,7 @@ impl QueryGpu {
     }
 
     /// A free slot, made when fewer than `SLOTS` exist.
-    fn free_slot(&mut self, device: &RenderDevice) -> Option<usize> {
+    pub fn free_slot(&mut self, device: &RenderDevice) -> Option<usize> {
         if let Some(index) =
             (self.slots.iter()).position(|slot| slot.state.load(Ordering::Acquire) == FREE)
         {
@@ -744,7 +744,7 @@ impl QueryGpu {
     }
 }
 
-type RoomQueryView<'w> = (
+pub type RoomQueryView<'w> = (
     &'w ExtractedView,
     &'w ExtractedCamera,
     &'w ViewDepthStencilTexture,
@@ -754,7 +754,7 @@ type RoomQueryView<'w> = (
 
 /// Draws each asked room's box against the opaque depth inside its own
 /// occlusion query, then copies the answers where the CPU can read them.
-fn query_rooms(
+pub fn query_rooms(
     view: ViewQuery<RoomQueryView<'_>, With<QueryView>>,
     boxes: Res<QueryBoxes>,
     mut gpu: ResMut<QueryGpu>,
@@ -839,7 +839,7 @@ fn query_rooms(
 /// Once the frame is submitted, reads back each slot recorded in it. Any
 /// answer that is not zero means visible, because Vulkan's queries are not
 /// precise.
-fn map_answers(gpu: Res<QueryGpu>, answers: Res<Answers>) {
+pub fn map_answers(gpu: Res<QueryGpu>, answers: Res<Answers>) {
     for slot in &gpu.slots {
         if slot
             .state

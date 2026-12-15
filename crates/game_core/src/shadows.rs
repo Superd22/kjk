@@ -835,7 +835,7 @@ pub(crate) struct PlaceablePoseEpoch {
 }
 
 impl PlaceablePoseEpoch {
-    pub(crate) fn note_changed(&mut self, model: usize, continuous: bool) {
+    pub fn note_changed(&mut self, model: usize, continuous: bool) {
         if continuous {
             let count = self.consecutive_moving.entry(model).or_insert(0);
             *count = count.saturating_add(1);
@@ -851,7 +851,7 @@ impl PlaceablePoseEpoch {
         *entry = entry.wrapping_add(1);
     }
 
-    pub(crate) fn note_idle(&mut self, model: usize) {
+    pub fn note_idle(&mut self, model: usize) {
         if let Some(count) = self.consecutive_moving.get_mut(&model) {
             if *count > 0 {
                 *count = 0;

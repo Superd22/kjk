@@ -2119,7 +2119,7 @@ impl View {
     }
 
     /// Whether a `camera` command or walk mode holds the camera (`fixed`).
-    pub(crate) fn is_fixed(&self) -> bool {
+    pub fn is_fixed(&self) -> bool {
         self.fixed
     }
 

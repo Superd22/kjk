@@ -984,186 +984,186 @@ fn default_var(name: &str) -> Option<String> {
 
 pub mod shader_checks;
 // Shadows of the upper crate's modules: gutted copies (render cut spike).
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod air_light;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod ambient_fx;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod area_data;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod atmosphere;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod display;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod entity_cull;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod executors;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod fitted_lights;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod flora;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod flora_rules;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod flora_shadow;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod fog_beams;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod fog_grid;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod force_fx;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod grass;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod grass_blades;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod ground;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod holo_view;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod lamps;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod level_data;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod surface_walls;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod wall_bake;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod wall_shape;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod look_file;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod loose_sim;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod material;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod material_maps;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod motion_proxy;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod own_fx;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod project_props;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod quad_list;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod rain;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod rain_fall;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod rain_runoff;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod rain_splashes;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod replacement;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod room_flat_light;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod rt_direct;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod rt_gi;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod sky_haze;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod ssr;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod sun;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod surroundings;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod volumetrics;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod catalogue_view;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod pass_times;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod perf_server;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod ray_structures;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod remote_view;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod runtime;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod scene;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod setup;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod sim_view;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod sky_box;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod story_stage;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod terminal;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod viewer;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod visual_settings;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod warmup;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod weather;
-#[allow(warnings)]
+#[allow(unused, unreachable_code, private_interfaces, unfulfilled_lint_expectations)]
 #[warn(dead_code)]
 mod weather_air;

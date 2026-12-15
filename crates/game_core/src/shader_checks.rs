@@ -326,7 +326,7 @@ impl Plugin for ShaderDiskPlugin {
 /// Fails when a
 /// shader cannot be read, or when `dir` is given but kjk runs without
 /// `shader_dir`, so a variant never measures the shaders of another.
-pub(crate) fn use_folder(
+pub fn use_folder(
     dir: Option<&Path>,
     shaders: &mut Assets<Shader>,
 ) -> Result<Vec<String>, String> {
@@ -361,14 +361,14 @@ pub(crate) fn use_folder(
 
 /// Whether a shader folder can stand in for the shaders in use: only when
 /// they are read from `shader_dir`.
-pub(crate) fn folders_usable(dir: &Path) -> Result<(), String> {
+pub fn folders_usable(dir: &Path) -> Result<(), String> {
     match shader_dir() {
         Some(_) => Ok(()),
         None => Err(no_shader_dir(dir)),
     }
 }
 
-fn no_shader_dir(dir: &Path) -> String {
+pub fn no_shader_dir(dir: &Path) -> String {
     format!(
         "{}: kjk reads its shaders from inside itself, so another folder cannot replace them; start the server with KJK_SHADER_DIR set",
         dir.display()

@@ -32,7 +32,7 @@ pub fn generation() -> u64 {
 }
 
 /// Puts the server's values in place of any it set before.
-pub(crate) fn set(values: BTreeMap<String, Option<String>>) {
+pub fn set(values: BTreeMap<String, Option<String>>) {
     if let Ok(mut overrides) = OVERRIDES.write() {
         *overrides = values;
     }

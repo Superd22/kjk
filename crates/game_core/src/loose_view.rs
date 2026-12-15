@@ -595,15 +595,15 @@ fn draw(
 const FRONT: f32 = 90.0;
 
 /// How far a pixel of mouse motion turns the orbit camera (degrees).
-const TURN: f32 = 0.3;
+pub const TURN: f32 = 0.3;
 /// How much each wheel step changes the camera's distance.
-const ZOOM: f32 = 0.9;
+pub const ZOOM: f32 = 0.9;
 
 /// The camera framing the body, following it along the floor, turned about
 /// it by the left mouse button and zoomed by the wheel, until a `camera`
 /// command takes it.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn orbit(
+pub fn orbit(
     orbit: Option<ResMut<Orbit>>,
     request: Res<CameraRequest>,
     buttons: Option<Res<ButtonInput<MouseButton>>>,

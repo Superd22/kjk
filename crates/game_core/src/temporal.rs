@@ -713,7 +713,7 @@ fn apply(
 /// Attaches initial temporal, MSAA, HDR, and sharpening components to a newly
 /// spawned 3D scene camera so render frame 1 already uses its final pipeline key.
 /// Returns `(msaa, hdr)`.
-pub(crate) fn apply_initial_to_camera(
+pub fn apply_initial_to_camera(
     camera: &mut EntityCommands,
     temporal: &Temporal,
     display: Option<&Display>,

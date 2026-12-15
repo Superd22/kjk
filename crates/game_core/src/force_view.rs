@@ -38,9 +38,9 @@ const FRAME_MS: f32 = 1000.0 / 60.0;
 /// A grip's puffs in the rig viewer (`force_fx`): how long each lives, how
 /// fast it drifts (units a second, along the view's left), and its two
 /// shaders.
-pub(crate) const PUFF_MS: f32 = 120.0;
-pub(crate) const PUFF_SPEED: f32 = 55.0;
-pub(crate) const GRIP_SHADERS: [&str; 2] = ["gfx/effects/forcePush", "gfx/effects/sabers/red_glow"];
+pub const PUFF_MS: f32 = 120.0;
+pub const PUFF_SPEED: f32 = 55.0;
+pub const GRIP_SHADERS: [&str; 2] = ["gfx/effects/forcePush", "gfx/effects/sabers/red_glow"];
 /// How long a lightning efx's primitives may live, at most (ms): how far
 /// back its copies are played.
 const LIGHTNING_BACK_MS: f32 = 250.0;
@@ -229,7 +229,7 @@ fn frames(from: f32, to: f32) -> impl Iterator<Item = f32> {
 }
 
 /// The grip's tint at the client's clock `t` (ms): a slow pulse of red.
-pub(crate) fn grip_red(t: f32) -> u8 {
+pub fn grip_red(t: f32) -> u8 {
     let wave = (t * 0.004).sin() * 0.08 + 0.1;
     (200.0 + wave * 255.0).min(255.0) as u8
 }
@@ -237,7 +237,7 @@ pub(crate) fn grip_red(t: f32) -> u8 {
 /// The two puffs a grip adds each time, in order: (speed along the view's
 /// left in units a second, rotation in degrees, colour, shader). The first
 /// drifts left tinted `red`, the second right, white and turned over.
-pub(crate) fn grip_pair(red: u8) -> [(f32, f32, [u8; 3], &'static str); 2] {
+pub fn grip_pair(red: u8) -> [(f32, f32, [u8; 3], &'static str); 2] {
     [
         (PUFF_SPEED, 0.0, [red, 0, 0], GRIP_SHADERS[0]),
         (-PUFF_SPEED, 180.0, [255, 255, 255], GRIP_SHADERS[1]),
