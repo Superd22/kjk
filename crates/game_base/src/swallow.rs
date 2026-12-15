@@ -12,7 +12,7 @@ use bevy::prelude::*;
 
 /// The keys and buttons taken and still down.
 #[derive(Resource, Debug, Default)]
-pub(crate) struct Swallowed {
+pub struct Swallowed {
     keys: HashSet<KeyCode>,
     buttons: HashSet<MouseButton>,
 }
@@ -21,14 +21,14 @@ impl Swallowed {
     /// `key` taken, if it is still down: a tap pressed and let go within
     /// one frame was already let go (its release read before it was
     /// taken), and held up it would eat the next press.
-    pub(crate) fn key(&mut self, key: KeyCode, keys: &ButtonInput<KeyCode>) {
+    pub fn key(&mut self, key: KeyCode, keys: &ButtonInput<KeyCode>) {
         if keys.pressed(key) {
             self.keys.insert(key);
         }
     }
 
     /// `button` taken, if it is still down (as `key`).
-    pub(crate) fn button(&mut self, button: MouseButton, buttons: &ButtonInput<MouseButton>) {
+    pub fn button(&mut self, button: MouseButton, buttons: &ButtonInput<MouseButton>) {
         if buttons.pressed(button) {
             self.buttons.insert(button);
         }
@@ -36,7 +36,7 @@ impl Swallowed {
 
     /// Every button pressed this frame, taken (`buttons`' presses cleared,
     /// so nothing later in the frame sees them); whether there was one.
-    pub(crate) fn pressed_buttons(&mut self, buttons: &mut ButtonInput<MouseButton>) -> bool {
+    pub fn pressed_buttons(&mut self, buttons: &mut ButtonInput<MouseButton>) -> bool {
         let pressed: Vec<MouseButton> = buttons.get_just_pressed().copied().collect();
         for button in &pressed {
             buttons.clear_just_pressed(*button);
@@ -49,7 +49,7 @@ impl Swallowed {
 /// Runs after bevy reads the frame's input and before play does: what was
 /// let go is forgotten, the rest reads as up (a key's repeat presses it
 /// again, so this holds it up every frame, not once).
-pub(crate) fn hold_up(
+pub fn hold_up(
     mut swallowed: ResMut<Swallowed>,
     mut keys: Option<ResMut<ButtonInput<KeyCode>>>,
     mut buttons: Option<ResMut<ButtonInput<MouseButton>>>,

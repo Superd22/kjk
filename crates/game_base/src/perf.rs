@@ -13,6 +13,7 @@ static ORIGIN: OnceLock<Instant> = OnceLock::new();
 static SAMPLES: Mutex<Vec<serde_json::Value>> = Mutex::new(Vec::new());
 
 /// Whether `KJK_PERF=1` counter recording is active.
+#[inline]
 pub fn enabled() -> bool {
     ORIGIN.get().is_some()
 }

@@ -5,7 +5,7 @@ use bevy::ecs::entity::EntityHashMap;
 use bevy::platform::collections::hash_map::Entry;
 use bevy::prelude::*;
 
-pub(crate) trait Transforms {
+pub trait Transforms {
     fn read(&self, entity: Entity) -> Option<&Transform>;
     fn write(&mut self, entity: Entity) -> Option<&mut Transform>;
     /// A transform left bit for bit as it was is not written, so it is not
@@ -14,10 +14,12 @@ pub(crate) trait Transforms {
 }
 
 impl Transforms for Query<'_, '_, &mut Transform> {
+    #[inline]
     fn read(&self, entity: Entity) -> Option<&Transform> {
         self.get(entity).ok()
     }
 
+    #[inline]
     fn write(&mut self, entity: Entity) -> Option<&mut Transform> {
         self.get_mut(entity).ok().map(Mut::into_inner)
     }
@@ -32,7 +34,7 @@ impl Transforms for Query<'_, '_, &mut Transform> {
     }
 }
 
-pub(crate) struct Staged<'q, W> {
+pub struct Staged<'q, W> {
     world: &'q W,
     written: EntityHashMap<Transform>,
 }
@@ -40,14 +42,14 @@ pub(crate) struct Staged<'q, W> {
 impl<'q, W: Transforms> Staged<'q, W> {
     /// Starts with room for 64 nodes, about as many as a character's pose
     /// writes, so the map seldom has to grow while a character is posed.
-    pub(crate) fn new(world: &'q W) -> Self {
+    pub fn new(world: &'q W) -> Self {
         Staged {
             world,
             written: EntityHashMap::with_capacity(64),
         }
     }
 
-    pub(crate) fn written(self) -> Written {
+    pub fn written(self) -> Written {
         let world = self.world;
         let changed = self.written.into_iter().filter(|(entity, transform)| {
             world.read(*entity).is_none_or(|now| !same(now, transform))
@@ -91,10 +93,10 @@ impl<W: Transforms> Transforms for Staged<'_, W> {
     }
 }
 
-pub(crate) struct Written(Vec<(Entity, Transform)>);
+pub struct Written(Vec<(Entity, Transform)>);
 
 impl Written {
-    pub(crate) fn apply(self, world: &mut impl Transforms) {
+    pub fn apply(self, world: &mut impl Transforms) {
         for (entity, transform) in self.0 {
             if let Some(now) = world.write(entity) {
                 *now = transform;
@@ -104,10 +106,12 @@ impl Written {
 }
 
 /// So 0.0 and -0.0 differ, and a NaN equals itself.
+#[inline]
 fn same(a: &Transform, b: &Transform) -> bool {
     bits(a) == bits(b)
 }
 
+#[inline]
 fn bits(transform: &Transform) -> [u32; 10] {
     let [a, b, c] = transform.translation.to_array();
     let [d, e, f, g] = transform.rotation.to_array();

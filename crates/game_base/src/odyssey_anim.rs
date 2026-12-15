@@ -12,7 +12,7 @@ pub use session::odyssey_anim::*;
 
 /// Snapshots the outgoing bone transforms from live Bevy [`Transforms`] and
 /// begins a 0.15 s cross-fade from `prev_mode` to `next_mode` at `now_ms`.
-pub(crate) fn begin_actor_transition(
+pub fn begin_actor_transition(
     runtime: &mut OdysseyAnimRuntime,
     id: SimId,
     prev_mode: AnimationRigMode,
@@ -37,7 +37,7 @@ pub(crate) fn begin_actor_transition(
 }
 
 /// Applies an actor's active 0.15 s cross-fade onto live Bevy [`Transforms`].
-pub(crate) fn apply_cross_fade(
+pub fn apply_cross_fade(
     runtime: &mut OdysseyAnimRuntime,
     id: SimId,
     nodes: &[Entity],

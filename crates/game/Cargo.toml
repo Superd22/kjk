@@ -21,6 +21,7 @@ audio.workspace = true
 movie.workspace = true
 bevy.workspace = true
 bevy_post_process.workspace = true
+game_base.workspace = true
 vfs.workspace = true
 fmt_odyssey.workspace = true
 script_ncs.workspace = true
@@ -117,7 +118,7 @@ windows = { version = "0.62", default-features = false, features = [
 # mod (`mod_hooks::unsupported`).
 wasm-mods = ["session/wasm-mods", "dep:wasm_host"]
 # Hosting and joining through Steam as well as by address (`net/steam`).
-steam = ["net/steam"]
+steam = ["net/steam", "game_base/steam"]
 # Hosting and joining by short room code (`net/relay`).
 relay = ["net/relay"]
 # NVIDIA DLSS as an anti-aliasing choice (`temporal`): Vulkan on Windows and
@@ -127,7 +128,7 @@ relay = ["net/relay"]
 dlss = ["dep:bevy_internal", "dep:bevy_render", "dep:dlss_wgpu"]
 # AMD FSR 3.1 upscaling as an anti-aliasing choice (`temporal`), on every
 # system and every graphics card that has the storage textures it needs.
-fsr = ["dep:sp-fidelity", "dep:sp-fidelity-wgpu"]
+fsr = ["dep:sp-fidelity", "dep:sp-fidelity-wgpu", "game_base/fsr"]
 # The layers' probes, and the game's own (`probe_kit`, `minigame_bot`, the
 # views' checks) that `launcher`'s verbs and the approved tests run; off,
 # the game alone. `launcher`'s own `probes` turns it on. It also turns on
@@ -139,6 +140,7 @@ probes = [
     "audio/probes",
     "collision/probes",
     "collision_odyssey/probes",
+    "game_base/probes",
     "loose/probes",
     "movie/probes",
     "net/probes",

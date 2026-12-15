@@ -26,7 +26,7 @@ use sim::{Command, buttons, math};
 
 const UNIT: f32 = asset_ja::UNIT;
 const STEP_MS: u32 = 8;
-pub(crate) const STEP: f32 = STEP_MS as f32;
+pub const STEP: f32 = STEP_MS as f32;
 
 /// KOTOR's axes to JA's.
 fn ja(v: Vec3) -> [f32; 3] {
@@ -255,6 +255,7 @@ impl Plan {
 impl Ground {
     /// The origin at `t` seconds (held after the end), metres from the
     /// start in KOTOR's space.
+    #[inline]
     pub fn offset(&self, t: f32) -> Vec3 {
         let Some(last) = self.origins.last() else {
             return Vec3::ZERO;
@@ -270,6 +271,7 @@ impl Ground {
 
     /// The velocity at `t` seconds, JA's (units/s, +X forward, +Y left):
     /// the step under way then.
+    #[inline]
     pub fn velocity(&self, t: f32) -> [f32; 3] {
         let i = (t * 1000.0 / STEP).max(0.0).floor() as usize + 1;
         let last = self.velocities.last().copied().unwrap_or([0.0; 3]);
@@ -277,6 +279,7 @@ impl Ground {
     }
 
     /// Whether the origin stands on the ground at `t` seconds.
+    #[inline]
     pub fn on_ground(&self, t: f32) -> bool {
         let i = (t * 1000.0 / STEP).max(0.0).floor() as usize + 1;
         let last = self.grounded.last().copied().unwrap_or(true);

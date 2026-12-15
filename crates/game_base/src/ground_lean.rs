@@ -71,6 +71,7 @@ pub struct Lean {
 impl Lean {
     /// A body leaning `share` of the way with the floor; none for one that
     /// stands upright.
+    #[inline]
     pub fn new(share: f32) -> Option<Lean> {
         (share > 0.0).then_some(Lean { share, up: None })
     }
@@ -102,6 +103,7 @@ impl Lean {
 /// on the box's corner resting on the slope's high side (KOTOR's walker is
 /// a point); on a level one, where its box is, so it does not sink off a
 /// ledge.
+#[inline]
 pub fn on_slope(floor: Option<Floor>, soles: Vec3) -> Vec3 {
     match floor {
         Some(floor) if floor.normal.z < LEVEL_NORMAL_Z => soles.with_z(floor.z),

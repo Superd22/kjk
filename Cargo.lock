@@ -3845,6 +3845,7 @@ dependencies = [
  "dlss_wgpu",
  "fmt_ja",
  "fmt_odyssey",
+ "game_base",
  "glam 0.33.11",
  "golden",
  "image",
@@ -3884,6 +3885,31 @@ dependencies = [
  "windows-sys 0.61.2",
  "winit",
  "zip",
+]
+
+[[package]]
+name = "game_base"
+version = "0.0.0"
+dependencies = [
+ "asset_ja",
+ "asset_odyssey",
+ "bevy",
+ "blake3",
+ "collision",
+ "console",
+ "fmt_odyssey",
+ "map_build",
+ "net",
+ "record",
+ "rules",
+ "serde_json",
+ "session",
+ "sim",
+ "store",
+ "ui",
+ "vfs",
+ "wgpu",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

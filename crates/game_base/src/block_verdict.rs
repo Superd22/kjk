@@ -140,6 +140,7 @@ pub struct Verdicts {
 /// pressed. Letting go of attack does not close the window, so a click of
 /// attack whose window is still open at the blow failed only on the aim.
 /// None: the player made no attempt so far.
+#[inline]
 pub fn ordinary(aimed: bool, open: bool, since_press: Option<u64>) -> Option<BlockVerdict> {
     match (aimed, open) {
         (_, true) => Some(BlockVerdict::WrongSide),

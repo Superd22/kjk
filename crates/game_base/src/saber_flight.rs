@@ -72,12 +72,14 @@ impl Flight {
     }
 
     /// Where the saber is at `ms` (metres).
+    #[inline]
     pub fn position(&self, ms: f32) -> Vec3 {
         self.leg_at(ms).at(ms)
     }
 
     /// How the saber is turned at `ms`: spinning on its way out, along the
     /// line from `owner` (metres) on its way back.
+    #[inline]
     pub fn rotation(&self, ms: f32, owner: Vec3) -> Quat {
         let leg = self.leg_at(ms);
         if leg.returning {
@@ -205,6 +207,7 @@ pub fn fly(
 /// The saber flying out, `out_ms` after the throw, the view at `yaw`
 /// (radians): it spins 800° a second about the vertical and tips over at
 /// half a degree a millisecond until it lies flat.
+#[inline]
 pub fn turn_out(out_ms: f32, yaw: f32) -> Quat {
     let out = out_ms.max(0.0);
     let pitch = (out * 0.5).min(90.0).to_radians();
@@ -213,6 +216,7 @@ pub fn turn_out(out_ms: f32, yaw: f32) -> Quat {
 
 /// The saber coming back, `away` from its owner: turned to lie along that
 /// line.
+#[inline]
 pub fn turn_back(away: Vec3) -> Quat {
     let away = away.normalize_or_zero();
     let rise = away.z.clamp(-1.0, 1.0).asin();

@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use sim::{Presented, Snapshot, TickRate};
 
-pub(crate) const VIEW_HISTORY_MAX: usize = 32;
+pub const VIEW_HISTORY_MAX: usize = 32;
 const VIEW_FRAME_MIN_MS: f64 = 4.0;
 const VIEW_FRAME_MAX_MS: f64 = 64.0;
 const VIEW_CADENCE_FRAMES: usize = 16;
@@ -20,6 +20,7 @@ const VIEW_SNAP_BEHIND_MS: f64 = 64.0;
 /// trailing target, which covers the frames whose ticks land late.
 const VIEW_SETTLE_MS: f64 = 100.0;
 
+#[inline]
 pub fn view_ms(presented: &Presented) -> f64 {
     let (previous, current) = (presented.previous(), presented.current());
     previous.time_ms as f64
@@ -28,7 +29,7 @@ pub fn view_ms(presented: &Presented) -> f64 {
 
 /// Simulation time (ms) that has been issued and not yet drawn from.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct InFlight {
+pub struct InFlight {
     /// The time of the ticks issued but not landed.
     pub pending_ms: f64,
     /// The clock's fraction of the next tick, in ms.
@@ -36,7 +37,8 @@ pub(crate) struct InFlight {
 }
 
 impl InFlight {
-    pub(crate) fn ms(self) -> f64 {
+    #[inline]
+    pub fn ms(self) -> f64 {
         self.pending_ms + self.fraction_ms
     }
 }
@@ -47,7 +49,7 @@ impl InFlight {
 /// so `ViewClock` stays strictly in `Snapshot::time_ms` coordinates even when
 /// `Snapshot::time_ms` diverges from `rate.time_ms(tick)` (reloaded saves or
 /// tactical breaks `Action::Break`..`Action::Resume`).
-pub(crate) fn in_flight(
+pub fn in_flight(
     rate: TickRate,
     last: &Snapshot,
     issued_tick: u64,
@@ -69,7 +71,7 @@ pub(crate) fn in_flight(
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ViewMode {
+pub enum ViewMode {
     Sync,
     Async,
     CatchUp,
@@ -88,7 +90,7 @@ enum Feed {
     Trailing,
 }
 
-pub(crate) struct FrameIn<'a> {
+pub struct FrameIn<'a> {
     pub dt_ms: f64,
     pub scale: f32,
     pub tick_ms: f64,
@@ -115,7 +117,7 @@ impl FrameIn<'_> {
     }
 }
 
-pub(crate) struct PresentedFrame {
+pub struct PresentedFrame {
     pub presented: Option<Presented>,
     pub held: bool,
 }
@@ -132,7 +134,7 @@ pub(crate) struct PresentedFrame {
 /// times. A steady uneven cadence, such as VSync or ProMotion, is covered by
 /// it. A single hitch is ignored, and it leaves the window
 /// `VIEW_CADENCE_FRAMES` frames later.
-pub(crate) struct ViewClock {
+pub struct ViewClock {
     history: VecDeque<Arc<Snapshot>>,
     mode: ViewMode,
     render_ms: f64,
@@ -155,7 +157,7 @@ fn slew(render_ms: f64, step_ms: f64, target_ms: f64, gain: f64) -> f64 {
 }
 
 impl ViewClock {
-    pub(crate) fn new(initial: Arc<Snapshot>) -> Self {
+    pub fn new(initial: Arc<Snapshot>) -> Self {
         let start_ms = initial.time_ms as f64;
         Self {
             history: VecDeque::from([initial]),
@@ -168,11 +170,11 @@ impl ViewClock {
         }
     }
 
-    pub(crate) fn reset(&mut self, initial: Arc<Snapshot>) {
+    pub fn reset(&mut self, initial: Arc<Snapshot>) {
         *self = Self::new(initial);
     }
 
-    pub(crate) fn push(&mut self, snapshot: Arc<Snapshot>) {
+    pub fn push(&mut self, snapshot: Arc<Snapshot>) {
         if self
             .history
             .back()
@@ -286,7 +288,7 @@ impl ViewClock {
         }
     }
 
-    pub(crate) fn present(&mut self, frame: &FrameIn<'_>) -> PresentedFrame {
+    pub fn present(&mut self, frame: &FrameIn<'_>) -> PresentedFrame {
         let newest_ms = frame.newest_landed.time_ms as f64;
         if frame.queued && !frame.snap_to_sync {
             if self.mode != ViewMode::Async {
@@ -337,7 +339,7 @@ impl ViewClock {
         }
     }
 
-    pub(crate) fn bracket(history: &VecDeque<Arc<Snapshot>>, render_ms: f64) -> Option<Presented> {
+    pub fn bracket(history: &VecDeque<Arc<Snapshot>>, render_ms: f64) -> Option<Presented> {
         let len = history.len();
         if len == 0 {
             return None;

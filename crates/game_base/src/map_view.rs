@@ -70,7 +70,7 @@ fn seen(fog: Option<&FogView>, at: [f32; 2]) -> bool {
 /// The minimap, where the area has a map and the campaign's install its
 /// picture: `body`'s place on the picture (fractions of the whole
 /// texture), the arrow's turn for its view, and what the party explored.
-pub(crate) fn minimap(
+pub fn minimap(
     assets: &mut GuiAssets,
     map: Option<&AreaMap>,
     module: &ModuleData,
@@ -94,7 +94,7 @@ pub(crate) fn minimap(
 /// map, the seat's body with its arrow, the rest of the party, and the
 /// notes the area's waypoints show (as placed, or as scripts pinned them)
 /// where the party explored, as KOTOR shows them.
-pub(crate) fn page(
+pub fn page(
     assets: &mut GuiAssets,
     map: Option<&AreaMap>,
     level: &sim::Level,

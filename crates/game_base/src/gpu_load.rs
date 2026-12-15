@@ -45,10 +45,10 @@ const READING: u8 = 2;
 const RECENT_CAP: usize = 2048;
 
 #[derive(Resource, Clone, Default)]
-pub(crate) struct GpuLoad(Arc<Mutex<Measured>>);
+pub struct GpuLoad(Arc<Mutex<Measured>>);
 
 #[derive(Default, Clone, Debug)]
-pub(crate) struct Measured {
+pub struct Measured {
     pub timed: bool,
     pub gpu_ms: Vec<f64>,
     pub render_ms: f64,
@@ -65,7 +65,7 @@ pub(crate) struct Measured {
 
 /// The frames that gave no GPU reading, by reason.
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Lost {
+pub struct Lost {
     /// No slot was free, or a Mac's frame had no main texture to read.
     pub unstamped: u32,
     /// A timestamp was not written in time, the frame ends no later than
@@ -80,7 +80,7 @@ pub(crate) struct Lost {
 }
 
 impl Lost {
-    pub(crate) fn add(&mut self, other: Lost) {
+    pub fn add(&mut self, other: Lost) {
         self.unstamped += other.unstamped;
         self.stale += other.stale;
         self.impossible += other.impossible;
@@ -91,7 +91,7 @@ impl Lost {
 #[cfg(feature = "probes")]
 impl Measured {
     /// A window's worth of frames for the GPU load check's probes.
-    pub(crate) fn probe(gpu_ms: &[f64], render_ms: f64) -> Measured {
+    pub fn probe(gpu_ms: &[f64], render_ms: f64) -> Measured {
         Measured {
             timed: true,
             gpu_ms: gpu_ms.to_vec(),
@@ -103,7 +103,7 @@ impl Measured {
 }
 
 impl GpuLoad {
-    pub(crate) fn take(&self) -> Measured {
+    pub fn take(&self) -> Measured {
         let Ok(mut measured) = self.0.lock() else {
             return Measured::default();
         };
@@ -118,7 +118,7 @@ impl GpuLoad {
     }
 
     /// Unfiltered GPU frame-time spread over the last `seconds`.
-    pub(crate) fn recent_spread(&self, seconds: f32) -> Option<console::Spread> {
+    pub fn recent_spread(&self, seconds: f32) -> Option<console::Spread> {
         let Ok(measured) = self.0.lock() else {
             return None;
         };
@@ -139,7 +139,7 @@ impl GpuLoad {
     }
 }
 
-pub(crate) struct GpuLoadPlugin;
+pub struct GpuLoadPlugin;
 
 impl Plugin for GpuLoadPlugin {
     fn build(&self, app: &mut App) {
@@ -476,7 +476,7 @@ fn read_back(stamps: Res<FrameStamps>, load: Res<GpuLoad>, queue: Res<RenderQueu
 }
 
 #[derive(Debug, PartialEq)]
-pub(crate) enum Reading {
+pub enum Reading {
     /// The frame's GPU ms.
     Kept(f64),
     Stale,
@@ -487,12 +487,7 @@ pub(crate) enum Reading {
 /// the end of the last frame kept (`last_end`). It cannot be longer than
 /// the wall time from the start of the frame's rendering to its read back
 /// (`wall_ms`), since the GPU did all of the frame's work within it.
-pub(crate) fn reading(
-    [begin, end]: [u64; 2],
-    last_end: u64,
-    period_ns: f64,
-    wall_ms: f64,
-) -> Reading {
+pub fn reading([begin, end]: [u64; 2], last_end: u64, period_ns: f64, wall_ms: f64) -> Reading {
     let start = begin.max(last_end);
     if end <= start {
         return Reading::Stale;

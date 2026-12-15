@@ -39,6 +39,7 @@ pub struct DrawPose {
 
 impl Drawing {
     /// Already drawn (a body that comes into view armed) or not.
+    #[inline]
     pub fn at(drawn: bool) -> Drawing {
         Drawing {
             along: if drawn { 2.0 } else { 0.0 },
@@ -78,6 +79,7 @@ impl Drawing {
     }
 
     /// Neither drawing nor holstering: all out or all away.
+    #[inline]
     pub fn settled(&self) -> bool {
         self.along <= 0.0 || self.along >= 2.0
     }
