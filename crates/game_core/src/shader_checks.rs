@@ -1,0 +1,807 @@
+//! Checks that kjk's own shaders never read past a list or run a loop away.
+//!
+//! Bevy compiles shaders without runtime checks. A shader that reads a list
+//! at an index past its end, or a loop whose count is wrong, then does what
+//! the GPU does. Metal forgives it. NVIDIA's driver under Vulkan may lose the
+//! render device (issues 431, 432, 433, 435 and 473). So every index that a
+//! shader reads from a buffer is clamped to its list's length in the shader
+//! itself, and every loop whose count is read from a buffer is clamped too.
+//! The probes here read the shaders' source and fail when one is not.
+//!
+//! Every kjk shader is also loaded through `wesl`, which can turn on wgpu's
+//! runtime checks for it (`checked`). wgpu then clamps every index into an
+//! array in the shader, and bounds every loop. Bevy's own shaders stay
+//! unchecked.
+//!
+//! `KJK_SHADER_DIR` makes kjk read its shaders from a folder instead of the
+//! copies built into the program, so that a change to a shader needs no
+//! build. `KJK_SHADER_DIR=src` names this crate's source folder in the
+//! checkout the program was built from. kjk then also watches those files
+//! while it runs, and a shader that changes is compiled again at once,
+//! with every pipeline that uses it.
+//!
+//! With the `disk-shaders` feature, no shader is built into the program.
+//! Every shader is read when it is first needed, from `KJK_SHADER_DIR` if
+//! that folder has it, otherwise from this crate's source folder, which then
+//! counts as `KJK_SHADER_DIR`. A change to a shader then rebuilds nothing.
+
+use bevy::prelude::*;
+use bevy::shader::{Shader, ValidateShader};
+use bevy::time::common_conditions::on_real_timer;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime};
+
+/// The source of the shader file `$file` of this crate's source folder:
+/// built into the program, or read from disk with `disk-shaders`
+/// (`disk_source`).
+#[cfg(not(feature = "disk-shaders"))]
+macro_rules! shader_source {
+    ($file:literal) => {
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/", $file))
+    };
+}
+#[cfg(feature = "disk-shaders")]
+macro_rules! shader_source {
+    ($file:literal) => {
+        $crate::shader_checks::disk_source($file)
+    };
+}
+pub(crate) use shader_source;
+
+/// Bevy's `load_internal_asset!` for a kjk shader, which takes its source
+/// from `shader_source!`.
+macro_rules! load_internal_asset {
+    ($app:ident, $handle:expr, $file:literal, $loader:expr) => {{
+        let mut assets = $app.world_mut().resource_mut::<bevy::asset::Assets<_>>();
+        assets
+            .insert(
+                $handle.id(),
+                ($loader)($crate::shader_checks::shader_source!($file), $file),
+            )
+            .expect("an internal asset's handle is never removed");
+    }};
+}
+pub(crate) use load_internal_asset;
+
+/// With `disk-shaders`, `include_str!` in this file gives an empty text.
+/// `SHADERS` then names the same files without building them in, and
+/// `sources` reads them with `disk_source`.
+#[cfg(feature = "disk-shaders")]
+macro_rules! include_str {
+    ($file:literal) => {
+        ""
+    };
+}
+
+/// The source of the shader file `file`, read once from `disk_path` and
+/// kept for the rest of the run. Panics when the file cannot be read, as
+/// the program holds no copy of it.
+#[cfg(feature = "disk-shaders")]
+pub fn disk_source(file: &str) -> &'static str {
+    static READ: Mutex<Vec<(String, &str)>> = Mutex::new(Vec::new());
+    let mut read = lock(&READ);
+    if let Some((_, source)) = read.iter().find(|(name, _)| name == file) {
+        return source;
+    }
+    let path = disk_path(file);
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!(
+            "kjk was built with the disk-shaders feature and reads its shaders from disk, \
+             but {} cannot be read: {error}",
+            path.display()
+        )
+    });
+    let source: &'static str = Box::leak(source.into_boxed_str());
+    read.push((file.to_owned(), source));
+    source
+}
+
+/// Where a `disk-shaders` build reads the shader file `file`: from
+/// `KJK_SHADER_DIR` when that folder has it, otherwise from this crate's
+/// source folder. A folder that holds only some shaders is said once.
+#[cfg(feature = "disk-shaders")]
+fn disk_path(file: &str) -> PathBuf {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let Some(dir) = shader_dir() else {
+        return src.join(file);
+    };
+    let path = dir.join(file);
+    if path.is_file() || dir == src {
+        return path;
+    }
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        info!(
+            "KJK_SHADER_DIR: {} lacks some shaders, so each of those is read from {} (the first is {file})",
+            dir.display(),
+            src.display()
+        );
+    });
+    debug!("KJK_SHADER_DIR: {file} is read from {}", src.display());
+    src.join(file)
+}
+
+/// The source of the shader `file` of `SHADERS`, or an empty text when
+/// `SHADERS` does not list it, which the checks that read it then report.
+pub fn listed_source(file: &str) -> &'static str {
+    match SHADERS.iter().find(|&&(name, _)| name == file) {
+        #[cfg(feature = "disk-shaders")]
+        Some(&(name, _)) => disk_source(name),
+        #[cfg(not(feature = "disk-shaders"))]
+        Some(&(_, source)) => source,
+        None => "",
+    }
+}
+
+/// `SHADERS` with the source of each shader.
+#[cfg(not(feature = "disk-shaders"))]
+fn sources() -> impl Iterator<Item = (&'static str, &'static str)> {
+    SHADERS.iter().copied()
+}
+
+/// `SHADERS` with the source of each shader, read from disk.
+#[cfg(feature = "disk-shaders")]
+fn sources() -> impl Iterator<Item = (&'static str, &'static str)> {
+    SHADERS.iter().map(|&(name, _)| (name, disk_source(name)))
+}
+
+/// Whether kjk's shaders are compiled with wgpu's runtime checks.
+/// `KJK_CHECKED_SHADERS=1` (or `on`) turns them on and `0` (or `off`)
+/// turns them off. Without it they are `CHECKED_BY_DEFAULT`.
+pub fn checked() -> bool {
+    static CHECKED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CHECKED.get_or_init(|| match std::env::var("KJK_CHECKED_SHADERS").as_deref() {
+        Ok("1" | "on") => true,
+        Ok("0" | "off") => false,
+        _ => CHECKED_BY_DEFAULT,
+    })
+}
+
+/// Whether kjk's shaders are checked when `KJK_CHECKED_SHADERS` is not set.
+pub const CHECKED_BY_DEFAULT: bool = false;
+
+/// A kjk shader from its WESL source, checked when `checked` says so. It
+/// takes the place of `Shader::from_wesl` in `load_internal_asset!`.
+///
+/// The shader is registered as `embedded://kjk/<file name>`, whatever
+/// folder `path` names. Another kjk shader then imports it as
+/// `kjk::<file name without .wesl>`.
+pub fn wesl(source: impl Into<std::borrow::Cow<'static, str>>, path: impl AsRef<str>) -> Shader {
+    let path = path.as_ref();
+    let name = std::path::Path::new(path)
+        .file_name()
+        .map_or_else(|| path.into(), |name| name.to_string_lossy());
+    wesl_from(source, &name, &name)
+}
+
+/// A kjk shader registered as `name` whose source is the file `file`, for a
+/// source registered a second time under another name.
+pub fn wesl_from(
+    source: impl Into<std::borrow::Cow<'static, str>>,
+    file: &str,
+    name: &str,
+) -> Shader {
+    let source = source.into();
+    seed(file, &source);
+    #[cfg(not(feature = "disk-shaders"))]
+    let source = from_disk(file, name).map_or(source, std::borrow::Cow::Owned);
+    #[cfg(feature = "disk-shaders")]
+    track(name, disk_path(file), &source);
+    shader(source, name)
+}
+
+/// Records that the shader registered as `name` was read from `file`, so
+/// that it is compiled again when the file changes.
+#[cfg(feature = "disk-shaders")]
+fn track(name: &str, file: PathBuf, source: &str) {
+    let written = std::fs::metadata(&file)
+        .and_then(|meta| meta.modified())
+        .unwrap_or(SystemTime::UNIX_EPOCH);
+    lock(&ON_DISK).push((name.to_owned(), file, written));
+    lock(&IN_USE).insert(name.to_owned(), source.to_owned());
+}
+
+/// The perf server's shader folder starts empty, and each shader the game
+/// loads is written there from the copy built into the program. The folder
+/// then holds the shaders of the binary that runs, on every machine.
+fn seed(file: &str, source: &str) {
+    if crate::perf_server::folder().is_none() {
+        return;
+    }
+    let Some(dir) = shader_dir() else {
+        return;
+    };
+    let file = dir.join(file);
+    if file.is_file() {
+        return;
+    }
+    let written = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&file, source));
+    if let Err(error) = written {
+        warn!("perf server: {} not written: {error}", file.display());
+    }
+}
+
+fn shader(source: impl Into<std::borrow::Cow<'static, str>>, name: &str) -> Shader {
+    let mut shader = Shader::from_wesl(source, format!("embedded://kjk/{name}"));
+    if checked() {
+        shader.validate_shader = ValidateShader::Enabled;
+    }
+    shader
+}
+
+/// The folder that `KJK_SHADER_DIR` names, if it is set.
+pub fn shader_dir() -> Option<&'static Path> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        let Some(dir) = std::env::var_os("KJK_SHADER_DIR") else {
+            return cfg!(feature = "disk-shaders")
+                .then(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+        };
+        let dir = if dir == "src" {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
+        } else {
+            PathBuf::from(dir)
+        };
+        // The perf server names an empty folder, which `seed` fills as the
+        // shaders load.
+        #[cfg(feature = "disk-shaders")]
+        if crate::perf_server::folder().is_some() {
+            let _ = std::fs::create_dir_all(&dir);
+        }
+        #[cfg(feature = "disk-shaders")]
+        assert!(
+            dir.is_dir(),
+            "KJK_SHADER_DIR names {}, which is not a folder. kjk was built with the \
+             disk-shaders feature, so it holds no shaders of its own to use instead.",
+            dir.display()
+        );
+        Some(dir)
+    })
+    .as_deref()
+}
+
+/// The shaders read from `shader_dir`: the name each is registered under,
+/// its file, and the time the file was last written when it was read.
+static ON_DISK: Mutex<Vec<(String, PathBuf, SystemTime)>> = Mutex::new(Vec::new());
+
+/// Locks a mutex of this module. A thread that panicked while holding it
+/// left only whole entries, so the lock is taken all the same.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The source of the file `file` of `shader_dir`, for the shader registered
+/// as `name`, or `None` when the folder is not set or has no such file.
+#[cfg(not(feature = "disk-shaders"))]
+fn from_disk(file: &str, name: &str) -> Option<String> {
+    let dir = shader_dir()?;
+    let file = dir.join(file);
+    let read = std::fs::read_to_string(&file).and_then(|source| {
+        let written = std::fs::metadata(&file)?.modified()?;
+        Ok((source, written))
+    });
+    match read {
+        Ok((source, written)) => {
+            lock(&ON_DISK).push((name.to_owned(), file, written));
+            lock(&IN_USE).insert(name.to_owned(), source.clone());
+            Some(source)
+        }
+        Err(err) => {
+            warn!(
+                "KJK_SHADER_DIR: {} not read, the built-in copy is used: {err}",
+                file.display()
+            );
+            None
+        }
+    }
+}
+
+/// Compiles a shader read from `shader_dir` again when its file changes.
+pub struct ShaderDiskPlugin;
+
+impl Plugin for ShaderDiskPlugin {
+    fn build(&self, app: &mut App) {
+        if let Some(dir) = shader_dir() {
+            info!("KJK_SHADER_DIR: shaders are read from {}", dir.display());
+            // The perf server switches shader folders itself (`use_folder`).
+            // Watching the files would cost its main thread a few tenths of
+            // a millisecond a frame that a player does not pay.
+            if crate::perf_server::folder().is_some() {
+                return;
+            }
+            app.add_systems(
+                Update,
+                reload_changed.run_if(on_real_timer(Duration::from_millis(250))),
+            );
+        }
+    }
+}
+
+/// Reads every shader that came from `shader_dir` from the folder `dir`
+/// instead, or from where it was first read again when `dir` is `None`. A
+/// file that `dir` lacks is read from where it was first read, so a folder
+/// may hold only the shaders it changes. Only a shader whose source differs
+/// from the one in use is compiled again. Gives the names compiled again.
+/// Fails when a
+/// shader cannot be read, or when `dir` is given but kjk runs without
+/// `shader_dir`, so a variant never measures the shaders of another.
+pub(crate) fn use_folder(
+    dir: Option<&Path>,
+    shaders: &mut Assets<Shader>,
+) -> Result<Vec<String>, String> {
+    if shader_dir().is_none() {
+        return match dir {
+            Some(dir) => Err(no_shader_dir(dir)),
+            None => Ok(Vec::new()),
+        };
+    }
+    let on_disk = lock(&ON_DISK);
+    let mut in_use = lock(&IN_USE);
+    let mut changed = Vec::new();
+    for (name, file, _) in on_disk.iter() {
+        let Some(file_name) = file.file_name() else {
+            continue;
+        };
+        let from = dir
+            .map(|dir| dir.join(file_name))
+            .filter(|file| file.is_file())
+            .unwrap_or_else(|| file.clone());
+        let source = std::fs::read_to_string(&from)
+            .map_err(|error| format!("{}: {error}", from.display()))?;
+        if in_use.get(name) == Some(&source) {
+            continue;
+        }
+        replace(shaders, name, &source);
+        in_use.insert(name.clone(), source);
+        changed.push(name.clone());
+    }
+    Ok(changed)
+}
+
+/// Whether a shader folder can stand in for the shaders in use: only when
+/// they are read from `shader_dir`.
+pub(crate) fn folders_usable(dir: &Path) -> Result<(), String> {
+    match shader_dir() {
+        Some(_) => Ok(()),
+        None => Err(no_shader_dir(dir)),
+    }
+}
+
+fn no_shader_dir(dir: &Path) -> String {
+    format!(
+        "{}: kjk reads its shaders from inside itself, so another folder cannot replace them; start the server with KJK_SHADER_DIR set",
+        dir.display()
+    )
+}
+
+/// The source each shader from `shader_dir` was last compiled from.
+static IN_USE: std::sync::LazyLock<Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::LazyLock::new(Mutex::default);
+
+fn replace(shaders: &mut Assets<Shader>, name: &str, source: &str) {
+    let path = format!("embedded://kjk/{name}");
+    let ids: Vec<_> = shaders
+        .iter()
+        .filter(|(_, shader)| shader.path == path)
+        .map(|(id, _)| id)
+        .collect();
+    for id in ids {
+        if let Some(mut slot) = shaders.get_mut(id) {
+            *slot = shader(source.to_owned(), name);
+        }
+    }
+}
+
+fn reload_changed(mut shaders: ResMut<Assets<Shader>>) {
+    let mut on_disk = lock(&ON_DISK);
+    for (name, file, seen) in on_disk.iter_mut() {
+        let Ok(written) = std::fs::metadata(&*file).and_then(|meta| meta.modified()) else {
+            continue;
+        };
+        if written == *seen {
+            continue;
+        }
+        let Ok(source) = std::fs::read_to_string(&*file) else {
+            continue;
+        };
+        *seen = written;
+        replace(&mut shaders, name, &source);
+        lock(&IN_USE).insert(name.clone(), source);
+        info!("KJK_SHADER_DIR: {name} changed and is compiled again");
+    }
+}
+
+/// Every kjk shader, by its file name.
+pub const SHADERS: &[(&str, &str)] = &[
+    ("air_light.wesl", include_str!("air_light.wesl")),
+    (
+        "ambient_occlusion.wesl",
+        include_str!("ambient_occlusion.wesl"),
+    ),
+    ("cloth.wesl", include_str!("cloth.wesl")),
+    ("dangly.wesl", include_str!("dangly.wesl")),
+    ("effects_quality.wesl", include_str!("effects_quality.wesl")),
+    ("exposure.wesl", include_str!("exposure.wesl")),
+    ("fog_grid.wesl", include_str!("fog_grid.wesl")),
+    ("glow_shell.wesl", include_str!("glow_shell.wesl")),
+    ("grass.wesl", include_str!("grass.wesl")),
+    ("heat_haze.wesl", include_str!("heat_haze.wesl")),
+    ("legacy_blend.wesl", include_str!("legacy_blend.wesl")),
+    ("lighting.wesl", include_str!("lighting.wesl")),
+    ("motion_debug.wesl", include_str!("motion_debug.wesl")),
+    ("nowhere.wesl", include_str!("nowhere.wesl")),
+    (
+        "nowhere_fragment.wesl",
+        include_str!("nowhere_fragment.wesl"),
+    ),
+    ("odyssey.wesl", include_str!("odyssey.wesl")),
+    ("odyssey_prepass.wesl", include_str!("odyssey_prepass.wesl")),
+    ("particles.wesl", include_str!("particles.wesl")),
+    ("rain_fall.wesl", include_str!("rain_fall.wesl")),
+    ("rain_map.wesl", include_str!("rain_map.wesl")),
+    ("rain_ripples.wesl", include_str!("rain_ripples.wesl")),
+    ("rain_runoff.wesl", include_str!("rain_runoff.wesl")),
+    ("rain_splashes.wesl", include_str!("rain_splashes.wesl")),
+    ("refraction.wesl", include_str!("refraction.wesl")),
+    ("reshade_depth.wesl", include_str!("reshade_depth.wesl")),
+    (
+        "reshade_depth_debug.wesl",
+        include_str!("reshade_depth_debug.wesl"),
+    ),
+    ("ring_distort.wesl", include_str!("ring_distort.wesl")),
+    ("rolloff.wesl", include_str!("rolloff.wesl")),
+    ("rt_direct.wesl", include_str!("rt_direct.wesl")),
+    ("rt_gi.wesl", include_str!("rt_gi.wesl")),
+    ("saber_capsule.wesl", include_str!("saber_capsule.wesl")),
+    ("screen_copy.wesl", include_str!("screen_copy.wesl")),
+    ("shadow_tiles.wesl", include_str!("shadow_tiles.wesl")),
+    ("shell.wesl", include_str!("shell.wesl")),
+    ("sky_haze.wesl", include_str!("sky_haze.wesl")),
+    ("skin_once.wesl", include_str!("skin_once.wesl")),
+    ("speed_blur.wesl", include_str!("speed_blur.wesl")),
+    ("ssr.wesl", include_str!("ssr.wesl")),
+    ("sway.wesl", include_str!("sway.wesl")),
+    ("ui.wesl", include_str!("ui.wesl")),
+    ("ui_composite.wesl", include_str!("ui_composite.wesl")),
+    ("ui_over.wesl", include_str!("ui_over.wesl")),
+    ("upscale.wesl", include_str!("upscale.wesl")),
+    ("sharpen.wesl", include_str!("sharpen.wesl")),
+    ("video_effect.wesl", include_str!("video_effect.wesl")),
+    ("volumetrics.wesl", include_str!("volumetrics.wesl")),
+];
+
+/// The lists in buffers that a shader reads at an index it got from a
+/// buffer or from the draw. Each read must clamp its index with `min(`.
+const CLAMPED: &[(&str, &[&str])] = &[
+    (
+        "odyssey.wesl",
+        &[
+            "shadows.casters[",
+            "shadows.capsules[",
+            "shadows.tiles[",
+            "shadows.near_boxes[",
+            "boxes.boxes[",
+            "boxes.tiles[",
+            "lights.lights[",
+            "lights.tile_masks[",
+            "animated[",
+            "ray_numbers[",
+            "probe_list.entries[",
+            "probe_list.room_lights[",
+            "ddgi.probes[",
+            "rt_direct.texels[",
+        ],
+    ),
+    ("odyssey_prepass.wesl", &["animated["]),
+    ("shadow_tiles.wesl", &["joints[", "draws[", "sway["]),
+    ("particles.wesl", &["particles["]),
+    ("dangly.wesl", &["sway["]),
+    ("shell.wesl", &["sway["]),
+    ("glow_shell.wesl", &["sway["]),
+    ("volumetrics.wesl", &["vol.lights["]),
+    ("ssr.wesl", &["ddgi.probes[", "lights.lights["]),
+    (
+        "rt_gi.wesl",
+        &[
+            "ddgi.probes[",
+            "lights.lights[",
+            "fitted[",
+            "ray_geoms[",
+            "ray_tris[",
+        ],
+    ),
+    (
+        "rt_direct.wesl",
+        &[
+            "res_prev[",
+            "res_temp[",
+            "res_next[",
+            "irrad_prev[",
+            "irrad_next[",
+            "out_grid.texels[",
+            "fitted[",
+        ],
+    ),
+    ("skin_once.wesl", &["sway["]),
+    ("cloth.wesl", &["sway["]),
+    (
+        "fog_grid.wesl",
+        &[
+            "cull_lights[",
+            "lights[",
+            "fog.pockets[",
+            "beams.faces[",
+            "beams.slots[",
+        ],
+    ),
+    (
+        "rain_fall.wesl",
+        &[
+            "lights.lights[",
+            "rain.cones[",
+            "rain.zone_min[",
+            "rain.zone_max[",
+        ],
+    ),
+    (
+        "rain_runoff.wesl",
+        &["lights.lights[", "runoff.cones[", "points["],
+    ),
+    (
+        "rain_splashes.wesl",
+        &["splashes[", "extra[", "params.zones["],
+    ),
+];
+
+/// The reads of `CLAMPED` whose index does not start with `min(`, as
+/// "file:line: text".
+pub fn unclamped_reads() -> Vec<String> {
+    let mut found = Vec::new();
+    for (file, lists) in CLAMPED {
+        let Some((_, source)) = sources().find(|(name, _)| name == file) else {
+            found.push(format!("{file}: not among the shaders"));
+            continue;
+        };
+        for (number, line) in source.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            for list in *lists {
+                let mut rest = code;
+                while let Some(at) = rest.find(list) {
+                    // A longer name that ends in this one (`near_boxes[` in
+                    // `shadows.near_boxes[`) is its own entry.
+                    let before = rest[..at].chars().last();
+                    let after = &rest[at + list.len()..];
+                    let whole =
+                        before.is_none_or(|c| !(c.is_alphanumeric() || c == '_' || c == '.'));
+                    if whole && !after.starts_with("min(") {
+                        found.push(format!("{file}:{}: {}", number + 1, line.trim()));
+                    }
+                    rest = after;
+                }
+            }
+        }
+    }
+    found
+}
+
+/// The `for` loops whose bound reads a value from a buffer or a struct (a
+/// name with a field, such as `near.count`) without clamping it with
+/// `min(`, as "file:line: text". A bound that is a constant, a local or a
+/// call to a function that clamps (`light_count()`) passes.
+pub fn unclamped_loops() -> Vec<String> {
+    let mut found = Vec::new();
+    for (file, source) in sources() {
+        for (number, line) in source.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("").trim();
+            let Some(head) = code.strip_prefix("for (") else {
+                continue;
+            };
+            let condition = head.split(';').nth(1).unwrap_or("").trim();
+            let bound = condition
+                .split_once("<=")
+                .or_else(|| condition.split_once('<'))
+                .map_or("", |(_, bound)| bound.trim());
+            if bound.contains('.') && !bound.starts_with("min(") {
+                found.push(format!("{file}:{}: {code}", number + 1));
+            }
+        }
+    }
+    found
+}
+
+/// The value of `const NAME: u32 = N;` (or `Nu`) in `source`.
+fn wgsl_const(source: &str, name: &str) -> Option<usize> {
+    let wanted = format!("const {name}: u32 = ");
+    source.lines().find_map(|line| {
+        let value = line.trim().strip_prefix(&wanted)?;
+        value
+            .trim_end_matches(';')
+            .trim_end_matches('u')
+            .parse()
+            .ok()
+    })
+}
+
+/// The length of the field `field: array<_, N>` in `source`.
+fn wgsl_array(source: &str, field: &str) -> Option<usize> {
+    let wanted = format!("{field}: array<");
+    let declared = format!(" {wanted}");
+    source.lines().find_map(|line| {
+        let line = line.trim();
+        let rest = (line.strip_prefix(&wanted))
+            .or_else(|| line.split_once(&declared).map(|(_, rest)| rest))?;
+        let (_, length) = rest.rsplit_once(", ")?;
+        length
+            .trim_end_matches(';')
+            .trim_end_matches(">,")
+            .trim_end_matches('>')
+            .parse()
+            .ok()
+    })
+}
+
+/// The lengths in `odyssey.wesl` and `odyssey_prepass.wesl` that differ
+/// from the CPU's, as "name: shader N, CPU M". A shader that clamps to a
+/// longer length than the CPU wrote would still read past what the CPU
+/// meant.
+pub fn mismatched_lengths() -> Vec<String> {
+    use crate::shadows;
+    let source = listed_source("odyssey.wesl");
+    let prepass = listed_source("odyssey_prepass.wesl");
+    let wanted: [(&str, Option<usize>, usize); 22] = [
+        ("CASTERS", wgsl_const(source, "CASTERS"), shadows::CASTERS),
+        (
+            "NEAR_BOXES",
+            wgsl_const(source, "NEAR_BOXES"),
+            shadows::NEAR_BOXES,
+        ),
+        (
+            "CAPSULES",
+            wgsl_const(source, "CAPSULES"),
+            shadows::CAPSULES,
+        ),
+        ("TILES", wgsl_const(source, "TILES"), shadows::TILES),
+        ("BOXES", wgsl_const(source, "BOXES"), shadows::BOXES),
+        (
+            "KEPT_TILES",
+            wgsl_const(source, "KEPT_TILES"),
+            shadows::KEPT_TILES,
+        ),
+        (
+            "KEPT_LIGHTS",
+            wgsl_const(source, "KEPT_LIGHTS"),
+            shadows::KEPT_LIGHTS,
+        ),
+        (
+            "MAX_LIGHTS",
+            wgsl_const(source, "MAX_LIGHTS"),
+            crate::material::MAX_LIGHTS,
+        ),
+        (
+            "TILE_MASK_WORDS",
+            wgsl_const(source, "TILE_MASK_WORDS"),
+            crate::material::TILE_MASK_WORDS,
+        ),
+        (
+            "ANIMATED_SLOTS",
+            wgsl_const(source, "ANIMATED_SLOTS"),
+            crate::material::ANIMATED_SLOTS,
+        ),
+        (
+            "prepass ANIMATED_SLOTS",
+            wgsl_const(prepass, "ANIMATED_SLOTS"),
+            crate::material::ANIMATED_SLOTS,
+        ),
+        (
+            "animated",
+            wgsl_array(source, "animated"),
+            crate::material::ANIMATED_SLOTS,
+        ),
+        (
+            "prepass animated",
+            wgsl_array(prepass, "animated"),
+            crate::material::ANIMATED_SLOTS,
+        ),
+        (
+            "PROBE_SLOTS",
+            wgsl_const(source, "PROBE_SLOTS"),
+            crate::light_probes::PROBE_SLOTS,
+        ),
+        ("casters", wgsl_array(source, "casters"), shadows::CASTERS),
+        (
+            "capsules",
+            wgsl_array(source, "capsules"),
+            shadows::CAPSULES,
+        ),
+        (
+            "near_boxes",
+            wgsl_array(source, "near_boxes"),
+            shadows::NEAR_BOXES,
+        ),
+        ("boxes", wgsl_array(source, "boxes"), shadows::BOXES),
+        (
+            "lights",
+            wgsl_array(source, "lights"),
+            crate::material::MAX_LIGHTS,
+        ),
+        (
+            "tile_masks",
+            wgsl_array(source, "tile_masks"),
+            crate::material::TILE_MASK_WORDS,
+        ),
+        (
+            "entries",
+            wgsl_array(source, "entries"),
+            crate::light_probes::PROBE_SLOTS,
+        ),
+        (
+            "room_lights",
+            wgsl_array(source, "room_lights"),
+            crate::light_probes::PROBE_SLOTS,
+        ),
+    ];
+    wanted
+        .into_iter()
+        .filter(|(_, shader, cpu)| *shader != Some(*cpu))
+        .map(|(name, shader, cpu)| format!("{name}: shader {shader:?}, CPU {cpu}"))
+        .collect()
+}
+
+/// The shader files in the game's source folder that are not WESL, and the
+/// WESL files missing from `SHADERS`. Bevy 0.20 ignores shader definitions
+/// on a plain WGSL shader, so every kjk shader must be a `.wesl` file.
+pub fn unconverted_shaders() -> Vec<String> {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return vec![format!("{folder}: not readable")];
+    };
+    let mut found: Vec<String> = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter_map(|name| {
+            if name.ends_with(".wgsl") {
+                Some(format!("{name}: still WGSL"))
+            } else if name.ends_with(".wesl") && SHADERS.iter().all(|(listed, _)| *listed != name) {
+                Some(format!("{name}: not in SHADERS"))
+            } else {
+                None
+            }
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// The probes of the shaders' source (`kjk sim probes`, group "shader
+/// bounds").
+#[cfg(feature = "probes")]
+pub fn probes() -> sim::probe::Checks {
+    use sim::probe::check;
+    let listed = |found: Vec<String>| {
+        let detail = if found.is_empty() {
+            "none".to_string()
+        } else {
+            found.join("; ")
+        };
+        check(found.is_empty(), detail)
+    };
+    vec![
+        (
+            "every index read from a buffer is clamped to its list",
+            listed(unclamped_reads()),
+        ),
+        (
+            "every loop whose count is read from a buffer is clamped",
+            listed(unclamped_loops()),
+        ),
+        (
+            "the shaders' list lengths are the CPU's",
+            listed(mismatched_lengths()),
+        ),
+        (
+            "every shader is a listed WESL file",
+            listed(unconverted_shaders()),
+        ),
+    ]
+}

@@ -14,6 +14,7 @@ name = "kjk_game"
 path = "src/lib.rs"
 
 [dependencies]
+game_core.workspace = true
 # The bug report: the machine's facts, and the zip it is kept in.
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
@@ -112,52 +113,14 @@ windows = { version = "0.62", default-features = false, features = [
 ] }
 
 [features]
-# WASM mods (`session/wasm-mods`, `wasm_host`, docs/WASM.md): the only way
-# Wasmtime enters the game's build. `launcher` turns it on by default and
-# for the players' build. Without it the game refuses a profile with a WASM
-# mod (`mod_hooks::unsupported`).
-wasm-mods = ["session/wasm-mods", "dep:wasm_host"]
-# Hosting and joining through Steam as well as by address (`net/steam`).
-steam = ["net/steam"]
-# Hosting and joining by short room code (`net/relay`).
-relay = ["net/relay"]
-# NVIDIA DLSS as an anti-aliasing choice (`temporal`): Vulkan on Windows and
-# Linux, an RTX card. Building it needs NVIDIA's SDK (`DLSS_SDK`, docs/BUILD.md).
-# Bevy's `dlss` through `bevy_internal`, on those two systems alone: on a Mac
-# the feature builds nothing (`build.rs`), so `--all-features` builds there.
-dlss = ["dep:bevy_internal", "dep:bevy_render", "dep:dlss_wgpu"]
-# AMD FSR 3.1 upscaling as an anti-aliasing choice (`temporal`), on every
-# system and every graphics card that has the storage textures it needs.
-fsr = ["dep:sp-fidelity", "dep:sp-fidelity-wgpu"]
-# Headless playthrough minigame driver (`minigame_bot`), enabled by
-# `launcher`'s default `checks` feature without pulling in layer probes.
-checks = []
-# Shaders read from this crate's source folder while kjk runs, instead of
-# built into the program, so that a change to a shader rebuilds nothing
-# (docs/BUILD.md). For look-dev builds alone, never a default: a copied
-# binary would read the checkout's shaders as they are now, not its own.
-disk-shaders = []
-# The layers' probes, and the game's own (`probe_kit`, `minigame_bot`, the
-# views' checks) that `launcher`'s verbs and the approved tests run; off,
-# the game alone. `launcher`'s own `probes` turns it on. It also turns on
-# the probes of the layers that only the approved tests run (`audio`,
-# `bink` through `movie`, `loose`, `vfs`). The tests' build of the game with
-# `--features rig` then has the same features as `cargo kjk-probes`, and
-# reuses its build instead of compiling the game again.
-probes = [
-    "checks",
-    "audio/probes",
-    "collision/probes",
-    "collision_odyssey/probes",
-    "loose/probes",
-    "movie/probes",
-    "net/probes",
-    "ragdoll/probes",
-    "saves/probes",
-    "script_ncs/probes",
-    "sim/probes",
-    "vfs/probes",
-]
+wasm-mods = ["game_core/wasm-mods", "session/wasm-mods", "dep:wasm_host"]
+steam = ["game_core/steam", "net/steam"]
+relay = ["game_core/relay", "net/relay"]
+dlss = ["game_core/dlss", "dep:bevy_internal", "dep:bevy_render", "dep:dlss_wgpu"]
+fsr = ["game_core/fsr", "dep:sp-fidelity", "dep:sp-fidelity-wgpu"]
+checks = ["game_core/checks"]
+disk-shaders = ["game_core/disk-shaders"]
+probes = ["checks", "game_core/probes"]
 
 [lints]
 workspace = true
