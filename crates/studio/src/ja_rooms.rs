@@ -252,7 +252,8 @@ impl Rooms {
         }
         rooms.first_door = scene.doors.first().map_or(usize::MAX, |door| door.model);
         scene.missing = textured.missing;
-        Ok((rooms, scene))
+        let _ = scene;
+        Ok((rooms, todo!())) // stub: viewer_ja gives the lower LoadedScene
     }
 
     /// The name of the level as the rooms colour it, apart from the level

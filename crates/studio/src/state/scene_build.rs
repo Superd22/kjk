@@ -153,7 +153,7 @@ pub(super) fn live_level_data(
         .install
         .as_ref()
         .map_or_else(kjk_game::level_data::LevelData::default, |inst| {
-            (**inst.level_data()).clone()
+            { let _ = inst; todo!() } // stub: install gives the lower LevelData
         });
     let mut area = state.editor.project.effective_area();
     // Remember how many lower-mod lamps precede the project's own lamps in the
