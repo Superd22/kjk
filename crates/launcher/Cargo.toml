@@ -18,6 +18,8 @@ path = "src/kjk.rs"
 
 [dependencies]
 game.workspace = true
+# The game's checks of poses and gaits (`kjk sim probes`).
+game_probes = { workspace = true, optional = true }
 loose_wear.workspace = true
 bevy.workspace = true
 clap.workspace = true
@@ -84,6 +86,7 @@ default = ["probes", "steam", "relay", "wasm-mods"]
 probes = [
     "editor_tools",
     "game/probes",
+    "dep:game_probes",
     "commands/probes",
     "dep:original_hook",
     "dep:sha2",

@@ -474,7 +474,7 @@ impl Feet {
     /// foot is taken off. A body settled back with a share of none costs
     /// nothing.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn plant<T: Transforms>(
+    pub fn plant<T: Transforms>(
         &mut self,
         legs: &Legs,
         nodes: &[Entity],

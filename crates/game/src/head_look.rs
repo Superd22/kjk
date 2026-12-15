@@ -70,10 +70,10 @@ pub(crate) fn looks(snapshot: &Snapshot, level: &sim::Level) -> Vec<(SimId, SimI
 /// looks at in a conversation, and back: KOTOR's look-at speed is 10, in a
 /// unit not read [verify]; read as radians a second (573°) a speaker's
 /// change snapped the head round, so the look turns at a person's pace.
-pub(crate) const TALK_TURN_DEG_S: f32 = 180.0;
+pub const TALK_TURN_DEG_S: f32 = 180.0;
 /// How fast (degrees a second, at most) a head turns to glance at a player
 /// passing by (`Glance`), and back: gentler than a conversation's.
-pub(crate) const GLANCE_TURN_DEG_S: f32 = 120.0;
+pub const GLANCE_TURN_DEG_S: f32 = 120.0;
 /// How a head comes to rest on what it looks at (seconds, the time
 /// constant): the last of the turn eases in, so it arrives without a stop.
 const ARRIVE_S: f32 = 0.06;
@@ -107,16 +107,16 @@ pub(crate) fn enabled() -> bool {
 /// space (its eyes' target), how far the head may turn toward it (degrees:
 /// about the up, and up or down), and how fast (degrees a second, at most).
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Gaze {
-    pub(crate) at: Vec3,
-    pub(crate) arc: (f32, f32),
-    pub(crate) speed: f32,
+pub struct Gaze {
+    pub at: Vec3,
+    pub arc: (f32, f32),
+    pub speed: f32,
 }
 
 /// How far (degrees: to the left about the up, and up) a head standing at
 /// `head` (the model's space) turns from `ahead` (the way its body faces,
 /// level) to look at `gaze`'s point, each within its arc.
-pub(crate) fn gaze_angles(head: Vec3, ahead: Vec3, gaze: &Gaze) -> (f32, f32) {
+pub fn gaze_angles(head: Vec3, ahead: Vec3, gaze: &Gaze) -> (f32, f32) {
     let to = gaze.at - head;
     let level = to.truncate();
     let ahead = ahead.truncate().normalize_or(bevy::math::Vec2::Y);
@@ -144,18 +144,18 @@ pub(crate) const HEAD_SHARE: f32 = 0.93;
 /// at most, within the body's own arcs.
 pub(crate) const GLANCE_ARC_DEG: (f32, f32) = (55.0, 25.0);
 /// How near (metres) a player passes for a party member to glance at it.
-pub(crate) const GLANCE_M: f32 = 4.0;
+pub const GLANCE_M: f32 = 4.0;
 /// How near (metres, center-to-center) a player passes for a non-party
 /// friendly or neutral creature to glance at it.
-pub(crate) const CLOSE_GLANCE_M: f32 = 1.5;
+pub const CLOSE_GLANCE_M: f32 = 1.5;
 /// How wide (degrees) the cone before a party member's face is in which it
 /// sees a player to glance at.
 pub(crate) const GLANCE_CONE_DEG: f32 = 150.0;
 /// How long (seconds) a glance holds before the head turns back.
-pub(crate) const GLANCE_S: f64 = 3.0;
+pub const GLANCE_S: f64 = 3.0;
 /// How long (seconds) after a glance its body glances at no one, so it does
 /// not turn back to the same player every few seconds.
-pub(crate) const GLANCE_REST_S: f64 = 12.0;
+pub const GLANCE_REST_S: f64 = 12.0;
 /// How often (seconds) whether a glanced player is still in sight is traced
 /// again: a wall between them ends the glance.
 const SIGHT_EVERY_S: f64 = 0.25;
@@ -196,10 +196,7 @@ pub(crate) fn in_sight(level: &sim::Level, states: Option<&[u8]>, from: Vec3, to
 /// The players a party member may glance at (`Glance`): each seat's body,
 /// living, unhidden, and not in stealth (an unseen player is never tracked),
 /// with where its head is (`head_of`, game space).
-pub(crate) fn players(
-    snapshot: &Snapshot,
-    head_of: impl Fn(SimId) -> Option<Vec3>,
-) -> Vec<(SimId, Vec3)> {
+pub fn players(snapshot: &Snapshot, head_of: impl Fn(SimId) -> Option<Vec3>) -> Vec<(SimId, Vec3)> {
     (0..snapshot.seats())
         .filter_map(|seat| snapshot.body(sim::Seat(seat)))
         .filter(|body| {
@@ -246,7 +243,7 @@ pub(crate) fn hostile_to_party(
 /// conversation: whom and since when (sim ms), until when it rests
 /// (`GLANCE_REST_S`), and whether the player was last seen and when.
 #[derive(Debug, Default)]
-pub(crate) struct Glance {
+pub struct Glance {
     at: Option<(SimId, f64)>,
     rests_until: f64,
     seen: Option<(SimId, f64, bool)>,
@@ -274,7 +271,7 @@ impl Glance {
     /// stands between two points. A glance starts at the nearest player
     /// within `range` in its front `GLANCE_CONE_DEG` and in sight, holds
     /// `GLANCE_S` while that one stays so, then rests `GLANCE_REST_S`.
-    pub(crate) fn follow(
+    pub fn follow(
         &mut self,
         ms: f64,
         free: bool,
@@ -375,7 +372,7 @@ const NECK: &str = "neck_g";
 /// body model's root down (across the head model hung on it), with the
 /// turn each takes in the model's space at rest: the head's (`rest`) and
 /// the chest's it hangs from (`chest`, the last of `above` from the body).
-pub(crate) struct HeadBone {
+pub struct HeadBone {
     node: Entity,
     above: Vec<Entity>,
     rest: Quat,
@@ -604,18 +601,18 @@ impl Set {
 
 /// A head model hung on its body: its model and nodes, the body node it
 /// hangs at (`headhook`), and its root's entity and turn there.
-pub(crate) struct Hung<'a> {
-    pub(crate) ir: &'a ModelIr,
-    pub(crate) nodes: &'a [Entity],
-    pub(crate) hook: usize,
-    pub(crate) root: (Entity, Quat),
+pub struct Hung<'a> {
+    pub ir: &'a ModelIr,
+    pub nodes: &'a [Entity],
+    pub hook: usize,
+    pub root: (Entity, Quat),
 }
 
 /// `body`'s head bone (S7): `HEAD_TURN_BONE` in the head model hung on it
 /// (`hung`, at body node `hook`), else in its own model; without one, its
 /// head (`head_g`), else a creature model's `head` (HK-47's, T3-M4's
 /// `Head`).
-pub(crate) fn head_bone(body: (&ModelIr, &[Entity]), hung: Option<Hung>) -> Option<HeadBone> {
+pub fn head_bone(body: (&ModelIr, &[Entity]), hung: Option<Hung>) -> Option<HeadBone> {
     let find = |ir: &ModelIr, name: &str| {
         (ir.nodes.iter()).position(|node| node.name.eq_ignore_ascii_case(name))
     };
@@ -738,7 +735,7 @@ impl HeadBone {
     /// way the head faces there, its nodes posed as they stand. The body
     /// faces +Y at rest, so the face points where the head's turn from its
     /// rest (`rest`) takes +Y.
-    pub(crate) fn facing(&self, transforms: &impl Transforms) -> Option<(Vec3, Vec3)> {
+    pub fn facing(&self, transforms: &impl Transforms) -> Option<(Vec3, Vec3)> {
         let placed = (self.above.iter().chain([&self.node]))
             .map(|&e| transforms.read(e).copied())
             .try_fold(Transform::IDENTITY, |above, own| {
@@ -852,10 +849,10 @@ impl HeadBone {
 /// when (sim ms), and its node's and neck's turns as last written and as
 /// they stood before.
 #[derive(Default)]
-pub(crate) struct Head {
-    pub(crate) yaw: f32,
+pub struct Head {
+    pub yaw: f32,
     /// How far up (degrees) it looks, eased as `yaw` is.
-    pub(crate) pitch: f32,
+    pub pitch: f32,
     /// How fast (degrees a second) it last turned toward what it looked
     /// at: it turns back at that pace.
     speed: f32,
@@ -896,12 +893,12 @@ pub(crate) const SEATED: f32 = 0.999;
 /// (`ja_head_heading`), the JA pose's share of the body, whether the body
 /// lives, whether its legs crouch, and whether it has a weapon out.
 #[derive(Clone, Copy)]
-pub(crate) struct Hold {
-    pub(crate) heading: Option<f32>,
-    pub(crate) share: f32,
-    pub(crate) alive: bool,
-    pub(crate) crouched: bool,
-    pub(crate) armed: bool,
+pub struct Hold {
+    pub heading: Option<f32>,
+    pub share: f32,
+    pub alive: bool,
+    pub crouched: bool,
+    pub armed: bool,
 }
 
 /// How long (seconds) a body that dies takes to let its head go from level
@@ -927,7 +924,7 @@ impl Head {
     /// posing so `Animator::pose_over` blends from the posed node rather than
     /// from the head-look turn, and again inside `Head::turn` for standalone
     /// callers.
-    pub(crate) fn undo<T: Transforms>(&mut self, bone: &HeadBone, transforms: &mut T) {
+    pub fn undo<T: Transforms>(&mut self, bone: &HeadBone, transforms: &mut T) {
         if let Some((written, from)) = self.turned.take()
             && transforms
                 .read(bone.node)
@@ -987,7 +984,7 @@ impl Head {
     /// looking about (its standing clip's turns of its neck and face) near
     /// rest, that share of the way times `AIM_STILL`.
     #[allow(clippy::type_complexity)]
-    pub(crate) fn turn<T: Transforms>(
+    pub fn turn<T: Transforms>(
         &mut self,
         (gaze, ahead, ms): (Option<Gaze>, Vec3, f64),
         (level, tilt, sight): (

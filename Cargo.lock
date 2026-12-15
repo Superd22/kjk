@@ -304,6 +304,7 @@ dependencies = [
  "fmt_ja",
  "fmt_odyssey",
  "game",
+ "game_probes",
  "glam 0.33.11",
  "launcher",
  "level_data",
@@ -3913,6 +3914,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "game_probes"
+version = "0.0.0"
+dependencies = [
+ "asset_ja",
+ "asset_odyssey",
+ "bevy",
+ "collision",
+ "fmt_ja",
+ "game",
+ "rules",
+ "sim",
+ "vfs",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4761,6 +4777,7 @@ dependencies = [
  "fmt_ja",
  "fmt_odyssey",
  "game",
+ "game_probes",
  "golden",
  "image",
  "level_data",

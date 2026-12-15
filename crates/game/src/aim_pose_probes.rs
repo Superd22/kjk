@@ -95,14 +95,14 @@ const SHOT_AT: u64 = 1000;
 const DOWN_NEAR: f32 = 0.01;
 
 /// JA's player skeleton, its animations and its hand and eye bolts.
-pub(crate) struct Ja {
-    pub(crate) rig: Rig,
+pub struct Ja {
+    pub rig: Rig,
     eyes: Option<asset_ja::Bolt>,
     body: EntityState,
 }
 
 impl Ja {
-    pub(crate) fn load() -> Result<Ja, String> {
+    pub fn load() -> Result<Ja, String> {
         let stack = crate::viewer_ja::stack(&crate::discover())?;
         let files = crate::viewer_ja::Files::base(&stack);
         let (glm, gla, gla_path) = crate::viewer_ja::glm_and_gla(&files, crate::stage::JA_BODY)?;

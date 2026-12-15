@@ -52,6 +52,7 @@ game_base = { path = "crates/game_base" }
 rules = { path = "crates/rules" }
 bumps = { path = "crates/bumps" }
 replay_corpus = { path = "crates/replay_corpus" }
+game_probes = { path = "crates/game_probes" }
 glam = "0.33.2"
 ragdoll = { path = "crates/ragdoll" }
 loose = { path = "crates/loose" }

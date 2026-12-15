@@ -363,7 +363,7 @@ fn foot_planting() {
     #[cfg(not(feature = "rig"))]
     println!("foot_planting skipped: run with --features rig (builds the game's library)");
     #[cfg(feature = "rig")]
-    probed("foot plant", &kjk_game::foot_plant_probes::probes(), 13);
+    probed("foot plant", &game_probes::foot_plant_probes::probes(), 13);
 }
 
 /// 3D head and neck look toward speakers and nearby players
@@ -374,7 +374,7 @@ fn head_looking() {
     #[cfg(not(feature = "rig"))]
     println!("head_looking skipped: run with --features rig (builds the game's library)");
     #[cfg(feature = "rig")]
-    probed("head look", &kjk_game::head_look_probes::probes(), 15);
+    probed("head look", &game_probes::head_look_probes::probes(), 15);
 }
 
 /// Gait catch-up, scripted fade-in/out blending, and conversation root turns
@@ -387,7 +387,7 @@ fn transition_blends() {
     #[cfg(feature = "rig")]
     probed(
         "transition snaps",
-        &kjk_game::transition_probes::probes(),
+        &game_probes::transition_probes::probes(),
         12,
     );
 }

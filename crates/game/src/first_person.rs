@@ -416,7 +416,7 @@ pub struct Eyes(pub Option<SimId>);
 
 /// The eye's state from frame to frame.
 #[derive(Default)]
-pub(crate) struct FirstPerson {
+pub struct FirstPerson {
     /// The eye's eased offset from the eye height over the origin (game
     /// space, metres), following the drawn head.
     offset: Option<Vec3>,
@@ -482,7 +482,7 @@ const TUMBLE_STRAY_M: f32 = 1.6;
 /// What the eye follows this frame. All of it is known before the body is
 /// posed (`FirstPerson::plan`).
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Planning {
+pub struct Planning {
     /// The eye height over the origin (game space, metres).
     pub eye_height: Vec3,
     /// How far that is over the origin (metres). It is lower while the
@@ -789,7 +789,7 @@ fn own_head(body: &ModelIr) -> Option<OwnHead> {
 /// How far `id` stepped up or down (metres) as drawn between `after` and
 /// `until` (ms): its rise over the ticks its movement stepped, as far as
 /// the view has blended into each.
-pub(crate) fn stepped(history: &[Arc<Snapshot>], id: SimId, (after, until): (f64, f64)) -> f32 {
+pub fn stepped(history: &[Arc<Snapshot>], id: SimId, (after, until): (f64, f64)) -> f32 {
     let rise = |pair: &[Arc<Snapshot>]| {
         let [was, now] = pair else { return None };
         let (from, to) = (was.time_ms as f64, now.time_ms as f64);
@@ -883,7 +883,7 @@ impl FirstPerson {
     /// else its own. Where the head has its eyes now is kept for the next
     /// frame's plan. The head, hung and its own, is kept from the eye. None
     /// for a body with no head.
-    pub fn eye(
+    pub(crate) fn eye(
         &mut self,
         looking: &Looking,
         drawn: &Drawn,
@@ -1192,12 +1192,7 @@ impl FirstPerson {
     /// The eye this frame once the body is posed (game space, metres), with
     /// the drawn head's eyes at `eyes` and the body drawn `under` metres
     /// below where its box stands, as `eye` has it.
-    pub(crate) fn probe_seen(
-        &mut self,
-        planning: &Planning,
-        eyes: Option<Vec3>,
-        under: f32,
-    ) -> Vec3 {
+    pub fn probe_seen(&mut self, planning: &Planning, eyes: Option<Vec3>, under: f32) -> Vec3 {
         let (shown, _) = self.seen(planning, eyes, under);
         planning.eye_height + shown
     }
@@ -1206,7 +1201,7 @@ impl FirstPerson {
 /// For the same probes: the node of `body` that a head model hangs on, and
 /// where the head model `head` has its eyes in its root's space.
 #[cfg(feature = "probes")]
-pub(crate) fn probe_head(body: &ModelIr, head: &ModelIr) -> Option<(usize, Vec3)> {
+pub fn probe_head(body: &ModelIr, head: &ModelIr) -> Option<(usize, Vec3)> {
     Some((body.node_index(hooks::HEAD_HOOK)?, eyes_of(head)?.at))
 }
 
@@ -1255,7 +1250,7 @@ fn step_lag(step: &mut (f32, f32), stepped: f32, dt: f32) -> f32 {
 /// `GUN_LEAN_DOWN_M` for the probes that measure them (`fp_pose_probes`).
 /// None keeps a value.
 #[cfg(feature = "probes")]
-pub(crate) fn probe_tune(values: [Option<f32>; 4]) {
+pub fn probe_tune(values: [Option<f32>; 4]) {
     let cells = [
         &BLADE_STEADY_BITS,
         &BLADE_SLOW_BITS,

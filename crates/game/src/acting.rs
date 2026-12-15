@@ -1998,7 +1998,7 @@ fn shown<'a>(
 /// that grows by the frame's share of `transition` until it reaches 1. What
 /// is left of the pose before is the product of `1 - weight`, so it is
 /// mostly gone in about a quarter of a second, whatever the transition.
-pub(crate) fn blended_in(seconds: f32, transition: f32) -> f32 {
+pub fn blended_in(seconds: f32, transition: f32) -> f32 {
     if seconds >= transition {
         return 1.0;
     }

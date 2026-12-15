@@ -66,7 +66,7 @@ use crate::weapons::{Owner, Props};
 /// The longest step the view takes catching up (a 60 Hz frame).
 const STEP_MS: f64 = 1000.0 / 60.0;
 /// JA's `cg_fov` 80 across a 4:3 screen, as a vertical field of view.
-pub(crate) const FOV_DEGREES: f32 = 64.94;
+pub const FOV_DEGREES: f32 = 64.94;
 const CAMERA_BOX: f32 = 4.0;
 /// The steepest the camera looks down or up at its target (degrees): the
 /// view's own pitch limit (`follow_camera`).

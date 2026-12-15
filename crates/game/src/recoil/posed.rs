@@ -105,9 +105,9 @@ impl Head {
 /// A model's meshes (Carth's body, or his head) moved by its bones as the
 /// renderer moves them: each vertex by up to four nodes, by their weights.
 /// Also the meshes' triangles.
-pub(crate) struct Skin {
+pub struct Skin {
     vertices: Vec<Vertex>,
-    pub(crate) triangles: Vec<[usize; 3]>,
+    pub triangles: Vec<[usize; 3]>,
     /// Each node's place in the model's space at rest.
     rest: Vec<(Vec3, Quat)>,
 }
@@ -124,7 +124,7 @@ struct Vertex {
 impl Skin {
     /// The meshes of `ir` whose nodes stand at `rest`. A mesh with no skin
     /// moves with its own node.
-    pub(crate) fn new(ir: &asset_odyssey::model::ModelIr, rest: Vec<(Vec3, Quat)>) -> Skin {
+    pub fn new(ir: &asset_odyssey::model::ModelIr, rest: Vec<(Vec3, Quat)>) -> Skin {
         let (mut vertices, mut triangles) = (Vec::new(), Vec::new());
         for mesh in &ir.meshes {
             let place = crate::scene::to_mat4(&ir.nodes[mesh.node].world);
@@ -178,7 +178,7 @@ impl Skin {
     }
 
     /// Each vertex's place and normal on the body posed as `globals`.
-    pub(crate) fn posed(&self, globals: &[(Vec3, Quat)]) -> Vec<(Vec3, Vec3)> {
+    pub fn posed(&self, globals: &[(Vec3, Quat)]) -> Vec<(Vec3, Vec3)> {
         (self.vertices.iter())
             .map(|vertex| {
                 let total: f32 = vertex.bones.iter().map(|bone| bone.1).sum();
@@ -764,7 +764,7 @@ fn rest_turn(scene: &Scene, node: usize) -> Quat {
 }
 
 /// Each node's place in the model's space at rest (position, rotation).
-pub(crate) fn rest_places(rest: &[(Option<usize>, Vec3, Quat)]) -> Vec<(Vec3, Quat)> {
+pub fn rest_places(rest: &[(Option<usize>, Vec3, Quat)]) -> Vec<(Vec3, Quat)> {
     let mut places: Vec<Option<(Vec3, Quat)>> = vec![None; rest.len()];
     fn of(
         node: usize,
@@ -1202,7 +1202,7 @@ const UP_LOOK_DEG: f32 = 25.0;
 /// `SIDE_LOOK_DEG` to each side, `UP_LOOK_DEG` up and down, and both at
 /// once, the head's neck ring moves no more than `NECK_SEAM` off the collar
 /// (`neck_joined`'s measure).
-pub(crate) fn look_seams() -> sim::probe::Checks {
+pub fn look_seams() -> sim::probe::Checks {
     const NAME: &str = "a look split with the neck keeps the neck on the collar";
     let mut scene = match Scene::load() {
         Ok(scene) => scene,

@@ -82,7 +82,7 @@ mod face;
 mod fade_view;
 mod feat_view;
 pub mod fight_rooms;
-mod first_person;
+pub mod first_person;
 pub mod fitted_lights;
 mod fixed_bounds;
 pub mod flight_writer;
@@ -91,22 +91,16 @@ mod floor_arena;
 pub mod fog_beams;
 pub mod fog_grid;
 pub mod foot_plant;
-#[cfg(feature = "probes")]
-pub mod foot_plant_probes;
 mod force_fx;
 mod force_view;
 mod form_view;
 mod fp_block;
 pub mod fp_hands;
-#[cfg(feature = "probes")]
-pub mod fp_pose_probes;
 pub mod fp_tune;
 pub mod frame_gen;
 mod fsr_pass;
 mod fx_model;
-mod gait;
-#[cfg(feature = "probes")]
-pub mod gait_probes;
+pub mod gait;
 pub mod glow_shell;
 pub mod going_view;
 use game_base::gpu_load;
@@ -115,12 +109,10 @@ pub mod grapple_view;
 pub mod grass;
 mod grenade_view;
 pub mod grip_view;
-use game_base::ground_lean;
+pub use game_base::ground_lean;
 pub mod grunts;
 mod gui_scene;
-mod head_look;
-#[cfg(feature = "probes")]
-pub mod head_look_probes;
+pub mod head_look;
 pub mod headgear;
 mod heat_haze;
 pub mod hilt_stow;
@@ -199,7 +191,7 @@ pub mod play_view;
 mod power_fx;
 mod prepasses;
 #[cfg(feature = "probes")]
-mod probe_kit;
+pub mod probe_kit;
 pub use game_base::profile;
 pub mod progress;
 pub mod project_props;
@@ -243,8 +235,6 @@ pub mod catalogue_view;
 pub use game_base::story_watch;
 
 #[cfg(feature = "probes")]
-pub mod held_probes;
-#[cfg(feature = "probes")]
 pub use loose_parts::probes as loose_turn_probes;
 pub mod live_env;
 pub mod particle_light;
@@ -257,8 +247,6 @@ pub mod render_facts;
 pub mod reshade;
 use game_base::rig_ground;
 pub mod rig_timeline;
-#[cfg(feature = "probes")]
-pub mod rise_probes;
 pub mod rolloff;
 mod room_queries;
 #[cfg(feature = "probes")]
@@ -289,7 +277,7 @@ pub mod sharpen;
 mod shell;
 pub mod shot_fx;
 pub mod shots;
-mod sim_blades;
+pub mod sim_blades;
 pub mod sim_host;
 mod sim_view;
 pub mod sim_worker;
@@ -304,7 +292,7 @@ pub mod sound;
 mod speed_blur;
 pub mod stage;
 pub mod stamp;
-mod stance;
+pub mod stance;
 pub mod stance_sets;
 mod stealth_view;
 #[cfg(feature = "steam")]
@@ -319,8 +307,6 @@ pub mod temporal;
 pub mod terminal;
 pub mod transcript;
 use game_base::transforms;
-#[cfg(feature = "probes")]
-pub mod transition_probes;
 mod ui_composite;
 mod ui_input;
 pub mod ui_material;

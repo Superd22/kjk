@@ -5543,7 +5543,7 @@ pub struct Unbound {
 /// A clip's tracks matched to `ir`'s nodes (by name, animated nodes at or
 /// under the clip's root, as reone); `None` for a clip that keys none of
 /// them. A clip of length 0 is a pose.
-pub(crate) fn unbound(
+pub fn unbound(
     ir: &asset_odyssey::model::ModelIr,
     clip: &std::sync::Arc<asset_odyssey::anim::AnimationIr>,
 ) -> Option<Unbound> {
@@ -5571,7 +5571,7 @@ pub(crate) fn unbound(
 
 impl Unbound {
     /// Its tracks bound to the spawned model's node entities.
-    pub(crate) fn bind(&self, nodes: &[Entity]) -> Option<Animator> {
+    pub fn bind(&self, nodes: &[Entity]) -> Option<Animator> {
         let bindings: Vec<(Entity, Vec3, Quat, usize)> = self
             .tracks
             .iter()
@@ -5588,7 +5588,7 @@ impl Unbound {
 }
 
 /// Binds a clip that lasts a while to a model's nodes (`unbound`).
-pub(crate) fn animator(
+pub fn animator(
     placed: &Placed,
     clip: &std::sync::Arc<asset_odyssey::anim::AnimationIr>,
     nodes: &[Entity],
@@ -5622,23 +5622,23 @@ impl Animator {
     }
 
     /// The clip's name.
-    pub(crate) fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         &self.clip.name
     }
 
     /// The clip's length, seconds.
-    pub(crate) fn length(&self) -> f32 {
+    pub fn length(&self) -> f32 {
         self.clip.length
     }
 
     /// Whether the clip poses node `node`.
     #[cfg(feature = "probes")]
-    pub(crate) fn poses(&self, node: Entity) -> bool {
+    pub fn poses(&self, node: Entity) -> bool {
         self.bindings.iter().any(|(entity, ..)| *entity == node)
     }
 
     /// The clip it plays.
-    pub(crate) fn clip(&self) -> &std::sync::Arc<asset_odyssey::anim::AnimationIr> {
+    pub fn clip(&self) -> &std::sync::Arc<asset_odyssey::anim::AnimationIr> {
         &self.clip
     }
 
@@ -5710,7 +5710,7 @@ impl Animator {
 
     /// Mixes the clip `at` seconds in over the bound nodes' pose as it
     /// stands, `weight` (0 to 1) of the way: places lerped, turns slerped.
-    pub(crate) fn pose_over(&self, at: f32, weight: f32, transforms: &mut impl Transforms) {
+    pub fn pose_over(&self, at: f32, weight: f32, transforms: &mut impl Transforms) {
         if weight <= 0.0 {
             return;
         }

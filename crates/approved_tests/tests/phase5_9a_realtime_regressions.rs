@@ -259,7 +259,11 @@ fn a_gait_change_keeps_one_fade_speed() {
     #[cfg(not(feature = "rig"))]
     println!("a_gait_change_keeps_one_fade_speed skipped: run with --features rig");
     #[cfg(feature = "rig")]
-    probed("gait fade", &kjk_game::gait_probes::fade_speed_probes(), 1);
+    probed(
+        "gait fade",
+        &game_probes::gait_probes::fade_speed_probes(),
+        1,
+    );
 }
 
 /// Finding 19. With no view mod mounted, the game does not measure the drawn

@@ -430,7 +430,7 @@ struct HeadHolds {
 
 /// A KOTOR body lined up with JA's skeleton, and its nodes' rest pose.
 pub struct BodyRig {
-    pub(crate) retargeter: Retargeter<'static>,
+    pub retargeter: Retargeter<'static>,
     ir: &'static ModelIr,
     hold: Vec<(String, [f32; 4])>,
     /// Each node's parent, rest translation and rotation.
@@ -1564,7 +1564,7 @@ struct BlockHeld {
 /// same pose's blades stood turned by a different amount for each way the
 /// holder moved.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct BlockReach {
+pub struct BlockReach {
     /// The torso as it is drawn: the held frame, or what the sim plays
     /// blending back in from it.
     pub drawn: sim::combat::saber::blades::Shown,
@@ -1964,7 +1964,7 @@ impl Figure {
     /// What the view works out the blades of its held block's one pose
     /// from (`BlockReach`), while its torso holds that pose or blends back
     /// from it (`hold_block`).
-    pub(crate) fn block_reach(&self) -> Option<BlockReach> {
+    pub fn block_reach(&self) -> Option<BlockReach> {
         let held = self.blocked?;
         Some(BlockReach {
             drawn: self.block_drawn?,
@@ -2931,7 +2931,7 @@ impl Figure {
     /// the eyes: the share by which `aim_pose` adds the wield's
     /// corrections. A player's follows the sim's raise, and another
     /// character's is timed (`Raised::share`).
-    pub(crate) fn raise_share(&self, ms: f64) -> f32 {
+    pub fn raise_share(&self, ms: f64) -> f32 {
         self.raised.map_or(0.0, |raised| raised.share(ms))
     }
 
@@ -2951,7 +2951,7 @@ impl Figure {
     /// It is 0 for a gun that is pulled in rather than raised. The eye
     /// follows the less of the head's sway the further it is raised
     /// (`first_person`).
-    pub(crate) fn sighted(&self) -> f32 {
+    pub fn sighted(&self) -> f32 {
         self.carry.sighted()
     }
 
@@ -5460,7 +5460,7 @@ impl Cast {
 
     /// Pins conversation speakers for transition probes (`transition_probes`).
     #[cfg(feature = "probes")]
-    pub(crate) fn probe_talk(&mut self, talks: Vec<(u32, SimId, u64)>) {
+    pub fn probe_talk(&mut self, talks: Vec<(u32, SimId, u64)>) {
         self.talking = talks
             .into_iter()
             .map(|(id, who, since)| Talking { id, who, since })
@@ -6304,12 +6304,7 @@ fn paired_clip(
 /// end, it holds its last frame and fades out over half its transition time
 /// (`FADE_OUT_SHARE`). When its exchange ends first (`ends`), it fades out
 /// over the same time just before the exchange ends instead.
-pub(crate) fn one_shot_weight(
-    length: f32,
-    transition: f32,
-    seconds: f32,
-    ends: Option<f32>,
-) -> f32 {
+pub fn one_shot_weight(length: f32, transition: f32, seconds: f32, ends: Option<f32>) -> f32 {
     let fade_in = if transition > 0.0 {
         (seconds / transition).min(1.0)
     } else {
@@ -6727,10 +6722,7 @@ pub fn held_nodes(ir: &ModelIr, pause: Option<&AnimationIr>) -> Vec<bool> {
 /// set it, never as a clip since ended left it (a lying clip's turn of the
 /// root dummy, which would tilt the whole body once it stands again). Only
 /// a node that moved is written.
-pub(crate) fn at_rest(
-    (nodes, rest, held): (&[Entity], &Rest, &[bool]),
-    transforms: &mut impl Transforms,
-) {
+pub fn at_rest((nodes, rest, held): (&[Entity], &Rest, &[bool]), transforms: &mut impl Transforms) {
     for (index, (&entity, &(_, translation, rotation))) in nodes.iter().zip(rest).enumerate() {
         if held.get(index).copied().unwrap_or(false) {
             continue;

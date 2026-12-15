@@ -968,11 +968,11 @@ pub fn probes() -> sim::probe::Checks {
 }
 
 #[cfg(feature = "probes")]
-pub(crate) mod posed;
+pub mod posed;
 /// The look's split between a hung head's neck and its turning node keeps
 /// the neck's ring on the collar (`head_look`'s probes).
 #[cfg(feature = "probes")]
-pub(crate) use posed::look_seams;
+pub use posed::look_seams;
 
 #[cfg(feature = "probes")]
 mod checks {

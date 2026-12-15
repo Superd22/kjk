@@ -18,7 +18,7 @@
 //!   character can roll again after it leaves the Classic mode.
 //!
 //! The game's own blending of these clips is probed by
-//! `kjk_game::gait_probes`, which needs `--features rig`.
+//! `game_probes::gait_probes`, which needs `--features rig`.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -581,14 +581,14 @@ fn arena_world(seats: u8, on: bool) -> (SimWorld, Arc<NavMod>, Vec<SimId>) {
 }
 
 /// The probes of how the game blends the Classic mode's clips
-/// (`kjk_game::gait_probes`). Needs `--features rig`. No game install.
+/// (`game_probes::gait_probes`). Needs `--features rig`. No game install.
 #[test]
 fn classic_clip_blending() {
     #[cfg(not(feature = "rig"))]
     println!("classic_clip_blending skipped: run with --features rig (builds the game's library)");
     #[cfg(feature = "rig")]
     {
-        let checks = kjk_game::gait_probes::probes();
+        let checks = game_probes::gait_probes::probes();
         for (name, result) in &checks {
             match result {
                 Ok(detail) => println!("ok   {name}: {detail}"),

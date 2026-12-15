@@ -597,7 +597,7 @@ impl SimBlades {
 
 /// The overlay's lines and the frame's gaps, after the blades are drawn.
 #[allow(clippy::too_many_arguments)]
-pub fn show(
+pub(crate) fn show(
     mut sim: ResMut<SimBlades>,
     drawn: Res<DrawnBlades>,
     (mut facts, dump_due): (ResMut<DumpFacts>, Res<DumpDue>),
