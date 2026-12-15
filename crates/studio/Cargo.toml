@@ -55,6 +55,8 @@ windows-sys = { version = "0.61.2", features = ["Win32_System_Console"] }
 [features]
 # Shaders read from disk instead of built in (`game/disk-shaders`).
 disk-shaders = ["game/disk-shaders"]
+# Bevy's hot patching, for the trial run under the Dioxus tool (`dx serve --hot-patch`).
+hotpatch = ["bevy/hotpatching"]
 
 [lints]
 workspace = true
