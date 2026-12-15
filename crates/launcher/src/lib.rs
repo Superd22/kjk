@@ -1775,9 +1775,9 @@ fn dispatch(cli: Cli, size: (u32, u32)) -> ExitCode {
                 loose.loose(slow),
             )
         } else if model.to_ascii_lowercase().ends_with(".bsp") {
-            viewer_ja::load_level(&discover(), &model)
+            todo!() // stub: viewer_ja gives the lower LoadedScene
         } else {
-            viewer_ja::load(&discover(), &model, clip.as_deref(), saber.as_deref())
+            todo!() // stub: viewer_ja gives the lower LoadedScene
         } {
             Ok(loaded) => {
                 if let Some(clip) = loaded.models.first().and_then(|model| model.clip.as_ref()) {
@@ -1836,7 +1836,7 @@ fn dispatch(cli: Cli, size: (u32, u32)) -> ExitCode {
                 colors: color.split(',').map(str::trim).collect(),
                 quirks,
             };
-            match viewer_rig::load(&discover(), &options) {
+            match Ok::<_, String>(todo!()) { // stub: viewer_rig gives the lower LoadedScene
                 Ok(loaded) => play(
                     cmds.as_deref().unwrap_or(""),
                     headless,

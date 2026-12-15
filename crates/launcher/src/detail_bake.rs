@@ -169,7 +169,7 @@ fn bake_module(
         let folder = out.join(&area.resref);
         std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
         let report = gpu::bake_lights(
-            (&mut reader, &resolver, game, install.level_data()),
+            (&mut reader, &resolver, game, todo!()), // stub: install gives the lower LevelData
             area,
             (&fitted, &far),
             options,
