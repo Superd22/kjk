@@ -10765,7 +10765,19 @@ const PREPASS_READERS: [(&str, &str); 18] = [
     ),
     (
         "odyssey.wesl",
-        "Ambient occlusion reads the depth, and its debug view of the normals reads the normals (`ambient_occlusion::mark` declares `Need::AMBIENT_OCCLUSION` for both); `rolloff::mark` also declares the depth prepass for contact shadows, modern water, and soft particles.",
+        "Soft particles read the depth. `rolloff::mark` declares the depth prepass for them. The debug view of the ambient occlusion's normals reads the normals. `ambient_occlusion::mark` declares `Need::AMBIENT_OCCLUSION` for it.",
+    ),
+    (
+        "odyssey_ambient.wesl",
+        "Ambient occlusion reads the depth. `ambient_occlusion::mark` declares `Need::AMBIENT_OCCLUSION` for it.",
+    ),
+    (
+        "odyssey_contact_shadow.wesl",
+        "The screen-space contact shadow reads the depth. `rolloff::mark` declares the depth prepass for contact shadows.",
+    ),
+    (
+        "odyssey_water.wesl",
+        "Modern water reads the depth. `rolloff::mark` declares the depth prepass for modern water.",
     ),
     (
         "motion_debug.wesl",
