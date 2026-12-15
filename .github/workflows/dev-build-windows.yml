@@ -1,0 +1,52 @@
+name: dev-build-windows
+
+# Fork-only check of crates/dev_build on Windows. It never goes into a pull
+# request to kjk-engine/kjk.
+on:
+  push:
+    branches: [live-loop-wincheck]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  dev-build:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: rustup toolchain install
+
+      - name: Build dev_build
+        run: cargo build -p dev_build
+
+      - name: Clippy on dev_build
+        run: cargo clippy -p dev_build --all-targets -- -D warnings
+
+      # A small release build, so that target\release exists with its
+      # .fingerprint folder and dev_build has something to copy.
+      - name: Small release build
+        run: cargo build --release -p dev_build
+
+      - name: What target\release holds before the first cargo kjk-dev
+        run: Get-ChildItem target\release | Format-Table Name, Length
+
+      # The first run copies target\release to target\dev\release with xcopy,
+      # then builds kjk with -C lto=off for the workspace's own crates.
+      - name: cargo kjk-dev, first run
+        run: cargo kjk-dev
+
+      - name: What target\dev\release holds after the copy and the build
+        run: |
+          Get-ChildItem target\dev\release | Format-Table Name, Length
+          if (Test-Path target\dev\release\incremental) { "incremental folder is present" } else { "incremental folder is absent" }
+          if (Test-Path target\dev\release\dev-build.exe) { "the copied dev-build.exe is present" } else { "the copied dev-build.exe is missing" }
+
+      - name: The built kjk starts
+        run: .\target\dev\release\kjk.exe --version
+
+      - name: cargo kjk-dev, second run (no copy, nothing to build)
+        run: cargo kjk-dev
