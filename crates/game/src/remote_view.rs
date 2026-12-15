@@ -220,11 +220,11 @@ fn draw(
             }
             let (images, stores) = assets.split();
             let mut spawning = Spawning {
-                spawner: Spawner::sharing(textures, scene.0.area_light(), images, &scene.0.images),
-                stores,
+                spawner: todo!(),
+                stores: todo!(),
                 hazes: &mut hazes,
                 textures,
-                area: scene.0.area_light(),
+                area: todo!(),
                 lit: scene.0.lit,
                 root,
                 seed: u32::from(seat.0) | 1,

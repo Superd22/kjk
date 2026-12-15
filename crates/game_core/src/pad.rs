@@ -223,7 +223,7 @@ pub(crate) fn is_bindable(button: GamepadButton) -> bool {
 
 /// Whether `button` is a mapped standard button rather than an unmapped raw
 /// code (`GamepadButton::Other`).
-pub(crate) fn is_known(button: GamepadButton) -> bool {
+pub fn is_known(button: GamepadButton) -> bool {
     !matches!(button, GamepadButton::Other(_))
 }
 
@@ -612,7 +612,7 @@ pub struct Sticks {
 }
 
 /// The pads with their sticks as play takes them, for the screens.
-pub(crate) type Pads<'w, 's> = Query<'w, 's, (&'static Gamepad, &'static Sticks)>;
+pub type Pads<'w, 's> = Query<'w, 's, (&'static Gamepad, &'static Sticks)>;
 
 /// Each pad's `Sticks` for this frame, from the axes' changes heard since
 /// it connected; a parked axis in the run's log, to tell from a report

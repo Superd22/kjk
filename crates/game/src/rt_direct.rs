@@ -161,7 +161,7 @@ fn update_state(
         .copied()
         .unwrap_or(LightingMode::Classic);
     let enhanced = lighting_mode.enhanced();
-    let direct_wanted = rt_direct_active_for(lighting_mode, baked, traced, visual.rt_direct);
+    let direct_wanted = rt_direct_active_for(lighting_mode, baked, traced, todo!());
 
     let mut any_on = false;
     for (entity, hdr, msaa, has_comp) in &cameras {
@@ -203,7 +203,7 @@ fn update_state(
                 s2.1,
             )
         } else if let Some(lights) = scene_lights.as_ref() {
-            let (fb1, fb2) = fallback_suns(&lights.all);
+            let (fb1, fb2) = fallback_suns(todo!());
             (
                 fb1.map_or(Vec4::ZERO, |(way, _)| way.extend(1.0)),
                 fb1.map_or(Vec4::ZERO, |(_, col)| col.extend(0.0)),

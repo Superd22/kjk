@@ -60,11 +60,11 @@ use crate::rt_gi::RtGiResources;
 const SHADER: Handle<Shader> = uuid_handle!("3f8a1e62-7c4d-4b90-8a53-1d2e7c9f4b01");
 /// System set grouping `ssr::pass` between `main_opaque_pass_3d` and transparents.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct SsrPass;
+pub struct SsrPass;
 /// Marks a single-sample linear HDR scene camera eligible for Screen-Space Reflections.
 #[derive(Component, ExtractComponent, Clone, Copy)]
 #[extract_app(bevy::render::RenderApp)]
-pub(crate) struct SsrEnabled;
+pub struct SsrEnabled;
 #[derive(Clone, Copy, ShaderType)]
 struct SsrParams {
     bounds: UVec4,
@@ -178,16 +178,16 @@ fn pass(
 /// `KJK_SS_OPT`. A 4K frame traces at 1280x720 in place of 1920x1080, which
 /// is 2.25 times fewer rays. Frames up to 1440 pixels tall, ultrawide ones
 /// included, keep their full half resolution.
-pub(crate) const HALF_MAX_SHORT_EDGE: u32 = 720;
+pub const HALF_MAX_SHORT_EDGE: u32 = 720;
 /// Pack `(roughness, refl)` into an exact `f16` opaque alpha tag (`>= 3.0`),
 /// matching `odyssey.wesl` and `ssr.wesl`. Returns `1.0` when surface should not
 /// receive SSR.
 #[cfg_attr(not(feature = "probes"), allow(dead_code))]
-pub(crate) fn pack_alpha(roughness: f32, refl: f32) -> f32 {
+pub fn pack_alpha(roughness: f32, refl: f32) -> f32 {
     todo!()
 }
 /// Unpack `(roughness, refl)` from `ViewTarget.a` as `ssr.wesl` does.
 #[cfg_attr(not(feature = "probes"), allow(dead_code))]
-pub(crate) fn unpack_alpha(alpha: f32) -> Option<(f32, f32)> {
+pub fn unpack_alpha(alpha: f32) -> Option<(f32, f32)> {
     todo!()
 }

@@ -115,7 +115,7 @@ pub fn banner(snapshot: &Snapshot) -> Option<String> {
 
 /// The ready check's prompt: who asked, the module they want to go to,
 /// the seats ready and the seats waited for, and whether enemies are near.
-pub(crate) fn ready_line(
+pub fn ready_line(
     asked_by: &str,
     module: &str,
     (ready, waiting): (&str, &str),

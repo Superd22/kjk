@@ -66,7 +66,7 @@ impl Plugin for WarmupPlugin {
 /// loading screen waits for a new area's warm-up, the scene's cameras see
 /// this layer alone, so they draw the stand-ins and nothing of the area
 /// (`lifecycle_view::hold_scene`).
-pub(crate) const LAYER: usize = 12;
+pub const LAYER: usize = 12;
 /// The log's message for a pipeline compiled after a warm-up, which the
 /// bench looks for.
 pub const LATE_PIPELINE: &str = "a pipeline compiled after the warm-up";
@@ -75,7 +75,7 @@ const WARMING: u8 = 1;
 const WARM: u8 = 2;
 /// What the render world has compiled, shared with the main world.
 #[derive(Resource, Clone, Default)]
-pub(crate) struct Compiled(Arc<Counts>);
+pub struct Compiled(Arc<Counts>);
 #[derive(Default)]
 struct Counts {
     /// Render frames seen.
@@ -108,18 +108,18 @@ impl Compiled {
     /// failed: in the last two render frames no pass found one still
     /// compiling. On macOS a pipeline is compiled the frame it is asked
     /// for, so this is true at once there.
-    pub(crate) fn passes_ready(&self) -> bool {
+    pub fn passes_ready(&self) -> bool {
         todo!()
     }
     /// A render world in which no pass waits for its pipeline, for probes.
     #[cfg(feature = "probes")]
-    pub(crate) fn passes_compiled() -> Compiled {
+    pub fn passes_compiled() -> Compiled {
         todo!()
     }
     /// A render pipeline a pass draws with this frame, once it is compiled.
     /// While it compiles the pass skips its work and the scene waits for
     /// it (`passes_ready`).
-    pub(crate) fn render<'a>(
+    pub fn render<'a>(
         &self,
         cache: &'a PipelineCache,
         id: CachedRenderPipelineId,
@@ -127,7 +127,7 @@ impl Compiled {
         todo!()
     }
     /// A compute pipeline a pass dispatches this frame, as `render`.
-    pub(crate) fn compute<'a>(
+    pub fn compute<'a>(
         &self,
         cache: &'a PipelineCache,
         id: CachedComputePipelineId,
@@ -142,31 +142,31 @@ impl Compiled {
         todo!()
     }
     /// How many render frames the render world has drawn.
-    pub(crate) fn frames(&self) -> u64 {
+    pub fn frames(&self) -> u64 {
         todo!()
     }
     /// How many pipelines are currently queued or compiling.
-    pub(crate) fn waiting(&self) -> usize {
+    pub fn waiting(&self) -> usize {
         todo!()
     }
     /// Whether the render world has compiled every pipeline it was given:
     /// the last two render frames compiled nothing and left nothing
     /// waiting.
-    pub(crate) fn quiet(&self) -> bool {
+    pub fn quiet(&self) -> bool {
         todo!()
     }
     /// Whether the render world compiled nothing and left nothing waiting on
     /// the latest render frame.
-    pub(crate) fn quiet_now(&self) -> bool {
+    pub fn quiet_now(&self) -> bool {
         todo!()
     }
 }
 /// Active module name used to key persisted `(MaterialSpec, MeshLayout)` pairs.
 #[derive(Resource, Default, Clone)]
-pub(crate) struct WarmupModule(pub Option<String>);
+pub struct WarmupModule(pub Option<String>);
 /// Pairs already warmed in this process for the current camera pipeline key.
 #[derive(Resource, Default)]
-pub(crate) struct WarmedSet {
+pub struct WarmedSet {
     camera_key: Option<crate::scene::CameraPipelineKey>,
     lines: HashSet<String>,
     scene_warmed: bool,
@@ -174,7 +174,7 @@ pub(crate) struct WarmedSet {
 /// The stand-ins being drawn, and the render frame and compiled count when
 /// they were spawned.
 #[derive(Resource)]
-pub(crate) struct Warmup {
+pub struct Warmup {
     stand_ins: Vec<Entity>,
     started: Instant,
     frame: u64,
@@ -201,7 +201,7 @@ type MeshData = (
 type Sample = (Handle<Mesh>, Option<SkinnedMesh>);
 /// The assets the stand-ins' materials go into.
 #[derive(SystemParam)]
-pub(crate) struct WarmMaterials<'w> {
+pub struct WarmMaterials<'w> {
     odyssey: ResMut<'w, Assets<OdysseyMaterial>>,
     refraction: ResMut<'w, Assets<RefractionMaterial>>,
     grass: ResMut<'w, Assets<GrassMaterial>>,
@@ -220,7 +220,7 @@ fn format_odyssey_pair(spec: WarmupSpec, shape: &str) -> String {
     todo!()
 }
 #[derive(Component)]
-pub(crate) struct StandIn;
+pub struct StandIn;
 fn spawn_pair_stand_ins(
     commands: &mut Commands,
     pairs: &[String],
@@ -268,7 +268,7 @@ type RainEntity<'w, 's> = Query<
 /// Spawns stand-ins only for the exact `(MaterialSpec, MeshLayout)` pairs the
 /// spawned scene uses (or skips in 0 ms when already warm in `WarmedSet`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn start(
+pub fn start(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
@@ -412,7 +412,7 @@ fn shape(data: &Mesh) -> Option<Shape> {
 /// (`RenderAssetUsages::RENDER_WORLD`) has no data in the main world once
 /// it is drawn, so a warm-up after that could not tell its layout.
 #[derive(Resource, Default)]
-pub(crate) struct Shapes(HashMap<AssetId<Mesh>, Shape>);
+pub struct Shapes(HashMap<AssetId<Mesh>, Shape>);
 /// Remembers exact pairs of meshes spawned after a scene's warm-up.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn learn(
@@ -458,7 +458,7 @@ const PREWARM_BATCH: usize = if cfg!(target_os = "macos") { 4 } else { 64 };
 /// The pairs `prewarm` has not drawn yet. `prewarm_more` draws the next
 /// `PREWARM_BATCH` of them each frame.
 #[derive(Resource)]
-pub(crate) struct PrewarmQueue(Vec<String>);
+pub struct PrewarmQueue(Vec<String>);
 /// Adds the next pairs of the queue to the warm-up under way. The queue is
 /// dropped when no warm-up is under way any more.
 fn prewarm_more(
@@ -476,7 +476,7 @@ fn prewarm_more(
 /// `(MaterialSpec, MeshLayout)` pair remembered for the game (or `CORE_PAIRS`
 /// on a cold store) drawn through a camera matching the scene's features.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn prewarm(
+pub fn prewarm(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
@@ -537,6 +537,6 @@ fn prewarm_install(
 /// Verifies every `CORE_PAIRS` entry parses through `spawn_pair_stand_ins` and
 /// round-trips through `format_odyssey_pair` without being silently skipped.
 #[cfg(feature = "probes")]
-pub(crate) fn core_pairs_probe() -> Result<String, String> {
+pub fn core_pairs_probe() -> Result<String, String> {
     todo!()
 }

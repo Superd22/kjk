@@ -59,7 +59,7 @@ const SHADER: Handle<Shader> = uuid_handle!("b7c41e59-8a2d-4d36-9f05-2e61c8a7d41
 const GROUP: u32 = 64;
 
 /// A placed vertex's size in `skinned`: four floats.
-pub(crate) const PLACED: u64 = 16;
+pub const PLACED: u64 = 16;
 
 /// No such attribute, as the shader reads it.
 const NONE: u32 = u32::MAX;
@@ -212,7 +212,7 @@ pub(crate) enum State {
 
 /// The skin-once pass: its jobs and what they read and write on the GPU.
 #[derive(Resource)]
-pub(crate) struct SkinOnce {
+pub struct SkinOnce {
     shared_layout: BindGroupLayoutDescriptor,
     source_layout: BindGroupLayoutDescriptor,
     /// None with the pass turned off.
@@ -398,7 +398,7 @@ impl SkinOnce {
     }
 
     /// The placed vertices.
-    pub(crate) fn skinned(&self) -> Option<&Buffer> {
+    pub fn skinned(&self) -> Option<&Buffer> {
         self.skinned.as_ref()
     }
 

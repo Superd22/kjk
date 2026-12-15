@@ -32,7 +32,7 @@ use crate::material::{MotionFacts, OdysseyMaterial};
 use crate::prepasses::Prepasses;
 /// System set covering `motion_proxy`'s spawn and sync systems (`stand_in`, `follow`).
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct ProxiesSynced;
+pub struct ProxiesSynced;
 pub struct MotionProxyPlugin;
 impl Plugin for MotionProxyPlugin {
     fn build(&self, app: &mut App) {
@@ -46,7 +46,7 @@ pub struct MotionProxy {
 }
 impl MotionProxy {
     /// The mesh entity this proxy stands for.
-    pub(crate) fn of(&self) -> Entity {
+    pub fn of(&self) -> Entity {
         todo!()
     }
 }

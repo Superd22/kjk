@@ -140,7 +140,7 @@ impl Culling {
     /// `None` without such a room.
     pub(crate) fn area(&self, rooms: &[RoomView]) -> Option<(Vec3, Vec3)> {
         (0..rooms.len())
-            .filter(|&index| !crate::fight_rooms::seen_only(&rooms[index]))
+            .filter(|&index| !crate::fight_rooms::seen_only(todo!()))
             .filter_map(|index| self.bounds.get(index).copied().flatten())
             .reduce(|(low, high), (lower, higher)| (low.min(lower), high.max(higher)))
     }
@@ -167,7 +167,7 @@ impl Culling {
     ) {
         out.clear();
         out.extend((0..rooms.len().min(self.bounds.len())).filter(|&index| {
-            !crate::fight_rooms::seen_only(&rooms[index])
+            !crate::fight_rooms::seen_only(todo!())
                 && self.bounds[index].is_some_and(|room| boxes_meet((low, high), room, margin))
         }));
     }
@@ -187,7 +187,7 @@ impl Culling {
             return Some(vec![room]);
         }
         let held: Vec<usize> = (0..rooms.len())
-            .filter(|&index| !crate::fight_rooms::seen_only(&rooms[index]))
+            .filter(|&index| !crate::fight_rooms::seen_only(todo!()))
             .filter(|&index| {
                 self.bounds
                     .get(index)
@@ -265,7 +265,7 @@ impl Culling {
         match here {
             Some(here) => {
                 here.iter()
-                    .any(|&here| crate::fight_rooms::linked(rooms, here, room))
+                    .any(|&here| crate::fight_rooms::linked(todo!(), here, room))
                     || (fog_far.is_finite() && near())
             }
             None => true,
@@ -770,7 +770,7 @@ impl SceneCameraFeatures<'_> {
         let visual = crate::visual_settings::active(self.visual.as_deref());
         let ao_level = crate::ambient_occlusion::active_level(
             *self.ao,
-            self.visual.as_deref(),
+            todo!(),
             self.lighting.as_deref().copied(),
             &self.temporal,
             self.ao_supported.0,
@@ -802,7 +802,7 @@ impl SceneCameraFeatures<'_> {
             .copied()
             .unwrap_or(crate::rolloff::LightingMode::Classic);
         let rt_direct_wanted =
-            crate::rolloff::rt_direct_active_for(lighting_mode, baked, traced, visual.rt_direct);
+            crate::rolloff::rt_direct_active_for(lighting_mode, baked, traced, todo!());
         let rt_direct_on = legacy_blend && rt_direct_wanted;
         let rt_gi_on =
             legacy_blend && traced && (visual.rt_gi || rt_direct_wanted || visual.rt_reflections);
@@ -891,7 +891,7 @@ pub(crate) fn attach_camera_features(camera: &mut EntityCommands, features: &Sce
     let (msaa, hdr) = crate::temporal::apply_initial_to_camera(
         camera,
         &features.temporal,
-        features.display.as_deref(),
+        todo!(),
         lighting,
     );
     let d = features.derive();
@@ -909,7 +909,7 @@ pub(crate) fn attach_camera_features(camera: &mut EntityCommands, features: &Sce
     crate::rolloff::apply_initial_to_camera(
         camera,
         lighting,
-        &d.visual,
+        todo!(),
         hdr,
         msaa,
         d.dlss || d.fsr,
@@ -2929,7 +2929,7 @@ impl<'t> Spawner<'t> {
                     part: part_index,
                     entity,
                     mesh,
-                    material,
+                    material: todo!(),
                     skinned,
                 });
             }
@@ -3002,14 +3002,14 @@ impl<'t> Spawner<'t> {
                 part: part_index,
                 entity: child,
                 mesh: mesh_id,
-                material,
+                material: todo!(),
                 skinned: false,
             });
         }
         if self.bakes && self.owner.is_some() && self.area.shadowed {
             crate::shadow_tiles::bake(
                 commands,
-                (&mut *stores.meshes, &*stores.materials),
+                (&mut *stores.meshes, todo!()),
                 (&placed.ir, &nodes, model_root),
                 &parts,
             );
@@ -4022,7 +4022,7 @@ impl<'t> Spawner<'t> {
                 &mut *stores.buffers,
                 &mut *stores.materials,
             );
-            QuadList::new(made, coloured, assets)
+            QuadList::new(made, coloured, todo!())
         };
         let glow = list(material(&spec.glow, true, BLADE_GLOW), false);
         let core = list(material(&spec.core, true, BLADE_CORE_GLOW), false);
@@ -4212,7 +4212,7 @@ fn update_water_sdf(
     let Some(scene) = scene else { return };
     let (sdf_img, params) = match &scene.0.water_sdf {
         Some((img, params)) => (img.clone(), *params),
-        None => crate::water_sdf::build_area_water_sdf(&scene.0),
+        None => crate::water_sdf::build_area_water_sdf(todo!()),
     };
     let _ = images.insert(&crate::water_sdf::WATER_SDF, sdf_img);
     if let Some(mut buf) = buffers.get_mut(&crate::water_sdf::WATER_SDF_PARAMS) {
@@ -4262,7 +4262,7 @@ pub(crate) fn spawn_scene(
     }
     let bounds = room_bounds(loaded);
     *culling = Culling {
-        fight: crate::fight_rooms::FightRooms::new(&loaded.rooms, &bounds),
+        fight: crate::fight_rooms::FightRooms::new(todo!(), &bounds),
         bounds,
         shown: Vec::new(),
         picked: Vec::new(),
@@ -4333,7 +4333,7 @@ pub(crate) fn spawn_scene(
             && loaded.lit
             && (!loaded.rooms[room].floor.is_empty() || loaded.rooms[room].floor_error.is_some())
         {
-            surfaces[room] = crate::shadows::surfaces(placed, game_to_bevy(), frame);
+            surfaces[room] = crate::shadows::surfaces(todo!(), game_to_bevy(), frame);
         }
         // A creature's body carries all its lights (`own_fx::BodyLights`),
         // and any room or placeable with animated light controllers drives
@@ -4759,9 +4759,9 @@ pub(crate) fn spawn_scene(
         .insert("blades".into(), serde_json::json!(loaded.blades.len()));
     crate::scene_fx::spawn(
         &mut commands,
-        &loaded.effects,
+        todo!(),
         (&spawner.textures, &loaded.textures),
-        (stores.meshes, stores.buffers, stores.materials),
+        (stores.meshes, stores.buffers, todo!()),
         &mut refractions,
         loaded.ambient,
     );
@@ -5049,7 +5049,7 @@ fn cull_rooms(
         *exempt = (0..all.len())
             .map(|index| {
                 from.as_deref().is_none_or(|here| here.contains(&index))
-                    || crate::fight_rooms::seen_only(&all[index])
+                    || crate::fight_rooms::seen_only(todo!())
             })
             .collect();
         if picked != culling.picked {
@@ -5255,14 +5255,8 @@ fn pick_lights(
     }
     let eye = camera.translation;
     // The scene's lights, then the carried ones, by one index.
-    let all: Vec<GpuLight> = (lights.all.iter())
-        .chain(&carried.0)
-        .chain(&bodies.0)
-        .chain(&shots.0)
-        .chain(&blades.0)
-        .chain(powers)
-        .copied()
-        .collect();
+    let _ = (&lights, &carried, &bodies, &shots, &blades, &powers);
+    let all: Vec<GpuLight> = todo!(); // stub: carried, body, shot and blade lights are the lower GpuLight
     let mut near: Vec<(usize, f32)> = all
         .iter()
         .enumerate()
@@ -5313,7 +5307,7 @@ fn pick_lights(
     let to_game = game_to_bevy().inverse();
     let room_of = |index: usize| {
         let at = to_game * all[index].position_radius.truncate();
-        culling.fight.room_of(rooms, at)
+        todo!() // stub: fight.room_of takes the lower RoomView
     };
     let fight_rooms: Vec<(usize, Option<usize>)> = (0..all.len())
         .filter(|index| combat(*index))
@@ -5359,7 +5353,7 @@ fn pick_lights(
                 .sum()
         });
         FightLight {
-            at: at.to_array().map(round),
+            at: todo!(),
             strength: round(light.color_multiplier.w),
             picked: active.contains(&index),
             room,

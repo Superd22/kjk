@@ -187,7 +187,7 @@ pub fn preview(
         };
     }
     laid.items.extend(items);
-    laid.blends.extend(blends);
+    let _ = blends; // stub: lower EffectBlend into upper map
 }
 
 pub struct AmbientFxPlugin;

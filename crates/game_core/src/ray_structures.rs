@@ -495,15 +495,15 @@ pub struct RayStructures {
 impl RayStructures {
     /// The numbers of the merged placeables' geometries, which the Odyssey
     /// material binds.
-    pub(crate) fn numbers(&self) -> &Buffer {
+    pub fn numbers(&self) -> &Buffer {
         todo!()
     }
     /// Per-geometry headers for merged room BLAS geometries (`rt_gi.wesl`).
-    pub(crate) fn room_geoms(&self) -> &Buffer {
+    pub fn room_geoms(&self) -> &Buffer {
         todo!()
     }
     /// Per-triangle room albedo, emission, and world normals (`rt_gi.wesl`).
-    pub(crate) fn room_tris(&self) -> &Buffer {
+    pub fn room_tris(&self) -> &Buffer {
         todo!()
     }
 }
@@ -616,7 +616,7 @@ fn settle_rooms(
 /// The merged structures are built when `settle_props` and `settle_rooms`
 /// make them anew. The top-level structure is built every frame.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn build(
+pub fn build(
     structures: Option<ResMut<RayStructures>>,
     queries: Res<RayQueries>,
     ready: Option<Res<Ready>>,

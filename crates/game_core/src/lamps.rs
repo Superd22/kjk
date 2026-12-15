@@ -31,9 +31,9 @@ use crate::viewer::Placed;
 /// Built-in `[[lamp]]` tables read once from `data/lights/fittings.toml`,
 /// keyed by `(game_lower, module_lower)`.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct BuiltInLamps(BTreeMap<(String, String), Vec<Lamp>>);
+pub struct BuiltInLamps(BTreeMap<(String, String), Vec<Lamp>>);
 impl BuiltInLamps {
-    pub(crate) fn read(text: &str) -> Self {
+    pub fn read(text: &str) -> Self {
         todo!()
     }
 }

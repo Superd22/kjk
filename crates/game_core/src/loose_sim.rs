@@ -14,7 +14,7 @@ use crate::loose_parts::{Model, Wearing};
 use crate::scene::{SceneContent, SceneModel, animation_seconds};
 /// The solver on one body.
 #[derive(Component)]
-pub(crate) struct Simulated {
+pub struct Simulated {
     wearing: Wearing,
     last: Option<f32>,
     stats: Stats,
@@ -26,7 +26,7 @@ struct Stats {
     resets: u64,
     seconds: f64,
 }
-pub(crate) struct LooseSimPlugin;
+pub struct LooseSimPlugin;
 impl Plugin for LooseSimPlugin {
     fn build(&self, app: &mut App) {
         todo!()

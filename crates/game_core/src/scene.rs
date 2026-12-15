@@ -69,12 +69,12 @@ pub struct SceneContent(pub Box<LoadedScene>);
 /// `camera` commands agree on it.
 #[derive(Component)]
 pub struct FlyCamera {
-    pub(crate) yaw: f32,
-    pub(crate) pitch: f32,
+    pub yaw: f32,
+    pub pitch: f32,
 }
 /// A module room's root entity: index into `LoadedScene::rooms`.
 #[derive(Component)]
-pub(crate) struct RoomOf(pub(crate) usize);
+pub struct RoomOf(pub usize);
 /// A placed model's root: its index in `LoadedScene::models` and its node
 /// entities (in the model's node order), for systems that pose it live.
 #[derive(Component)]
@@ -90,7 +90,7 @@ const EYE_ROOM_MARGIN: f32 = 0.5;
 /// What the room culling knows: each room's bounds (game space), from the
 /// scene's spawn, and which rooms show.
 #[derive(Resource, Default)]
-pub(crate) struct Culling {
+pub struct Culling {
     /// Each room's model's corners, lowest and highest; `None` without one.
     bounds: Vec<Option<(Vec3, Vec3)>>,
     shown: Vec<bool>,
@@ -107,20 +107,20 @@ pub(crate) struct Culling {
     controlled_room: Option<usize>,
     /// What the rooms give a fight's light (its room, the rooms it does
     /// not reach), worked out when the scene is spawned.
-    pub(crate) fight: crate::fight_rooms::FightRooms,
+    pub fight: crate::fight_rooms::FightRooms,
 }
 impl Culling {
     /// The box (game space) that holds every room of `rooms` but those
     /// that are only seen (a sky, whose bounds can hold the whole area);
     /// `None` without such a room.
-    pub(crate) fn area(&self, rooms: &[RoomView]) -> Option<(Vec3, Vec3)> {
+    pub fn area(&self, rooms: &[RoomView]) -> Option<(Vec3, Vec3)> {
         todo!()
     }
     /// Whether room `room` shows now; every room before the first check.
-    pub(crate) fn shows(&self, room: usize) -> bool {
+    pub fn shows(&self, room: usize) -> bool {
         todo!()
     }
-    pub(crate) fn shown(&self) -> &[bool] {
+    pub fn shown(&self) -> &[bool] {
         todo!()
     }
     /// The rooms the camera's eye at `eye` (game space) is in. Over a
@@ -202,16 +202,16 @@ pub fn local_bounds(placed: &crate::viewer::Placed) -> Option<(Vec3, Vec3)> {
 /// The room the controlled character stands in (`room_at` under its
 /// feet), found each frame; `None` off every floor.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct ControlledRoom(pub Option<usize>);
+pub struct ControlledRoom(pub Option<usize>);
 /// Where the controlled character stands (game space, metres): its feet
 /// as the sim presents them, else (the viewers, no sim) on the floor
 /// under the camera (the eye height under it off every floor).
 #[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
-pub(crate) struct ControlledAt(pub Option<Vec3>);
+pub struct ControlledAt(pub Option<Vec3>);
 /// What a scene spawned at its top level: despawned (with everything
 /// under it) when the next scene replaces it.
 #[derive(Component)]
-pub(crate) struct SceneEntity;
+pub struct SceneEntity;
 /// The scene's root, game space (metres, +Z up) turned to Bevy's: models
 /// placed in the world hang from it.
 #[derive(Component)]
@@ -244,7 +244,7 @@ pub fn to_mat4(m: &Matrix) -> Mat4 {
     todo!()
 }
 /// A camera transform in Bevy space from a game-space pose.
-pub(crate) fn camera_transform(pose: &CameraPose) -> Transform {
+pub fn camera_transform(pose: &CameraPose) -> Transform {
     todo!()
 }
 /// Where a placed model's root sits in game space: its offset, turned by
@@ -255,18 +255,18 @@ pub fn placement(placed: &Placed) -> Mat4 {
 /// The pose that frames a lone model: from its front (models face the
 /// game's +Y), a little to the side and above, far enough to fit it.
 /// The game-space box `models`' meshes fill at rest; `None` for none.
-pub(crate) fn bounds(models: &[Placed]) -> Option<(Vec3, Vec3)> {
+pub fn bounds(models: &[Placed]) -> Option<(Vec3, Vec3)> {
     todo!()
 }
 /// The same, of the meshes `keep` keeps.
-pub(crate) fn bounds_where<'a>(
+pub fn bounds_where<'a>(
     models: impl IntoIterator<Item = &'a Placed>,
     keep: impl Fn(&asset_odyssey::model::MeshIr) -> bool,
 ) -> Option<(Vec3, Vec3)> {
     todo!()
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct CameraPipelineKey {
+pub struct CameraPipelineKey {
     hdr: bool,
     msaa: u32,
     motion: bool,
@@ -286,7 +286,7 @@ pub(crate) struct CameraPipelineKey {
     fitted_in_shaders: bool,
 }
 #[derive(bevy::ecs::system::SystemParam)]
-pub(crate) struct SceneCameraFeatures<'w> {
+pub struct SceneCameraFeatures<'w> {
     temporal: Res<'w, crate::temporal::Temporal>,
     display: Option<Res<'w, crate::display::Display>>,
     lighting: Option<Res<'w, crate::rolloff::LightingMode>>,
@@ -325,13 +325,13 @@ impl SceneCameraFeatures<'_> {
 }
 /// The menu's camera given way to `scene`'s, drawing into what it drew
 /// into (a session started from the menu).
-pub(crate) fn replace_camera(world: &mut World, scene: &LoadedScene) {
+pub fn replace_camera(world: &mut World, scene: &LoadedScene) {
     todo!()
 }
 /// The scene camera's clip planes (`NEAR_M`, and the area's far plane), which
 /// a view that set its own (a minigame's) puts back when it gives the
 /// camera up.
-pub(crate) fn view_clip() -> PerspectiveProjection {
+pub fn view_clip() -> PerspectiveProjection {
     todo!()
 }
 /// The loaded area's far plane, in metres: Bevy's 1,000 m, unless the
@@ -348,7 +348,7 @@ static AREA_FAR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::ne
 /// under the options' Enhanced lighting it is `Rgba16Float`, and its
 /// values are still encoded (`temporal`, `rolloff`). The cameras on a target share
 /// the world's main texture only while they agree on this.
-pub(crate) fn encoded_view() -> impl Bundle {
+pub fn encoded_view() -> impl Bundle {
     (Tonemapping::None, DebandDither::Disabled, CompositingSpace::Srgb, EncodedView)
 }
 /// On a camera made by `encoded_view`.
@@ -361,7 +361,7 @@ pub(crate) fn encoded_view() -> impl Bundle {
 /// `keep_encoded_views` resolves these views to sRGB again after Bevy.
 #[derive(Component, ExtractComponent, Clone, Copy)]
 #[extract_app(bevy::render::RenderApp)]
-pub(crate) struct EncodedView;
+pub struct EncodedView;
 /// Puts back the sRGB space of every view made by `encoded_view`, after Bevy
 /// resolved it to linear. The clear and the final copy to the window read it.
 fn keep_encoded_views(
@@ -377,13 +377,13 @@ fn keep_encoded_views(
 /// world's alpha instead, and wherever the world wrote less than one (a
 /// textured creature's alpha, a blended surface) the frame as it stood
 /// before this camera drew (no bars, no fade) showed through.
-pub(crate) fn over_world(order: isize) -> Camera {
+pub fn over_world(order: isize) -> Camera {
     todo!()
 }
 /// What a `StandardMaterial` must be given to show `color` on the
 /// world's encoded target: Bevy's shaders output linear values, which the
 /// target stores as they are, so `color`'s encoded values go in as linear.
-pub(crate) fn stored(color: Color) -> Color {
+pub fn stored(color: Color) -> Color {
     todo!()
 }
 /// How the fly controls take the keys and the mouse, where a program sets
@@ -418,7 +418,7 @@ impl FlyKeys {}
 /// The way a free camera looking along `yaw` and `pitch` (degrees, the
 /// pitch above the level) flies forward, and the way to its right, which
 /// stays level (game space).
-pub(crate) fn fly_axes(yaw: f32, pitch: f32) -> (Vec3, Vec3) {
+pub fn fly_axes(yaw: f32, pitch: f32) -> (Vec3, Vec3) {
     todo!()
 }
 type FlyCameraOwners<'w> = (
@@ -430,7 +430,7 @@ type FlyCameraOwners<'w> = (
 /// In walk mode (`walk`) the mouse also looks while the game holds the
 /// cursor, and nothing moves while a screen is open (a bug report's box
 /// takes typing).
-pub(crate) fn fly(
+pub fn fly(
     (time, controls): (Res<Time>, Option<Res<FlyControls>>),
     keys: Option<Res<ButtonInput<KeyCode>>>,
     buttons: Option<Res<ButtonInput<MouseButton>>>,
@@ -456,7 +456,7 @@ static BLOCKS_ON_GPU: AtomicBool = AtomicBool::new(false);
 /// the GPUs the game runs on meet.
 static TEXTURE_SIDE: AtomicU32 = AtomicU32::new(8192);
 /// The longest side of a texture the GPU takes (`TEXTURE_SIDE`).
-pub(crate) fn texture_side() -> u32 {
+pub fn texture_side() -> u32 {
     todo!()
 }
 /// The anisotropic filtering every texture uploaded from now on samples
@@ -466,23 +466,23 @@ pub(crate) fn texture_side() -> u32 {
 static ANISOTROPY: AtomicU16 = AtomicU16::new(16);
 /// Sets the anisotropic filtering of textures uploaded from now on: 1
 /// (off), 2, 4, 8 or 16.
-pub(crate) fn set_anisotropy(samples: u16) {
+pub fn set_anisotropy(samples: u16) {
     todo!()
 }
 /// `texture` for any material: a DXT1 with holes is decoded (its holes
 /// opaque black), as only the scene's material samples it as the games did.
-pub(crate) fn image(texture: &TextureIr) -> Image {
+pub fn image(texture: &TextureIr) -> Image {
     todo!()
 }
 /// `texture` for the scene's material (`OdysseyMaterial`), which takes a
 /// texture without alpha as opaque (`opaque_texture`): DXT1 with holes
 /// stays in blocks.
-pub(crate) fn material_image(texture: &TextureIr) -> Image {
+pub fn material_image(texture: &TextureIr) -> Image {
     todo!()
 }
 /// A flip-book texture's frames (`proceduretype cycle`), one image each,
 /// and its rate; none for a texture of one frame.
-pub(crate) fn flipbook_images(
+pub fn flipbook_images(
     texture: &TextureIr,
     images: &mut Assets<Image>,
 ) -> Option<(Vec<Handle<Image>>, f32)> {
@@ -492,7 +492,7 @@ pub(crate) fn flipbook_images(
 /// TSL's executable plays one (its cycling texture controller), each frame
 /// shows for `1 / fps` seconds, then the next, back to the first after the
 /// last.
-pub(crate) fn flipbook_frame(count: usize, fps: f32, seconds: f32) -> usize {
+pub fn flipbook_frame(count: usize, fps: f32, seconds: f32) -> usize {
     todo!()
 }
 fn upload(texture: &TextureIr) -> Image {
@@ -531,7 +531,7 @@ struct ModeSwapped {
     water: bool,
 }
 #[derive(Resource, Default)]
-pub(crate) struct AnimatedMaterials {
+pub struct AnimatedMaterials {
     /// Diffuse UVs that scroll, with their direction.
     scrolling: Vec<(AssetId<OdysseyMaterial>, Vec2)>,
     /// Flip-books: each frame's image, and frames per second.
@@ -568,30 +568,30 @@ const UV_ANIMATION_SPEED: f32 = 50.0;
 /// Every light in the scene, and the ones the shader gets now (`None`
 /// until the scene's first are picked).
 #[derive(Resource, Default)]
-pub(crate) struct SceneLights {
-    pub(crate) all: Vec<GpuLight>,
+pub struct SceneLights {
+    pub all: Vec<GpuLight>,
     /// The room each of `all` is in (`LoadedScene::rooms`). A placeable's
     /// light is in none.
     rooms: Vec<Option<usize>>,
     /// The lights of the shader's list now, in its order: their places in
     /// `all`, then past it the carried and fight lights' (`pick_lights`).
-    pub(crate) active: Option<Vec<usize>>,
+    pub active: Option<Vec<usize>>,
 }
 /// Lights that move with what carries them (a worn item's light,
 /// `script_fx`), in Bevy world space, as of this frame: candidates beside
 /// the scene's.
 #[derive(Resource, Default, PartialEq)]
-pub(crate) struct CarriedLights(pub Vec<GpuLight>);
+pub struct CarriedLights(pub Vec<GpuLight>);
 /// The lights creatures' bodies carry, where their nodes stand and as
 /// their clips key them (`own_fx`), in Bevy world space, as of this frame:
 /// candidates beside the scene's.
 #[derive(Resource, Default, PartialEq)]
-pub(crate) struct BodyLights(pub Vec<GpuLight>);
+pub struct BodyLights(pub Vec<GpuLight>);
 /// The lit blades' lights (`draw_blades`), in Bevy world space, as of the
 /// last frame drawn: a fight's lights (`LIGHT_COMBAT`), so a saber tints
 /// the walls and floor about it in its colour.
 #[derive(Resource, Default, PartialEq)]
-pub(crate) struct BladeLights(pub Vec<GpuLight>);
+pub struct BladeLights(pub Vec<GpuLight>);
 /// A lit blade's segment light spans from `0.3` to `0.8` of the blade length
 /// (`centre = 0.55`, `half = 0.25`), reaching this far (metres) at this
 /// strength, with its colour eased toward white (a blade's core is white).
@@ -617,7 +617,7 @@ const LIGHT_RADIUS_BIAS: f32 = 64.0;
 /// installed) despawns the old one first; its meshes, materials and
 /// images go with their last handles.
 /// The asset stores spawning a model writes to.
-pub(crate) struct Stores<'a> {
+pub struct Stores<'a> {
     pub meshes: &'a mut Assets<Mesh>,
     pub materials: &'a mut Assets<OdysseyMaterial>,
     pub bindposes: &'a mut Assets<SkinnedMeshInverseBindposes>,
@@ -631,7 +631,7 @@ pub(crate) struct Stores<'a> {
 }
 /// The asset stores as a system takes them.
 #[derive(bevy::ecs::system::SystemParam)]
-pub(crate) struct ModelAssets<'w> {
+pub struct ModelAssets<'w> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<OdysseyMaterial>>,
     images: ResMut<'w, Assets<Image>>,
@@ -650,7 +650,7 @@ impl ModelAssets<'_> {
 }
 /// What spawning models counted, for the scene's dump.
 #[derive(Default)]
-pub(crate) struct Tally {
+pub struct Tally {
     pub drawn: usize,
     lightmapped: usize,
     hidden: usize,
@@ -750,7 +750,7 @@ fn dynamic_nodes(
 /// hold it. The node's stored `world` matrix is not used, because models built
 /// by hand (the probes' among them) leave it at identity. A rest pose has no
 /// scale or mirroring, as a node keeps only a position and a turn.
-pub(crate) fn node_rest_transforms(nodes: &[asset_odyssey::model::NodeIr]) -> Vec<Mat4> {
+pub fn node_rest_transforms(nodes: &[asset_odyssey::model::NodeIr]) -> Vec<Mat4> {
     todo!()
 }
 /// A rock wall's tangents, whose W carries how far each corner is from the
@@ -760,7 +760,7 @@ type WallTangents = Vec<[f32; 4]>;
 /// all at once (`spawn_scene`), or weapons armed later (`armory`). It holds
 /// the textures' images by name, the materials made so far (shared by
 /// meshes alike), the flip-books and scrolling materials met, and counts.
-pub(crate) struct Spawner<'t> {
+pub struct Spawner<'t> {
     pub textures: BTreeMap<&'t str, Handle<Image>>,
     irs: &'t BTreeMap<String, TextureIr>,
     shared: Option<&'t SharedImages>,
@@ -833,22 +833,22 @@ pub(crate) struct Spawner<'t> {
     mesh_cache: std::collections::HashMap<MeshCacheKey, (Handle<Mesh>, bool)>,
     rest_box: Option<(Vec3, Vec3)>,
     /// The glow maps, height maps and paint coats of its materials.
-    pub(crate) maps: crate::material_maps::AreaMaps,
+    pub maps: crate::material_maps::AreaMaps,
     /// Its area's look file, when it has one: the materials take its
     /// weather (`weather_of`).
-    pub(crate) look: Option<Arc<crate::look_file::Look>>,
+    pub look: Option<Arc<crate::look_file::Look>>,
     /// The area's remaster data, whose rooms and models may be replaced
     /// (`replacement`). None draws every model as it is.
-    pub(crate) area_data: Option<Arc<crate::area_data::AreaData>>,
+    pub area_data: Option<Arc<crate::area_data::AreaData>>,
     /// The textures whose room faces the area's ground takes over
     /// (`ground::Ground::textures`). Empty without a ground file.
-    pub(crate) ground: Vec<String>,
+    pub ground: Vec<String>,
     /// The textures whose room faces the rock walls take over
     /// (`surface_walls::Rock::textures`). Empty without a rock.
-    pub(crate) walls: Vec<String>,
+    pub walls: Vec<String>,
     /// The rock walls' real relief, from the area's bake (`wall_bake`),
     /// when the rock asks for it.
-    pub(crate) wall_shapes: Option<std::sync::Arc<crate::wall_bake::WallShapes>>,
+    pub wall_shapes: Option<std::sync::Arc<crate::wall_bake::WallShapes>>,
 }
 /// The images an area's textures were uploaded as, by texture name. Every
 /// creature, placeable, weapon, change of clothes, visual effect and
@@ -996,7 +996,7 @@ impl<'t> Cutouts<'t> {
 /// A copy of `texture` whose mip levels' alpha is scaled up (by at most 2.5
 /// times) so each level keeps the first level's coverage at the alpha test
 /// `cut`.
-pub(crate) fn rescaled_cutout_ir(texture: &TextureIr, cut: f32) -> TextureIr {
+pub fn rescaled_cutout_ir(texture: &TextureIr, cut: f32) -> TextureIr {
     todo!()
 }
 /// The weather a material of the area takes (`material::WeatherParams`),
@@ -1037,7 +1037,7 @@ impl<'t> Spawner<'t> {
     /// reserved, and `Cutouts::use_texture` has it built when a material uses it. A
     /// Spawner without shared images builds its cut-out images now, because
     /// no system would build them later.
-    pub(crate) fn prepare_enhanced(
+    pub fn prepare_enhanced(
         &mut self,
         enhanced: bool,
         images: &mut Assets<Image>,
@@ -1118,9 +1118,9 @@ pub struct RetiredBlades(pub Vec<usize>);
 /// stored so `rolloff` can adjust `ClearColor` between gamma and linear
 /// space when `LightingMode` or `Msaa` changes.
 #[derive(Resource, Default, Clone, Copy, Debug)]
-pub(crate) struct AreaFogColor(pub [f32; 3]);
+pub struct AreaFogColor(pub [f32; 3]);
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn spawn_scene(
+pub fn spawn_scene(
     mut commands: Commands,
     scene: Option<Res<SceneContent>>,
     lighting: Option<Res<crate::rolloff::LightingMode>>,
@@ -1150,7 +1150,7 @@ fn room_at_z(rooms: &[RoomView], at: Vec3) -> Option<usize> {
     todo!()
 }
 /// The triangle's height at (x, y), when (x, y) lies over it.
-pub(crate) fn height_at(
+pub fn height_at(
     a: [f32; 3],
     b: [f32; 3],
     c: [f32; 3],
@@ -1275,7 +1275,7 @@ impl Picked {
     }
 }
 /// The time animations read: the clock, or what `anim <seconds>` holds.
-pub(crate) fn animation_seconds(time: &Time, held: &AnimationTime) -> f32 {
+pub fn animation_seconds(time: &Time, held: &AnimationTime) -> f32 {
     todo!()
 }
 /// A clip looping on a model: each track bound to its node's entity and
@@ -1299,7 +1299,7 @@ pub struct Unbound {
 /// A clip's tracks matched to `ir`'s nodes (by name, animated nodes at or
 /// under the clip's root, as reone); `None` for a clip that keys none of
 /// them. A clip of length 0 is a pose.
-pub(crate) fn unbound(
+pub fn unbound(
     ir: &asset_odyssey::model::ModelIr,
     clip: &std::sync::Arc<asset_odyssey::anim::AnimationIr>,
 ) -> Option<Unbound> {
@@ -1307,12 +1307,12 @@ pub(crate) fn unbound(
 }
 impl Unbound {
     /// Its tracks bound to the spawned model's node entities.
-    pub(crate) fn bind(&self, nodes: &[Entity]) -> Option<Animator> {
+    pub fn bind(&self, nodes: &[Entity]) -> Option<Animator> {
         todo!()
     }
 }
 /// Binds a clip that lasts a while to a model's nodes (`unbound`).
-pub(crate) fn animator(
+pub fn animator(
     placed: &Placed,
     clip: &std::sync::Arc<asset_odyssey::anim::AnimationIr>,
     nodes: &[Entity],
@@ -1322,30 +1322,30 @@ pub(crate) fn animator(
 impl Animator {
     /// This animator with its position keys times `scale` instead of the
     /// model's animation scale (reone plays a cutscene's stunt clips at 1).
-    pub(crate) fn at_scale(self, scale: f32) -> Animator {
+    pub fn at_scale(self, scale: f32) -> Animator {
         todo!()
     }
     /// The clip's name.
-    pub(crate) fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         todo!()
     }
     /// The clip's length, seconds.
-    pub(crate) fn length(&self) -> f32 {
+    pub fn length(&self) -> f32 {
         todo!()
     }
     /// Whether the clip poses node `node`.
     #[cfg(feature = "probes")]
-    pub(crate) fn poses(&self, node: Entity) -> bool {
+    pub fn poses(&self, node: Entity) -> bool {
         todo!()
     }
     /// The clip it plays.
-    pub(crate) fn clip(&self) -> &std::sync::Arc<asset_odyssey::anim::AnimationIr> {
+    pub fn clip(&self) -> &std::sync::Arc<asset_odyssey::anim::AnimationIr> {
         todo!()
     }
     /// How long a clip takes over from the one before it (seconds): its
     /// own transition time, else a quarter of a second (our
     /// chosen blend time for a clip that names none).
-    pub(crate) fn transition(&self) -> f32 {
+    pub fn transition(&self) -> f32 {
         todo!()
     }
     /// A bound node's place and turn `at` seconds in.
@@ -1357,18 +1357,18 @@ impl Animator {
         todo!()
     }
     /// The clip's name, as `model_fx` keys it (lowercase).
-    pub(crate) fn clip_name(&self) -> String {
+    pub fn clip_name(&self) -> String {
         todo!()
     }
     /// Poses the bound nodes as the clip has them `at` seconds in.
-    pub(crate) fn pose(&self, at: f32, transforms: &mut impl Transforms) {
+    pub fn pose(&self, at: f32, transforms: &mut impl Transforms) {
         todo!()
     }
     /// Poses the bound nodes of this clip and of `from` (another clip of
     /// the model, at its own time) `toward` (0 to 1) of the way from
     /// `from`'s pose to this one's: places lerped, turns slerped; a node
     /// one clip keys and the other does not mixes with its rest pose.
-    pub(crate) fn pose_from(
+    pub fn pose_from(
         &self,
         at: f32,
         (from, from_at): (&Animator, f32),
@@ -1379,7 +1379,7 @@ impl Animator {
     }
     /// Mixes the clip `at` seconds in over the bound nodes' pose as it
     /// stands, `weight` (0 to 1) of the way: places lerped, turns slerped.
-    pub(crate) fn pose_over(
+    pub fn pose_over(
         &self,
         at: f32,
         weight: f32,
@@ -1392,7 +1392,7 @@ impl Animator {
     /// much as the clip turns it from its first frame (in the node's own
     /// frame). Only nodes posed afresh this frame take it, or it would
     /// build up.
-    pub(crate) fn add_over(
+    pub fn add_over(
         &self,
         at: f32,
         weight: f32,
@@ -1402,7 +1402,7 @@ impl Animator {
         todo!()
     }
     /// Puts the bound nodes back in their rest pose.
-    pub(crate) fn rest(&self, transforms: &mut impl Transforms) {
+    pub fn rest(&self, transforms: &mut impl Transforms) {
         todo!()
     }
 }
@@ -1543,17 +1543,17 @@ struct ShownDuring {
     period: f32,
 }
 /// Seconds into a repeating period (the time itself when there is none).
-pub(crate) fn within(seconds: f32, period: f32) -> f32 {
+pub fn within(seconds: f32, period: f32) -> f32 {
     todo!()
 }
 /// A mesh of quads. An empty one is given a single degenerate quad: Bevy's
 /// mesh allocator logs use-after-free errors for meshes that go empty.
-pub(crate) fn blade_mesh(mut positions: Vec<[f32; 3]>, mut uvs: Vec<[f32; 2]>) -> Mesh {
+pub fn blade_mesh(mut positions: Vec<[f32; 3]>, mut uvs: Vec<[f32; 2]>) -> Mesh {
     todo!()
 }
 /// `blade_mesh` with vertex colours; never empty: an invisible quad keeps
 /// the mesh allocated.
-pub(crate) fn coloured_quads(
+pub fn coloured_quads(
     mut positions: Vec<[f32; 3]>,
     mut uvs: Vec<[f32; 2]>,
     mut colours: Vec<[f32; 4]>,
@@ -1563,7 +1563,7 @@ pub(crate) fn coloured_quads(
 /// Triangles by `indices` with texture coordinates and colours (an
 /// emitter's chunks); a degenerate quad when there are none, as
 /// `coloured_quads`.
-pub(crate) fn coloured_triangles(
+pub fn coloured_triangles(
     positions: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
     colours: Vec<[f32; 4]>,
@@ -1616,7 +1616,7 @@ fn draw_blades(
 /// write depth, stay opaque, keep shadow reception, and join `RayRoom`, and
 /// that non-room opaque meshes remain shadow casters.
 #[cfg(feature = "probes")]
-pub(crate) fn background_geometry_probe() -> Result<String, String> {
+pub fn background_geometry_probe() -> Result<String, String> {
     todo!()
 }
 /// Visual regression probes for scene spawning (#1010 multi-hop headgear owner

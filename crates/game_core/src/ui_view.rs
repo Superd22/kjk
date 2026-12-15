@@ -54,7 +54,7 @@ use crate::ui_input::{Held, gather};
 use crate::ui_material::{UiMaterial, UiMaterialPlugin, UiParams};
 
 /// The screens' render layer: nothing else is on it.
-pub(crate) const LAYER: usize = 9;
+pub const LAYER: usize = 9;
 
 /// The open screens, what they draw with and what they show.
 #[derive(Resource)]
@@ -120,7 +120,7 @@ pub struct Ui {
     pub(crate) saves_for: Option<vfs::Game>,
     /// Built-in native combat modes available in this build, used when
     /// populating `vm.combat` on campaign switches and startup.
-    pub(crate) combat_modes: sim::CombatModeRegistry,
+    pub combat_modes: sim::CombatModeRegistry,
     /// The player pressed a key, a pad's button, the mouse's button or its
     /// wheel this frame, typed, or holds the mouse's button down
     /// (`rest_scene`).
@@ -430,7 +430,7 @@ struct CampaignSwitch {
 /// The GPU side: the camera, each run's entity and mesh, and the images
 /// and materials made so far.
 #[derive(Resource, Default)]
-pub(crate) struct Drawn {
+pub struct Drawn {
     camera: Option<Entity>,
     /// The screens' camera, its target image, and the transition snapshot image.
     screens: Option<(Entity, Handle<Image>, Handle<Image>)>,
@@ -1084,7 +1084,7 @@ fn requests(
 
 /// The console's `ui press TAG [AFTER]`: `tag` pressed on the top screen
 /// next frame, or after the time `after` names, such as 300ms.
-pub(crate) fn press(stack: &mut ui::screen::Stack, tag: &str, after: Option<&str>) {
+pub fn press(stack: &mut ui::screen::Stack, tag: &str, after: Option<&str>) {
     let kept = match after.map(|after| (after, seconds(after))) {
         None => stack.press(tag),
         Some((_, Some(seconds))) => stack.press_after(tag, seconds),
@@ -1128,7 +1128,7 @@ fn member(vm: &ui::vm::ViewModel, n: &str) -> Option<u32> {
 ///
 /// `ui turn X` pushes the right stick sideways, from -1 (left) to 1
 /// (right), frame after frame until `ui turn 0` (`turn`).
-pub(crate) fn console_input(
+pub fn console_input(
     pending: &[Vec<String>],
     input: &mut ui::input::UiInput,
     (held, turn): (&mut Option<[f32; 2]>, &mut f32),
@@ -2823,7 +2823,7 @@ impl Drawn {
 
     /// The images and materials of the textures `assets` let go, let go
     /// here too. Whether any were.
-    pub(crate) fn forget_released(&mut self, assets: &GuiAssets) -> bool {
+    pub fn forget_released(&mut self, assets: &GuiAssets) -> bool {
         if assets.released() == self.released {
             return false;
         }
@@ -2840,7 +2840,7 @@ impl Drawn {
 
     /// Whether `layers` in a window of `size` are not what the meshes were
     /// made from. They are taken as what the meshes are made from next.
-    pub(crate) fn remake<L: std::borrow::Borrow<DrawList>>(
+    pub fn remake<L: std::borrow::Borrow<DrawList>>(
         &mut self,
         layers: &[L],
         size: Vec2,
@@ -2861,7 +2861,7 @@ impl Drawn {
     /// before are kept when unchanged. Without `scenes`, a 3D view is
     /// drawn as nothing.
     #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-    pub(crate) fn paint_runs<L: std::borrow::Borrow<DrawList>>(
+    pub fn paint_runs<L: std::borrow::Borrow<DrawList>>(
         &mut self,
         commands: &mut Commands,
         layers: &[L],

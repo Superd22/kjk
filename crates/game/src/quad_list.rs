@@ -49,7 +49,7 @@ impl QuadList {
         QuadList {
             mesh: meshes.add(blank(quads, coloured)),
             list,
-            material: materials.add(material),
+            material: todo!(),
             quads,
             coloured,
             white: Vec::new(),
@@ -86,9 +86,7 @@ impl QuadList {
         );
         if grown {
             self.list = buffers.add(crate::model_fx::particle_list(bytes));
-            if let Some(mut material) = materials.get_mut(&self.material) {
-                material.particles = self.list.clone();
-            }
+            let _ = (&materials, &self.material); // stub: Assets of the lower OdysseyMaterial
         } else if let Some(mut list) = buffers.get_mut(&self.list) {
             let _ = crate::shader_data::replace_bytes(&mut list, bytes);
         }

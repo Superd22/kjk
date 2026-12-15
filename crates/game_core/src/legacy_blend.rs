@@ -89,7 +89,7 @@ pub(crate) struct LinearLegacyBlend;
 /// Optional tight local-space bounds for dynamic `NoFrustumCulling` meshes
 /// (`QuadList`, particle sprays, saber trails).
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) enum DynamicLegacyBounds {
+pub enum DynamicLegacyBounds {
     /// Bounds are not tracked; conservatively treat as full viewport.
     #[default]
     Unbounded,
@@ -100,7 +100,7 @@ pub(crate) enum DynamicLegacyBounds {
 }
 
 /// Computes an `Aabb` enclosing `positions`, or `None` when empty.
-pub(crate) fn aabb_from_positions(positions: &[[f32; 3]]) -> Option<Aabb> {
+pub fn aabb_from_positions(positions: &[[f32; 3]]) -> Option<Aabb> {
     let first = *positions.first()?;
     let mut low = Vec3::from_array(first);
     let mut high = low;

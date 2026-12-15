@@ -70,7 +70,7 @@ const AIR_LIGHT_SHADER: Handle<Shader> = uuid_handle!(
 );
 /// System set grouping `fog_grid::pass` between `sky_haze::pass` and `VolumetricsPass`.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct FogGridPass;
+pub struct FogGridPass;
 /// The grid's cells across, down and in depth.
 const GRID_X: u32 = 160;
 const GRID_Y: u32 = 90;
@@ -182,7 +182,7 @@ impl DropLightGrid {}
 /// One frame of the grid's input, sent to the render world.
 #[derive(Resource, ExtractResource, Clone, Default)]
 #[extract_app(bevy::render::RenderApp)]
-pub(crate) struct FogGridFrame {
+pub struct FogGridFrame {
     tuning: Option<FogGridLook>,
     air: Option<crate::weather_air::Air>,
     time: f32,
@@ -199,7 +199,7 @@ pub(crate) struct FogGridFrame {
     beam_lights: usize,
 }
 impl FogGridFrame {
-    pub(crate) fn active(&self) -> bool {
+    pub fn active(&self) -> bool {
         todo!()
     }
     /// The light the grid's lamps shine on a wisp of steam at `p`, as
@@ -207,7 +207,7 @@ impl FogGridFrame {
     /// file's `steam_light`. None when the grid does not run. A light with
     /// maps lights the wisp only where
     /// its maps say it reaches it (`fog_beams::BeamMaps::lit`).
-    pub(crate) fn drop_light(
+    pub fn drop_light(
         &self,
         p: Vec3,
         beams: &crate::fog_beams::BeamMaps,
@@ -243,7 +243,7 @@ struct StaticLightCache {
     drop_grid: Arc<DropLightGrid>,
 }
 #[derive(Resource)]
-pub(crate) struct Pipeline {
+pub struct Pipeline {
     depth_layout: BindGroupLayoutDescriptor,
     inject_layout: BindGroupLayoutDescriptor,
     empty_map: (bevy::render::render_resource::Texture, TextureView),

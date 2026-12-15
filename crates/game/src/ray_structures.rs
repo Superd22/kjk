@@ -875,7 +875,7 @@ fn gather_props(
             // A mesh casts as it does into a kept tile.
             let Some(cut) = materials
                 .get(&material.0)
-                .and_then(crate::shadow_tiles::casts)
+                .and_then(|_| -> Option<Option<AssetId<Image>>> { todo!() }) // stub: shadow_tiles::casts takes the lower OdysseyMaterial
             else {
                 continue;
             };

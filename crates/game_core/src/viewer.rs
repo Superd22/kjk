@@ -115,7 +115,7 @@ pub struct OwnFx {
 /// looks play (`own_fx::look_clips`) its supermodel chain has, as the
 /// executable finds a placeable's animation by name through the chain: a
 /// "Sitting" placeable is a creature's model with no clip of its own.
-pub(crate) fn placeable_fx(
+pub fn placeable_fx(
     (cache, resolver, game): (&mut BTreeMap<String, Option<ModelIr>>, &Resolver, Game),
     name: &str,
     parsed: &Model,
@@ -520,7 +520,7 @@ pub struct CreatureClips {
     pub creature: bool,
     /// The solver of a humanoid body's robe skirts and capes, where the
     /// solver moves them (`loose_parts::worn`).
-    pub(crate) loose: Option<Arc<crate::loose_parts::Model>>,
+    pub loose: Option<Arc<crate::loose_parts::Model>>,
 }
 /// Effects the scene draws each frame, facing the camera: JA's FX
 /// primitives and the cgame's own. Places are Quake units in game space
@@ -773,7 +773,7 @@ static TEXTURES: Mutex<LruCache<TextureKey, Arc<TextureIr>>> = Mutex::new(
     LruCache::new(1024, 192 * 1024 * 1024),
 );
 /// The session crate's parallel map, which keeps the results in order.
-pub(crate) use session::par_map;
+pub use session::par_map;
 pub fn texture(resolver: &Resolver, name: &str) -> Option<TextureIr> {
     todo!()
 }
@@ -1028,7 +1028,7 @@ fn detail_baked<'a>(
 pub fn model(resolver: &Resolver, name: &str) -> Result<Option<ModelIr>, String> {
     todo!()
 }
-pub(crate) fn model_arc(
+pub fn model_arc(
     resolver: &Resolver,
     name: &str,
 ) -> Result<Option<Arc<ModelIr>>, String> {
@@ -1041,7 +1041,7 @@ pub(crate) fn model_arc(
 pub fn parsed(resolver: &Resolver, name: &str) -> Result<Option<Model>, String> {
     todo!()
 }
-pub(crate) fn parsed_arc(
+pub fn parsed_arc(
     resolver: &Resolver,
     name: &str,
 ) -> Result<Option<Arc<Model>>, String> {
@@ -1052,11 +1052,11 @@ pub(crate) fn parsed_arc(
 /// self-illumination those the clip ends on. A mine whose dome shows is
 /// drawn so: its `detect` clip ends with its trigger's dome raised, lit
 /// and opaque (`made`).
-pub(crate) fn held(model: &mut Model, clip: &str) {
+pub fn held(model: &mut Model, clip: &str) {
     todo!()
 }
 /// Loads every texture and lightmap the placed models name.
-pub(crate) fn textures<'m>(
+pub fn textures<'m>(
     resolver: &Resolver,
     models: impl IntoIterator<Item = &'m Placed>,
 ) -> (BTreeMap<String, TextureIr>, Vec<String>) {
@@ -1114,9 +1114,9 @@ pub type KeptOwners<'a> = [Option<&'a Resolver>; 4];
 /// of the Republic's robe from Sleheyron's palace). Its template is then
 /// read from that module, as the original keeps the whole item with the
 /// character. Without it the body was drawn bare.
-pub(crate) struct OwnItems<'a> {
-    pub(crate) scene: &'a ResolverSource<'a>,
-    pub(crate) owner: Option<ResolverSource<'a>>,
+pub struct OwnItems<'a> {
+    pub scene: &'a ResolverSource<'a>,
+    pub owner: Option<ResolverSource<'a>>,
 }
 impl OwnItems<'_> {}
 impl Source for OwnItems<'_> {
@@ -1258,13 +1258,13 @@ pub fn module_scene_with(
 /// A body model wearing `texture` (`appearance.2da`'s, when the install
 /// has it): as reone retextures, every body mesh, textured or not (the
 /// TSL soldier bodies' torso and arms name none of their own).
-pub(crate) fn retexture(body: &mut ModelIr, texture: Option<&str>) {
+pub fn retexture(body: &mut ModelIr, texture: Option<&str>) {
     todo!()
 }
 /// A head model wearing `texture` (`creature::CreatureLook::head_texture`)
 /// on every mesh that has a texture, as the executables replace a head's
 /// texture for its alignment.
-pub(crate) fn retexture_head(head: &mut ModelIr, texture: Option<&str>) {
+pub fn retexture_head(head: &mut ModelIr, texture: Option<&str>) {
     todo!()
 }
 #[cfg(feature = "probes")]
@@ -1275,7 +1275,7 @@ pub mod kept_probes;
 pub mod undrawn_probes;
 /// How a creature of alignment `good_evil` (none known: neutral) is dressed
 /// in `game` (`alignment_look`).
-pub(crate) fn aligned_of(game: Game, good_evil: Option<u8>) -> creature::Aligned {
+pub fn aligned_of(game: Game, good_evil: Option<u8>) -> creature::Aligned {
     todo!()
 }
 /// What the party table keeps of a companion made from a template that no
@@ -1284,7 +1284,7 @@ pub(crate) fn aligned_of(game: Game, good_evil: Option<u8>) -> creature::Aligned
 /// still draws it. Dark side Bastila is one: her template is the Temple
 /// Summit's own.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Kept {
+pub struct Kept {
     /// Its `appearance.2da` row.
     pub appearance: u32,
     /// The items its template equips on its body and its head (UTI
@@ -1312,7 +1312,7 @@ impl Kept {
 /// name; `None` where the install lacks it), each template's look and each
 /// humanoid body's scripted clips, and what was placed, refused or missing.
 #[derive(Default)]
-pub(crate) struct CreatureLoad {
+pub struct CreatureLoad {
     pub models: BTreeMap<String, Option<ModelIr>>,
     looks: BTreeMap<String, Result<creature::CreatureLook, creature::CreatureRefusal>>,
     /// The tables the looks read, read once.
@@ -1472,7 +1472,7 @@ pub fn cached(
 ) -> Result<Option<ModelIr>, String> {
     todo!()
 }
-pub(crate) enum ModelCache<'a, 'b> {
+pub enum ModelCache<'a, 'b> {
     Owned(&'a mut BTreeMap<String, Option<ModelIr>>),
     Shared {
         base: &'a BTreeMap<String, Option<ModelIr>>,
@@ -1507,7 +1507,7 @@ pub fn clip(
 ) -> Result<Option<Arc<AnimationIr>>, String> {
     todo!()
 }
-pub(crate) fn clip_in(
+pub fn clip_in(
     cache: &mut ModelCache<'_, '_>,
     resolver: &Resolver,
     game: Game,
@@ -1548,7 +1548,7 @@ fn unsafe_rigid_nodes_cached(
 /// `clip` as a model plays it when the rigid nodes in `turns` hold the
 /// model's own rest (`asset_odyssey::anim::clip_holding_rigid_rest`). It is
 /// `clip` itself when no node is held or there are no `turns`.
-pub(crate) fn held_at_rest(
+pub fn held_at_rest(
     clip: &Arc<AnimationIr>,
     turns: Option<&RestTurns>,
 ) -> Arc<AnimationIr> {
@@ -1580,7 +1580,7 @@ fn head_rest_turns_in_chain(
 }
 /// Both rules for `head`'s rigid nodes under the clips of `body`'s chain
 /// (`head_unsafe_nodes_in_chain` and `head_rest_turns_in_chain`).
-pub(crate) fn head_rigid_in_chain(
+pub fn head_rigid_in_chain(
     cache: &mut BTreeMap<String, Option<ModelIr>>,
     resolver: &Resolver,
     game: Game,
@@ -1637,7 +1637,7 @@ pub fn creature_clip(
 }
 /// Every clip of `model`'s supermodel chain, its own first. A supermodel
 /// that does not load ends the chain.
-pub(crate) fn chain_clips(
+pub fn chain_clips(
     cache: &mut BTreeMap<String, Option<ModelIr>>,
     resolver: &Resolver,
     model: &ModelIr,

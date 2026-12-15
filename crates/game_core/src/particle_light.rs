@@ -67,7 +67,7 @@ pub fn eased(now: Vec3, target: Vec3, dt: f32) -> Vec3 {
 
 /// What the scene's emitters read the room's light from.
 #[derive(SystemParam)]
-pub(crate) struct ParticleLight<'w> {
+pub struct ParticleLight<'w> {
     scene: Option<Res<'w, SceneContent>>,
     culling: Option<Res<'w, Culling>>,
     area: Option<Res<'w, AreaLights>>,
@@ -117,7 +117,7 @@ impl ParticleLight<'_> {
     /// emitter is at the origin of its transform in `spaces`, which is in
     /// the space of the entity the spray hangs from (`Spray::parent`).
     /// `globals` says where that entity is.
-    pub(crate) fn light_sprays(
+    pub fn light_sprays(
         &self,
         (fx, sprays, spaces): (&ModelFx, &mut [Spray], &[Mat4]),
         globals: &Query<&GlobalTransform>,

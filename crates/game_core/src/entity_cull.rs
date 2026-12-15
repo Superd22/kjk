@@ -56,7 +56,7 @@ use crate::sky_box::SkyBox;
 /// How far (metres) from a room's bounds an object still counts as
 /// standing in that room. An object against a wall or in a doorway then
 /// counts as standing in both rooms.
-pub(crate) const MARGIN_M: f32 = 0.5;
+pub const MARGIN_M: f32 = 0.5;
 /// How far (metres) a corner of an object's box may move before the rooms
 /// it stands in are found again.
 const MOVE_M: f32 = 0.5;

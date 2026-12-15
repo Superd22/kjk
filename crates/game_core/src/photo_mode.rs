@@ -480,7 +480,7 @@ impl PhotoMode {
     /// replay), and `fly FORWARD RIGHT UP [TURN_RIGHT TURN_DOWN]` (the move
     /// held, each from -1 to 1, and the turn in degrees a second; `fly 0 0
     /// 0` lets go). False for anything else.
-    pub(crate) fn script(&mut self, words: &[&str]) -> bool {
+    pub fn script(&mut self, words: &[&str]) -> bool {
         let numbers: Option<Vec<f32>> = words
             .iter()
             .skip(1)

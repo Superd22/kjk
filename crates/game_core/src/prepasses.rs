@@ -136,7 +136,7 @@ pub struct Prepasses {
 }
 
 #[derive(Resource)]
-pub(crate) struct Forced(pub(crate) Option<DepthCoverage>);
+pub struct Forced(pub Option<DepthCoverage>);
 
 /// The view of a camera's depth texture that a shader reads. The main pass's
 /// depth format has no stencil, so this is the whole texture.
@@ -221,8 +221,8 @@ impl Window {
 }
 
 #[derive(Resource)]
-pub(crate) struct LoadCheck {
-    pub(crate) full: bool,
+pub struct LoadCheck {
+    pub full: bool,
     /// The check's answer decided the coverage when it last took in a
     /// measurement. A window that spans a change is thrown away.
     decides: bool,

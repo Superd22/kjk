@@ -288,7 +288,7 @@ fn free_slots(mut events: MessageReader<AssetEvent<Mesh>>, mut slots: ResMut<Swa
 }
 
 #[derive(Resource)]
-pub(crate) struct SwayWrites {
+pub struct SwayWrites {
     copy: Vec<u8>,
     changed: Option<(usize, usize)>,
     held: HashMap<AssetId<Mesh>, (u32, u32)>,
@@ -311,7 +311,7 @@ impl SwayWrites {
         self.held.get(&mesh).copied()
     }
 
-    pub(crate) fn sent(&self) -> bool {
+    pub fn sent(&self) -> bool {
         self.sent
     }
 }

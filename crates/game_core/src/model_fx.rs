@@ -598,7 +598,7 @@ pub struct ModelFx {
 }
 
 /// A controller's rows: (time, values), Bézier handles left out.
-pub(crate) fn rows(controller: &mdl::Controller) -> Keys {
+pub fn rows(controller: &mdl::Controller) -> Keys {
     let columns = usize::from(controller.columns);
     let stride = if controller.bezier {
         columns * 3
@@ -1935,7 +1935,7 @@ pub fn glows(ir: &ModelIr, textures: &BTreeMap<String, TextureIr>) -> Vec<usize>
 /// thruster cards, `lmg_jet01` and `02`, are DXT5 with alpha); `None`
 /// until the model's meshes are spawned. A copy goes on scrolling and
 /// flipping as its material did (`moving`).
-pub(crate) fn own_materials(
+pub fn own_materials(
     (fx, ir, nodes): (&ModelFx, &ModelIr, &[Entity]),
     glows: &[usize],
     children: &Query<&Children>,
@@ -2098,7 +2098,7 @@ impl SprayStores<'_> {
     }
 }
 
-pub(crate) fn list_bytes(
+pub fn list_bytes(
     mut bytes: Vec<u8>,
     positions: &[[f32; 3]],
     uvs: &[[f32; 2]],
@@ -2117,7 +2117,7 @@ pub(crate) fn list_bytes(
 }
 
 /// `quads` quads of nothing, as a pulled spray's mesh (`Pulled`).
-pub(crate) fn blank_quads(quads: usize) -> Mesh {
+pub fn blank_quads(quads: usize) -> Mesh {
     let vertices = quads * 4;
     crate::scene::coloured_quads(
         vec![[0.0; 3]; vertices],
@@ -2127,7 +2127,7 @@ pub(crate) fn blank_quads(quads: usize) -> Mesh {
 }
 
 /// `bytes` as a pulled spray's list: moved to the GPU, not kept.
-pub(crate) fn particle_list(bytes: Vec<u8>) -> ShaderBuffer {
+pub fn particle_list(bytes: Vec<u8>) -> ShaderBuffer {
     ShaderBuffer::new(bytes, bevy::asset::RenderAssetUsages::RENDER_WORLD)
 }
 
@@ -2136,7 +2136,7 @@ pub(crate) fn particle_list(bytes: Vec<u8>) -> ShaderBuffer {
 /// heat haze's with its own material, a chunk's with its model's texture
 /// blended, the rest with the emitter's texture added or blended.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn sprays(
+pub fn sprays(
     (fx, ir, chunks): (&ModelFx, &ModelIr, &BTreeMap<String, Chunk>),
     (textures, texture_irs, area): (
         &BTreeMap<&str, Handle<Image>>,

@@ -803,7 +803,7 @@ fn atlas_for(cfg: ShadowAtlasConfig) -> Image {
 /// added ones (a blade's glow, an effect's card) do not. A surface whose
 /// texture's alpha is its coverage casts only where the alpha is half or
 /// more (`OdysseyMaterial::alpha_is_coverage`).
-pub(crate) fn casts(material: &OdysseyMaterial) -> Option<Option<AssetId<Image>>> {
+pub fn casts(material: &OdysseyMaterial) -> Option<Option<AssetId<Image>>> {
     let solid = matches!(
         material.surface,
         Surface::Opaque | Surface::OpaqueAlpha | Surface::OpaqueEnvMasked
@@ -1270,7 +1270,7 @@ struct Batch {
 /// way of placing its vertices (`Kind`), with and without an alpha cut, and
 /// the bindings of each texture that cuts.
 #[derive(Resource)]
-pub(crate) struct Pipelines {
+pub struct Pipelines {
     layout: BindGroupLayoutDescriptor,
     cut_layout: BindGroupLayoutDescriptor,
     clear_pipeline: RenderPipeline,
@@ -1402,7 +1402,7 @@ impl Layer {
 /// `posed` is whether the skin-once pass places the vertices again this
 /// frame, which it does when a matrix has changed.
 #[derive(Resource)]
-pub(crate) struct Ready {
+pub struct Ready {
     layer: Layer,
     dirty_layer: Layer,
     dirty_rects: Vec<UVec4>,
@@ -1461,7 +1461,7 @@ impl Ready {
 /// (`ray_structures`). `number` is its instance's number (`RayDraw`). A
 /// mesh cut by a texture is not `opaque`.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct RayPiece {
+pub struct RayPiece {
     pub key: (u32, AssetId<Mesh>, u16),
     pub mesh: AssetId<Mesh>,
     pub placed: RayPlaced,
@@ -1474,7 +1474,7 @@ pub(crate) struct RayPiece {
 
 /// Where a character's mesh is placed for its structure.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum RayPlaced {
+pub enum RayPlaced {
     /// Its vertices are placed in the world by the skin-once pass: its
     /// first vertex there, and how many it has.
     Posed {
@@ -1560,7 +1560,7 @@ struct KeptWaiting {
 /// pipelines are ready (`KEPT_WAIT`). `redraw` is set when the layer must
 /// be drawn again: for a new plan, or a new atlas.
 #[derive(Resource, Default)]
-pub(crate) struct Kept {
+pub struct Kept {
     generation: u64,
     waiting: Option<KeptWaiting>,
     waited: u32,
@@ -1570,7 +1570,7 @@ pub(crate) struct Kept {
 
 /// A view of each of the atlas's layers, made once for its texture.
 #[derive(Resource, Default)]
-pub(crate) struct LayerViews {
+pub struct LayerViews {
     texture: Option<TextureId>,
     layers: Vec<TextureView>,
 }
@@ -2365,7 +2365,7 @@ fn draw_batches<'a>(
 /// for the tiles and for their acceleration structures
 /// (`ray_structures::build`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn draw(
+pub fn draw(
     ready: Res<Ready>,
     mut kept: ResMut<Kept>,
     mut views: ResMut<LayerViews>,

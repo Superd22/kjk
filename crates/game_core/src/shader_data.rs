@@ -22,18 +22,18 @@ pub(crate) fn encoded<T: ShaderType + WriteInto>(value: &T) -> Vec<u8> {
 }
 
 /// A buffer holding `value`, usable in both worlds.
-pub(crate) fn buffer_of<T: ShaderType + WriteInto>(value: &T) -> ShaderBuffer {
+pub fn buffer_of<T: ShaderType + WriteInto>(value: &T) -> ShaderBuffer {
     ShaderBuffer::new(encoded(value), RenderAssetUsages::default())
 }
 
 /// Puts `value` in `buffer`. The buffer's size becomes the value's.
-pub(crate) fn set<T: ShaderType + WriteInto>(buffer: &mut ShaderBuffer, value: &T) {
+pub fn set<T: ShaderType + WriteInto>(buffer: &mut ShaderBuffer, value: &T) {
     let _ = replace_bytes(buffer, encoded(value));
 }
 
 /// Puts `bytes` in `buffer`. The buffer's size becomes their length. The
 /// bytes it held before come back, so their allocation can be used again.
-pub(crate) fn replace_bytes(buffer: &mut ShaderBuffer, bytes: Vec<u8>) -> Option<Vec<u8>> {
+pub fn replace_bytes(buffer: &mut ShaderBuffer, bytes: Vec<u8>) -> Option<Vec<u8>> {
     let buffer_size = bytes.len() as u64;
     let old = std::mem::replace(
         &mut buffer.data,

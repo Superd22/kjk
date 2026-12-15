@@ -1904,7 +1904,7 @@ fn page_keys(page: &str) -> &'static [&'static str] {
 }
 
 /// The setting holding the folder the player chose for `game` (`setup`).
-pub(crate) fn install_key(game: vfs::Game) -> String {
+pub fn install_key(game: vfs::Game) -> String {
     format!("install.{}", game.key())
 }
 
@@ -1915,7 +1915,7 @@ pub(crate) const JA_MOD: &str = "ja.mod";
 /// The settings file's values alone, as kept (no defaults); nothing when
 /// it does not read. What loading reads before any app (`discover`, the
 /// view's options), saving nothing.
-pub(crate) fn stored() -> BTreeMap<String, String> {
+pub fn stored() -> BTreeMap<String, String> {
     file()
         .and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|text| serde_json::from_str::<BTreeMap<String, String>>(&text).ok())
@@ -1938,13 +1938,13 @@ pub fn chosen_installs() -> std::collections::HashMap<String, String> {
 }
 
 /// The folder for this program's settings: the platform's own place.
-pub(crate) fn folder() -> Option<PathBuf> {
+pub fn folder() -> Option<PathBuf> {
     store::kjk_folder(|name| std::env::var(name).ok())
 }
 
 /// The settings' file: the folder's `settings.json`, or the one
 /// `KJK_SETTINGS` names (scripted runs, tests).
-pub(crate) fn file() -> Option<PathBuf> {
+pub fn file() -> Option<PathBuf> {
     std::env::var_os("KJK_SETTINGS")
         .map(PathBuf::from)
         .or_else(|| folder().map(|folder| folder.join("settings.json")))
@@ -3752,7 +3752,7 @@ fn sync_mod_inputs(
 impl Settings {
     /// `ui`'s copy of the settings brought up to date. `ui` counts each
     /// time a setting in its copy changes (`Ui::settings_revision`).
-    pub(crate) fn shown(&self, ui: &mut Ui) {
+    pub fn shown(&self, ui: &mut Ui) {
         self.shown_with_mods(ui, &session::mod_hooks::ModInputs::default());
     }
 

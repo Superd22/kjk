@@ -3069,7 +3069,7 @@ impl OdysseyMaterial {
     /// Stand-in material matching a `WarmupSpec` for pipeline warm-up.
     pub(crate) fn warmup_stand_in(spec: WarmupSpec) -> OdysseyMaterial {
         let mut mat = crate::lifecycle_view::unlit(Vec4::ZERO, None)
-            .as_surface(spec.surface)
+            .as_surface(todo!())
             .cutting(spec.cut)
             .opaque_water(spec.ocean_shore);
         mat.culled = spec.culled;
@@ -3127,13 +3127,10 @@ impl OdysseyMaterial {
         }
         if spec.weather {
             // Only whether it wets the surface changes the pipeline.
-            mat.weather = Some(Box::new(WeatherParams {
-                wet: Vec4::new(if spec.wet { 1.0 } else { 0.0 }, 1.0, 0.0, 0.0),
-                ..Default::default()
-            }));
+            mat.weather = Some(Box::new(todo!()));
         }
         mat.slot_tint = spec.slot_tint;
-        mat
+        todo!()
     }
 
     /// Whether its texture's alpha is its coverage: a surface cut out by

@@ -129,11 +129,11 @@ pub fn note_grid(filled: bool) -> bool {
     todo!()
 }
 /// What `fittings.toml` places by hand (`fittings`).
-pub(crate) struct Fittings {
+pub struct Fittings {
     /// The `[[placed]]` lights, by their area's name in lower case.
     placed: BTreeMap<String, Vec<Light>>,
     /// The `[[lamp]]` tables built into `fittings.toml`.
-    pub(crate) lamps: crate::lamps::BuiltInLamps,
+    pub lamps: crate::lamps::BuiltInLamps,
 }
 impl Fittings {
     fn read(text: &str) -> Fittings {
@@ -143,7 +143,7 @@ impl Fittings {
 /// What the `fittings.toml` built into the program places by hand. The
 /// file is parsed once in a run. Before, every area that loaded parsed the
 /// file's 1,400 lines.
-pub(crate) fn fittings() -> &'static Fittings {
+pub fn fittings() -> &'static Fittings {
     todo!()
 }
 /// A light of a fitting, in game space.

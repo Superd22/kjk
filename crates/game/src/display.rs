@@ -1330,7 +1330,7 @@ fn alt_enter(
         return;
     };
     switch_window(&mut settings);
-    display.set_if_neq(settings.display());
+    display.set_if_neq(todo!());
     if let Some(mut ui) = ui {
         settings.shown(&mut ui);
     }

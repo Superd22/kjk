@@ -67,7 +67,7 @@ const SQUARE_M: f32 = 10.0;
 /// How long the fall goes on after the weather stops.
 const STOP_MS: f64 = 6000.0;
 /// The model whose light a flash is, and that light's node.
-pub(crate) const LIGHTNING_MODEL: &str = "fx_lightning01";
+pub const LIGHTNING_MODEL: &str = "fx_lightning01";
 const LIGHTNING_LIGHT: &str = "auroralight01";
 /// How high over the controlled character's feet a flash's light stands.
 const FLASH_LIFT_M: f32 = 10.0;
@@ -87,12 +87,12 @@ impl Plugin for WeatherPlugin {
 /// The system that sets `WeatherNow`, which the area's air
 /// (`weather_air.rs`) follows.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct WeatherNowSet;
+pub struct WeatherNowSet;
 /// The weather now: what falls, the lightning's chance and the wind
 /// (`asset_odyssey::weather::Weather`), whether the controlled character stands in a room
 /// kept dry, and the lightning flashes so far.
 #[derive(Resource, Default, Debug)]
-pub(crate) struct WeatherNow {
+pub struct WeatherNow {
     pub weather: Weather,
     /// The clock the weather goes by, in seconds.
     pub clock_s: f64,
@@ -103,7 +103,7 @@ pub(crate) struct WeatherNow {
 /// radius (m) and its colour (its keyed colour × multiplier, added to the
 /// stored, gamma-encoded values the shaders work on); radius 0 when none.
 #[derive(Resource, Default, PartialEq, Debug, Clone, Copy)]
-pub(crate) struct Flash {
+pub struct Flash {
     pub at: Vec3,
     pub radius: f32,
     pub colour: Vec3,
@@ -132,7 +132,7 @@ impl Lightning {
 }
 /// What an area with `weather` lightning plays; none without a chance of
 /// it. The light is `fx_lightning01`'s; the thunder TSL's alone.
-pub(crate) fn lightning(
+pub fn lightning(
     resolver: &Resolver,
     game: Game,
     weather: &AreaWeather,
@@ -140,7 +140,7 @@ pub(crate) fn lightning(
     todo!()
 }
 /// The storm's clock: the next check, and the flash playing.
-pub(crate) struct Storm {
+pub struct Storm {
     rand: MsvcRand,
     next_check_s: f32,
     /// Its clip (1 to 3), the time into it and its offset from the controlled character
@@ -150,7 +150,7 @@ pub(crate) struct Storm {
 /// What a check that passes brings, with which of its pair of thunder
 /// sounds (1 or 2) goes with it.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Strike {
+pub enum Strike {
     Flash { clip: u8, offset: Vec3, thunder: u8 },
     Distant { thunder: u8 },
 }
@@ -161,7 +161,7 @@ impl Strike {
     }
 }
 impl Storm {
-    pub(crate) fn new(seed: u32) -> Storm {
+    pub fn new(seed: u32) -> Storm {
         todo!()
     }
     /// Up to 9.9 m either way.
@@ -169,7 +169,7 @@ impl Storm {
         todo!()
     }
     /// The flash playing: its clip, the time into it and its offset.
-    pub(crate) fn flash(&self) -> Option<(u8, f32, Vec3)> {
+    pub fn flash(&self) -> Option<(u8, f32, Vec3)> {
         todo!()
     }
     /// Which of a pair of thunder sounds plays (1 or 2): a coin.
@@ -179,7 +179,7 @@ impl Storm {
 }
 /// One of the six weather copies' roots.
 #[derive(Component)]
-pub(crate) struct WeatherEmitter;
+pub struct WeatherEmitter;
 /// The copies out: the rig under the scene's root that their sprays hang
 /// from (game space), and the copies.
 struct Out {
@@ -204,11 +204,11 @@ struct Held {
 /// The yaw is the camera's turn from looking along +Y (as models face), so
 /// the first stands straight ahead. The executable's table: 0, ±4.5 and
 /// ±3.897, ±2.25 on the hexagon, at heights 0 and 5.
-pub(crate) fn rig_offsets(yaw: f32) -> [Vec3; 6] {
+pub fn rig_offsets(yaw: f32) -> [Vec3; 6] {
     todo!()
 }
 /// A weather particle's place folded into the 10 m square round `centre` (x and y).
-pub(crate) fn wrapped(at: Vec3, centre: Vec2) -> Vec3 {
+pub fn wrapped(at: Vec3, centre: Vec2) -> Vec3 {
     todo!()
 }
 /// The lightning: the storm stepped while the weather has a chance of it

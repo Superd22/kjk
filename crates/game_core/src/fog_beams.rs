@@ -215,7 +215,7 @@ impl BeamMaps {}
 impl Built {}
 /// Writes this frame's beams for the grid. `quality` is the Volumetrics
 /// setting; `traced` says whether the ray-traced structures are traced.
-pub(crate) fn frame(
+pub fn frame(
     maps: &BeamMaps,
     quality: VolumetricsQuality,
     traced: bool,

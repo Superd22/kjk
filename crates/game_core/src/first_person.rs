@@ -184,7 +184,7 @@ pub(crate) struct Unseen;
 /// On the head sub-mesh split out of a mixed head+body skinned mesh
 /// (`split_mixed_head_mesh`, e.g. K1 `n_tusken` or TSL `p_mandalorebb`).
 #[derive(Component)]
-pub(crate) struct SplitHeadMesh;
+pub struct SplitHeadMesh;
 
 /// On a body node whose `SplitHeadMesh` descendants are kept from the eye
 /// while its sibling body sub-mesh remains visible.
@@ -207,7 +207,7 @@ pub(crate) struct UnseenMesh;
 /// perspective, from where it stands. The shadow maps are drawn from the
 /// lights, so the shadow keeps the whole body. The bit sits under the
 /// owner's bit (`shadows::OWNER_TAG`), and the model's number under both.
-pub(crate) const NEAR_CUT_TAG: u32 = 1 << 30;
+pub const NEAR_CUT_TAG: u32 = 1 << 30;
 
 /// On the root of the own body looked through: its meshes are cut near the
 /// eye (`near_cut_tags`), but for those of the models listed, the weapons it
@@ -621,7 +621,7 @@ fn node_under(body: &ModelIr, mut node: usize, above: usize) -> bool {
 /// (weighted to `head_g`/`head` or its descendants) with body triangles (e.g.
 /// K1 `n_tusken` `Torso`, `n_darthrevan` `torso`, TSL `p_mandalorebb` `tubes`),
 /// partitions its index buffer into `(body_indices, head_indices)`.
-pub(crate) fn split_mixed_head_mesh(body: &ModelIr, part: &MeshIr) -> Option<(Vec<u32>, Vec<u32>)> {
+pub fn split_mixed_head_mesh(body: &ModelIr, part: &MeshIr) -> Option<(Vec<u32>, Vec<u32>)> {
     let bone = [hooks::HEAD, "head"]
         .iter()
         .find_map(|name| body.node_index(name))?;

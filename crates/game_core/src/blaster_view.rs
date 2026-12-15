@@ -222,7 +222,7 @@ pub struct BlasterShots {
 /// The bolts' lights shown, in Bevy's space, as of this frame: candidates
 /// beside the scene's (`scene::pick_lights`).
 #[derive(Resource, Default, PartialEq)]
-pub(crate) struct ShotLights(pub Vec<GpuLight>);
+pub struct ShotLights(pub Vec<GpuLight>);
 
 /// A model read: the model, its textures, and its light's colour as its
 /// `travel01` keys it (seconds, colour).

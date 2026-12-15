@@ -201,7 +201,7 @@ impl Antialias {
     }
 
     /// The samples a pixel of the world's target takes.
-    pub(crate) fn msaa(self) -> Msaa {
+    pub fn msaa(self) -> Msaa {
         match self {
             Antialias::Msaa(1) | Antialias::Taa | Antialias::Upscale(..) => Msaa::Off,
             Antialias::Msaa(2) => Msaa::Sample2,
@@ -272,7 +272,7 @@ impl Default for Temporal {
 
 /// The cameras taking the choice's samples and texture (`apply`).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Applied;
+pub struct Applied;
 
 pub struct TemporalPlugin;
 

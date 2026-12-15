@@ -55,7 +55,7 @@ const LIGHTNING_FULL: f32 = 6.0;
 /// The powers' lights as of this frame (lightning's), in Bevy's space:
 /// candidates beside the scene's (`scene::pick_lights`).
 #[derive(Resource, Default, PartialEq)]
-pub(crate) struct ForceLights(pub Vec<crate::material::GpuLight>);
+pub struct ForceLights(pub Vec<crate::material::GpuLight>);
 
 /// What an added texture lights with: its colour where it shows, each
 /// texel weighted by how much it adds (its luma times its alpha), from its

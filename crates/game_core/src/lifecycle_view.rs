@@ -73,14 +73,14 @@ const WAIT_FRAMES_WARM: u64 = 1;
 /// its pipeline (`Compiled::passes_ready`). It is also ready once
 /// `LONGEST_WAIT` has passed after warm-up finishes with all passes settled,
 /// or `LONGEST_COMPILE` while a warm-up or full-screen pass still waits.
-pub(crate) struct PictureWait {
+pub struct PictureWait {
     since: Instant,
     settled_since: Option<Instant>,
     frame: u64,
 }
 
 impl PictureWait {
-    pub(crate) fn begin(compiled: Option<&Compiled>) -> PictureWait {
+    pub fn begin(compiled: Option<&Compiled>) -> PictureWait {
         PictureWait {
             since: Instant::now(),
             settled_since: None,
@@ -90,7 +90,7 @@ impl PictureWait {
 
     /// Whether the picture can be shown. `warming`: a warm-up is under way.
     /// Without a renderer there is nothing to wait for.
-    pub(crate) fn ready(&mut self, compiled: Option<&Compiled>, warming: bool) -> bool {
+    pub fn ready(&mut self, compiled: Option<&Compiled>, warming: bool) -> bool {
         let Some(compiled) = compiled else {
             return true;
         };
@@ -206,7 +206,7 @@ fn watch_picture(loading: Res<Loading>, mut picture: ResMut<Picture>, drawing: D
 /// pipelines compile (`hold_scene`). Other systems (such as `ray_structures`)
 /// skip building per-frame acceleration structures while held.
 #[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SceneHold(pub bool);
+pub struct SceneHold(pub bool);
 
 /// A scene camera that sees only the warm-up's stand-ins, and the layers it
 /// saw before (none: the scene's own).
@@ -428,7 +428,7 @@ pub type SceneCamera = (
 /// Drawn as it is (the texture, or white, times `tint`), blended by the
 /// tint's alpha, over whatever its camera's target already shows
 /// (`OdysseyMaterial::on_top`).
-pub(crate) fn unlit(tint: Vec4, texture: Option<Handle<Image>>) -> OdysseyMaterial {
+pub fn unlit(tint: Vec4, texture: Option<Handle<Image>>) -> OdysseyMaterial {
     let mut material = OdysseyMaterial::new(
         tint,
         texture,

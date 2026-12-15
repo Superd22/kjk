@@ -53,30 +53,30 @@ const SUN_DENSITY: f32 = 0.009;
 const UNIFORM_BYTES: usize = 1648;
 /// System set grouping `volumetrics::pass` between `MainPass` and `EarlyPostProcess`.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct VolumetricsPass;
+pub struct VolumetricsPass;
 /// Marks a single-sample linear HDR scene camera eligible for volumetric scattering.
 #[derive(Component, ExtractComponent, Clone, Copy)]
 #[extract_app(bevy::render::RenderApp)]
-pub(crate) struct VolumetricsEnabled;
+pub struct VolumetricsEnabled;
 /// Fitted lights of the active scene kept on CPU for volumetric selection (`scene.rs`).
 #[derive(Resource, Default)]
-pub(crate) struct FittedVolumeLights(pub(crate) Vec<GridLight>);
+pub struct FittedVolumeLights(pub Vec<GridLight>);
 #[derive(Clone, Copy, Default, Debug)]
-pub(crate) struct VolLight {
-    pub(crate) pos_radius: Vec4,
-    pub(crate) color_strength: Vec4,
-    pub(crate) aim_cone: Vec4,
+pub struct VolLight {
+    pub pos_radius: Vec4,
+    pub color_strength: Vec4,
+    pub aim_cone: Vec4,
 }
 /// Extracted frame parameters consumed by `volumetrics.wesl`.
 #[derive(Resource, ExtractResource, Clone)]
 #[extract_app(bevy::render::RenderApp)]
-pub(crate) struct VolumetricState {
-    pub(crate) sun_dir: Vec4,
-    pub(crate) sun_color: Vec4,
-    pub(crate) sun2_dir: Vec4,
-    pub(crate) sun2_color: Vec4,
-    pub(crate) light_count: u32,
-    pub(crate) lights: [VolLight; MAX_LIGHTS],
+pub struct VolumetricState {
+    pub sun_dir: Vec4,
+    pub sun_color: Vec4,
+    pub sun2_dir: Vec4,
+    pub sun2_color: Vec4,
+    pub light_count: u32,
+    pub lights: [VolLight; MAX_LIGHTS],
 }
 impl Default for VolumetricState {
     fn default() -> Self {
@@ -116,14 +116,14 @@ struct ViewVolumetricsCache {
 }
 /// Frustum-culled volumetric draw plan for the active camera.
 #[derive(Clone, Debug)]
-pub(crate) struct CulledVolumetrics {
-    pub(crate) sun1_visible: bool,
-    pub(crate) sun2_visible: bool,
-    pub(crate) lights: Vec<VolLight>,
+pub struct CulledVolumetrics {
+    pub sun1_visible: bool,
+    pub sun2_visible: bool,
+    pub lights: Vec<VolLight>,
     /// Optional tight viewport-pixel scissor `[x, y, w, h]` when no suns are
     /// visible and visible local light spheres cover a strict sub-rect of the
     /// viewport. `None` means draw full viewport.
-    pub(crate) scissor: Option<[u32; 4]>,
+    pub scissor: Option<[u32; 4]>,
 }
 type VolumetricsView = (
     &'static ExtractedView,
@@ -157,6 +157,6 @@ fn pass(
 /// Evaluates the Henyey-Greenstein scattering phase function for cosine angle `cos_theta`
 /// and asymmetry factor `g` in `(-1, 1)`.
 #[cfg_attr(not(feature = "probes"), allow(dead_code))]
-pub(crate) fn hg_phase(cos_theta: f32, g: f32) -> f32 {
+pub fn hg_phase(cos_theta: f32, g: f32) -> f32 {
     todo!()
 }

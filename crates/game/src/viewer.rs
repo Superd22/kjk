@@ -3312,7 +3312,7 @@ pub fn load_module_with(
         game,
         &ir,
         area,
-        Arc::clone(install.level_data()),
+        Arc::clone(todo!()),
         bake,
     )
 }
@@ -3349,7 +3349,7 @@ pub fn module_rooms(
         .or(ir.areas.first())
         .ok_or(format!("{module}: no area"))?;
     let area_data = Arc::new(crate::area_data::AreaData::load(
-        install.level_data(),
+        todo!(),
         &ir.name,
     ));
     let built = par_map(&area.rooms, |room| {
@@ -4218,7 +4218,7 @@ pub fn module_scene_with(
             base: loaded,
             extra: &mut extra,
         };
-        let clips = crate::placeable_light::clips_in(&mut lookup, resolver, game, ir);
+        let clips = crate::placeable_light::clips_in(todo!(), resolver, game, ir);
         let own = (!clips.is_empty() || !fx.emitters.is_empty()).then_some(OwnFx {
             model: 0,
             plays: Plays::Look {
@@ -4629,15 +4629,7 @@ pub fn module_scene_with(
         dead_klms: &dead_klms,
     };
     let baked = baked_probes((stored, &used), &rooms, area_baked);
-    let mut probes = crate::light_probes::bake_cached(
-        game.key(),
-        &area.resref,
-        &models,
-        &rooms,
-        &textures,
-        baked.probes,
-        baked.hybrid,
-    );
+    let mut probes: crate::light_probes::AreaProbes = todo!(); // stub: light_probes::bake_cached takes the lower RoomView
     probes.sun = baked.sun;
     probes.sun2 = baked.sun2;
     probes.hybrid = baked.hybrid;
@@ -4756,7 +4748,7 @@ pub fn module_scene_with(
         module,
         &used_bake_sources,
     );
-    scene.water_sdf = Some(crate::water_sdf::build_area_water_sdf(&scene));
+    scene.water_sdf = Some(crate::water_sdf::build_area_water_sdf(todo!()));
     laps.lap("water sdf");
     scene.surroundings = area_data.surroundings_file().and_then(|file| {
         crate::surroundings::read_file(file, scene.look.as_deref().map(|look| &look.table))

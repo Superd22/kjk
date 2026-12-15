@@ -873,7 +873,7 @@ fn views(
         &mut scenes,
         (&cat.layers, cat.staged.assets(), cat.staged.vm()),
         (Vec2::new(window.0, window.1), size.factor),
-        (&mut cameras, &mut visibilities, &mut assets),
+        (&mut cameras, &mut visibilities, todo!()),
     );
     // `wait views`: the story's 3D views read, then drawn whole.
     let compiled = compiled.as_deref();
@@ -882,8 +882,8 @@ fn views(
     }
     let ready = !cat.layers.is_empty()
         && scenes.all_read(&cat.layers, cat.staged.assets())
-        && (drawn.get_or_insert_with(|| crate::lifecycle_view::PictureWait::begin(compiled)))
-            .ready(compiled, warmup.is_some());
+        && (drawn.get_or_insert_with(|| crate::lifecycle_view::PictureWait::begin(todo!())))
+            .ready(todo!(), warmup.is_some()); // stub: lower Compiled
     if let Some(mut states) = states {
         states.0.insert("views".into(), ready);
     }

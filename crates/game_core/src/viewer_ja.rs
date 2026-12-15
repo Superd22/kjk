@@ -18,7 +18,7 @@ use fmt_ja::ghoul2::{Gla, Glm};
 use vfs::Discovery;
 
 pub use map_build::ja_files::{Files, level_path, stack, textures};
-pub(crate) use map_build::ja_files::{additive_shaders, blend_funcs, second_stage};
+pub use map_build::ja_files::{additive_shaders, blend_funcs, second_stage};
 use map_build::ja_files::{sky_pictures, texture};
 
 use crate::viewer::{BladeSpec, EffectBlend, LoadedScene, Placed, SaberColor};
@@ -26,7 +26,7 @@ use crate::viewer::{BladeSpec, EffectBlend, LoadedScene, Placed, SaberColor};
 /// How each effect shader (lower-case) blends: additive or by alpha, from
 /// its first stage's `blendFunc`; anything else is drawn additive, with a
 /// note.
-pub(crate) fn effect_blends(
+pub fn effect_blends(
     files: &Files,
     names: Vec<String>,
     notes: &mut Vec<String>,
@@ -51,7 +51,7 @@ pub(crate) fn effect_blends(
 
 /// An effect file (`effects/….efx`) as templates; what it asks for that
 /// is not supported, or its absence, goes to the notes.
-pub(crate) fn effect_file(
+pub fn effect_file(
     files: &Files,
     path: &str,
     notes: &mut Vec<String>,

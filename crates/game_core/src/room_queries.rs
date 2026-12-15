@@ -231,7 +231,7 @@ impl Answers {
 
 /// What the culling knows from the answers, room by room.
 #[derive(Resource)]
-pub(crate) struct RoomQueries {
+pub struct RoomQueries {
     on: bool,
     scene: u32,
     frame: u32,

@@ -86,7 +86,7 @@ pub fn number(table: &toml_edit::Table, key: &str) -> Option<f32> {
     todo!()
 }
 /// `value` as a finite number, whether written as a float or an integer.
-pub(crate) fn finite(value: &toml_edit::Value) -> Option<f32> {
+pub fn finite(value: &toml_edit::Value) -> Option<f32> {
     todo!()
 }
 /// A count `key` holds in `table`.

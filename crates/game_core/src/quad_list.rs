@@ -6,7 +6,7 @@ use bevy::render::storage::ShaderBuffer;
 use crate::material::{OdysseyMaterial, PARTICLE_BYTES};
 use crate::model_fx::SprayAssets;
 const FIRST_QUADS: usize = 16;
-pub(crate) struct QuadList {
+pub struct QuadList {
     mesh: Handle<Mesh>,
     list: Handle<ShaderBuffer>,
     material: Handle<OdysseyMaterial>,
@@ -15,7 +15,7 @@ pub(crate) struct QuadList {
     white: Vec<[f32; 4]>,
 }
 #[derive(Default)]
-pub(crate) struct Quads {
+pub struct Quads {
     pub positions: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
     pub colours: Option<Vec<[f32; 4]>>,

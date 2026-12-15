@@ -100,7 +100,7 @@ const FLOOR_REACH: f32 = 3.0;
 /// How far a probe's side looks (metres).
 const SIGHT_REACH: f32 = 20.0;
 /// The slot of `AXES` read off the floor: the light from above.
-pub(crate) const FROM_ABOVE: usize = 2;
+pub const FROM_ABOVE: usize = 2;
 /// A side that sees nothing, in a probe whose other sides see nothing
 /// either, takes this share of the light from above.
 const UNSEEN_SHARE: f32 = 0.5;
@@ -183,7 +183,7 @@ pub fn mode() -> Mode {
 /// part can be measured against the floor beside it. The parts are those of
 /// the baked trial (`KJK_FITTED_LIGHTS=baked`). Unset, the game is drawn as
 /// normal.
-pub(crate) fn term_mode() -> u32 {
+pub fn term_mode() -> u32 {
     static TERM: OnceLock<u32> = OnceLock::new();
     *TERM.get_or_init(|| match std::env::var("KJK_MODEL_LIGHT").as_deref() {
         Ok("whole") => 2,
@@ -1799,7 +1799,7 @@ impl Plugin for LightProbesPlugin {
 /// where it hangs: a weapon armed during play (`armory`). `own_armed_meshes`
 /// gives it the number of the body it hangs on.
 #[derive(Component)]
-pub(crate) struct Unowned;
+pub struct Unowned;
 
 /// Each `Unowned` mesh carries the number of the body it hangs on in its
 /// tag (`scene::owner_tag`), so it takes the body's probe light and casts
@@ -1846,7 +1846,7 @@ pub(crate) type FallbackSuns = (Option<(Vec3, Vec3)>, Option<(Vec3, Vec3)>);
 
 /// Extracts up to two primary directional suns from `scene_lights` when an area
 /// has no baked `ProbeSun` metadata (e.g. unbaked Dune Sea / custom mods).
-pub(crate) fn fallback_suns(lights: &[GpuLight]) -> FallbackSuns {
+pub fn fallback_suns(lights: &[GpuLight]) -> FallbackSuns {
     let mut suns = lights.iter().filter_map(|light| {
         if light.position_radius.w < crate::shadows::SUN_RADIUS
             || light.kind.x != 0

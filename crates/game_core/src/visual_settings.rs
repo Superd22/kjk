@@ -211,7 +211,7 @@ impl Default for VisualSettings {
     }
 }
 /// Returns `*visual` when present, else `VisualSettings::default()` (avoids `Option::unwrap_or_default`).
-pub(crate) fn active(visual: Option<&VisualSettings>) -> VisualSettings {
+pub fn active(visual: Option<&VisualSettings>) -> VisualSettings {
     todo!()
 }
 /// Whether Initiative 5 screen-space & ray-tracing budget optimizations are enabled.

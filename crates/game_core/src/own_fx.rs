@@ -181,7 +181,7 @@ fn way(from: u8, to: u8) -> Option<&'static str> {
 }
 /// Every clip a placeable's looks play: each look's loop, the ways between
 /// them, and a blow's `damage`.
-pub(crate) fn look_clips() -> impl Iterator<Item = String> {
+pub fn look_clips() -> impl Iterator<Item = String> {
     let looks: Vec<u8> = [
         look::DEFAULT,
         look::OPEN,

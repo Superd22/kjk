@@ -159,7 +159,7 @@ fn level_up(ui: Res<Ui>, mut heard: ResMut<Heard>, mut lit: Local<bool>) {
 /// What a sound's label names (`guisounds.2da`), read once per game, and each
 /// sound's clip, read once per game.
 #[derive(Default)]
-pub(crate) struct Rows {
+pub struct Rows {
     game: Option<vfs::Game>,
     resrefs: BTreeMap<GuiSound, Option<String>>,
     /// The clips read, by resref. None for one that could not be read.
@@ -189,7 +189,7 @@ pub(crate) fn screens(
 /// (`sound::install`), so a clip put there only once, the first time it
 /// played in the main menu, was gone in the game, and the buttons there
 /// were silent.
-pub(crate) fn play(
+pub fn play(
     assets: &mut ui::assets::GuiAssets,
     sounds: impl Iterator<Item = GuiSound>,
     (now, added): (&mut Now, &mut Added),

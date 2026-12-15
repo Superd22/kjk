@@ -703,11 +703,11 @@ fn make(
     commands.entity(root).add_child(rig);
     let (images, stores) = assets.split();
     let mut spawning = Spawning {
-        spawner: Spawner::new(&model.textures, scene.area_light(), images),
-        stores,
+        spawner: todo!(),
+        stores: todo!(),
         hazes,
         textures: &model.textures,
-        area: scene.area_light(),
+        area: todo!(),
         lit: scene.lit,
         root: rig,
         seed: 1,

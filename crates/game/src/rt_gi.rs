@@ -345,7 +345,7 @@ fn update_state(
                 s2.1,
             )
         } else if let Some(lights) = scene_lights.as_ref() {
-            let (fb1, fb2) = fallback_suns(&lights.all);
+            let (fb1, fb2) = fallback_suns(todo!());
             (
                 fb1.map_or(Vec4::ZERO, |(way, _)| way.extend(1.0)),
                 fb1.map_or(Vec4::ZERO, |(_, col)| col.extend(0.0)),

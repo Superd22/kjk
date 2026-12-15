@@ -306,7 +306,7 @@ type MarkedCamera = (
 
 /// Whether Phase 6 live ReSTIR DI fitted-light + twin-sun shading is active
 /// for the active `lighting`, area (`baked`), RT trace state (`traced`), and `mode`.
-pub(crate) fn rt_direct_active_for(
+pub fn rt_direct_active_for(
     lighting: LightingMode,
     baked: bool,
     traced: bool,
@@ -436,7 +436,7 @@ fn mark(
 /// uses single-sample (`Msaa::Off`, including TAA / kjk Upscaler / DLSS). When
 /// multi-sample MSAA (2x/4x) is active, the main pass stays gamma-encoded to
 /// avoid multi-sample transmissive conflicts and converts to linear before bloom.
-pub(crate) fn linear_main_active(
+pub fn linear_main_active(
     lighting: Option<&LightingMode>,
     cameras: &Query<&Msaa, SceneCamera>,
 ) -> bool {

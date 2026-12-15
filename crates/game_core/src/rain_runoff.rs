@@ -305,7 +305,7 @@ const STAND_IN_POINTS: Handle<ShaderBuffer> = uuid_handle!(
 impl RunoffMaterial {
     /// Runoff with no drip point, whose pipeline is the runoff's own (or
     /// the sheets' with `sheet`), for the pipeline warm-up (`warmup`).
-    pub(crate) fn stand_in(sheet: bool) -> RunoffMaterial {
+    pub fn stand_in(sheet: bool) -> RunoffMaterial {
         todo!()
     }
 }

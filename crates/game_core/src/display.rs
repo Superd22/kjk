@@ -215,7 +215,7 @@ fn paced_rate(display: &Display, resting: bool, ceilings: bool) -> Option<u32> {
 /// bug report tells them: in play, then while a screen is open or the window
 /// is in the background. None means no limit. `window` says whether the run has a
 /// window, since the ceilings apply only then.
-pub(crate) fn paced_rates(
+pub fn paced_rates(
     display: &Display,
     window: bool,
 ) -> (Option<u32>, Option<u32>) {
@@ -376,7 +376,7 @@ fn screen<'a>(
     todo!()
 }
 /// `screen`, with its entity.
-pub(crate) fn screen_entity<'a>(
+pub fn screen_entity<'a>(
     window: Option<&OnMonitor>,
     monitors: &'a Query<(Entity, &Monitor, Has<PrimaryMonitor>)>,
 ) -> Option<(Entity, &'a Monitor)> {
@@ -389,7 +389,7 @@ fn modes(monitor: &Monitor) -> Vec<UVec2> {
 /// What the resolution page offers: windows that fit the screen (with
 /// room for a title bar), the largest first; borderless; the screen's
 /// own modes where `exclusive`. The one `window` is shown as now is marked.
-pub(crate) fn choices(
+pub fn choices(
     monitor: &Monitor,
     window: &Window,
     exclusive: bool,
@@ -493,7 +493,7 @@ impl DisplayReset {
 /// A start after one that did not get going with the display it tried
 /// (the trial's file is there): the window's mode and size back to their
 /// defaults, saved; nothing else changes.
-pub(crate) fn recover(settings: &mut Settings) -> Option<DisplayReset> {
+pub fn recover(settings: &mut Settings) -> Option<DisplayReset> {
     todo!()
 }
 /// `kjk --reset-display`: the window's mode and size back to their

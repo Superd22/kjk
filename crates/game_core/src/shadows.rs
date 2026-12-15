@@ -48,7 +48,7 @@ pub const CAPSULES: usize = 512;
 
 /// A light this wide (metres) is the area's sun. It is far off and over all
 /// of the area (Taris's is 800 wide, some 290 m above the streets).
-pub(crate) const SUN_RADIUS: f32 = 100.0;
+pub const SUN_RADIUS: f32 = 100.0;
 
 /// How far a character or a light moves (metres) before the test of
 /// whether the light sees the character is made again.
@@ -111,7 +111,7 @@ const FILL_GRID: usize = 16;
 /// in the other bits (`scene::owner_tag`). A character's capsules and a
 /// placeable's box cast no shadow on the meshes of their own model. A room
 /// mesh's tag is its room's index plus 1, without this bit.
-pub(crate) const OWNER_TAG: u32 = 1 << 31;
+pub const OWNER_TAG: u32 = 1 << 31;
 
 /// How far past a character's sphere its shadow is traced (metres,
 /// `odyssey.wesl`'s `SHADOW_REACH`), and past a box's (`BOX_REACH`).
@@ -253,7 +253,7 @@ const KEPT_LAMPS: usize = 2;
 
 /// The most kept tiles of one placeable (`ShadowList::near_boxes`'s w
 /// holds the lights of 3).
-pub(crate) const KEPT_LIGHTS: usize = 3;
+pub const KEPT_LIGHTS: usize = 3;
 
 /// A kept tile's texels a side for each metre of its placeable's radius,
 /// before it is rounded up to a power of two between `ShadowAtlasConfig::least_kept`
@@ -824,7 +824,7 @@ struct Traced {
 /// Tracks placeable look/animation mutations so Layer 1 kept shadow tiles and
 /// room occlusion queries invalidate cleanly when dynamic placeables change.
 #[derive(Resource, Default)]
-pub(crate) struct PlaceablePoseEpoch {
+pub struct PlaceablePoseEpoch {
     pub global: u64,
     /// Incremented only on discrete placeable state/look changes (`own_fx::look`),
     /// never on continuous looping ambient animations (`own_fx::pose`), so kept

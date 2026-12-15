@@ -187,5 +187,5 @@ pub fn blends(
         .collect();
     names.sort();
     names.dedup();
-    crate::viewer_ja::effect_blends(files, names, notes)
+    todo!()
 }

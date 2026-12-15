@@ -445,16 +445,16 @@ impl Row {
 
 /// What a model's read gave: it and its textures, or nothing where the
 /// install lacks it.
-pub(crate) type Read = Option<(Arc<Model>, Arc<BTreeMap<String, TextureIr>>)>;
+pub type Read = Option<(Arc<Model>, Arc<BTreeMap<String, TextureIr>>)>;
 
-pub(crate) enum Loaded<T> {
+pub enum Loaded<T> {
     Loading(Task<T>),
     Ready(T),
 }
 
 impl<T> Loaded<T> {
     /// Ready once its task is done.
-    pub(crate) fn poll(&mut self) -> Option<&T> {
+    pub fn poll(&mut self) -> Option<&T> {
         if let Loaded::Loading(task) = self
             && let Some(done) = block_on(poll_once(task))
         {
@@ -1019,7 +1019,7 @@ pub(crate) fn ask_for<T: Send + 'static>(
 
 /// Where a character's feet are (metres), if it is there: a door or
 /// placeable stands on its own place.
-pub(crate) fn feet(snapshot: &Snapshot, id: SimId) -> Option<Vec3> {
+pub fn feet(snapshot: &Snapshot, id: SimId) -> Option<Vec3> {
     snapshot.get(id).map(|entity| {
         let origin = if rooted(snapshot, id) { 0.0 } else { ORIGIN_M };
         Vec3::from_array(entity.position) - Vec3::Z * origin

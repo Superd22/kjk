@@ -235,7 +235,7 @@ impl Spawned {
 /// heat hazes' materials, the textures read, the area's light, whether the
 /// scene is lit, the root to spawn under, and the emitters' seeds, drawn
 /// on.
-pub(crate) struct Spawning<'a, 'w, 's> {
+pub struct Spawning<'a, 'w, 's> {
     pub spawner: Spawner<'a>,
     pub stores: Stores<'a>,
     pub hazes: &'a mut Assets<HeatHazeMaterial>,

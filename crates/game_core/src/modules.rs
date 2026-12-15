@@ -11,7 +11,7 @@ use fmt_odyssey::tlk::Tlk;
 use vfs::resolver::{Resolver, TextureQuality};
 use vfs::{DirIndex, Discovery, Game};
 
-pub(crate) fn saber_style_row(s: &vfs::profile::SaberStyle) -> asset_odyssey::module::StyleRow {
+pub fn saber_style_row(s: &vfs::profile::SaberStyle) -> asset_odyssey::module::StyleRow {
     asset_odyssey::module::StyleRow {
         id: s.id.clone(),
         base: s.base.clone(),

@@ -43,7 +43,7 @@ use serde_json::json;
 use ui::intent::Intent;
 use crate::visual_settings::VisualSettings;
 /// The folder the server serves, when `KJK_PERF_SERVE` names one.
-pub(crate) fn folder() -> Option<PathBuf> {
+pub fn folder() -> Option<PathBuf> {
     todo!()
 }
 /// Queries in the timer's query set (wgpu's most for one set).
@@ -63,7 +63,7 @@ const SWITCH_FRAMES: u32 = 10;
 const PIPELINE_LIMIT: Duration = Duration::from_secs(300);
 /// The fewest frames after start-up before the first job.
 const WARM_FRAMES: u32 = 240;
-pub(crate) struct PerfServerPlugin;
+pub struct PerfServerPlugin;
 impl Plugin for PerfServerPlugin {
     fn build(&self, app: &mut App) {
         todo!()

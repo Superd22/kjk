@@ -46,7 +46,7 @@ use bevy::render::renderer::RenderDevice;
 use bevy::render::storage::{GpuShaderBuffer, ShaderBuffer};
 use bevy::shader::{ShaderDefVal, ShaderRef};
 use crate::material_maps::{MapParams, MaterialMaps};
-pub(crate) const SHADER: Handle<Shader> = uuid_handle!(
+pub const SHADER: Handle<Shader> = uuid_handle!(
     "5d0f3b8e-3f7c-4d8e-9a51-0b7c2e61d4a3"
 );
 const PREPASS_SHADER: Handle<Shader> = uuid_handle!(
@@ -68,7 +68,7 @@ const NOWHERE_FRAGMENT_SHADER: Handle<Shader> = uuid_handle!(
 );
 /// An emitter's particles' vertex stage: their places, texture coordinates
 /// and colours read from its own list (`OdysseyMaterial::particles`).
-pub(crate) const PARTICLES_SHADER: Handle<Shader> = uuid_handle!(
+pub const PARTICLES_SHADER: Handle<Shader> = uuid_handle!(
     "a4d81f37-6c2e-4b95-8f03-1e7b9c5d2a68"
 );
 /// It has a handle of its own so that Effects Quality does not take these
@@ -218,13 +218,13 @@ pub const RT_REFLECTIONS_BIT: u32 = 512;
 /// - `1`: count all fragment draws into additive RGB buckets (R=opaque/cutout, G=OpaqueAlpha/grass, B=blended)
 /// - `2`: count only non-opaque surfaces (G/B), while opaque surfaces still write depth and output 0
 /// - `3`: count non-depth-writing surfaces *before* fragment `discard` (while depth-writing surfaces keep their discards)
-pub(crate) fn overdraw_debug() -> u32 {
+pub fn overdraw_debug() -> u32 {
     todo!()
 }
 /// Whether particle quads are shrunk to the part of their sprite that has visible texels, and
 /// particles that are fully faded or have no size are left out. It is on unless
 /// `KJK_PARTICLE_TRIM=off` is set.
-pub(crate) fn particle_trim_enabled() -> bool {
+pub fn particle_trim_enabled() -> bool {
     todo!()
 }
 /// Live ReSTIR DI direct lighting mode under HW RT (`KJK_RT_DIRECT=off|auto|all`).
@@ -237,17 +237,17 @@ pub enum RtDirectMode {
     /// Forced on for every area (including baked areas, for A/B comparison against lightmaps).
     All,
 }
-pub(crate) fn rt_direct_mode_from(phase6: bool, value: Option<&str>) -> RtDirectMode {
+pub fn rt_direct_mode_from(phase6: bool, value: Option<&str>) -> RtDirectMode {
     todo!()
 }
 /// Whether adjacent full-screen `PostProcess` passes (`rolloff`, `sharpen`, `ui_composite`)
 /// fuse into a single full-screen pass (`KJK_FUSE_POST=off` disables).
-pub(crate) fn fuse_post_enabled() -> bool {
+pub fn fuse_post_enabled() -> bool {
     todo!()
 }
 /// Whether `heat_haze` skips its pre-transparent full-screen `ViewTransmissionTexture` copy
 /// when neither modern water nor speed blur is active (`KJK_SKIP_IDLE_TRANSMISSION=off` disables).
-pub(crate) fn skip_idle_transmission_enabled() -> bool {
+pub fn skip_idle_transmission_enabled() -> bool {
     todo!()
 }
 /// What `OdysseyParams::self_illum`'s w part holds on a level editor
@@ -1329,7 +1329,7 @@ impl OdysseyMaterial {
         todo!()
     }
     #[cfg(feature = "probes")]
-    pub(crate) fn has_shadowed_and_opaque_flags(&self) -> bool {
+    pub fn has_shadowed_and_opaque_flags(&self) -> bool {
         todo!()
     }
     /// Whether its texture's alpha is its coverage: a surface cut out by
@@ -1404,7 +1404,7 @@ impl OdysseyMaterial {
     }
     /// Whether the material is water (`water`). Under modern water, such a
     /// surface reads the frame behind it to refract it (`heat_haze`).
-    pub(crate) fn is_water(&self) -> bool {
+    pub fn is_water(&self) -> bool {
         todo!()
     }
     /// Marks an opaque ocean/water mesh (`wateralpha 1` with bump + envmap)
@@ -1538,7 +1538,7 @@ const EMITTER_STEP: f32 = 1.0e3;
 /// Material fields that affect `OdysseyKey` pipeline specialization, used by
 /// `warmup` to spawn exact stand-in pipelines.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct WarmupSpec {
+pub struct WarmupSpec {
     pub surface: Surface,
     pub culled: bool,
     pub particles: bool,
@@ -1655,7 +1655,7 @@ pub struct OdysseyKey {
 }
 impl OdysseyKey {
     #[cfg(feature = "probes")]
-    pub(crate) fn writes_depth(&self) -> bool {
+    pub fn writes_depth(&self) -> bool {
         todo!()
     }
 }

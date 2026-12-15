@@ -79,7 +79,7 @@ const COMBAT_BOUNCE_MARGIN: f32 = 12.0;
 /// Header (128 B) + 6,144 probes * (3 * 6 * 16 + 32 = 320 B) = 1,966,208 B.
 const HEADER_BYTES: u64 = 128;
 const PROBE_BYTES: u64 = 320;
-pub(crate) const VOLUME_BYTES: u64 = HEADER_BYTES
+pub const VOLUME_BYTES: u64 = HEADER_BYTES
     + (DDGI_TOTAL_COUNT as u64) * PROBE_BYTES;
 /// `DdgiHeader` (128 B = 8 vec4) + 4 sun vec4s (64 B) + `combat_bounds` (16 B) = 208 B (13 vec4).
 const PARAMS_BYTES: usize = 208;
@@ -87,7 +87,7 @@ const PARAMS_BYTES: usize = 208;
 /// once per frame and not again for every overlay camera.
 #[derive(Component, ExtractComponent, Clone, Copy)]
 #[extract_app(bevy::render::RenderApp)]
-pub(crate) struct RtGiEnabled;
+pub struct RtGiEnabled;
 /// GPU buffer and compute pipelines backing the live 2-cascade DDGI volume.
 #[derive(Resource)]
 pub struct RtGiResources {
@@ -101,7 +101,7 @@ pub struct RtGiResources {
     frame_counter: u32,
 }
 impl RtGiResources {
-    pub(crate) fn volume(&self) -> &Buffer {
+    pub fn volume(&self) -> &Buffer {
         todo!()
     }
 }

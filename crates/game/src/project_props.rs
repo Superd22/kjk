@@ -111,7 +111,7 @@ fn room_glow(scene: &LoadedScene, floor: Option<(usize, bevy::math::Vec3)>) -> O
     let (room, sample) = floor?;
     let probe = scene
         .probes
-        .light_at(&scene.rooms, Some(room), sample)
+        .light_at(todo!(), Some(room), sample)
         .ok()?;
     let light = probe.light;
     if probe.hybrid {
@@ -951,7 +951,7 @@ pub fn add(
                     floor.and_then(|(room, sample)| {
                         scene
                             .probes
-                            .light_at(&scene.rooms, Some(room), sample)
+                            .light_at(todo!(), Some(room), sample)
                             .ok()
                             .filter(|probe| !probe.hybrid)
                             .map(|probe| probe.light)
@@ -973,7 +973,7 @@ pub fn add(
                             let at = bevy::math::Vec3::new(at.x, at.y, sample.z);
                             scene
                                 .probes
-                                .light_at(&scene.rooms, Some(room), at)
+                                .light_at(todo!(), Some(room), at)
                                 .ok()
                                 .filter(|probe| !probe.hybrid)
                                 .map(|probe| probe.light)

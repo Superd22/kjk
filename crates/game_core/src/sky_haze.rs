@@ -61,15 +61,15 @@ use crate::volumetrics::{VolumetricsEnabled, VolumetricsPass};
 const SHADER: Handle<Shader> = uuid_handle!("b3a1f6d2-4c8e-4e07-9a52-7d1e0c6f2b84");
 /// How many pixels one texel of the small image covers, each way.
 const STEP: u32 = 8;
-pub(crate) const UNIFORM_BYTES: usize = 6 * 16 + 64 + 2 * 16;
+pub const UNIFORM_BYTES: usize = 6 * 16 + 64 + 2 * 16;
 /// Settled sky-haze output handed off to `fog_grid_composite` when both passes
 /// run on the same frame, avoiding a second full-screen HDR render pass.
-pub(crate) struct SkyHazeViewOut {
+pub struct SkyHazeViewOut {
     pub uniform: Buffer,
     pub settled: TextureView,
 }
 #[derive(Resource, Default)]
-pub(crate) struct SkyHazePending(pub HashMap<RetainedViewEntity, SkyHazeViewOut>);
+pub struct SkyHazePending(pub HashMap<RetainedViewEntity, SkyHazeViewOut>);
 /// How the haze is tuned in an area: the look file's `[sky_haze]` table.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SkyHazeLook {

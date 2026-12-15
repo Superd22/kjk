@@ -86,7 +86,7 @@ pub fn draw(
         glow.cover(
             root,
             (&children, &meshes),
-            (&odyssey, &mut materials),
+            (todo!(), &mut materials),
             &mut commands,
         );
     }

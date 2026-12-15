@@ -64,9 +64,9 @@ use bevy::prelude::*;
 use bevy::tasks::ComputeTaskPool;
 use console::{DumpDue, DumpFacts};
 use loose::{Cloth, Frame, Puff, Tress};
-pub(crate) use loose_wear::model::{Model, Skirt};
+pub use loose_wear::model::{Model, Skirt};
 use loose_wear::model::{Trace, traced, tune};
-pub(crate) use loose_wear::wearing::{FULL_RATE, Wearing};
+pub use loose_wear::wearing::{FULL_RATE, Wearing};
 use vfs::resolver::Resolver;
 
 use crate::blasts::Blasts;
@@ -264,7 +264,7 @@ fn tier(level: ClothPhysics, (player, at): (bool, Vec3), seen: Option<&Seen>, wa
 /// Turns the solver on or off for a viewer's run, from its loose part
 /// options, before it reads its model. A viewer without them leaves the
 /// run as it was.
-pub(crate) fn solve_in_viewer(loose: Option<&Loose>) {
+pub fn solve_in_viewer(loose: Option<&Loose>) {
     if let Some(loose) = loose {
         solve_in_this_run(loose.sim);
     }
@@ -301,14 +301,14 @@ pub(crate) struct DebugView {
 
 /// The solvers a loader has made, by model name in lower case (`worn`).
 /// Each loader keeps its own, beside its cache of the models it read.
-pub(crate) type Wearables = BTreeMap<String, Option<Arc<Model>>>;
+pub type Wearables = BTreeMap<String, Option<Arc<Model>>>;
 
 /// The solver of the body model `ir` in play, or `None` while the solver
 /// is off or when the model has no garment or hood. It is made once per
 /// model name and kept in `made`, from the clips of the model's supermodel
 /// chain (`cache` and `resolver` read it), so every body that wears the
 /// model gets the same values.
-pub(crate) fn worn(
+pub fn worn(
     (cache, made): (&mut BTreeMap<String, Option<ModelIr>>, &mut Wearables),
     resolver: &Resolver,
     (ir, head): (&ModelIr, Option<&str>),
@@ -338,7 +338,7 @@ pub(crate) fn worn(
 /// The options of a viewer that shows `ir`, with the clips of its
 /// supermodel chain when `--sim` asks for the solver. A viewer with any of
 /// the loose part options turns the solver on or off for the run here.
-pub(crate) fn viewed(
+pub fn viewed(
     loose: Option<&Loose>,
     cache: &mut BTreeMap<String, Option<ModelIr>>,
     resolver: &Resolver,
@@ -779,7 +779,7 @@ const CLOTH_WIND_GAIN: f32 = 5.0;
 
 /// The area's wind that a body at `at` (game space) meets (metres a
 /// second). `KJK_WIND_GAIN` replaces `CLOTH_WIND_GAIN`, a tuning aid.
-pub(crate) fn area_wind(wind: &Wind, at: Vec3) -> Vec3 {
+pub fn area_wind(wind: &Wind, at: Vec3) -> Vec3 {
     static GAIN: OnceLock<f32> = OnceLock::new();
     let gain = *GAIN.get_or_init(|| {
         let set = std::env::var("KJK_WIND_GAIN").ok();
@@ -971,7 +971,7 @@ pub(crate) fn solve(
 /// Every system that writes the transforms of a body's bones. The solver
 /// reads the final pose after all of them.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct PosesBones;
+pub struct PosesBones;
 
 /// Cloth draping and hair combing after transform propagation.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]

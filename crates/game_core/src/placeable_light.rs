@@ -120,7 +120,7 @@ pub fn clips(
 
 /// Same as [`clips`], borrowing a [`crate::viewer::ModelCache`] so multiple
 /// placeables can resolve supermodel clips in parallel against a shared cache.
-pub(crate) fn clips_in(
+pub fn clips_in(
     cache: &mut crate::viewer::ModelCache<'_, '_>,
     resolver: &Resolver,
     game: Game,

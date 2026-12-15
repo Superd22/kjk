@@ -48,13 +48,13 @@ const HEADER_BYTES: u64 = 64;
 const TEXEL_BYTES: u64 = 48;
 const RESERVOIR_BYTES: u64 = 32;
 const HISTORY_BYTES: u64 = 32;
-pub(crate) const OUTPUT_BYTES: u64 = HEADER_BYTES + (RT_DI_PIXELS as u64) * TEXEL_BYTES;
+pub const OUTPUT_BYTES: u64 = HEADER_BYTES + (RT_DI_PIXELS as u64) * TEXEL_BYTES;
 const RESERVOIRS_BYTES: u64 = (RT_DI_PIXELS as u64) * RESERVOIR_BYTES;
 const IRRAD_HIST_BYTES: u64 = (RT_DI_PIXELS as u64) * HISTORY_BYTES;
 const PARAMS_BYTES: usize = 128;
 #[derive(Component, ExtractComponent, Clone, Copy)]
 #[extract_app(bevy::render::RenderApp)]
-pub(crate) struct RtDirectEnabled;
+pub struct RtDirectEnabled;
 type RtDirectBindKey = (usize, [TextureViewId; 3], [BufferId; 2]);
 /// GPU buffers and compute pipelines for ReSTIR DI.
 #[derive(Resource)]

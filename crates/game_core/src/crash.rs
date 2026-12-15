@@ -708,7 +708,7 @@ pub fn notice(
 }
 
 /// The run folders in `runs`.
-pub(crate) fn run_folders(runs: &Path) -> Vec<PathBuf> {
+pub fn run_folders(runs: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(runs).map_or_else(
         |_| Vec::new(),
         |entries| {

@@ -86,7 +86,7 @@ pub struct Slow(pub f32);
 /// The orbit camera: where it looks (game space), how far it stands, and
 /// the angles it stands at about that point.
 #[derive(Resource, Debug)]
-pub(crate) struct Orbit {
+pub struct Orbit {
     /// The body's height the camera looks at.
     height: f32,
     distance: f32,
@@ -99,7 +99,7 @@ pub(crate) struct Orbit {
 
 /// A body whose loose parts are drawn.
 #[derive(Component)]
-pub(crate) struct Drawn {
+pub struct Drawn {
     capsules: Option<Template>,
     /// The loose trees and links in the rest pose.
     rig: loose::Rig,

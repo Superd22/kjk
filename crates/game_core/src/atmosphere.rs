@@ -113,14 +113,14 @@ pub struct WeatherWanted(pub bool);
 /// Where `WeatherWanted` follows a new area: after `scene::spawn_scene`,
 /// before the weather's `Update` systems.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct WeatherFollowed;
+pub struct WeatherFollowed;
 /// Where the area's steam, traffic, light cones and falling rain are
 /// spawned (`spawn_atmosphere`), which also gives the fog grid its tuning.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct AtmosphereSpawned;
+pub struct AtmosphereSpawned;
 /// Whether a weather pass should queue its pipelines (`P`) now: an area
 /// wants weather and they are not queued yet. Once queued, they stay.
-pub(crate) fn queue_weather_pipelines<P: Resource>(
+pub fn queue_weather_pipelines<P: Resource>(
     wanted: Option<Res<WeatherWanted>>,
     pipeline: Option<Res<P>>,
 ) -> bool {

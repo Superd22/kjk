@@ -83,7 +83,7 @@ const DIGITS: [(KeyCode, KeyCode); 9] = [
     (KeyCode::Digit8, KeyCode::Numpad8),
     (KeyCode::Digit9, KeyCode::Numpad9),
 ];
-pub(crate) const CONFIRM: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space];
+pub const CONFIRM: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space];
 
 /// Whether the conversation screen reads `key` itself: a reply's number,
 /// a key that picks the reply in focus or moves on the line (`CONFIRM`),
@@ -368,7 +368,7 @@ struct Face {
 
 /// A node's text as the game's bytes: its own string, else its strref's
 /// (`strref`'s words); developer notes (`{…}`) out, `<CUSTOMn>` filled in.
-pub(crate) fn node_text(
+pub fn node_text(
     node: &Node,
     strref: &dyn Fn(u32) -> Option<Vec<u8>>,
     fill: Fill,
@@ -383,7 +383,7 @@ pub(crate) fn node_text(
 /// What a line's tokens are filled with: the scripts' custom tokens, and
 /// the player it is said to, if one (`player_token`).
 #[derive(Clone, Copy)]
-pub(crate) struct Fill<'a> {
+pub struct Fill<'a> {
     pub told: &'a Told,
     pub pc: Option<&'a sim::persona::Persona>,
 }
@@ -637,13 +637,13 @@ fn host_only(
 /// The body a watching seat's camera follows (I30 P3, P11; `play_view`),
 /// none while the seat plays a standing body.
 #[derive(Resource, Default)]
-pub(crate) struct Watching(pub Option<SimId>);
+pub struct Watching(pub Option<SimId>);
 
 /// The conversation `seat`'s screens show: the one its body stands in,
 /// else a party one (`Snapshot::talk_for`); while it watches (`followed`,
 /// the body its camera follows: `Watching`), the one holding that body,
 /// else a party one.
-pub(crate) fn shown(
+pub fn shown(
     snapshot: &Snapshot,
     seat: sim::Seat,
     followed: Option<SimId>,

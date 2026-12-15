@@ -48,7 +48,7 @@ use bevy::render::storage::ShaderBuffer;
 use bevy::shader::ShaderRef;
 use crate::material::AREA_LIGHTS;
 use crate::rain::RainExposure;
-pub(crate) const SHADER: Handle<Shader> = uuid_handle!(
+pub const SHADER: Handle<Shader> = uuid_handle!(
     "4f1c8e27-9a3d-4b61-8d05-2e7a6c9b13f4"
 );
 /// How many `rain_zone` boxes and light cones the shader takes.
@@ -229,7 +229,7 @@ const STAND_IN_COVER: Handle<Image> = uuid_handle!(
 impl RainMaterial {
     /// A rain with no drops, whose pipeline is the rain's own, for the
     /// pipeline warm-up (`warmup`).
-    pub(crate) fn stand_in() -> RainMaterial {
+    pub fn stand_in() -> RainMaterial {
         todo!()
     }
     /// Lets as many drops fall as rain amount `amount` (`weather_air`)

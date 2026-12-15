@@ -419,8 +419,8 @@ fn bind(
         let placed = &loaded.models[own.model];
         let sprays = model_fx::sprays(
             (&own.fx, &placed.ir, &own.chunks),
-            (&spawner.textures, &loaded.textures, &area),
-            &mut stores,
+            (&spawner.textures, &loaded.textures, todo!()),
+            todo!(),
             &mut hazes,
             &mut commands,
             root,
@@ -639,14 +639,14 @@ fn pose(
                 (&own.fx, ir, &mover.nodes),
                 &model_fx::glows(ir, &loaded.textures),
                 &children,
-                (&mut mesh_materials, &mut materials, moving.as_deref_mut()),
+                (todo!(), todo!(), todo!()),
             );
         }
         for lit in mover.lit.iter_mut().flatten() {
             for ((_, at, ..), name) in mover.moments.iter().zip(&mover.names) {
                 lit.key(&own.fx, name, *at);
             }
-            lit.show(&mut materials, animated.as_deref_mut());
+            let _: () = todo!(); // stub: lit.show(materials) across the cut
         }
     }
 }

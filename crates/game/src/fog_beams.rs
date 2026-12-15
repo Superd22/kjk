@@ -733,7 +733,7 @@ fn solid_triangles(scene: &LoadedScene) -> Vec<[Vec3; 3]> {
     for room in scene
         .rooms
         .iter()
-        .filter(|room| !crate::fight_rooms::seen_only(room))
+        .filter(|room| !crate::fight_rooms::seen_only(todo!()))
     {
         let Some(idx) = room.model else { continue };
         let placed = &scene.models[idx];

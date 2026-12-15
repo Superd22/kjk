@@ -447,7 +447,7 @@ pub fn build(scene: &LoadedScene) -> Option<Arc<RainMap>> {
     let walkable: Vec<usize> = scene
         .rooms
         .iter()
-        .filter(|room| !crate::fight_rooms::seen_only(room))
+        .filter(|room| !crate::fight_rooms::seen_only(todo!()))
         .filter_map(|room| room.model)
         .collect();
     let mut solid = vec![false; scene.models.len()];

@@ -63,7 +63,7 @@ impl Repeat {
 
 /// Both sticks' repeats.
 #[derive(Default)]
-pub(crate) struct Held {
+pub struct Held {
     moves: Repeat,
     scroll: Repeat,
     /// The direction last let go, and the seconds since.
@@ -121,7 +121,7 @@ fn stick_key(stick: Vec2) -> Option<Key> {
 
 /// This frame's input for the screens.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn gather(
+pub fn gather(
     keys: Option<&ButtonInput<KeyCode>>,
     mouse: Option<&ButtonInput<MouseButton>>,
     typed: &mut MessageReader<KeyboardInput>,

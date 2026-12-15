@@ -203,7 +203,7 @@ fn debug() -> u32 {
 /// Whether the card can run the pass: Bevy's own pass needs 5 storage
 /// textures in one shader, and Bevy leaves it out on a card without them.
 #[derive(Resource, Clone, Copy, Default)]
-pub(crate) struct Supported(pub(crate) bool);
+pub struct Supported(pub bool);
 
 pub fn active_level(
     setting: AmbientOcclusion,
@@ -225,7 +225,7 @@ pub fn active_level(
     }
 }
 
-pub(crate) fn component(
+pub fn component(
     quality_level: ScreenSpaceAmbientOcclusionQualityLevel,
 ) -> ScreenSpaceAmbientOcclusion {
     // Bevy 0.20 added `radius`. Its default, 0.7285 metres, is the radius

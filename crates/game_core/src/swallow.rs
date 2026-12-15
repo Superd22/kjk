@@ -12,7 +12,7 @@ use bevy::prelude::*;
 
 /// The keys and buttons taken and still down.
 #[derive(Resource, Debug, Default)]
-pub(crate) struct Swallowed {
+pub struct Swallowed {
     keys: HashSet<KeyCode>,
     buttons: HashSet<MouseButton>,
 }
@@ -21,14 +21,14 @@ impl Swallowed {
     /// `key` taken, if it is still down: a tap pressed and let go within
     /// one frame was already let go (its release read before it was
     /// taken), and held up it would eat the next press.
-    pub(crate) fn key(&mut self, key: KeyCode, keys: &ButtonInput<KeyCode>) {
+    pub fn key(&mut self, key: KeyCode, keys: &ButtonInput<KeyCode>) {
         if keys.pressed(key) {
             self.keys.insert(key);
         }
     }
 
     /// `button` taken, if it is still down (as `key`).
-    pub(crate) fn button(&mut self, button: MouseButton, buttons: &ButtonInput<MouseButton>) {
+    pub fn button(&mut self, button: MouseButton, buttons: &ButtonInput<MouseButton>) {
         if buttons.pressed(button) {
             self.buttons.insert(button);
         }

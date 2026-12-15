@@ -27,7 +27,7 @@ const FLOOR_BELOW_LIGHT: f32 = 4.0;
 /// Whether a room is only seen. A room is only seen when the game ships
 /// it no walkable floor and its walkmesh read without error. Skies,
 /// backdrops and set pieces are such rooms. No VIS lists them.
-pub(crate) fn seen_only(room: &RoomView) -> bool {
+pub fn seen_only(room: &RoomView) -> bool {
     room.floor.is_empty() && room.floor_error.is_none()
 }
 
@@ -46,7 +46,7 @@ fn lists(rooms: &[RoomView], from: usize, to: usize) -> bool {
 /// file every room is linked with every room, because KOTOR 2 then turns
 /// its room culling off. Culling draws the rooms linked with the camera's
 /// room. A fight's light lights the rooms linked with its own.
-pub(crate) fn linked(rooms: &[RoomView], a: usize, b: usize) -> bool {
+pub fn linked(rooms: &[RoomView], a: usize, b: usize) -> bool {
     a == b || rooms[a].sees_all || lists(rooms, a, b) || lists(rooms, b, a) || seen_only(&rooms[b])
 }
 
@@ -125,7 +125,7 @@ impl FloorGrid {
 
 /// What a scene's rooms give a fight's light, worked out once per scene.
 #[derive(Default)]
-pub(crate) struct FightRooms {
+pub struct FightRooms {
     /// For each room, the rooms a light in it does not reach, as
     /// `GpuLight::unseen`'s bits.
     unseen: Vec<UVec4>,
@@ -174,7 +174,7 @@ impl FightRooms {
 
     /// The rooms a fight's light in room `room` does not reach. A room the
     /// scene does not have reaches everything.
-    pub(crate) fn unseen(&self, room: usize) -> UVec4 {
+    pub fn unseen(&self, room: usize) -> UVec4 {
         self.unseen.get(room).copied().unwrap_or(UVec4::ZERO)
     }
 
@@ -185,7 +185,7 @@ impl FightRooms {
     /// ledge off the walkmesh), it is the smallest room whose model's
     /// bounds hold the light. Outside every room it is in none, and then
     /// it reaches every room.
-    pub(crate) fn room_of(&self, rooms: &[RoomView], at: Vec3) -> Option<usize> {
+    pub fn room_of(&self, rooms: &[RoomView], at: Vec3) -> Option<usize> {
         let mut best: Option<(usize, f32)> = None;
         for (index, room) in rooms.iter().enumerate() {
             let Some(Some((low, high, grid))) = self.floors.get(index) else {

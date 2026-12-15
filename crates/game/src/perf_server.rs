@@ -1004,7 +1004,7 @@ impl Reach<'_> {
     fn options_visual(&self) -> VisualSettings {
         let area = (self.area_visual.as_deref().copied())
             .unwrap_or_else(crate::visual_settings::AreaVisual::default);
-        self.settings.visual_settings_in(&area)
+        todo!() // stub: settings gives the lower VisualSettings
     }
 
     fn waiting(&self) -> usize {

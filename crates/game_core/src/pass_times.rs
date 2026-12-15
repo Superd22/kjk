@@ -50,7 +50,7 @@ const READING: u8 = 2;
 fn window() -> u32 {
     todo!()
 }
-pub(crate) struct PassTimesPlugin;
+pub struct PassTimesPlugin;
 impl Plugin for PassTimesPlugin {
     fn build(&self, app: &mut App) {
         todo!()
@@ -61,7 +61,7 @@ impl Plugin for PassTimesPlugin {
 }
 /// The render world's pass timer. A pass asks it for timestamp pairs.
 #[derive(Resource)]
-pub(crate) struct PassTimes(Mutex<Inner>);
+pub struct PassTimes(Mutex<Inner>);
 impl Drop for PassTimes {
     fn drop(&mut self) {
         todo!()
@@ -70,7 +70,7 @@ impl Drop for PassTimes {
 /// Where a pass writes its timestamps: the query set, the index of its
 /// first query, and how many pairs it has from there. The query before the
 /// first is the tie pass's (`PassTimes::tie`).
-pub(crate) struct Pairs {
+pub struct Pairs {
     pub set: wgpu::QuerySet,
     pub first: u32,
     #[cfg_attr(not(feature = "fsr"), allow(dead_code))]
@@ -89,11 +89,11 @@ struct Tie {
 }
 impl Pairs {
     /// The timestamp writes of a compute pass, for the pair `pair`.
-    pub(crate) fn compute(&self, pair: u32) -> wgpu::ComputePassTimestampWrites<'_> {
+    pub fn compute(&self, pair: u32) -> wgpu::ComputePassTimestampWrites<'_> {
         todo!()
     }
     /// The timestamp writes of a render pass, for the pair `pair`.
-    pub(crate) fn render(&self, pair: u32) -> wgpu::RenderPassTimestampWrites<'_> {
+    pub fn render(&self, pair: u32) -> wgpu::RenderPassTimestampWrites<'_> {
         todo!()
     }
 }
@@ -140,12 +140,12 @@ struct Totals {
 impl PassTimes {
     /// Timestamp pairs for `count` passes of the pass named `name` this
     /// frame, or `None` when the frame has no room or is not timed.
-    pub(crate) fn pairs(&self, name: &'static str, count: u32) -> Option<Pairs> {
+    pub fn pairs(&self, name: &'static str, count: u32) -> Option<Pairs> {
         todo!()
     }
     /// Records the tie pass of `pairs`: one thread that reads a texel of
     /// `input`, which ends once `input` is drawn.
-    pub(crate) fn tie(
+    pub fn tie(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         input: &wgpu::TextureView,
@@ -156,7 +156,7 @@ impl PassTimes {
     /// Gives back the pairs a pass did not use: `used` of the last pairs
     /// asked for by `name` were written.
     #[cfg_attr(not(feature = "fsr"), allow(dead_code))]
-    pub(crate) fn used(&self, name: &'static str, used: u32) {
+    pub fn used(&self, name: &'static str, used: u32) {
         todo!()
     }
 }

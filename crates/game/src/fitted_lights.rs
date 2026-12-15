@@ -2691,7 +2691,7 @@ pub(crate) fn prebuild_from_lights(
             colour: light.colour,
             way: (to_bevy * light.way).normalize_or_zero().extend(light.half),
             aim: (to_bevy * light.aim).normalize_or_zero().extend(light.cone),
-            room: fight.room_of(&loaded.rooms, light.at),
+            room: todo!(), // stub: fight.room_of takes the lower RoomView
             air: light.air,
         })
         .collect();
@@ -3227,7 +3227,7 @@ pub fn build_for_scene(loaded: &LoadedScene, game_key: &str) -> Prebuilt {
     };
     bevy::log::info!("KJK_FITTED_LIGHTS: {} lights", fitted.len());
     let bounds = crate::scene::room_bounds(loaded);
-    let fight = crate::fight_rooms::FightRooms::new(&loaded.rooms, &bounds);
+    let fight = crate::fight_rooms::FightRooms::new(todo!(), &bounds);
     let prebuilt = prebuild_from_lights(loaded, &fight, &fitted);
 
     if let Some((store, key)) = &cached {
