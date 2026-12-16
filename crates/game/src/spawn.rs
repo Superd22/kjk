@@ -927,9 +927,8 @@ impl SmallTex {
     }
 }
 
-/// Fewest triangles of every slice but the last that `build_ray_tris`
-/// gives a thread. A mesh of fewer than twice as many stays on the calling
-/// thread.
+/// Fewest triangles of a slice that `build_ray_tris` gives a thread. A mesh
+/// of fewer than twice as many stays on the calling thread.
 const RAY_TRIS_SLICE: usize = 4096;
 
 /// Builds per-triangle local-space surface metadata (`RayTriLocal`) for a
@@ -956,8 +955,8 @@ fn build_ray_tris(
 /// texture coordinates, its node's transform and its small texture.
 type RayTriMesh<'a> = (&'a [[f32; 3]], &'a [[f32; 2]], Mat4, Option<&'a SmallTex>);
 
-/// `build_ray_tris` with slices of at least `min` triangles, but the last.
-/// It also gives how many slices were worked.
+/// `build_ray_tris` with slices of at least `min` triangles. It also gives
+/// how many slices were worked.
 fn build_ray_tris_cut(
     (positions, uv1, xform, tex): RayTriMesh<'_>,
     (self_illum, diffuse, lamp_texels): ([f32; 3], [f32; 3], bool),
