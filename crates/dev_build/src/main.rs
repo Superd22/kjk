@@ -82,7 +82,8 @@ fn wrap_rustc(args: &[OsString], plists: &Path) -> ExitCode {
     };
     let mut rustc = Command::new(rustc);
     rustc.args(rest).args(["-C", "lto=off"]);
-    let program = program_crate(rest).filter(|_| cfg!(target_os = "macos"));
+    let parsed = RustcArgs::parse(rest);
+    let program = parsed.program().filter(|_| cfg!(target_os = "macos"));
     if let Some(name) = program {
         let plist = plists.join(format!("{name}.plist"));
         rustc.arg("-C").arg(format!(
@@ -95,7 +96,7 @@ fn wrap_rustc(args: &[OsString], plists: &Path) -> ExitCode {
     }
     let status = rustc.status();
     if program.is_some() && status.as_ref().is_ok_and(std::process::ExitStatus::success) {
-        sign(rest);
+        sign(&parsed);
     }
     exit_code(status)
 }
@@ -106,26 +107,12 @@ fn strip_symbols() -> bool {
     std::env::var(STRIP_SYMBOLS).is_ok_and(|value| value == "1")
 }
 
-/// Signs the program that rustc's arguments `args` just linked with an ad
-/// hoc signature of `codesign`'s, in place of the linker's. Cargo then
+/// Signs the program that rustc, called with `rustc`, just linked with an
+/// ad hoc signature of `codesign`'s, in place of the linker's. Cargo then
 /// copies it to where it is run. A failure is said loudly and leaves the
 /// program as the linker signed it, which runs as well.
-fn sign(args: &[OsString]) {
-    let value_of = |flag: &str| {
-        args.windows(2)
-            .find(|pair| pair[0] == flag)
-            .map(|pair| pair[1].to_string_lossy().into_owned())
-    };
-    let extra = args
-        .windows(2)
-        .filter(|pair| pair[0] == "-C")
-        .find_map(|pair| {
-            (pair[1].to_string_lossy())
-                .strip_prefix("extra-filename=")
-                .map(str::to_string)
-        })
-        .unwrap_or_else(String::new);
-    let (Some(folder), Some(name)) = (value_of("--out-dir"), value_of("--crate-name")) else {
+fn sign(rustc: &RustcArgs) {
+    let Some(program) = rustc.output() else {
         eprintln!(
             "dev-build: WARNING: the program was not signed again, as rustc was not \
              given --out-dir and --crate-name. Its first launch takes about 1 s \
@@ -133,7 +120,6 @@ fn sign(args: &[OsString]) {
         );
         return;
     };
-    let program = Path::new(&folder).join(format!("{name}{extra}"));
     let signed = Command::new("codesign")
         .args(["--force", "--sign", "-"])
         .arg(&program)
@@ -151,22 +137,65 @@ fn sign(args: &[OsString]) {
     );
 }
 
-/// The crate name when rustc's arguments build one of `BUNDLES`' programs.
-fn program_crate(args: &[OsString]) -> Option<&'static str> {
-    let value_of = |flag: &str| {
-        args.windows(2)
-            .filter(|pair| pair[0] == flag)
-            .map(|pair| pair[1].to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-    };
-    if !value_of("--crate-type").iter().any(|kind| kind == "bin") {
-        return None;
+/// What the wrapper reads of rustc's arguments.
+struct RustcArgs {
+    /// Every value of `--crate-name`.
+    crate_names: Vec<String>,
+    /// Every value of `--crate-type`, a list split at its commas.
+    crate_types: Vec<String>,
+    /// The value of `--out-dir`.
+    out_dir: Option<String>,
+    /// The value of `-C extra-filename=`.
+    extra_filename: Option<String>,
+}
+
+impl RustcArgs {
+    fn parse(args: &[OsString]) -> Self {
+        let mut parsed = RustcArgs {
+            crate_names: Vec::new(),
+            crate_types: Vec::new(),
+            out_dir: None,
+            extra_filename: None,
+        };
+        for pair in args.windows(2) {
+            let value = pair[1].to_string_lossy();
+            match pair[0].to_str() {
+                Some("--crate-name") => parsed.crate_names.push(value.into_owned()),
+                Some("--crate-type") => {
+                    (parsed.crate_types).extend(value.split(',').map(str::to_string));
+                }
+                Some("--out-dir") if parsed.out_dir.is_none() => {
+                    parsed.out_dir = Some(value.into_owned());
+                }
+                Some("-C") if parsed.extra_filename.is_none() => {
+                    let extra = value.strip_prefix("extra-filename=");
+                    parsed.extra_filename = extra.map(str::to_string);
+                }
+                _ => {}
+            }
+        }
+        parsed
     }
-    let names = value_of("--crate-name");
-    BUNDLES
-        .iter()
-        .map(|(name, _)| *name)
-        .find(|name| names.iter().any(|given| given == name))
+
+    /// The crate name when rustc builds one of `BUNDLES`' programs.
+    fn program(&self) -> Option<&'static str> {
+        if !self.crate_types.iter().any(|kind| kind == "bin") {
+            return None;
+        }
+        BUNDLES
+            .iter()
+            .map(|(name, _)| *name)
+            .find(|name| self.crate_names.iter().any(|given| given == name))
+    }
+
+    /// The file rustc writes the program to: `<out-dir>/<crate
+    /// name><extra-filename>`.
+    fn output(&self) -> Option<PathBuf> {
+        let folder = self.out_dir.as_ref()?;
+        let name = self.crate_names.first()?;
+        let extra = self.extra_filename.as_deref().unwrap_or("");
+        Some(Path::new(folder).join(format!("{name}{extra}")))
+    }
 }
 
 /// Whether the program at `path` carries an Info.plist. A Mach-O file
