@@ -8,7 +8,8 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-/// The most threads one `par_map` starts.
+/// The most threads that work at once in one `par_map` or one
+/// `par_slices`.
 const MAX_WORKERS: usize = 12;
 
 /// Maps `f` over `items` on several threads and returns the results in the
@@ -61,16 +62,18 @@ fn workers() -> usize {
         .min(MAX_WORKERS)
 }
 
-/// Cuts `items` in slices of at least `min` items, runs `work` on each
-/// slice, and returns the slices' results joined in the order of the
-/// slices. It cuts as many slices as `par_map` would start threads, and no
-/// more than `items.len() / min`. The calling thread works the first slice
-/// while a new thread works each of the others, so the calling thread does
-/// not sit idle and no more threads work than `par_map` would start. A
+/// Cuts `items` in slices, runs `work` on each slice, and returns the
+/// slices' results joined in the order of the slices. It cuts as many slices
+/// as `par_map` would start threads, and no more than `items.len() / min`.
+/// Every slice but the last holds at least `min` items, and the last holds
+/// what is left, which can be fewer. The calling thread works the first
+/// slice while a new thread works each of the others, so the calling thread
+/// does not sit idle and no more threads work than `par_map` would start. A
 /// list of fewer than `2 * min` items is worked on the calling thread,
-/// before the machine's thread count is asked. `work` must give each item's results from that item alone, so
-/// that the cut changes nothing in the joined results. A panic in a worker
-/// goes on in the calling thread with the worker's own message.
+/// before the machine's thread count is asked. `work` must give each item's
+/// results from that item alone, so that the cut changes nothing in the
+/// joined results. A panic in a worker goes on in the calling thread with
+/// the worker's own message.
 pub fn par_slices<T: Sync, R: Send>(
     items: &[T],
     min: usize,

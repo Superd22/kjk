@@ -927,8 +927,9 @@ impl SmallTex {
     }
 }
 
-/// Fewest triangles `build_ray_tris` gives one thread, so a small mesh
-/// stays on the calling thread.
+/// Fewest triangles of every slice but the last that `build_ray_tris`
+/// gives a thread. A mesh of fewer than twice as many stays on the calling
+/// thread.
 const RAY_TRIS_SLICE: usize = 4096;
 
 /// Builds per-triangle local-space surface metadata (`RayTriLocal`) for a
