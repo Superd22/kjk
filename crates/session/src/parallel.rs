@@ -103,11 +103,16 @@ pub fn par_slices<T: Sync, R: Send>(
             .map(|&slice| scope.spawn(move || work(slice)))
             .collect();
         let mut out = work(slices[0]);
-        for thread in running {
-            match thread.join() {
-                Ok(results) => out.extend(results),
-                Err(panic) => std::panic::resume_unwind(panic),
-            }
+        let others: Vec<Vec<R>> = (running.into_iter())
+            .map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect();
+        out.reserve(others.iter().map(Vec::len).sum());
+        for results in others {
+            out.extend(results);
         }
         out
     })
