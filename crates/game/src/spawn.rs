@@ -1185,6 +1185,18 @@ fn node_rest_transforms(nodes: &[asset_odyssey::model::NodeIr]) -> Vec<Mat4> {
         .collect()
 }
 
+/// The attributes a mesh's key reads, each with the id the key holds for
+/// it. The key also reads the indices.
+const KEY_ATTRIBUTES: [(u8, bevy::mesh::MeshVertexAttribute); 7] = [
+    (0, Mesh::ATTRIBUTE_POSITION),
+    (1, Mesh::ATTRIBUTE_NORMAL),
+    (2, Mesh::ATTRIBUTE_UV_0),
+    (3, Mesh::ATTRIBUTE_UV_1),
+    (4, Mesh::ATTRIBUTE_COLOR),
+    (5, Mesh::ATTRIBUTE_JOINT_INDEX),
+    (6, Mesh::ATTRIBUTE_JOINT_WEIGHT),
+];
+
 fn mesh_cache_key(
     mesh: &Mesh,
     usage: RenderAssetUsages,
@@ -1195,18 +1207,9 @@ fn mesh_cache_key(
     let mut flags =
         (usage.bits() & 0x0f) | (u8::from(whole_skin) << 4) | (u8::from(split_head) << 5);
     let mut verts = 0u32;
-    // At most the seven attributes below and the indices.
-    let mut buffers: [&[u8]; 8] = [&[]; 8];
+    let mut buffers: [&[u8]; KEY_ATTRIBUTES.len() + 1] = [&[]; KEY_ATTRIBUTES.len() + 1];
     let mut count = 0;
-    for (id, attr) in [
-        (0u8, Mesh::ATTRIBUTE_POSITION),
-        (1u8, Mesh::ATTRIBUTE_NORMAL),
-        (2u8, Mesh::ATTRIBUTE_UV_0),
-        (3u8, Mesh::ATTRIBUTE_UV_1),
-        (4u8, Mesh::ATTRIBUTE_COLOR),
-        (5u8, Mesh::ATTRIBUTE_JOINT_INDEX),
-        (6u8, Mesh::ATTRIBUTE_JOINT_WEIGHT),
-    ] {
+    for (id, attr) in KEY_ATTRIBUTES {
         if let Some(values) = mesh.attribute(attr) {
             if id == 1 {
                 flags |= 1 << 6;
