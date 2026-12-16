@@ -277,7 +277,8 @@ and the symbols are the only source of the names. So it is off by default.
 Turn it on for a loop that restarts the program many times and does not
 read backtraces. A change of the setting links the program being built
 again. The other program keeps the choice of its own last link until it is
-built.
+built. On Linux and Windows the development build neither signs nor strips
+the programs, so the setting does nothing there.
 
 The XProtect scan remains in every case. Only a system setting removes
 it, and the project does not ask anyone to change one. These builds never
