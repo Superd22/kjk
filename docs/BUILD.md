@@ -262,22 +262,22 @@ online. Second, it validates the program's signature over the whole file.
 Third, XProtect scans the whole file with its malware rules. A second
 launch of the same file skips all three.
 
-The linker signs each program with an ad hoc signature of its own. That
-signature takes the slow path of the validation. On macOS, `cargo kjk-dev`
-and `cargo studio-dev` therefore sign each program again with `codesign`
-right after its link, which makes its first launch shorter. A program
-that codesign cannot sign keeps the linker's signature and still runs,
-and the build says so with a warning.
+The linker signs each program with an ad hoc signature of its own. On
+macOS, `cargo kjk-dev` and `cargo studio-dev` sign each program again with
+`codesign` right after its link. In our measurements, a program signed
+again this way passed the first launch's check faster than one that kept
+the linker's signature. A program that codesign cannot sign keeps the
+linker's signature and still runs, and the build says so with a warning.
 
 `KJK_DEV_STRIP_SYMBOLS=1` also leaves the programs' local symbols out
-(`-Wl,-x`). The programs are then smaller, and their first launch is
-shorter still, because both the validation and the scan go over the whole
-file. The cost is that a panic's backtrace then shows no function names,
-because these builds carry no debug information and the symbols are the
-only source of the names. So it is off by default. Turn it on for a loop
-that restarts the program many times and does not read backtraces. A
-change of the setting links the program being built again. The other
-program keeps the choice of its own last link until it is built.
+(`-Wl,-x`). The programs are then smaller, and in our measurements their
+first launch was shorter still. The cost is that a panic's backtrace then
+shows no function names, because these builds carry no debug information
+and the symbols are the only source of the names. So it is off by default.
+Turn it on for a loop that restarts the program many times and does not
+read backtraces. A change of the setting links the program being built
+again. The other program keeps the choice of its own last link until it is
+built.
 
 The XProtect scan remains in every case. Only a system setting removes
 it, and the project does not ask anyone to change one. These builds never

@@ -24,12 +24,12 @@
 //!
 //! On macOS each program is also signed again by `codesign` right after its
 //! link. macOS checks every program it has not run before, once per file,
-//! and every link makes a new file. The linker's own ad hoc signature takes
-//! that check's slow path, and `codesign`'s does not (docs/BUILD.md, "The
-//! first launch of a new program"). `KJK_DEV_STRIP_SYMBOLS=1` also leaves
-//! the local symbols out of the programs, which makes them smaller and
-//! their first launch shorter, at the cost of function names in a panic's
-//! backtrace.
+//! and every link makes a new file. In our measurements, a program signed
+//! again by `codesign` passed that check faster than one that kept the
+//! linker's own ad hoc signature (docs/BUILD.md, "The first launch of a new
+//! program"). `KJK_DEV_STRIP_SYMBOLS=1` also leaves the local symbols out of
+//! the programs, which makes them smaller, at the cost of function names in
+//! a panic's backtrace.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -115,8 +115,8 @@ fn sign(rustc: &RustcArgs) {
     let Some(program) = rustc.output() else {
         eprintln!(
             "dev-build: WARNING: the program was not signed again, as rustc was not \
-             given --out-dir and --crate-name. Its first launch takes about 1 s \
-             longer."
+             given --out-dir and --crate-name. It keeps the linker's signature and \
+             runs, but its first launch may take longer."
         );
         return;
     };
@@ -131,8 +131,8 @@ fn sign(rustc: &RustcArgs) {
     };
     eprintln!(
         "dev-build: WARNING: codesign did not sign {} again ({why}). The program \
-         keeps the linker's signature and runs, but its first launch takes about \
-         1 s longer.",
+         keeps the linker's signature and runs, but its first launch may take \
+         longer.",
         program.display()
     );
 }
