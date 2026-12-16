@@ -269,7 +269,7 @@ fn build(args: &[OsString]) -> Result<ExitCode, String> {
     };
     let program_path = started.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     if cfg!(target_os = "macos") {
-        relink_on_strip_change(&dev, &started, name)?;
+        relink_on_strip_change(&started, name)?;
     }
     if cfg!(target_os = "macos") && program_path.is_file() && !has_plist(&program_path) {
         // Built before the programs carried an Info.plist: cargo does not
@@ -300,15 +300,16 @@ fn build(args: &[OsString]) -> Result<ExitCode, String> {
     Ok(code)
 }
 
-/// Makes cargo link the program `name` again when `KJK_DEV_STRIP_SYMBOLS`
-/// asks for another choice than the one its last link made. The file
-/// `strip-symbols-<name>` in `dev` holds that choice, one for each program,
-/// and a program with no such file was linked with its symbols. Cargo does
-/// not see the choice, since only this program's wrapper passes it to the
-/// linker. The other program is left as it is, and its own choice is
+/// Makes cargo link the program `name` in `folder` again when
+/// `KJK_DEV_STRIP_SYMBOLS` asks for another choice than the one its last
+/// link made. The file `strip-symbols-<name>` beside the program holds that
+/// choice, one for each program, so deleting the folder takes the record
+/// with it. A program with no such file was linked with its symbols. Cargo
+/// does not see the choice, since only this program's wrapper passes it to
+/// the linker. The other program is left as it is, and its own choice is
 /// checked when it is built.
-fn relink_on_strip_change(dev: &Path, folder: &Path, name: &str) -> Result<(), String> {
-    let record = dev.join(format!("strip-symbols-{name}"));
+fn relink_on_strip_change(folder: &Path, name: &str) -> Result<(), String> {
+    let record = folder.join(format!("strip-symbols-{name}"));
     let wanted = if strip_symbols() { "on" } else { "off" };
     let had = std::fs::read_to_string(&record).unwrap_or_else(|_| "off".into());
     if had.trim() == wanted {
