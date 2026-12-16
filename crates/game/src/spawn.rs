@@ -931,40 +931,10 @@ impl SmallTex {
 /// stays on the calling thread.
 const RAY_TRIS_SLICE: usize = 4096;
 
-/// `work` done on every core over `items` cut in slices of at least `min`
-/// items, the slices' results put back in their order. A job too small for
-/// two slices runs on the calling thread alone.
-fn on_cores<T: Sync, R: Send>(
-    items: &[T],
-    min: usize,
-    work: impl Fn(&[T]) -> Vec<R> + Sync,
-) -> Vec<R> {
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
-    let slices = threads.min(items.len() / min.max(1)).max(1);
-    if slices == 1 {
-        return work(items);
-    }
-    let per = items.len().div_ceil(slices);
-    let work = &work;
-    std::thread::scope(|scope| {
-        let running: Vec<_> = items
-            .chunks(per)
-            .map(|slice| scope.spawn(move || work(slice)))
-            .collect();
-        running
-            .into_iter()
-            .flat_map(|thread| {
-                thread
-                    .join()
-                    .expect("a thread of the scene's spawn panicked")
-            })
-            .collect()
-    })
-}
-
 /// Builds per-triangle local-space surface metadata (`RayTriLocal`) for a
 /// room mesh part. Each triangle's record depends on that triangle alone, so
-/// the triangles are worked on every core (`on_cores`).
+/// the triangles are worked in slices on several threads
+/// (`session::par_slices`).
 #[allow(clippy::too_many_arguments)]
 fn build_ray_tris(
     positions: &[[f32; 3]],
@@ -976,7 +946,7 @@ fn build_ray_tris(
     diffuse: [f32; 3],
     lamp_texels: bool,
 ) -> Vec<crate::ray_structures::RayTriLocal> {
-    on_cores(indices.as_chunks::<3>().0, RAY_TRIS_SLICE, |triangles| {
+    session::par_slices(indices.as_chunks::<3>().0, RAY_TRIS_SLICE, |triangles| {
         ray_tris_of(
             positions,
             uv1,
@@ -1275,7 +1245,7 @@ fn hash_buffers(hasher: &mut blake3::Hasher, buffers: &[&[u8]]) {
     let pieces: Vec<&[u8]> = (buffers.iter())
         .flat_map(|buffer| buffer.chunks(HASH_PIECE))
         .collect();
-    let hashes = on_cores(&pieces, 1, |pieces| {
+    let hashes = session::par_slices(&pieces, 1, |pieces| {
         (pieces.iter())
             .map(|piece| *blake3::hash(piece).as_bytes())
             .collect()
