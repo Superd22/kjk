@@ -6541,55 +6541,85 @@ fn ray_tris_probe_grid(side: u32) -> ProbeGrid {
 
 /// The ray records of a mesh part, made by `build_ray_tris`' own code in at
 /// least two slices of at least 16 triangles on several threads, equal to
-/// the bit those made whole on one thread. A record that depended on its
+/// the bit those made whole on one thread. A second mesh of 8,193 triangles,
+/// more than twice `RAY_TRIS_SLICE`, goes through `build_ray_tris` itself,
+/// with two trailing indices that make no triangle, and its records equal
+/// those made whole too. Every field of a record is compared. A record that depended on its
 /// triangle's place in the whole mesh would differ here. The mesh has a
 /// small texture of 4 by 4 texels, as a room surface with a texture
 /// does, so the texture's path runs. On a machine whose threads give no
 /// second slice, nothing is cut, and the probe fails and says so.
 #[cfg(feature = "probes")]
 fn ray_tris_slices_probe() -> Result<String, String> {
-    let (positions, uv1, triangles) = ray_tris_probe_grid(24);
-    let indices: Vec<u32> = triangles.iter().flatten().copied().collect();
+    use crate::ray_structures::RayTriLocal;
     let xform = Mat4::from_rotation_y(0.7) * Mat4::from_translation(Vec3::new(1.0, -2.0, 3.0));
     let tex = SmallTex {
         width: 4,
         height: 4,
         rgba: (0..64u32).map(|i| (i * 37 % 256) as u8).collect(),
     };
-    let lights = ([0.6, 0.3, 0.1], [0.8, 0.7, 0.5]);
-    let whole = ray_tris_of(
-        &positions,
-        &uv1,
-        &triangles,
-        xform,
-        Some(&tex),
-        lights,
-        true,
-    );
+    let (self_illum, diffuse) = ([0.6, 0.3, 0.1], [0.8, 0.7, 0.5]);
+    let whole_of = |positions: &[[f32; 3]], uv1: &[[f32; 2]], triangles: &[[u32; 3]]| {
+        let lights = (self_illum, diffuse);
+        ray_tris_of(positions, uv1, triangles, xform, Some(&tex), lights, true)
+    };
+    let bits = |record: &RayTriLocal| {
+        let RayTriLocal {
+            albedo_flags,
+            emissive_rgb9e5,
+            local_normal,
+        } = *record;
+        (
+            albedo_flags,
+            emissive_rgb9e5,
+            local_normal.map(f32::to_bits),
+        )
+    };
+    let differ = |a: &[RayTriLocal], b: &[RayTriLocal]| {
+        (a.iter().zip(b))
+            .filter(|(a, b)| bits(a) != bits(b))
+            .count()
+    };
+    // Slices of at least 16 triangles, through build_ray_tris' own code.
+    let (positions, uv1, triangles) = ray_tris_probe_grid(24);
+    let indices: Vec<u32> = triangles.iter().flatten().copied().collect();
+    let whole = whole_of(&positions, &uv1, &triangles);
     let mesh = (positions.as_slice(), uv1.as_slice(), xform, Some(&tex));
-    let (sliced, slices) = build_ray_tris_cut(mesh, (lights.0, lights.1, true), &indices, 16);
+    let (sliced, slices) = build_ray_tris_cut(mesh, (self_illum, diffuse, true), &indices, 16);
     if slices < 2 {
         return Err(format!(
             "nothing was cut: this machine gave {slices} slice, so the records were not made on several threads"
         ));
     }
-    let bits = |t: &crate::ray_structures::RayTriLocal| {
-        (
-            t.albedo_flags,
-            t.emissive_rgb9e5,
-            t.local_normal.map(f32::to_bits),
-        )
-    };
-    let differ = (whole.iter().zip(&sliced))
-        .filter(|(a, b)| bits(a) != bits(b))
-        .count();
+    let small_differ = differ(&whole, &sliced);
+    // build_ray_tris itself, on more than twice RAY_TRIS_SLICE triangles,
+    // with two trailing indices that make no triangle.
+    let (positions, uv1, triangles) = ray_tris_probe_grid(64);
+    let mut indices: Vec<u32> = triangles.iter().flatten().copied().collect();
+    indices.extend([0, 1]);
+    let big_whole = whole_of(&positions, &uv1, &triangles);
+    let big = build_ray_tris(
+        &positions,
+        &uv1,
+        &indices,
+        xform,
+        Some(&tex),
+        self_illum,
+        diffuse,
+        true,
+    );
+    let big_differ = differ(&big_whole, &big);
     sim::probe::check(
-        whole.len() == triangles.len() && sliced.len() == whole.len() && differ == 0,
+        whole.len() == sliced.len()
+            && small_differ == 0
+            && triangles.len() >= 2 * RAY_TRIS_SLICE
+            && big.len() == triangles.len()
+            && big_differ == 0,
         format!(
-            "triangles={} slices={slices} whole={} sliced={} differ={differ}",
-            triangles.len(),
+            "small: triangles={} slices={slices} differ={small_differ}; big: triangles={} records={} differ={big_differ}",
             whole.len(),
-            sliced.len()
+            triangles.len(),
+            big.len()
         ),
     )
 }
