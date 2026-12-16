@@ -62,11 +62,13 @@ fn workers() -> usize {
 }
 
 /// Cuts `items` in slices of at least `min` items, runs `work` on each
-/// slice on its own thread, and returns the slices' results joined in the
-/// order of the slices. It starts as many threads as `par_map` would, and
-/// no more than there are slices. A list of fewer than `2 * min` items is
-/// worked on the calling thread, before the machine's thread count is
-/// asked. `work` must give each item's results from that item alone, so
+/// slice, and returns the slices' results joined in the order of the
+/// slices. It cuts as many slices as `par_map` would start threads, and no
+/// more than `items.len() / min`. The calling thread works the first slice
+/// while a new thread works each of the others, so the calling thread does
+/// not sit idle and no more threads work than `par_map` would start. A
+/// list of fewer than `2 * min` items is worked on the calling thread,
+/// before the machine's thread count is asked. `work` must give each item's results from that item alone, so
 /// that the cut changes nothing in the joined results. A panic in a worker
 /// goes on in the calling thread with the worker's own message.
 pub fn par_slices<T: Sync, R: Send>(
@@ -84,12 +86,13 @@ pub fn par_slices<T: Sync, R: Send>(
     }
     let per = items.len().div_ceil(threads);
     let work = &work;
+    let mut slices = items.chunks(per);
+    let first = slices.next().unwrap_or(&[]);
     std::thread::scope(|scope| {
-        let running: Vec<_> = items
-            .chunks(per)
+        let running: Vec<_> = slices
             .map(|slice| scope.spawn(move || work(slice)))
             .collect();
-        let mut out = Vec::new();
+        let mut out = work(first);
         for thread in running {
             match thread.join() {
                 Ok(results) => out.extend(results),
