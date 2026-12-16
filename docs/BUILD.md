@@ -252,6 +252,37 @@ without a bundle identifier shares Metal's one cache folder with every
 other such program on the Mac, and that folder misses often. The first
 start after a shader change still compiles everything once.
 
+#### The first launch of a new program
+
+macOS checks every program the first time it runs it. The check is made
+once per file, not once per boot, and every link makes a new file. So
+every build of kjk Studio or `kjk` pays it at its next start. The system's
+log shows three parts. First, syspolicyd looks for a notarization ticket
+online. Second, it validates the program's signature over the whole file.
+Third, XProtect scans the whole file with its malware rules. A second
+launch of the same file skips all three.
+
+The linker signs each program with an ad hoc signature of its own. That
+signature takes the slow path of the validation. On macOS, `cargo kjk-dev`
+and `cargo studio-dev` therefore sign each program again with `codesign`
+right after its link, which makes its first launch shorter. A program
+that codesign cannot sign keeps the linker's signature and still runs,
+and the build says so with a warning.
+
+`KJK_DEV_STRIP_SYMBOLS=1` also leaves the programs' local symbols out
+(`-Wl,-x`). The programs are then smaller, and their first launch is
+shorter still, because both the validation and the scan go over the whole
+file. The cost is that a panic's backtrace then shows no function names,
+because these builds carry no debug information and the symbols are the
+only source of the names. So it is off by default. Turn it on for a loop
+that restarts the program many times and does not read backtraces. A
+change of the setting links both programs again.
+
+The XProtect scan remains in every case. Only a system setting removes
+it, and the project does not ask anyone to change one. These builds never
+reach players: `cargo xtask dist` and the plain release build are not
+signed again or stripped this way.
+
 Use the plain release build (`cargo build --release ...`) for every
 measurement, for pictures that go into a pull request, and for anything
 compared with an earlier build.
