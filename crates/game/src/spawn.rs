@@ -1228,20 +1228,30 @@ fn mesh_cache_key(
 /// Bytes of mesh data that `hash_buffers` hashes as one piece on a thread.
 const HASH_PIECE: usize = 1 << 20;
 
-/// Feeds the contents of `buffers` to `hasher`. When they hold more than
-/// two pieces of `HASH_PIECE` bytes, each buffer is cut in pieces, the
-/// pieces are hashed on every core, and their hashes are fed in their
-/// order. The cut depends only on the buffers' lengths, which the key holds
-/// before them, so equal meshes still get equal keys. A room of baked rock
-/// walls holds tens of megabytes of mesh data.
+/// Feeds the contents of `buffers` to `hasher`. It first feeds the number
+/// of buffers and each buffer's length, then one byte for the way it hashes
+/// them. When the buffers hold two pieces of `HASH_PIECE` bytes or less,
+/// their bytes are fed as they are (byte 0). Otherwise each buffer is cut
+/// in pieces of `HASH_PIECE` bytes, the pieces are hashed on several
+/// threads, and their hashes are fed in their order (byte 1). The way and
+/// the cut depend only on the lengths, which are fed first, so equal
+/// buffers always give equal hashes, and the number of threads changes
+/// nothing. A room of baked rock walls holds tens of megabytes of mesh
+/// data.
 fn hash_buffers(hasher: &mut blake3::Hasher, buffers: &[&[u8]]) {
+    hasher.update(&(buffers.len() as u64).to_le_bytes());
+    for buffer in buffers {
+        hasher.update(&(buffer.len() as u64).to_le_bytes());
+    }
     let total: usize = buffers.iter().map(|buffer| buffer.len()).sum();
     if total <= 2 * HASH_PIECE {
+        hasher.update(&[0]);
         for buffer in buffers {
             hasher.update(buffer);
         }
         return;
     }
+    hasher.update(&[1]);
     let pieces: Vec<&[u8]> = (buffers.iter())
         .flat_map(|buffer| buffer.chunks(HASH_PIECE))
         .collect();
