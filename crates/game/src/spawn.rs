@@ -5200,7 +5200,7 @@ pub fn visual_probes() -> sim::probe::Checks {
             ray_tris_slices_probe(),
         ),
         (
-            "mesh data hashed in pieces gives one key for equal meshes and none for others",
+            "mesh data hashed in pieces gives one key to equal meshes and another to a mesh with one vertex moved",
             mesh_key_pieces_probe(),
         ),
     ]
@@ -6593,8 +6593,11 @@ fn ray_tris_slices_probe() -> Result<String, String> {
 
 /// Mesh data hashed in pieces of 256 bytes on several threads gives the
 /// hash that the same pieces give when they are hashed one after another on
-/// one thread. Two copies of one mesh of more than 2 MB get one key, and a
-/// mesh that differs from them by one vertex gets another.
+/// one thread. The probe writes that one-thread stream out by hand (the
+/// number of buffers, their lengths, byte 1, the pieces' hashes), so it pins
+/// the format of `hash_buffers_cut` on purpose: a change of that format must
+/// change this probe too. Two copies of one mesh of more than 2 MB get one
+/// key, and a mesh that differs from them by one vertex gets another.
 #[cfg(feature = "probes")]
 fn mesh_key_pieces_probe() -> Result<String, String> {
     let first: Vec<u8> = (0..5000u32).map(|i| (i * 7 % 251) as u8).collect();
