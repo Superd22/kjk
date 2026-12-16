@@ -96,7 +96,9 @@ merges it. What has gone wrong before, and the rule that prevents it:
   `shot view` through its agent link, or take one picture in one command
   with `kjk-studio ... --shot <file>.png`
   (`docs/modding-sdk/studio/AGENT.md`). Two pictures of the same scene
-  taken with `--shot` can be compared pixel by pixel.
+  taken with `--shot` can be compared pixel by pixel. They still differ a
+  little between runs where something moves with time, such as rain,
+  plants in the wind or a flickering light.
 * **A worktree's own build folder, seeded.** A new worktree's `target/`
   starts as a clone of the shared build seed (`docs/BUILD.md`), made
   before its first `cargo` command.
