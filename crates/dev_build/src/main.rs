@@ -240,7 +240,7 @@ fn build(args: &[OsString]) -> Result<ExitCode, String> {
     };
     let program_path = started.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     if cfg!(target_os = "macos") {
-        relink_on_strip_change(&dev, &started)?;
+        relink_on_strip_change(&dev, &started, name)?;
     }
     if cfg!(target_os = "macos") && program_path.is_file() && !has_plist(&program_path) {
         // Built before the programs carried an Info.plist: cargo does not
@@ -271,36 +271,38 @@ fn build(args: &[OsString]) -> Result<ExitCode, String> {
     Ok(code)
 }
 
-/// Makes cargo link both programs again when `KJK_DEV_STRIP_SYMBOLS` asks
-/// for another choice than the one their last link made, which the file
-/// `strip-symbols` in `dev` holds. Cargo does not see the choice, since only
-/// this program's wrapper passes it to the linker.
-fn relink_on_strip_change(dev: &Path, folder: &Path) -> Result<(), String> {
-    let record = dev.join("strip-symbols");
+/// Makes cargo link the program `name` again when `KJK_DEV_STRIP_SYMBOLS`
+/// asks for another choice than the one its last link made. The file
+/// `strip-symbols-<name>` in `dev` holds that choice, one for each program,
+/// and a program with no such file was linked with its symbols. Cargo does
+/// not see the choice, since only this program's wrapper passes it to the
+/// linker. The other program is left as it is, and its own choice is
+/// checked when it is built.
+fn relink_on_strip_change(dev: &Path, folder: &Path, name: &str) -> Result<(), String> {
+    let record = dev.join(format!("strip-symbols-{name}"));
     let wanted = if strip_symbols() { "on" } else { "off" };
     let had = std::fs::read_to_string(&record).unwrap_or_else(|_| "off".into());
     if had.trim() == wanted {
         return Ok(());
     }
-    for (crate_name, _) in BUNDLES {
-        let name = crate_name.replace('_', "-");
-        if folder.join(&name).is_file() {
-            remove_program(folder, &name)?;
-        }
-    }
+    remove_program(folder, name)?;
     std::fs::write(&record, wanted)
         .map_err(|error| format!("writing {}: {error}", record.display()))
 }
 
 /// Removes the program `name` from the build folder `folder`, and rustc's
 /// outputs of its crate in `deps` (`kjk-<hash>`, without an extension), so
-/// that cargo links it again.
+/// that cargo links it again. A file that is already gone counts as
+/// removed.
 fn remove_program(folder: &Path, name: &str) -> Result<(), String> {
     let crate_name = name.replace('-', "_");
     let mut doomed = vec![folder.join(name)];
     let deps = folder.join("deps");
-    let listed =
-        std::fs::read_dir(&deps).map_err(|error| format!("reading {}: {error}", deps.display()))?;
+    let listed = match std::fs::read_dir(&deps) {
+        Ok(listed) => listed,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return remove_files(doomed),
+        Err(error) => return Err(format!("reading {}: {error}", deps.display())),
+    };
     for entry in listed.flatten() {
         let path = entry.path();
         let file = entry.file_name().to_string_lossy().into_owned();
@@ -312,9 +314,19 @@ fn remove_program(folder: &Path, name: &str) -> Result<(), String> {
             doomed.push(path);
         }
     }
-    for path in doomed {
-        std::fs::remove_file(&path)
-            .map_err(|error| format!("removing {}: {error}", path.display()))?;
+    remove_files(doomed)
+}
+
+/// Removes every file of `paths`. A file that is already gone counts as
+/// removed, as another build may have removed it first.
+fn remove_files(paths: Vec<PathBuf>) -> Result<(), String> {
+    for path in paths {
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("removing {}: {error}", path.display()));
+            }
+            _ => {}
+        }
     }
     Ok(())
 }

@@ -276,7 +276,8 @@ file. The cost is that a panic's backtrace then shows no function names,
 because these builds carry no debug information and the symbols are the
 only source of the names. So it is off by default. Turn it on for a loop
 that restarts the program many times and does not read backtraces. A
-change of the setting links both programs again.
+change of the setting links the program being built again. The other
+program keeps the choice of its own last link until it is built.
 
 The XProtect scan remains in every case. Only a system setting removes
 it, and the project does not ask anyone to change one. These builds never
