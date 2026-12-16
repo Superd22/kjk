@@ -79,15 +79,6 @@ When switching levels (`ui file level <module>`) or adding a new map (`ui file n
 
 `viewer on` (or F11, or Alt+V, because macOS takes F11 to show the desktop) shows only the view, filling the window, with no menu, toolbar, panel, marker, gizmo, box or trigger outline. `viewer off` brings the panels back, and `viewer toggle` switches between the two. Edits and agent link commands keep working while it is on.
 
-### See a Change Without a Restart
-
-Keep one kjk Studio running while you work on the look of a level. Start it from a look-dev build (`cargo studio-dev`, which gives `target/dev/release/kjk-studio`). That build reads its shaders from disk, and only that build can change the main shader's numbers and spare slots without a compile.
-
-- **A shader.** Save the `.wesl` file. Studio compiles it again while it runs, and it keeps drawing with the last version until the new one is ready. Do not restart Studio for a shader.
-- **A number in the main shader.** Save the file. The first edit that changes only float numbers in a function compiles once. Every later edit of that function's numbers compiles nothing (`docs/MAIN-SHADER.md`).
-- **A value, a texture or a switch to try.** Name it in `lookdev.toml` in the shader folder and read it in the shader. A change of a value or a switch compiles nothing. Give the value a real field before the shader ships, because a players' build refuses a shader that names a spare slot.
-- **Rust.** Build again with `cargo studio-dev` and start Studio again. An edit in a rendering system that has a crate of its own, such as the grass (`crates/game_grass`), compiles only that crate and the two programs (`docs/SYSTEM-CRATES.md`).
-
 ### Take a Picture
 
 - **From the running Studio.** Send `shot view <name>.png` through the agent link. It writes a picture of the view alone, without the panels, into the link folder. The picture is taken once every pipeline of the frame is compiled and the view has been drawn so for 10 frames in a row. `shot <name>.png` takes the whole window. `live.json`'s `pictures` lists the pictures written, so wait for the name there and not on a sleep.
