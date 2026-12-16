@@ -946,7 +946,26 @@ fn build_ray_tris(
     diffuse: [f32; 3],
     lamp_texels: bool,
 ) -> Vec<crate::ray_structures::RayTriLocal> {
-    session::par_slices(indices.as_chunks::<3>().0, RAY_TRIS_SLICE, |triangles| {
+    let mesh = (positions, uv1, xform, tex);
+    let light = (self_illum, diffuse, lamp_texels);
+    build_ray_tris_cut(mesh, light, indices, RAY_TRIS_SLICE).0
+}
+
+/// A mesh part as `build_ray_tris_cut` reads it: its positions, its second
+/// texture coordinates, its node's transform and its small texture.
+type RayTriMesh<'a> = (&'a [[f32; 3]], &'a [[f32; 2]], Mat4, Option<&'a SmallTex>);
+
+/// `build_ray_tris` with slices of at least `min` triangles, but the last.
+/// It also gives how many slices were worked.
+fn build_ray_tris_cut(
+    (positions, uv1, xform, tex): RayTriMesh<'_>,
+    (self_illum, diffuse, lamp_texels): ([f32; 3], [f32; 3], bool),
+    indices: &[u32],
+    min: usize,
+) -> (Vec<crate::ray_structures::RayTriLocal>, usize) {
+    let slices = std::sync::atomic::AtomicUsize::new(0);
+    let records = session::par_slices(indices.as_chunks::<3>().0, min, |triangles| {
+        slices.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         ray_tris_of(
             positions,
             uv1,
@@ -956,7 +975,8 @@ fn build_ray_tris(
             (self_illum, diffuse),
             lamp_texels,
         )
-    })
+    });
+    (records, slices.into_inner())
 }
 
 /// `build_ray_tris` over `triangles` on the calling thread.
@@ -6516,19 +6536,40 @@ fn ray_tris_probe_grid(side: u32) -> ProbeGrid {
     (positions, uv1, triangles)
 }
 
-/// The ray records of a mesh part, made in slices of 16 triangles on
-/// several threads (`session::par_slices`), equal to the bit those made
-/// whole on one thread. A record that depended on its triangle's place in
-/// the whole mesh would differ here.
+/// The ray records of a mesh part, made by `build_ray_tris`' own code in at
+/// least two slices of at least 16 triangles on several threads, equal to
+/// the bit those made whole on one thread. A record that depended on its
+/// triangle's place in the whole mesh would differ here. The mesh has a
+/// small texture of 4 by 4 texels, as a room surface with a texture
+/// does, so the texture's path runs. On a machine whose threads give no
+/// second slice, nothing is cut, and the probe fails and says so.
 #[cfg(feature = "probes")]
 fn ray_tris_slices_probe() -> Result<String, String> {
     let (positions, uv1, triangles) = ray_tris_probe_grid(24);
+    let indices: Vec<u32> = triangles.iter().flatten().copied().collect();
     let xform = Mat4::from_rotation_y(0.7) * Mat4::from_translation(Vec3::new(1.0, -2.0, 3.0));
+    let tex = SmallTex {
+        width: 4,
+        height: 4,
+        rgba: (0..64u32).map(|i| (i * 37 % 256) as u8).collect(),
+    };
     let lights = ([0.6, 0.3, 0.1], [0.8, 0.7, 0.5]);
-    let whole = ray_tris_of(&positions, &uv1, &triangles, xform, None, lights, true);
-    let sliced = session::par_slices(&triangles, 16, |slice| {
-        ray_tris_of(&positions, &uv1, slice, xform, None, lights, true)
-    });
+    let whole = ray_tris_of(
+        &positions,
+        &uv1,
+        &triangles,
+        xform,
+        Some(&tex),
+        lights,
+        true,
+    );
+    let mesh = (positions.as_slice(), uv1.as_slice(), xform, Some(&tex));
+    let (sliced, slices) = build_ray_tris_cut(mesh, (lights.0, lights.1, true), &indices, 16);
+    if slices < 2 {
+        return Err(format!(
+            "nothing was cut: this machine gave {slices} slice, so the records were not made on several threads"
+        ));
+    }
     let bits = |t: &crate::ray_structures::RayTriLocal| {
         (
             t.albedo_flags,
@@ -6542,7 +6583,7 @@ fn ray_tris_slices_probe() -> Result<String, String> {
     sim::probe::check(
         whole.len() == triangles.len() && sliced.len() == whole.len() && differ == 0,
         format!(
-            "triangles={} whole={} sliced={} differ={differ}",
+            "triangles={} slices={slices} whole={} sliced={} differ={differ}",
             triangles.len(),
             whole.len(),
             sliced.len()
