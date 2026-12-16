@@ -1174,7 +1174,9 @@ fn mesh_cache_key(
     let mut flags =
         (usage.bits() & 0x0f) | (u8::from(whole_skin) << 4) | (u8::from(split_head) << 5);
     let mut verts = 0u32;
-    let mut buffers: Vec<&[u8]> = Vec::new();
+    // At most the seven attributes below and the indices.
+    let mut buffers: [&[u8]; 8] = [&[]; 8];
+    let mut count = 0;
     for (id, attr) in [
         (0u8, Mesh::ATTRIBUTE_POSITION),
         (1u8, Mesh::ATTRIBUTE_NORMAL),
@@ -1194,7 +1196,8 @@ fn mesh_cache_key(
             hasher.update(&[id]);
             let bytes = values.get_bytes();
             hasher.update(&(bytes.len() as u64).to_le_bytes());
-            buffers.push(bytes);
+            buffers[count] = bytes;
+            count += 1;
             if id == 0 {
                 verts = values.len() as u32;
             }
@@ -1210,10 +1213,11 @@ fn mesh_cache_key(
         hasher.update(&[width]);
         hasher.update(&(indices as u64).to_le_bytes());
         if let Some(bytes) = mesh.get_index_buffer_bytes() {
-            buffers.push(bytes);
+            buffers[count] = bytes;
+            count += 1;
         }
     }
-    hash_buffers(&mut hasher, &buffers);
+    hash_buffers(&mut hasher, &buffers[..count]);
     let full = hasher.finalize();
     let mut digest = [0u8; 16];
     digest.copy_from_slice(&full.as_bytes()[..16]);
