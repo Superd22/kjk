@@ -1239,12 +1239,17 @@ const HASH_PIECE: usize = 1 << 20;
 /// nothing. A room of baked rock walls holds tens of megabytes of mesh
 /// data.
 fn hash_buffers(hasher: &mut blake3::Hasher, buffers: &[&[u8]]) {
+    hash_buffers_cut(hasher, buffers, HASH_PIECE);
+}
+
+/// `hash_buffers` with pieces of `piece` bytes.
+fn hash_buffers_cut(hasher: &mut blake3::Hasher, buffers: &[&[u8]], piece: usize) {
     hasher.update(&(buffers.len() as u64).to_le_bytes());
     for buffer in buffers {
         hasher.update(&(buffer.len() as u64).to_le_bytes());
     }
     let total: usize = buffers.iter().map(|buffer| buffer.len()).sum();
-    if total <= 2 * HASH_PIECE {
+    if total <= 2 * piece {
         hasher.update(&[0]);
         for buffer in buffers {
             hasher.update(buffer);
@@ -1253,7 +1258,7 @@ fn hash_buffers(hasher: &mut blake3::Hasher, buffers: &[&[u8]]) {
     }
     hasher.update(&[1]);
     let pieces: Vec<&[u8]> = (buffers.iter())
-        .flat_map(|buffer| buffer.chunks(HASH_PIECE))
+        .flat_map(|buffer| buffer.chunks(piece))
         .collect();
     let hashes = session::par_slices(&pieces, 1, |pieces| {
         (pieces.iter())
@@ -5166,6 +5171,14 @@ pub fn visual_probes() -> sim::probe::Checks {
             "mesh cache shares one mesh among identical placeables",
             mesh_cache_dedup_probe(),
         ),
+        (
+            "ray records made in slices on several threads equal those made whole",
+            ray_tris_slices_probe(),
+        ),
+        (
+            "mesh data hashed in pieces gives one key for equal meshes and none for others",
+            mesh_key_pieces_probe(),
+        ),
     ]
 }
 
@@ -6464,6 +6477,124 @@ fn stunt_node_unmerged_probe() -> Result<String, String> {
     sim::probe::check(
         draws == 1 && meshes == 2,
         format!("prop_merged_draws={draws} meshes={meshes}"),
+    )
+}
+
+/// A probe mesh part: its positions, its second texture coordinates and
+/// its triangles.
+#[cfg(feature = "probes")]
+type ProbeGrid = (Vec<[f32; 3]>, Vec<[f32; 2]>, Vec<[u32; 3]>);
+
+/// A grid of `side` by `side` quads, two triangles each, with a texture
+/// coordinate of the second set at every vertex. The last triangle names a
+/// vertex that does not exist, which gets the grey record.
+#[cfg(feature = "probes")]
+fn ray_tris_probe_grid(side: u32) -> ProbeGrid {
+    let mut positions = Vec::new();
+    let mut uv1 = Vec::new();
+    for y in 0..=side {
+        for x in 0..=side {
+            let (fx, fy) = (x as f32, y as f32);
+            positions.push([fx, fy, (fx * 0.37 + fy * 0.11).sin()]);
+            uv1.push([fx / side as f32, fy / side as f32]);
+        }
+    }
+    let row = side + 1;
+    let mut triangles = Vec::new();
+    for y in 0..side {
+        for x in 0..side {
+            let a = y * row + x;
+            triangles.push([a, a + 1, a + row]);
+            triangles.push([a + 1, a + row + 1, a + row]);
+        }
+    }
+    triangles.push([0, 1, row * row + 5]);
+    (positions, uv1, triangles)
+}
+
+/// The ray records of a mesh part, made in slices of 16 triangles on
+/// several threads (`session::par_slices`), equal to the bit those made
+/// whole on one thread. A record that depended on its triangle's place in
+/// the whole mesh would differ here.
+#[cfg(feature = "probes")]
+fn ray_tris_slices_probe() -> Result<String, String> {
+    let (positions, uv1, triangles) = ray_tris_probe_grid(24);
+    let xform = Mat4::from_rotation_y(0.7) * Mat4::from_translation(Vec3::new(1.0, -2.0, 3.0));
+    let lights = ([0.6, 0.3, 0.1], [0.8, 0.7, 0.5]);
+    let whole = ray_tris_of(&positions, &uv1, &triangles, xform, None, lights, true);
+    let sliced = session::par_slices(&triangles, 16, |slice| {
+        ray_tris_of(&positions, &uv1, slice, xform, None, lights, true)
+    });
+    let bits = |t: &crate::ray_structures::RayTriLocal| {
+        (
+            t.albedo_flags,
+            t.emissive_rgb9e5,
+            t.local_normal.map(f32::to_bits),
+        )
+    };
+    let differ = (whole.iter().zip(&sliced))
+        .filter(|(a, b)| bits(a) != bits(b))
+        .count();
+    sim::probe::check(
+        whole.len() == triangles.len() && sliced.len() == whole.len() && differ == 0,
+        format!(
+            "triangles={} whole={} sliced={} differ={differ}",
+            triangles.len(),
+            whole.len(),
+            sliced.len()
+        ),
+    )
+}
+
+/// Mesh data hashed in pieces of 256 bytes on several threads gives the
+/// hash that the same pieces give when they are hashed one after another on
+/// one thread. Two copies of one mesh of more than 2 MB get one key, and a
+/// mesh that differs from them by one vertex gets another.
+#[cfg(feature = "probes")]
+fn mesh_key_pieces_probe() -> Result<String, String> {
+    let first: Vec<u8> = (0..5000u32).map(|i| (i * 7 % 251) as u8).collect();
+    let second: Vec<u8> = (0..1300u32).map(|i| (i * 13 % 239) as u8).collect();
+    let buffers: [&[u8]; 2] = [&first, &second];
+    let mut cut = blake3::Hasher::new();
+    hash_buffers_cut(&mut cut, &buffers, 256);
+    let mut one_thread = blake3::Hasher::new();
+    one_thread.update(&(buffers.len() as u64).to_le_bytes());
+    for buffer in buffers {
+        one_thread.update(&(buffer.len() as u64).to_le_bytes());
+    }
+    one_thread.update(&[1]);
+    for buffer in buffers {
+        for piece in buffer.chunks(256) {
+            one_thread.update(blake3::hash(piece).as_bytes());
+        }
+    }
+    let pieces_equal = cut.finalize() == one_thread.finalize();
+    let mesh = |moved: f32| {
+        let positions: Vec<[f32; 3]> = (0..200_000u32)
+            .map(|i| {
+                [
+                    i as f32,
+                    (i % 97) as f32,
+                    if i == 1234 { moved } else { 0.0 },
+                ]
+            })
+            .collect();
+        let mut mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        );
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+        mesh.insert_indices(Indices::U32((0..199_998u32).collect()));
+        mesh_cache_key(&mesh, RenderAssetUsages::default(), false, false)
+    };
+    let (a, b, c) = (mesh(0.0), mesh(0.0), mesh(0.5));
+    sim::probe::check(
+        pieces_equal && a == b && a != c,
+        format!(
+            "pieces_equal={pieces_equal} copies_share={} moved_differs={}",
+            a == b,
+            a != c
+        ),
     )
 }
 
