@@ -161,7 +161,7 @@ impl Compiled {
     }
 
     /// Whether a warm-up is under way.
-    pub(crate) fn warming(&self) -> bool {
+    pub fn warming(&self) -> bool {
         self.0.stage.load(Ordering::Relaxed) == WARMING
     }
 
