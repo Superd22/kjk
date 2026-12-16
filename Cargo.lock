@@ -312,7 +312,9 @@ dependencies = [
  "fmt_odyssey",
  "game",
  "game_action_hud",
+ "game_effects",
  "game_grass",
+ "game_render",
  "game_rtwp_hud",
  "glam 0.33.11",
  "kjk",
@@ -3244,6 +3246,7 @@ name = "edit"
 version = "0.0.0"
 dependencies = [
  "asset_odyssey",
+ "combat_builtin",
  "fmt_odyssey",
  "saves",
  "script_ncs",
@@ -3909,6 +3912,7 @@ dependencies = [
 name = "game"
 version = "0.0.0"
 dependencies = [
+ "ash",
  "asset_ja",
  "asset_odyssey",
  "audio",
@@ -3949,14 +3953,12 @@ dependencies = [
  "serde",
  "serde_json",
  "session",
- "shader_lookdev",
  "sim",
  "sp-fidelity",
  "sp-fidelity-wgpu",
  "store",
  "sysinfo",
  "toml_edit",
- "tracing-chrome",
  "ui",
  "vfs",
  "wasm_host",
@@ -3978,9 +3980,30 @@ dependencies = [
  "console",
  "fmt_odyssey",
  "game",
+ "game_render",
  "rules",
  "serde_json",
  "session",
+ "sim",
+ "ui",
+ "vfs",
+]
+
+[[package]]
+name = "game_effects"
+version = "0.0.0"
+dependencies = [
+ "asset_ja",
+ "asset_odyssey",
+ "audio",
+ "bevy",
+ "collision",
+ "console",
+ "game",
+ "game_render",
+ "mod_abi",
+ "ragdoll",
+ "serde_json",
  "sim",
  "ui",
  "vfs",
@@ -3994,8 +4017,43 @@ dependencies = [
  "bevy",
  "console",
  "game",
+ "game_render",
  "serde_json",
  "sim",
+ "vfs",
+]
+
+[[package]]
+name = "game_render"
+version = "0.0.0"
+dependencies = [
+ "asset_ja",
+ "asset_odyssey",
+ "audio",
+ "bevy",
+ "bevy_post_process",
+ "bevy_render",
+ "blake3",
+ "collision",
+ "console",
+ "fmt_odyssey",
+ "game",
+ "image",
+ "level_data",
+ "loose",
+ "loose_wear",
+ "lz4_flex",
+ "main_shader",
+ "map_build",
+ "rules",
+ "serde_json",
+ "session",
+ "shader_lookdev",
+ "sim",
+ "store",
+ "toml_edit",
+ "tracing-chrome",
+ "ui",
  "vfs",
 ]
 
@@ -4838,6 +4896,7 @@ dependencies = [
  "fmt_odyssey",
  "game",
  "game_action_hud",
+ "game_render",
  "game_rtwp_hud",
  "golden",
  "image",
@@ -4886,6 +4945,7 @@ dependencies = [
  "fmt_odyssey",
  "fonts",
  "game",
+ "game_render",
  "glam 0.33.11",
  "level_data",
  "map_build",
@@ -4961,6 +5021,7 @@ version = "0.0.0"
 dependencies = [
  "bevy",
  "embed-resource",
+ "game_effects",
  "game_grass",
  "kjk",
 ]
@@ -7717,6 +7778,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 name = "studio"
 version = "0.0.0"
 dependencies = [
+ "game_effects",
  "game_grass",
  "kjk_studio",
 ]
@@ -9277,8 +9339,6 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "30.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6b7fb58561a792bc237628ba0792e332de418fefe145f13b5ed8201e6d52f58"
 dependencies = [
  "android_system_properties",
  "arrayvec",

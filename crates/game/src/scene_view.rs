@@ -23,3 +23,15 @@ pub type SceneCamera = (
 /// (`console::ConsoleQueue`).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct AssetsCounted;
+
+/// Adds `count` under `key` to the dump's `assets`, for a rendering system
+/// that counts its own materials after `AssetsCounted`.
+pub fn add_asset_count(facts: &mut console::DumpFacts, key: &str, count: usize) {
+    if let Some(assets) = facts
+        .0
+        .get_mut("assets")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        assets.insert(key.into(), count.into());
+    }
+}

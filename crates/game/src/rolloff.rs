@@ -46,9 +46,9 @@ use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 use bevy::shader::ShaderDefVal;
 use bevy_post_process::bloom::{Bloom, BloomCompositeMode, BloomPlugin, BloomPrefilter};
 
-use crate::legacy_blend::LinearLegacyBlend;
 use crate::lifecycle_view::SceneCamera;
 use crate::lights::AreaLights;
+use crate::passes::LinearLegacyBlend;
 use crate::pipelines::Compiled;
 use crate::prepasses::{DeclarePrepassNeeds, DepthCoverage, Need, PrepassNeeds};
 use crate::render_options::{
@@ -67,11 +67,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 static ENHANCED_IN_SHADERS: AtomicBool = AtomicBool::new(false);
 
 /// Whether Enhanced lighting is currently active for shader pipeline selection.
-pub(crate) fn enhanced_in_shaders() -> bool {
+pub fn enhanced_in_shaders() -> bool {
     ENHANCED_IN_SHADERS.load(Ordering::Relaxed)
 }
 
-pub(crate) fn set_enhanced_in_shaders(enhanced: bool) {
+pub fn set_enhanced_in_shaders(enhanced: bool) {
     ENHANCED_IN_SHADERS.store(enhanced, Ordering::Relaxed);
 }
 
@@ -237,6 +237,7 @@ pub struct RollOffPlugin;
 impl Plugin for RollOffPlugin {
     fn build(&self, app: &mut App) {
         crate::ui_composite::load_over_shader(app);
+        crate::tone::load(app);
         load_internal_asset!(app, SHADER, "rolloff.wesl", crate::shader_checks::wesl);
         app.init_resource::<LightingMode>()
             .add_plugins((
@@ -307,7 +308,7 @@ type MarkedCamera = (
 
 /// Whether Phase 6 live ReSTIR DI fitted-light + twin-sun shading is active
 /// for the active `lighting`, area (`baked`), RT trace state (`traced`), and `mode`.
-pub(crate) fn rt_direct_active_for(
+pub fn rt_direct_active_for(
     lighting: LightingMode,
     baked: bool,
     traced: bool,

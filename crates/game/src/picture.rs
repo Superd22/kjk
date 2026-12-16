@@ -23,8 +23,7 @@ use bevy::window::PrimaryWindow;
 use console::{CaptureTarget, GameClock, Pictures, Settle};
 
 use crate::lifecycle_view::PictureWait;
-use crate::pipelines::Compiled;
-use crate::warmup::Warmup;
+use crate::pipelines::{Compiled, WarmingUp};
 
 /// Ready frames in a row before a picture is taken. On 402dxn at 1920x1080,
 /// in two headless Studios that each filmed the 60 frames after a camera
@@ -33,7 +32,7 @@ use crate::warmup::Warmup;
 /// 0.1 per channel, out of 255). The first frame differed by 0.26.
 const PICTURE_SETTLED_FRAMES: u32 = 10;
 
-pub(crate) struct PicturePlugin;
+pub struct PicturePlugin;
 
 impl Plugin for PicturePlugin {
     fn build(&self, app: &mut App) {
@@ -88,7 +87,7 @@ fn take(
     mut pictures: ResMut<Pictures>,
     target: Option<Res<CaptureTarget>>,
     window: Query<(), With<PrimaryWindow>>,
-    (warmup, compiled): (Option<Res<Warmup>>, Option<Res<Compiled>>),
+    (warmup, compiled): (Option<Res<WarmingUp>>, Option<Res<Compiled>>),
     mut images: ResMut<Assets<Image>>,
     clock: Res<GameClock>,
     mut waiting: Local<Waiting>,

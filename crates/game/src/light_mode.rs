@@ -40,7 +40,7 @@ impl Mode {
 }
 
 /// `KJK_FITTED_LIGHTS`, when it is set.
-pub(crate) fn variable() -> Option<&'static str> {
+pub fn variable() -> Option<&'static str> {
     static VALUE: OnceLock<Option<String>> = OnceLock::new();
     VALUE
         .get_or_init(|| std::env::var("KJK_FITTED_LIGHTS").ok())
@@ -190,7 +190,7 @@ pub fn baked_anywhere(lightmaps: bool) -> bool {
 }
 
 /// Whether the currently drawn scene uses fitted lights (`Mode != Mode::Off`).
-/// Updated on every scene swap (`settings::follow_area`, `crate::spawn::spawn_scene`)
+/// Updated on every scene swap (`settings::follow_area`, `game_render::spawn::spawn_scene`)
 /// so `FITTED_LIGHTS` turns on for scenes with mod lighting and back off for
 /// areas without it (finding 10).
 static ACTIVE_SCENE_FITTED: AtomicBool = AtomicBool::new(false);

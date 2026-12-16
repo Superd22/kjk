@@ -586,7 +586,7 @@ fn bolt_hits() {
     probed("bolt hits", &kjk_game::bolt_hits::probes(), 16);
 }
 
-/// The burns bolts leave on bodies (`kjk_game::body_marks::probes`). A mark
+/// The burns bolts leave on bodies (`game_effects::body_marks::probes`). A mark
 /// keeps a triangle that crosses its depth window and drops one wholly in
 /// front of it. A lightsaber's mark on a curved strip keeps no triangle
 /// farther than its reach from the hit across the blade, and keeps a
@@ -611,10 +611,10 @@ fn bolt_burns() {
     #[cfg(not(feature = "rig"))]
     println!("bolt_burns skipped: run with --features rig (builds the game's library)");
     #[cfg(feature = "rig")]
-    probed("bolt burns", &kjk_game::body_marks::probes(), 11);
+    probed("bolt burns", &game_effects::body_marks::probes(), 11);
 }
 
-/// A bolt burn on armour (`kjk_game::body_marks::armour_probes`). The Sith
+/// A bolt burn on armour (`game_effects::body_marks::armour_probes`). The Sith
 /// trooper (`g_sithtroop01`) is loaded as the scene loads it and posed at
 /// rest, and a pistol's bolt strikes its chest from the front. The burn is
 /// made on at least one drawn mesh of its body model, never of its head, and
@@ -629,7 +629,7 @@ fn armour_burns() {
     #[cfg(feature = "rig")]
     probed(
         "armour burns",
-        &kjk_game::body_marks::armour_probes::probes(),
+        &game_effects::body_marks::armour_probes::probes(),
         1,
     );
 }
@@ -779,6 +779,29 @@ fn reload_while_held() {
     println!("reload_while_held skipped: run with --features rig (builds the game's library)");
     #[cfg(feature = "rig")]
     probed("solo reload", &kjk_game::solo_reload_probes(), 1);
+}
+
+/// The status summary after a co-op party's fall and the host's Load in
+/// place (`kjk_game::progress::reload_probes`, also `kjk sim probes --only
+/// "status summary after a load"`). The host's character takes a story
+/// reply that moves its alignment, the party falls, and the host loads its
+/// save in place. The reloaded world's ticks go on while its clock goes
+/// back to the save's. The same reply taken again tells "Dark Side Points
+/// Gained" again. Needs `--features rig`; no installs (proposed
+/// 2026-12-15 from a player's report, not yet approved).
+#[test]
+fn statuses_after_reload_in_place() {
+    approved_tests::init_stage_plugins();
+    #[cfg(not(feature = "rig"))]
+    println!(
+        "statuses_after_reload_in_place skipped: run with --features rig (builds the game's library)"
+    );
+    #[cfg(feature = "rig")]
+    probed(
+        "status summary after a load",
+        &kjk_game::progress::reload_probes(),
+        1,
+    );
 }
 
 /// Persistent async step queue (`kjk_game::sim_worker::queue_probes`,
@@ -4098,7 +4121,10 @@ fn water_textures_drawn_as_water() {
 /// 2026-11-24, not yet approved). The conversations in the override
 /// folders are listed, the game's and the Workshop items', and none of a
 /// module's own (`override_conversations`, proposed 2026-11-27, not yet
-/// approved).
+/// approved). Co-op's check leaves out a Jedi Academy archive that holds
+/// only menu screens and menu text, such as the Mac port's `assets6.pk3`,
+/// and still names an archive that holds menus and any other file
+/// (`ja_mac_menus`, proposed 2026-12-15, not yet approved).
 #[test]
 fn mod_precedence() {
     approved_tests::init_stage_plugins();
@@ -5498,7 +5524,11 @@ fn companion_talents() {
 
 /// The talents an enemy's combat scripts queue (`kjk sim probes --only
 /// "enemy talents"`). A Force power and a medpac that an enemy's generic
-/// combat script queues are dropped, because the engine chooses them. The
+/// combat script queues are dropped, because the engine chooses them. When
+/// a dropped power targeted an enemy, the creature queues an attack on that
+/// enemy so it enters combat even without a prior fight target; when it
+/// targeted an ally, it does not attack the ally (added 2026-12-15,
+/// awaiting approval). The
 /// medpac case's enemy fights the player. A hurt enemy that fights no one
 /// keeps the medpac it uses on itself and uses it, because the engine
 /// chooses only for an enemy that fights someone (changed 2026-12-13,
@@ -5520,7 +5550,7 @@ fn enemy_talents() {
     probed(
         "enemy talents",
         &sim::companion_talent_probes::enemy_probes(),
-        15,
+        17,
     );
 }
 
@@ -6544,10 +6574,14 @@ fn guests_drive_companions() {
 /// near the main character's player joining its conversations, and the
 /// reply a player takes shown to the others before it runs; issues 636 and
 /// 637) await approval.
+/// The two checks of the party's fall and the host's Load in place
+/// (`reload_after_fall_*`: the story's reply taken again moves the host's
+/// character's alignment and tells it again; a player's report of
+/// 2026-12-15) await approval.
 #[test]
 fn dialogue_coop() {
     approved_tests::init_stage_plugins();
-    probed("coop talk", &sim::coop_talk::probes(), 167);
+    probed("coop talk", &sim::coop_talk::probes(), 175);
 }
 
 /// Scene mode (`docs/DIALOGUE.md`): the scene probe group,
@@ -10843,9 +10877,23 @@ fn prepass_readers_declared() {
             }
         }
     }
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../game/src");
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut roots: Vec<std::path::PathBuf> = std::fs::read_dir(&crates)
+        .expect("the crates folder")
+        .map(|entry| entry.expect("an entry").path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name == "game" || name.starts_with("game_"))
+        })
+        .map(|path| path.join("src"))
+        .filter(|src| src.is_dir())
+        .collect();
+    roots.sort();
     let mut files = Vec::new();
-    walk(&root, &mut files);
+    for root in &roots {
+        walk(root, &mut files);
+    }
     let mut readers: Vec<String> = files
         .iter()
         .filter(|path| {
@@ -10855,7 +10903,10 @@ fn prepass_readers_declared() {
                 .any(|code| PREPASS_READS.iter().any(|read| code.contains(read)))
         })
         .map(|path| {
-            let relative = path.strip_prefix(&root).expect("under the sources");
+            let relative = roots
+                .iter()
+                .find_map(|root| path.strip_prefix(root).ok())
+                .expect("under the sources");
             relative.to_string_lossy().replace('\\', "/")
         })
         .collect();
@@ -10865,7 +10916,7 @@ fn prepass_readers_declared() {
         .map(|(file, _)| file.to_string())
         .collect();
     listed.sort();
-    assert!(files.len() > 100, "the game's sources found at {root:?}");
+    assert!(files.len() > 100, "the game's sources found at {roots:?}");
     assert_eq!(
         readers, listed,
         "the files reading a prepass's texture, against PREPASS_READERS"
@@ -14018,28 +14069,52 @@ fn saber_combat_overhaul() {
     );
 }
 
-/// Every `.wesl` file of the game is listed in `shader_checks::SHADERS`, so
-/// the shader bounds probes (`kjk sim probes`, "shader bounds") read it and
-/// its buffer reads can be listed in `CLAMPED`. The weather and fog shaders
-/// were once left out.
+/// Every `.wesl` file of the game is listed in `shader_checks::SHADERS`, and
+/// every `.wesl` file of the rendering hub is a `system_shader!` of one of
+/// its Rust files or a module of the main shader
+/// (`main_shader::MODULES`), so the shader bounds probes (`kjk sim probes`,
+/// "shader bounds" and "system shaders") read it and its buffer reads can be
+/// listed as clamped. The weather and fog shaders were once left out.
 ///
-/// Proposed 2026-12-13, awaiting approval.
+/// Proposed 2026-12-13, awaiting approval. The rendering hub's folder was
+/// added on 2026-12-16, when its shaders left the game crate.
 #[test]
 fn every_shader_listed_for_the_bounds_checks() {
     approved_tests::init_stage_plugins();
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../game/src");
-    let checks = std::fs::read_to_string(src.join("shader_checks.rs")).expect("shader_checks.rs");
-    let mut missing: Vec<String> = std::fs::read_dir(&src)
-        .expect("the game's sources")
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let shaders_in = |dir: &str| -> Vec<String> {
+        std::fs::read_dir(crates.join(dir))
+            .expect("a crate's sources")
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.ends_with(".wesl"))
+            .collect()
+    };
+    let checks = std::fs::read_to_string(crates.join("game/src/shader_checks.rs"))
+        .expect("shader_checks.rs");
+    // The hub's Rust files, without white space, as rustfmt may break a
+    // `system_shader!` call.
+    let hub: String = std::fs::read_dir(crates.join("game_render/src"))
+        .expect("game_render's sources")
         .flatten()
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| name.ends_with(".wesl"))
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".rs"))
+        .map(|entry| std::fs::read_to_string(entry.path()).expect("a Rust file of game_render"))
+        .collect::<String>()
+        .split_whitespace()
+        .collect();
+    let mut missing: Vec<String> = shaders_in("game/src")
+        .into_iter()
         .filter(|name| !checks.contains(&format!("include_str!(\"{name}\")")))
+        .chain(shaders_in("game_render/src").into_iter().filter(|name| {
+            !hub.contains(&format!("system_shader!(checked_by_build_script\"{name}\""))
+                && !hub.contains(&format!("system_shader!(\"{name}\""))
+                && !main_shader::MODULES.contains(&name.as_str())
+        }))
         .collect();
     missing.sort();
     assert!(
         missing.is_empty(),
-        "not in shader_checks::SHADERS: {missing:?}"
+        "not in shader_checks::SHADERS or a system_shader! of game_render: {missing:?}"
     );
 }
 

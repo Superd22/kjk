@@ -121,11 +121,11 @@ pub struct Loaded {
     pub scene: LoadedScene,
     pub sim: SimSetup,
     pub view: PlayViewSetup,
-    pub effects: crate::combat_fx::Setup,
+    pub effects: crate::fight_effects::Setup,
     pub sounds: crate::sound::Bank,
     pub blades: crate::blade_fx::Setup,
     pub weapons: crate::weapon_sounds::WeaponSounds,
-    pub powers: crate::force_view::Setup,
+    pub powers: crate::force_fx::Setup,
     pub hud: crate::hud::HudSetup,
 }
 
@@ -881,7 +881,7 @@ pub fn load_for(
     if let Some(installer) = stage.installer.as_ref() {
         let ambient = crate::ambient_fx::names(Some(installer.level_data()));
         if !ambient.is_empty() {
-            let extra_fx = crate::combat_fx::load(&own, &ambient, &[], &mut notes);
+            let extra_fx = crate::fight_effects::load(&own, &ambient, &[], &mut notes);
             let extra_sounds: Vec<String> = extra_fx.sounds().map(String::from).collect();
             if !extra_sounds.is_empty() {
                 sounds.extend(crate::sound::load(&own, extra_sounds, &mut notes));
@@ -1379,8 +1379,8 @@ struct Ja {
     sabers: weapons::Sabers,
     blade_textures: BTreeMap<String, TextureIr>,
     lost_blade_textures: Vec<String>,
-    effects: crate::combat_fx::Setup,
-    powers: crate::force_view::Setup,
+    effects: crate::fight_effects::Setup,
+    powers: crate::force_fx::Setup,
     blades: crate::blade_fx::Setup,
     sounds: crate::sound::Bank,
     notes: Vec<String>,
@@ -1463,23 +1463,23 @@ fn load_ja(
     let named: Vec<&'static str> = crate::blade_fx::EFFECTS
         .iter()
         .copied()
-        .chain(crate::severing::EFFECTS)
+        .chain(crate::dismemberment::EFFECTS)
         .chain(crate::landing_fx::EFFECTS)
         .collect();
     let shaders: Vec<&str> = crate::blade_fx::SHADERS
         .iter()
         .copied()
         .chain(crate::grenade_view::SHADERS.iter().copied())
-        .chain(crate::saber_marks::SHADERS.iter().copied())
-        .chain(crate::body_marks::TEXTURES.iter().copied())
+        .chain(crate::fight_effects::wall_marks::SHADERS.iter().copied())
+        .chain(crate::fight_effects::body_marks::TEXTURES.iter().copied())
         .collect();
     let effects = timed("ja/effects", || {
-        crate::combat_fx::load(files, &named, &shaders, &mut notes)
+        crate::fight_effects::load(files, &named, &shaders, &mut notes)
     });
-    let powers = timed("ja/powers", || crate::force_view::load(files, &mut notes));
+    let powers = timed("ja/powers", || crate::force_fx::load(files, &mut notes));
     let blades = timed("ja/blades", || crate::blade_fx::load(files, &mut notes));
     let keyframed = rig.events.torso.iter().chain(&rig.events.legs);
-    let names: Vec<String> = crate::combat_fx::sounds()
+    let names: Vec<String> = crate::fight_effects::sounds()
         .chain(effects.sounds().map(String::from))
         .chain(crate::power_fx::sounds())
         .chain(crate::landing_fx::sounds())
