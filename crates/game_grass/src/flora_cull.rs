@@ -95,6 +95,13 @@ const MOST_GROUPS: u32 = 65_535;
 /// the five words of an indexed draw, of which a far card's draw, which
 /// has no index, reads the first four.
 pub(crate) const ARGS_BYTES: u64 = 20;
+/// Each list's draws in `Dynamics::args`: its whole shapes, then their
+/// solid cores and their edges (`Shapes::cores`), all with its plants.
+pub(crate) const LIST_ARGS: u64 = 3;
+/// Which of a list's draws (`LIST_ARGS`).
+const WHOLE: u64 = 0;
+const CORE: u64 = 1;
+const EDGES: u64 = 2;
 /// A list's `first` when it is drawn without an index.
 const NO_INDEX: u32 = u32::MAX;
 
@@ -125,7 +132,7 @@ const FRAME_BYTES: usize = 64 + 16 + MOST_VIEWS * VIEW_BYTES;
 /// tuft list, which is sorted by 16 m square (`order`).
 pub struct CullBlock {
     /// Per plant, as `flora_cull.wesl`'s `Plant`.
-    plants: Vec<[f32; 12]>,
+    plants: Vec<[f32; 16]>,
     squares: Vec<Square>,
     lists: Vec<List>,
     /// The longest shape's vertices, which every shape was padded to
@@ -158,11 +165,22 @@ pub struct List {
     pub capacity: u32,
     pub first: u32,
     pub corners: u32,
+    /// The indices of its shape's solid core, drawn first in its
+    /// triangles, for a list of whole plants (`Shapes::cores`); 0 for one
+    /// that is not split.
+    pub core: u32,
 }
 
 /// A shaped patch's plants for the cull (`CullBlock`).
 #[derive(Component, Clone)]
 pub struct FloraCull(pub Arc<CullBlock>);
+
+/// A shaped patch's core twin, a child of the patch `0`: it draws the
+/// solid cores of the patch's whole plants in the prepass, with a material
+/// whose prepass has no alpha test and no discard (`GrassMaterial::core`),
+/// so the GPU can leave out the pixels they hide. It draws nothing else.
+#[derive(Component, Clone, Copy)]
+pub struct FloraCore(pub Entity);
 
 /// Counts the spawns of the shaped grass, so the render world builds the
 /// cull's buffers again once after each.
@@ -234,6 +252,11 @@ impl CullBlock {
         let mut kinds = HashMap::new();
         let mut capacity = vec![0u32; templates];
         let mut far_capacity = 0u32;
+        // A shape with a solid core has a second list, of the plants drawn
+        // whole (`List::core`): its core with no alpha test.
+        let cores = shapes.cores();
+        let split = shapes.has_cores();
+        let mut split_capacity = vec![0u32; templates];
         let mut plants = Vec::with_capacity(tufts.len());
         for (tuft, bits) in tufts.iter().zip(&bits) {
             let kind = (bits & 31) as usize;
@@ -252,7 +275,14 @@ impl CullBlock {
             capacity[shape] += 1;
             let far = if cull.flat2 > 0.0 {
                 far_capacity += 1;
-                templates as u32
+                (if split { 2 * templates } else { templates }) as u32
+            } else {
+                NO_LIST
+            };
+            // A plant fully faded in may be drawn whole, its core first.
+            let whole = if split && cores.get(shape).is_some_and(|&n| n > 0) && !cull.camera_fade {
+                split_capacity[shape] += 1;
+                (templates + shape) as u32
             } else {
                 NO_LIST
             };
@@ -276,6 +306,10 @@ impl CullBlock {
                 0.0,
                 cull.flat_end2,
                 0.0,
+                cull.near2,
+                f32::from_bits(whole),
+                0.0,
+                0.0,
             ]);
         }
         let longest = shapes.vertices as u32;
@@ -289,9 +323,18 @@ impl CullBlock {
                     capacity: capacity[shape],
                     first: firsts.get(shape).copied().unwrap_or(NO_INDEX),
                     corners: corners.get(shape).copied().unwrap_or(vertices),
+                    core: 0,
                 }
             })
             .collect();
+        if split {
+            for shape in 0..templates {
+                let mut list = lists[shape];
+                list.capacity = split_capacity[shape];
+                list.core = cores.get(shape).copied().unwrap_or(0).min(list.vertices);
+                lists.push(list);
+            }
+        }
         if far_capacity > 0 {
             let vertices = FAR_CARD_VERTICES.min(longest);
             lists.push(List {
@@ -299,6 +342,7 @@ impl CullBlock {
                 capacity: far_capacity,
                 first: NO_INDEX,
                 corners: vertices,
+                core: 0,
             });
         }
         let mut squares: Vec<Square> = Vec::new();
@@ -499,6 +543,8 @@ struct CullCpu {
     /// Set when the patches changed since the buffers were built.
     changed: bool,
     patches: Vec<(MainEntity, Arc<CullBlock>)>,
+    /// Each core twin (`FloraCore`) and its patch.
+    twins: Vec<(MainEntity, MainEntity)>,
     /// Each patch's shaped material, whose draws `swap_draws` swaps.
     materials: Vec<AssetId<GrassMaterial>>,
     /// For each patch of `patches`: 1 when it is shown this frame, and 2
@@ -517,6 +563,8 @@ struct PatchLists {
     count: u32,
     /// Its place among the patches.
     index: u32,
+    /// Whether it is a patch's core twin (`FloraCore`).
+    core: bool,
 }
 
 /// The cull's buffers and what the draws need to read them.
@@ -571,6 +619,9 @@ struct Dynamics {
 struct CullPipeline {
     layout: BindGroupLayoutDescriptor,
     id: CachedComputePipelineId,
+    /// Each list's plant count given to its cores' and edges' draws
+    /// (`LIST_ARGS`).
+    spread: CachedComputePipelineId,
 }
 
 fn init(mut commands: Commands, cache: Res<PipelineCache>) {
@@ -596,7 +647,14 @@ fn init(mut commands: Commands, cache: Res<PipelineCache>) {
         entry_point: Some("cull".into()),
         ..default()
     });
-    commands.insert_resource(CullPipeline { layout, id });
+    let spread = cache.queue_compute_pipeline(ComputePipelineDescriptor {
+        label: Some("flora_cull_spread".into()),
+        layout: vec![layout.clone()],
+        shader: crate::SHADERS[1].handle(),
+        entry_point: Some("spread".into()),
+        ..default()
+    });
+    commands.insert_resource(CullPipeline { layout, id, spread });
 }
 
 /// The shaped patches when they were spawned again, which of them are shown,
@@ -616,15 +674,26 @@ fn extract(
         )>,
     >,
     cameras: Extract<Query<(&RenderEntity, &Camera), kjk_game::scene_view::SceneCamera>>,
+    twins: Extract<Query<(Entity, &FloraCore, &MeshMaterial3d<GrassMaterial>)>>,
 ) {
     let count = patches.iter().len();
-    if cpu.generation != Some(generation.0) || cpu.patches.len() != count {
+    if cpu.generation != Some(generation.0)
+        || cpu.patches.len() != count
+        || cpu.twins.len() != twins.iter().len()
+    {
         let mut listed: Vec<_> = patches
             .iter()
             .map(|(entity, cull, _, material, _)| (entity, cull.0.clone(), material.0.id()))
             .collect();
         listed.sort_by_key(|(entity, ..)| *entity);
         cpu.materials = listed.iter().map(|(_, _, material)| *material).collect();
+        let mut paired: Vec<_> = twins
+            .iter()
+            .map(|(twin, of, material)| (MainEntity::from(twin), MainEntity::from(of.0), material.0.id()))
+            .collect();
+        paired.sort_by_key(|(twin, ..)| *twin);
+        cpu.materials.extend(paired.iter().map(|(.., material)| *material));
+        cpu.twins = paired.into_iter().map(|(twin, of, _)| (twin, of)).collect();
         cpu.patches = listed
             .into_iter()
             .map(|(entity, cull, _)| (MainEntity::from(entity), cull))
@@ -1005,6 +1074,7 @@ fn build_statics(cpu: &CullCpu, gpu: &mut CullGpu, device: &RenderDevice) {
                 first: first_list,
                 count: block.lists.len() as u32,
                 index: patch as u32,
+                core: false,
             },
         );
         let own = *index_of
@@ -1058,6 +1128,11 @@ fn build_statics(cpu: &CullCpu, gpu: &mut CullGpu, device: &RenderDevice) {
         gpu.squares += block.squares.len() as u32;
         first_plant += block.plants.len() as u32;
     }
+    for (twin, of) in &cpu.twins {
+        if let Some(&lists) = gpu.patch_of.get(of) {
+            gpu.patch_of.insert(*twin, PatchLists { core: true, ..lists });
+        }
+    }
     let buffer = |label: &'static str, contents: &[u8]| {
         device.create_buffer_with_data(&BufferInitDescriptor {
             label: Some(label),
@@ -1087,15 +1162,24 @@ fn build_statics(cpu: &CullCpu, gpu: &mut CullGpu, device: &RenderDevice) {
 /// The buffers that hold `views` views: the frame's numbers, the draws'
 /// arguments and the template they start from each frame, and the lists.
 fn build_dynamics(gpu: &mut CullGpu, device: &RenderDevice, views: u32) {
-    let mut template = Vec::with_capacity(views as usize * gpu.lists.len() * ARGS_BYTES as usize);
+    let mut template =
+        Vec::with_capacity(views as usize * gpu.lists.len() * (LIST_ARGS * ARGS_BYTES) as usize);
     for _ in 0..views {
         for (list, &first) in gpu.lists.iter().zip(&gpu.firsts) {
             // An indexed draw's indices, plants, first index, base vertex
             // and first plant; a draw without an index reads the first
             // four as its vertices, plants, first vertex and first plant.
+            // Its whole shapes, their cores and their edges (`LIST_ARGS`).
             let first = if first == NO_INDEX { 0 } else { first };
-            for value in [list.vertices, 0, first, 0, 0] {
-                template.extend(value.to_le_bytes());
+            let core = list.core.min(list.vertices);
+            for (count, start) in [
+                (list.vertices, first),
+                (core, first),
+                (list.vertices - core, first + core),
+            ] {
+                for value in [count, 0, start, 0, 0] {
+                    template.extend(value.to_le_bytes());
+                }
             }
         }
     }
@@ -1156,14 +1240,17 @@ fn cull(
     if gpu.views == 0 || gpu.squares == 0 {
         return;
     }
-    let Some(compute) = compiled.compute(&cache, pipeline.id) else {
+    let (Some(compute), Some(spread)) = (
+        compiled.compute(&cache, pipeline.id),
+        compiled.compute(&cache, pipeline.spread),
+    ) else {
         return;
     };
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let encoder = ctx.command_encoder();
     let time_span = diagnostics.time_span(encoder, "flora_cull");
-    let bytes = u64::from(gpu.views) * gpu.lists.len() as u64 * ARGS_BYTES;
+    let bytes = u64::from(gpu.views) * gpu.lists.len() as u64 * LIST_ARGS * ARGS_BYTES;
     encoder.copy_buffer_to_buffer(&dynamics.template, 0, &dynamics.args, 0, bytes);
     {
         let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
@@ -1175,6 +1262,9 @@ fn cull(
         let across = gpu.squares.min(MOST_GROUPS);
         let down = gpu.squares.div_ceil(across);
         pass.dispatch_workgroups(across, down, gpu.views);
+        pass.set_pipeline(spread);
+        let draws = gpu.views * gpu.lists.len() as u32;
+        pass.dispatch_workgroups(draws.div_ceil(64).max(1), 1, 1);
     }
     time_span.end(encoder);
     log::after_cull(&gpu, &cpu, &device, encoder, &mut counts);
@@ -1208,10 +1298,24 @@ impl<P: PhaseItem> RenderCommand<P> for DrawFloraLists {
             return RenderCommandResult::Success;
         };
         let lists = gpu.lists.len() as u64;
+        // A patch's core twin draws its lists of whole plants' cores in the
+        // prepass, and nothing else. The patch draws those lists' edges in
+        // the prepass, and every list whole in the main pass and the
+        // shadows.
+        let prepass = std::any::TypeId::of::<P>() == std::any::TypeId::of::<AlphaMask3dPrepass>();
         let mut draws = 0;
         for index in patch.first..patch.first + patch.count {
             let list = gpu.lists[index as usize];
             if list.capacity == 0 {
+                continue;
+            }
+            let part = match (patch.core, prepass, list.core > 0) {
+                (true, true, true) => CORE,
+                (true, ..) => continue,
+                (false, true, true) => EDGES,
+                (false, ..) => WHOLE,
+            };
+            if part == EDGES && list.core >= list.vertices {
                 continue;
             }
             draws += 1;
@@ -1219,7 +1323,7 @@ impl<P: PhaseItem> RenderCommand<P> for DrawFloraLists {
                 + u64::from(gpu.starts[index as usize]))
                 * 4;
             pass.set_vertex_buffer(0, dynamics.visible.slice(start..));
-            let at = (u64::from(slot) * lists + u64::from(index)) * ARGS_BYTES;
+            let at = ((u64::from(slot) * lists + u64::from(index)) * LIST_ARGS + part) * ARGS_BYTES;
             if gpu.firsts[index as usize] == NO_INDEX {
                 pass.draw_indirect(&dynamics.args, at);
             } else {

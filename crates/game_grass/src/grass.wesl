@@ -1280,9 +1280,13 @@ struct Motion {
 /// difference, halved, y down.
 @fragment
 fn fragment(in: Varyings) -> Motion {
+    // A core twin draws solid triangles only (`GRASS_CORE`): no alpha test
+    // and no discard, so the GPU can leave out the pixels they hide.
+@if(!GRASS_CORE) {
     if !covered(in) {
         discard;
     }
+}
     let now = view.unjittered_clip_from_world * vec4<f32>(in.world_position, 1.0);
     let then = previous_view_uniforms.clip_from_world * vec4<f32>(in.previous_world_position, 1.0);
     var out: Motion;
@@ -1292,9 +1296,11 @@ fn fragment(in: Varyings) -> Motion {
 } @else {
 @fragment
 fn fragment(in: Varyings) {
+@if(!GRASS_CORE) {
     if !covered(in) {
         discard;
     }
+}
 }
 }
 

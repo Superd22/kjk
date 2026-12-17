@@ -274,6 +274,7 @@ fn stand_in(words: &[&str], entity: Entity, world: &mut World) {
                     lights: kjk_game::lights::AREA_LIGHTS,
                     motion,
                     contact,
+                    core: false,
                     shaped: None,
                     relief: None,
                     leaf_maps: None,
@@ -435,6 +436,9 @@ pub struct GrassMaterial {
     pub motion: bool,
     /// Drawn on the Ultra path (`GrassContact`).
     pub contact: bool,
+    /// A shaped patch's core twin's (`flora_cull::FloraCore`): its prepass
+    /// has no alpha test and no discard (`GRASS_CORE`).
+    pub core: bool,
     /// A shaped patch's tuft list and shape list (`grass_blades`), which
     /// its vertices are pulled from.
     pub shaped: Option<(Handle<ShaderBuffer>, Handle<ShaderBuffer>)>,
@@ -609,6 +613,7 @@ pub struct GrassKey {
     vertex_lit: bool,
     contact: bool,
     shaped: bool,
+    core: bool,
 }
 
 impl From<&GrassMaterial> for GrassKey {
@@ -618,6 +623,7 @@ impl From<&GrassMaterial> for GrassKey {
             vertex_lit: (material.params.shape.w as u32 & VERTEX_LIT) != 0,
             contact: material.contact,
             shaped: material.shaped.is_some(),
+            core: material.core,
         }
     }
 }
@@ -702,6 +708,12 @@ impl Material for GrassMaterial {
             if let Some(fragment) = descriptor.fragment.as_mut() {
                 fragment.shader_defs.push("GRASS_SHADOW".into());
             }
+        }
+        // A core twin's prepass draws solid triangles: no alpha test.
+        if prepass && shaped && key.bind_group_data.core
+            && let Some(fragment) = descriptor.fragment.as_mut()
+        {
+            fragment.shader_defs.push("GRASS_CORE".into());
         }
         let mut attrs = if shaped {
             // A shaped patch's vertices are pulled from its lists.
@@ -1320,6 +1332,7 @@ fn spawn(
             probes: kjk_game::light_probes::AREA_PROBES,
             lights: kjk_game::lights::AREA_LIGHTS,
             motion: false,
+            core: false,
             contact: contact.0,
             shaped: None,
             relief: None,
@@ -1435,6 +1448,8 @@ fn spawn(
                     }
                     shaped.relief = group_relief[group].clone();
                     shaped.leaf_maps = group_maps[group].clone();
+                    let core_material = shaped.clone();
+                    let blank = meshes.add(kjk_game::grass_blades::blank_mesh(3));
                     // The tallest plant's reach about its point.
                     let tallest = flora.map_or(1.3, |f| {
                         kept.iter()
@@ -1466,7 +1481,7 @@ fn spawn(
                         GrassShaped,
                         flora_cull::FloraCull(std::sync::Arc::new(cull)),
                         bevy::render::batching::NoAutomaticBatching,
-                        Mesh3d(meshes.add(kjk_game::grass_blades::blank_mesh(3))),
+                        Mesh3d(blank.clone()),
                         MeshMaterial3d(materials.add(shaped)),
                         bounds(&tufts, wide, grass.wind),
                         Transform::IDENTITY,
@@ -1478,6 +1493,26 @@ fn spawn(
                     }
                     let entity = entity.id();
                     commands.entity(root).add_child(entity);
+                    // Its core twin draws its whole plants' solid cores in
+                    // the prepass (`flora_cull::FloraCore`).
+                    if shapes.has_cores() {
+                        let mut core = core_material;
+                        core.core = true;
+                        let twin = commands
+                            .spawn((
+                                flora_cull::FloraCore(entity),
+                                bevy::render::batching::NoAutomaticBatching,
+                                Mesh3d(blank.clone()),
+                                MeshMaterial3d(materials.add(core)),
+                                bounds(&tufts, wide, grass.wind),
+                                Transform::IDENTITY,
+                                Visibility::Inherited,
+                                bevy::light::NotShadowCaster,
+                                game_render::warmup::WarmupMesh(WARMUP_PAIRS),
+                            ))
+                            .id();
+                        commands.entity(entity).add_child(twin);
+                    }
                 }
             }
         }
@@ -2201,6 +2236,7 @@ fn kept_bounds_probe() -> Result<String, String> {
             probes: kjk_game::light_probes::AREA_PROBES,
             lights: kjk_game::lights::AREA_LIGHTS,
             motion: false,
+            core: false,
             contact: false,
             shaped: None,
             relief: None,
