@@ -5,11 +5,6 @@
     "updated": "2026-12-11T22:56:10+00:00"
   },
   {
-    "slug": "dxun-grass-4k",
-    "title": "Dxun Grass 4K",
-    "updated": "2026-12-13T00:35:37+00:00"
-  },
-  {
     "slug": "water-remaster",
     "title": "Water remaster, first looks",
     "updated": "2026-12-17T11:06:05+00:00"
@@ -18,5 +13,10 @@
     "slug": "dxun-remaster-dreams",
     "title": "Dxun, a 2026 remaster imagined",
     "updated": "2026-12-17T19:55:28+00:00"
+  },
+  {
+    "slug": "dxun-grass-4k",
+    "title": "Dxun Grass 4K",
+    "updated": "2026-12-17T20:00:37+00:00"
   }
 ]
