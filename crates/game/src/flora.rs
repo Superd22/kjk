@@ -339,6 +339,9 @@ pub enum KindShape {
         height_m: f32,
         lie: bool,
         maps: LeafMaps,
+        /// A standing mesh's far form, drawn in its place from a distance
+        /// (`FarForm`), or `None`.
+        far: Option<FarForm>,
     },
     /// Blades made here, with no picture, coloured as its cell of the sheet
     /// is: `count` blades to a plant, each `width` of the plant's height
@@ -557,6 +560,39 @@ struct KindToml {
     sway: SwayToml,
     #[serde(default)]
     covers_m: f32,
+    far: Option<FarToml>,
+}
+
+/// A standing mesh's far form (`FarForm`) in the flora file.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FarToml {
+    form: FarShape,
+    from_m: f32,
+}
+
+/// What a standing mesh is drawn as from its far form's distance on: each
+/// variant built at load from the variant itself (`grass_blades`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FarShape {
+    /// The same leaves, with about a fifth of the triangles.
+    Simple,
+    /// Half its fronds, the largest, spread wider so the plant covers about
+    /// as much, with about a fifth of their triangles.
+    Fronds,
+    /// Two crossed upright cards, each showing a picture of the plant seen
+    /// from its side.
+    Cards,
+}
+
+/// A standing mesh's far form and the distance from which it is drawn. Over
+/// `grass_blades::FAR_BAND_M` past it the mesh and its far form share the
+/// pixels by a dither.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FarForm {
+    pub form: FarShape,
+    pub from_m: f32,
 }
 
 #[derive(Deserialize)]
@@ -715,12 +751,27 @@ impl Flora {
                         );
                         let height_m = obj_height(&obj)
                             .map_err(|e| format!("kind `{}`: {}: {e}", k.name, obj.display()))?;
+                        if k.lie && k.far.is_some() {
+                            return Err(format!(
+                                "kind `{}`: a piece that lies takes its layer's `flat_from_m`, not a `far` form",
+                                k.name
+                            ));
+                        }
+                        let far = k.far.map(|f| FarForm {
+                            form: f.form,
+                            from_m: if f.from_m.is_finite() {
+                                f.from_m.clamp(1.0, 200.0)
+                            } else {
+                                10.0
+                            },
+                        });
                         KindShape::Mesh {
                             obj,
                             picture,
                             height_m,
                             lie: k.lie,
                             maps,
+                            far,
                         }
                     }
                     (None, Some(b)) => KindShape::Blades {

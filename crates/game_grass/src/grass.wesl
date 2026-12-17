@@ -794,7 +794,8 @@ fn vertex_of(a: Attributes) -> Vertex {
     if (flags & KIND_FLAT_FAR) != 0u && (flags & KIND_MESH) == 0u && kind.reach.z > 0.0 {
         let world_from_local = world_from_local_of(a.instance_index);
         let to_eye = judged_from() - (world_from_local * vec4<f32>(tuft.base_yaw.xyz, 1.0)).xyz;
-        if far {
+        // A real mesh's far form is its own triangles (`far_change`).
+        if far && (flags & KIND_MESH) == 0u {
             let c = corner_index;
             if c < 6u {
                 // The camera's side in the tuft's own space: the mesh only
@@ -1146,41 +1147,42 @@ fn plant_middle(world_from_local: mat4x4<f32>, vertex: Vertex) -> vec4<f32> {
     return vec4<f32>(middle, max(vertex.size.x, 0.5 * vertex.size.y));
 }
 
-// A piece that lies on the ground (`KIND_LIE`) becomes its far card, a
-// picture of it seen from above (`grass_blades::top_views`), over this many
-// metres from its kind's flat distance on (`grass_blades::LIE_FLAT_BAND_M`).
-const LIE_FLAT_BAND_M: f32 = 1.0;
+// A real mesh (`KIND_MESH`) becomes its far form over this many metres from
+// its kind's flat distance on (`grass_blades::FAR_BAND_M`): a piece that
+// lies on the ground its far card, a picture of it seen from above
+// (`grass_blades::top_views`), and a standing mesh its far form
+// (`grass_blades::far_forms`).
+const FAR_BAND_M: f32 = 1.0;
 
-/// How far a piece that lies on the ground at `base` has changed to its far
-/// card, from 0 at its kind's flat distance to 1 `LIE_FLAT_BAND_M` further;
-/// -1 for any other plant. In the band the cull draws both. The piece
-/// keeps the pixels whose dither is below 1 less this share, and the card
-/// the others (`kept`), so the two share the pixels and none is drawn
-/// twice or left empty.
-fn lie_change(vertex: Vertex, base: vec3<f32>) -> f32 {
-    let lies = (vertex.flags & (KIND_LIE | KIND_FLAT_FAR)) == (KIND_LIE | KIND_FLAT_FAR);
-    if !lies || vertex.flat2 <= 0.0 || flat_kinds() || flat_layers() {
+/// How far a real mesh at `base` has changed to its far form, from 0 at its
+/// kind's flat distance to 1 `FAR_BAND_M` further; -1 for any other plant.
+/// In the band the cull draws both. The mesh keeps the pixels whose dither
+/// is below 1 less this share, and the far form the others (`kept`), so the
+/// two share the pixels and none is drawn twice or left empty.
+fn far_change(vertex: Vertex, base: vec3<f32>) -> f32 {
+    let changes = (vertex.flags & (KIND_MESH | KIND_FLAT_FAR)) == (KIND_MESH | KIND_FLAT_FAR);
+    if !changes || vertex.flat2 <= 0.0 || flat_kinds() || flat_layers() {
         return -1.0;
     }
     let distance = length(base - judged_from());
-    return clamp((distance - sqrt(vertex.flat2)) / LIE_FLAT_BAND_M, 0.0, 1.0);
+    return clamp((distance - sqrt(vertex.flat2)) / FAR_BAND_M, 0.0, 1.0);
 }
 
 /// The fade `fade` of a plant at `base` with its change to its far card
-/// (`lie_change`): a piece keeps its share of it. A far card keeps its
+/// (`far_change`): a piece keeps its share of it. A far card keeps its
 /// fade, and takes its share from `card_change`.
-fn with_lie_change(fade: f32, vertex: Vertex, base: vec3<f32>) -> f32 {
-    let change = lie_change(vertex, base);
+fn with_far_change(fade: f32, vertex: Vertex, base: vec3<f32>) -> f32 {
+    let change = far_change(vertex, base);
     if change < 0.0 || vertex.far_card != 0u {
         return fade;
     }
     return fade * (1.0 - change);
 }
 
-/// A far card's share of its change in its band (`lie_change`), or -1
+/// A far card's share of its change in its band (`far_change`), or -1
 /// outside the band and for everything that is not a far card (`kept`).
 fn card_change(vertex: Vertex, base: vec3<f32>) -> f32 {
-    let change = lie_change(vertex, base);
+    let change = far_change(vertex, base);
     if vertex.far_card == 0u || change < 0.0 || change >= 1.0 {
         return -1.0;
     }
@@ -1193,7 +1195,7 @@ fn card_change(vertex: Vertex, base: vec3<f32>) -> f32 {
 /// from 0 to 1, `card_change`) keeps only the pixels whose dither is at
 /// least `fade` times 1 less its change: the ones its piece leaves, as the
 /// piece keeps those below its fade times 1 less the change
-/// (`with_lie_change`).
+/// (`with_far_change`).
 fn kept(alpha: f32, fade: f32, change: f32, pixel: vec2<f32>) -> bool {
 @if(GRASS_SHADOW) {
     // The sun's shadow takes no dither, so it does not flicker.
@@ -1236,7 +1238,7 @@ fn vertex(attributes: Attributes) -> Varyings {
     let middle = plant_middle(world_from_local, vertex);
     out.fade = out.fade * camera_fade(middle.xyz, middle.w, vertex.flags);
 }
-    out.fade = with_lie_change(out.fade, vertex, base);
+    out.fade = with_far_change(out.fade, vertex, base);
 }
 @if(GRASS_SHAPED) {
     out.change = card_change(vertex, base);
@@ -1316,7 +1318,7 @@ fn vertex(attributes: Attributes) -> Varyings {
     out.uv_b = vertex.uv_b;
     out.world_position = world;
     let middle = plant_middle(world_from_local, vertex);
-    out.fade = with_lie_change(
+    out.fade = with_far_change(
         fade_at(base, vertex.near2, vertex.far2) * camera_fade(middle.xyz, middle.w, vertex.flags)
             * (1.0 - vertex.fade_out),
         vertex,

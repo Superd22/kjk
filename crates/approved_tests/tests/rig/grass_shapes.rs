@@ -62,9 +62,9 @@ fn a_round_leaf_bulges_in_its_middle_and_rolls_down_at_its_edges() {
 /// quads up a frond, drawn as 8 triangles, has 10 points. Its first 6
 /// corners stay as they are, for a far flat card, and hold 4 of the points.
 /// So it keeps 6 corners and the 6 other points: 12 corners for 24
-/// triangle corners. A piece with a far card in front of the same ribbon
-/// keeps the card's 6 corners out of its mesh's index, and its mesh's 10
-/// points: 16 corners. The index gives back every triangle.
+/// triangle corners. The same ribbon followed by a far form of 6 corners
+/// keeps 16 corners, and its mesh and its far form each give back their
+/// own triangles.
 /// (proposed 2026-12-17)
 #[test]
 fn a_plants_triangles_share_their_corners() {
@@ -88,13 +88,15 @@ fn a_plants_triangles_share_their_corners() {
     }
     // A second, shorter shape: one quad.
     let quad = ribbon[..6].to_vec();
-    let (corners, holds) = indexed_corners(vec![ribbon.clone(), quad], false);
+    let (corners, holds) = indexed_corners(vec![ribbon.clone(), quad], None);
     assert_eq!(corners, vec![12, 6]);
     assert!(holds);
-    // A piece with a far card first: the card's 6 corners stay as they are
-    // and out of the mesh, whose 10 points are its own 10 corners.
+    // A mesh followed by its far form, here a card of 6 corners: the mesh's
+    // 10 points and the card's 6 are its corners, and each part gives back
+    // its own triangles.
     let card: Vec<ShapeVertex> = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5].map(|x| at(x, 2.0)).to_vec();
-    let (corners, holds) = indexed_corners(vec![[card, ribbon].concat()], true);
+    let mesh = ribbon.len();
+    let (corners, holds) = indexed_corners(vec![[ribbon, card].concat()], Some(vec![mesh]));
     assert_eq!(corners, vec![16]);
     assert!(holds);
 }

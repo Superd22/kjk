@@ -191,8 +191,9 @@ pub const KEPT_CORNERS: usize = 6;
 /// The shapes' corners, each shared by the triangles that meet at it, so
 /// the vertex shader runs once for a corner and not once for each
 /// triangle's. A shape's corner is kept once for every set of words that
-/// `grass.wesl` reads of it. The first `KEPT_CORNERS` corners of each
-/// triangle list stay as they are.
+/// `grass.wesl` reads of it. Without `Forms` the first `KEPT_CORNERS`
+/// corners of each triangle list stay as they are. With them, each shape
+/// has a near mesh and a far form, each with its own triangles.
 #[derive(Clone, Default)]
 struct ShapeIndex {
     /// The most corners of one shape. Every shape's corners are padded to
@@ -201,7 +202,7 @@ struct ShapeIndex {
     /// Each shape's corners, as `shape_list` holds them.
     records: Vec<Vec<[u32; RECORD_WORDS]>>,
     /// Every shape's triangles as numbers of its own corners, one shape
-    /// after another.
+    /// after another: its near mesh, then its far form.
     indices: Arc<Vec<u32>>,
     /// Each shape's first index in `indices`.
     firsts: Vec<u32>,
@@ -209,9 +210,31 @@ struct ShapeIndex {
     counts: Vec<u32>,
     /// Each shape's number of indices: its mesh's triangles, three each.
     drawn: Vec<u32>,
-    /// Each shape's first `KEPT_CORNERS` corners are its far card and not
-    /// part of its mesh (`top_views`).
-    carded: bool,
+    /// Each shape's far form's first index in `indices` and its number of
+    /// indices, 0 when it has none.
+    far_firsts: Vec<u32>,
+    far_drawn: Vec<u32>,
+    /// The forms it was made with (`Forms`).
+    forms: Option<Forms>,
+}
+
+/// `indices`, triangles of the points `positions`, simplified within
+/// `error` (a share of the size of the part `indices` draws, not of every
+/// point's) to at least `share` of its triangles (meshoptimizer's
+/// `simplify`). Each kept corner stays as it was.
+fn simplified(indices: &[u32], positions: &[[f32; 3]], error: f32, share: f32) -> Vec<u32> {
+    if indices.len() < 3 || !indices.len().is_multiple_of(3) {
+        return indices.to_vec();
+    }
+    let target = ((indices.len() as f32 * share) as usize / 3 * 3).max(3);
+    meshopt::simplify_decoder(
+        indices,
+        positions,
+        target,
+        error,
+        meshopt::SimplifyOptions::Sparse,
+        None,
+    )
 }
 
 impl ShapeIndex {
@@ -220,54 +243,82 @@ impl ShapeIndex {
     /// order that lets the graphics card reuse the most corners
     /// (meshoptimizer's vertex cache order).
     ///
-    /// With `carded`, a shape's first `KEPT_CORNERS` corners are its far
-    /// card (`top_views`): they are kept as they are and left out of the
-    /// index, so only the far card's draw reads them.
-    fn of(templates: &[Vec<ShapeVertex>], lengths: &[usize], carded: bool) -> ShapeIndex {
+    /// With `forms`, each template's corners from `Forms::far_from` on are
+    /// its far form, indexed apart from its near mesh, and either may be
+    /// simplified (`Forms`).
+    fn of(templates: &[Vec<ShapeVertex>], lengths: &[usize], forms: Option<&Forms>) -> ShapeIndex {
         let mut index = ShapeIndex {
-            carded,
+            forms: forms.cloned(),
             ..ShapeIndex::default()
         };
         let mut indices = Vec::new();
-        for (template, &length) in templates.iter().zip(lengths) {
+        for (shape, (template, &length)) in templates.iter().zip(lengths).enumerate() {
             let length = length.min(template.len());
-            let measures = plant_measures(template);
+            let split = forms
+                .and_then(|f| f.far_from.get(shape).copied())
+                .unwrap_or(length)
+                .min(length);
+            // The near mesh and the far form are each one plant to measure.
+            let mut measures = plant_measures(&template[..split]);
+            measures.extend(plant_measures(&template[split..length]));
             let mut records: Vec<[u32; RECORD_WORDS]> = Vec::new();
+            let mut positions: Vec<[f32; 3]> = Vec::new();
             let mut seen: std::collections::HashMap<[u32; RECORD_WORDS], u32> =
                 std::collections::HashMap::new();
             let mut own = Vec::with_capacity(length);
             for (k, (v, m)) in template[..length].iter().zip(&measures).enumerate() {
                 let record = corner_record(v, m);
-                let number = if k < KEPT_CORNERS {
+                let number = if forms.is_none() && k < KEPT_CORNERS {
                     records.push(record);
+                    positions.push(v.place.to_array());
                     let number = records.len() as u32 - 1;
                     seen.entry(record).or_insert(number);
                     number
                 } else {
                     *seen.entry(record).or_insert_with(|| {
                         records.push(record);
+                        positions.push(v.place.to_array());
                         records.len() as u32 - 1
                     })
                 };
                 own.push(number);
             }
-            if carded {
-                // The far card is not part of the mesh.
-                own.drain(..KEPT_CORNERS.min(own.len()));
-                if own.len().is_multiple_of(3) {
-                    own = meshopt::optimize_vertex_cache(&own, records.len());
+            let (near, far) = match forms {
+                None => {
+                    if own.len() >= KEPT_CORNERS + 3 && own.len().is_multiple_of(3) {
+                        // The kept corners' two triangles stay first.
+                        let mut rest =
+                            meshopt::optimize_vertex_cache(&own[KEPT_CORNERS..], records.len());
+                        own.truncate(KEPT_CORNERS);
+                        own.append(&mut rest);
+                    }
+                    (own, Vec::new())
                 }
-            } else if own.len() >= KEPT_CORNERS + 3 && own.len().is_multiple_of(3) {
-                // The kept corners' two triangles stay first.
-                let mut rest = meshopt::optimize_vertex_cache(&own[KEPT_CORNERS..], records.len());
-                own.truncate(KEPT_CORNERS);
-                own.append(&mut rest);
-            }
+                Some(f) => {
+                    let mut near = own[..split].to_vec();
+                    let mut far = own[split..].to_vec();
+                    if f.simplify_near {
+                        near = simplified(&near, &positions, NEAR_ERROR, 0.0);
+                    }
+                    if f.simplify_far {
+                        far = simplified(&far, &positions, FAR_ERROR, FAR_SHARE);
+                    }
+                    for part in [&mut near, &mut far] {
+                        if part.len().is_multiple_of(3) && !part.is_empty() {
+                            *part = meshopt::optimize_vertex_cache(part, records.len());
+                        }
+                    }
+                    (near, far)
+                }
+            };
             index.firsts.push(indices.len() as u32);
-            index.drawn.push(own.len() as u32);
+            index.drawn.push(near.len() as u32);
+            indices.extend(near);
+            index.far_firsts.push(indices.len() as u32);
+            index.far_drawn.push(far.len() as u32);
+            indices.extend(far);
             index.counts.push(records.len() as u32);
             index.corners = index.corners.max(records.len());
-            indices.extend(own);
             index.records.push(records);
         }
         index.indices = Arc::new(indices);
@@ -277,68 +328,101 @@ impl ShapeIndex {
 
 /// The corners each of the triangle lists `templates` keeps once indexed
 /// (`ShapeIndex`), and whether the index gives back every triangle
-/// (`index_holds`). For the approved tests.
+/// (`index_holds`). With `far_from`, each list's corners from there on are
+/// its far form (`Forms`), with nothing simplified. For the approved tests.
 #[doc(hidden)]
-pub fn indexed_corners(templates: Vec<Vec<ShapeVertex>>, carded: bool) -> (Vec<u32>, bool) {
+pub fn indexed_corners(
+    templates: Vec<Vec<ShapeVertex>>,
+    far_from: Option<Vec<usize>>,
+) -> (Vec<u32>, bool) {
     let (_, templates, lengths) = padded(templates);
-    let index = ShapeIndex::of(&templates, &lengths, carded);
+    let forms = far_from.map(|far_from| Forms {
+        far_from,
+        ..Forms::default()
+    });
+    let index = ShapeIndex::of(&templates, &lengths, forms.as_ref());
     let holds = index_holds(&templates, &lengths, &index);
     (index.counts, holds)
 }
 
 /// Whether `index` gives back every one of the triangle lists `templates`
 /// (each `lengths` long before its padding): each triangle's corners, in
-/// order, are the shape's own corners, and the first `KEPT_CORNERS` stay
-/// where they were. The triangles may be in another order, and each may
-/// start at another of its three corners, keeping their turn.
+/// order, are the shape's own corners, and without `Forms` the first
+/// `KEPT_CORNERS` stay where they were. With `Forms`, the near mesh and the
+/// far form each give back their own triangles, and a part that was
+/// simplified (`Forms`) only has to name corners of its shape, with no
+/// more triangles than it had. The triangles may be in another order, and
+/// each may start at another of its corners.
 fn index_holds(templates: &[Vec<ShapeVertex>], lengths: &[usize], index: &ShapeIndex) -> bool {
-    // A carded shape's mesh starts after its far card.
-    let from = if index.carded { KEPT_CORNERS } else { 0 };
     type Triangle = [[u32; RECORD_WORDS]; 3];
     let turned = |t: Triangle| {
         let first = (0..3).min_by_key(|&k| t[k]).unwrap_or(0);
         [t[first], t[(first + 1) % 3], t[(first + 2) % 3]]
     };
+    let forms = index.forms.as_ref();
     templates.iter().enumerate().all(|(shape, template)| {
         let length = lengths[shape].min(template.len());
         if !length.is_multiple_of(3) {
             return false;
         }
-        let first = index.firsts[shape] as usize;
-        let Some(own) = index.indices.get(first..first + length - from.min(length)) else {
-            return false;
-        };
+        let split = forms
+            .and_then(|f| f.far_from.get(shape).copied())
+            .unwrap_or(length)
+            .min(length);
         let records = &index.records[shape];
-        let measures = plant_measures(template);
+        let mut measures = plant_measures(&template[..split]);
+        measures.extend(plant_measures(&template[split..length]));
         let wanted: Vec<[u32; RECORD_WORDS]> = template[..length]
             .iter()
             .zip(&measures)
             .map(|(v, m)| corner_record(v, m))
             .collect();
-        let kept = (0..KEPT_CORNERS.min(length)).all(|k| {
-            (index.carded || own.get(k).is_some_and(|&n| n as usize == k))
-                && records.get(k) == Some(&wanted[k])
-        });
-        let given: Option<Vec<Triangle>> = own
-            .chunks_exact(3)
-            .map(|t| {
-                Some(turned([
-                    *records.get(t[0] as usize)?,
-                    *records.get(t[1] as usize)?,
-                    *records.get(t[2] as usize)?,
-                ]))
-            })
-            .collect();
-        let Some(mut given) = given else {
-            return false;
-        };
-        let mut asked: Vec<Triangle> = wanted[from.min(length)..]
-            .chunks_exact(3)
-            .map(|t| turned([t[0], t[1], t[2]]))
-            .collect();
-        given.sort();
-        asked.sort();
-        kept && given == asked
+        let kept = forms.is_some()
+            || (0..KEPT_CORNERS.min(length))
+                .all(|k| index.indices.get(index.firsts[shape] as usize + k) == Some(&(k as u32))
+                    && records.get(k) == Some(&wanted[k]));
+        let parts = [
+            (
+                index.firsts[shape] as usize,
+                index.drawn[shape] as usize,
+                0..split,
+                forms.is_some_and(|f| f.simplify_near),
+            ),
+            (
+                index.far_firsts[shape] as usize,
+                index.far_drawn[shape] as usize,
+                split..length,
+                forms.is_some_and(|f| f.simplify_far),
+            ),
+        ];
+        kept && parts.into_iter().all(|(first, drawn, corners, simplified)| {
+            let Some(own) = index.indices.get(first..first + drawn) else {
+                return false;
+            };
+            if !drawn.is_multiple_of(3) || own.iter().any(|&n| n as usize >= records.len()) {
+                return false;
+            }
+            if simplified {
+                return drawn <= corners.len();
+            }
+            let mut given: Vec<Triangle> = own
+                .chunks_exact(3)
+                .map(|t| {
+                    turned([
+                        records[t[0] as usize],
+                        records[t[1] as usize],
+                        records[t[2] as usize],
+                    ])
+                })
+                .collect();
+            let mut asked: Vec<Triangle> = wanted[corners]
+                .chunks_exact(3)
+                .map(|t| turned([t[0], t[1], t[2]]))
+                .collect();
+            given.sort();
+            asked.sort();
+            given == asked
+        })
     })
 }
 
@@ -415,7 +499,7 @@ pub struct KindCull {
     /// never turns flat.
     pub flat2: f32,
     /// Still drawn as itself, beside its far card, to this distance²: a
-    /// piece that lies on the ground changes over `LIE_FLAT_BAND_M`
+    /// piece that lies on the ground changes over `FAR_BAND_M`
     /// (`flat2` for a kind that changes at once).
     pub flat_end2: f32,
     /// The most its fronds turn in a full gust, in radians, and how far a
@@ -436,10 +520,32 @@ struct Group {
     relief: Option<TextureIr>,
     maps: Option<TextureIr>,
     normals: bool,
-    /// Each template's first `KEPT_CORNERS` corners are its far card, and
-    /// not part of its mesh (`top_views`).
-    carded: bool,
+    /// How a real mesh's shapes are indexed (`Forms`), `None` for cards
+    /// and blades.
+    forms: Option<Forms>,
 }
+
+/// How a real mesh's shapes are indexed (`ShapeIndex::of`).
+#[derive(Clone, Debug, Default)]
+pub struct Forms {
+    /// The corner at which each template's far form starts: its far card
+    /// (`top_views`) or its far form (`far_forms`). Its length when it has
+    /// none.
+    pub far_from: Vec<usize>,
+    /// The near mesh is simplified within `NEAR_ERROR`.
+    pub simplify_near: bool,
+    /// The far form is simplified within `FAR_ERROR`, to about
+    /// `FAR_SHARE` of its triangles.
+    pub simplify_far: bool,
+}
+
+/// How far (a share of a mesh's size) its simplified near mesh may move
+/// from the mesh (`ShapeIndex::of`).
+pub const NEAR_ERROR: f32 = 0.004;
+/// How far a simplified far form may move from its mesh, and the share of
+/// its triangles it is cut to at most.
+pub const FAR_ERROR: f32 = 0.03;
+pub const FAR_SHARE: f32 = 0.2;
 
 /// The most kinds of plant (`grass.wesl`'s `KINDS`).
 const KINDS: usize = crate::flora::MOST_KINDS;
@@ -1043,10 +1149,12 @@ fn mesh_variants(path: &std::path::Path, height: f32, lie: bool) -> Option<Vec<V
     (!objects.is_empty()).then_some(objects)
 }
 
-/// A piece that lies on the ground changes to its far card over this many
-/// metres past its layer's `flat_from_m`, both drawn and a dither sharing
-/// their pixels (`grass.wesl`'s `LIE_FLAT_BAND_M`).
-pub const LIE_FLAT_BAND_M: f32 = 1.0;
+/// A real mesh changes to its far form over this many metres past its far
+/// distance: a piece that lies on the ground to its far card from its
+/// layer's `flat_from_m`, a standing mesh to its far form from its
+/// `flora::FarForm::from_m`. Over the band both are drawn and a dither
+/// shares their pixels (`grass.wesl`'s `FAR_BAND_M`).
+pub const FAR_BAND_M: f32 = 1.0;
 
 /// The side of a piece's top view in its far card's picture, in texels.
 const TOP_VIEW_TEXELS: usize = 128;
@@ -1057,28 +1165,51 @@ const TOP_VIEW_SAMPLES: usize = 3;
 /// views.
 const TOP_VIEW_GUTTER: usize = 32;
 
-/// The far cards of the pieces `templates` that lie on the ground, and the
-/// picture `art` with their top views added. Each piece is drawn from
-/// above into a square of `TOP_VIEW_TEXELS`, which takes its colour and its
-/// cut-out from `art` where its uppermost triangle covers it. The squares
-/// lie above `art`'s own texels in a new picture as wide as `art`, and each
-/// piece's own uv moves to where `art`'s texels now lie. Each piece then
-/// starts with `KEPT_CORNERS` corners: two triangles over its box seen
-/// from above, at its highest point, showing its square. The new picture
-/// clamps its uv at its edges, so a uv just below `art` reads its bottom
-/// row; `TOP_VIEW_GUTTER` rows above `art` repeat its top row. `None` for
-/// a picture narrower than a square, or one that cannot be read.
-fn top_views(
+/// A picture of a mesh baked at load (`bake_views`): seen along `toward`,
+/// with `across` and `up` its picture's right and up, all in the mesh's
+/// space. Where several triangles cover a spot, the one farthest along
+/// `toward` shows.
+#[derive(Clone, Copy)]
+struct View {
+    across: Vec3,
+    up: Vec3,
+    toward: Vec3,
+}
+
+/// Where one baked view of a mesh lies (`bake_views`): the box it covers,
+/// `low` and `size` along its view's `across` and `up`, how far along
+/// `toward` its nearest point lies, and its square's uv at its corners
+/// (0, 0), (1, 0), (1, 1) and (0, 1).
+struct Cell {
+    low: Vec2,
+    size: Vec2,
+    nearest: f32,
+    uv: [Vec2; 4],
+}
+
+/// The views `views` of each mesh `templates` drawn into squares of
+/// `TOP_VIEW_TEXELS`, each texel the mean of `TOP_VIEW_SAMPLES` a side,
+/// from the picture `art` where the triangle nearest the viewer covers it.
+/// The squares lie above `art`'s own texels in a new picture as wide as
+/// `art`, after `TOP_VIEW_GUTTER` rows that repeat `art`'s top row, so
+/// `art`'s smaller mips do not read the squares. The new picture clamps
+/// its uv at its edges. Returns the new picture, the share of its height
+/// that `art` takes (a mesh's own uv.y is multiplied by it), and each
+/// template's cells, one per view. `None` for a picture narrower than a
+/// square, or one that cannot be read.
+fn bake_views(
     templates: &[Vec<ShapeVertex>],
     art: &TextureIr,
-) -> Option<(Vec<Vec<ShapeVertex>>, TextureIr)> {
+    views: &[View],
+) -> Option<(TextureIr, f32, Vec<Vec<Cell>>)> {
     let rgba = rgba_of(art)?;
     let (w, h) = (art.width as usize, art.height as usize);
-    if w < TOP_VIEW_TEXELS || h == 0 || rgba.len() < w * h * 4 {
+    if w < TOP_VIEW_TEXELS || h == 0 || rgba.len() < w * h * 4 || views.is_empty() {
         return None;
     }
     let per_row = w / TOP_VIEW_TEXELS;
-    let rows = templates.len().div_ceil(per_row).max(1);
+    let squares = templates.len() * views.len();
+    let rows = squares.div_ceil(per_row).max(1);
     let first = h + TOP_VIEW_GUTTER;
     let total = first + rows * TOP_VIEW_TEXELS;
     let mut out = rgba[..w * h * 4].to_vec();
@@ -1099,137 +1230,129 @@ fn top_views(
             f32::from(rgba[i + 3]),
         ]
     };
-    let squeeze = h as f32 / total as f32;
-    let mut cards = Vec::with_capacity(templates.len());
-    for (n, template) in templates.iter().enumerate() {
-        let (mut low, mut high) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
-        let mut top = 0.0f32;
-        for v in template {
-            low = low.min(v.place.truncate());
-            high = high.max(v.place.truncate());
-            top = top.max(v.place.z);
-        }
-        let size = (high - low).max(Vec2::splat(1e-4));
-        // The square's first texel in the new picture.
-        let (cx, cy) = (
-            (n % per_row) * TOP_VIEW_TEXELS,
-            first + (n / per_row) * TOP_VIEW_TEXELS,
-        );
-        let side = TOP_VIEW_TEXELS as f32;
-        // Each texel's colour sums and the height of what covers each sample.
-        let samples = TOP_VIEW_TEXELS * TOP_VIEW_SAMPLES;
-        let mut seen = vec![f32::MIN; samples * samples];
-        let mut colour = vec![[0.0f32; 4]; samples * samples];
-        for t in template.chunks_exact(3) {
-            let p: Vec<Vec2> = t
-                .iter()
-                .map(|v| (v.place.truncate() - low) / size * samples as f32)
-                .collect();
-            let (pl, ph) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
-            let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
-            if area.abs() < 1e-9 {
-                continue;
+    let side = TOP_VIEW_TEXELS as f32;
+    let samples = TOP_VIEW_TEXELS * TOP_VIEW_SAMPLES;
+    let mut cells = Vec::with_capacity(templates.len());
+    for (t, template) in templates.iter().enumerate() {
+        let mut own = Vec::with_capacity(views.len());
+        for (k, view) in views.iter().enumerate() {
+            let flat = |p: Vec3| Vec2::new(p.dot(view.across), p.dot(view.up));
+            let (mut low, mut high) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
+            let mut nearest = f32::MIN;
+            for v in template {
+                low = low.min(flat(v.place));
+                high = high.max(flat(v.place));
+                nearest = nearest.max(v.place.dot(view.toward));
             }
-            let x0 = pl.x.floor().max(0.0) as usize;
-            let y0 = pl.y.floor().max(0.0) as usize;
-            let x1 = (ph.x.ceil() as usize).min(samples);
-            let y1 = (ph.y.ceil() as usize).min(samples);
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    let q = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-                    let a = (p[2] - p[1]).perp_dot(q - p[1]) / area;
-                    let b = (p[0] - p[2]).perp_dot(q - p[2]) / area;
-                    let c = 1.0 - a - b;
-                    if a < 0.0 || b < 0.0 || c < 0.0 {
-                        continue;
+            let size = (high - low).max(Vec2::splat(1e-4));
+            let n = t * views.len() + k;
+            // The square's first texel in the new picture.
+            let (cx, cy) = (
+                (n % per_row) * TOP_VIEW_TEXELS,
+                first + (n / per_row) * TOP_VIEW_TEXELS,
+            );
+            // Each sample's colour and how near what covers it is.
+            let mut seen = vec![f32::MIN; samples * samples];
+            let mut colour = vec![[0.0f32; 4]; samples * samples];
+            for tri in template.chunks_exact(3) {
+                let p: Vec<Vec2> = tri
+                    .iter()
+                    .map(|v| (flat(v.place) - low) / size * samples as f32)
+                    .collect();
+                let (pl, ph) = (p[0].min(p[1]).min(p[2]), p[0].max(p[1]).max(p[2]));
+                let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
+                if area.abs() < 1e-9 {
+                    continue;
+                }
+                let depth = [0, 1, 2].map(|c| tri[c].place.dot(view.toward));
+                let x0 = pl.x.floor().max(0.0) as usize;
+                let y0 = pl.y.floor().max(0.0) as usize;
+                let x1 = (ph.x.ceil() as usize).min(samples);
+                let y1 = (ph.y.ceil() as usize).min(samples);
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let q = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                        let a = (p[2] - p[1]).perp_dot(q - p[1]) / area;
+                        let b = (p[0] - p[2]).perp_dot(q - p[2]) / area;
+                        let c = 1.0 - a - b;
+                        if a < 0.0 || b < 0.0 || c < 0.0 {
+                            continue;
+                        }
+                        let z = a * depth[0] + b * depth[1] + c * depth[2];
+                        let i = y * samples + x;
+                        if z <= seen[i] {
+                            continue;
+                        }
+                        let texel = at(a * tri[0].uv + b * tri[1].uv + c * tri[2].uv);
+                        if texel[3] < 128.0 {
+                            continue;
+                        }
+                        seen[i] = z;
+                        colour[i] = texel;
                     }
-                    let z = a * t[0].place.z + b * t[1].place.z + c * t[2].place.z;
-                    let i = y * samples + x;
-                    if z <= seen[i] {
-                        continue;
-                    }
-                    let texel = at(a * t[0].uv + b * t[1].uv + c * t[2].uv);
-                    if texel[3] < 128.0 {
-                        continue;
-                    }
-                    seen[i] = z;
-                    colour[i] = texel;
                 }
             }
-        }
-        // Each texel the mean of its samples; the cut-out's colour under a
-        // clear texel is the piece's mean, so its mips keep no dark rim.
-        let mut mean = [0.0f32; 3];
-        let mut count = 0.0;
-        for c in &colour {
-            if c[3] > 0.0 {
-                for k in 0..3 {
-                    mean[k] += c[k];
+            // Each texel the mean of its samples; the cut-out's colour under
+            // a clear texel is the view's mean, so its mips keep no dark rim.
+            let mut mean = [0.0f32; 3];
+            let mut count = 0.0;
+            for c in &colour {
+                if c[3] > 0.0 {
+                    for k in 0..3 {
+                        mean[k] += c[k];
+                    }
+                    count += 1.0;
                 }
-                count += 1.0;
             }
-        }
-        let mean = mean.map(|m| m / f32::max(count, 1.0));
-        for ty in 0..TOP_VIEW_TEXELS {
-            for tx in 0..TOP_VIEW_TEXELS {
-                let (mut sum, mut cover) = ([0.0f32; 3], 0.0f32);
-                for sy in 0..TOP_VIEW_SAMPLES {
-                    for sx in 0..TOP_VIEW_SAMPLES {
-                        let i = (ty * TOP_VIEW_SAMPLES + sy) * samples + tx * TOP_VIEW_SAMPLES + sx;
-                        if colour[i][3] > 0.0 {
-                            for k in 0..3 {
-                                sum[k] += colour[i][k];
+            let mean = mean.map(|m| m / f32::max(count, 1.0));
+            for ty in 0..TOP_VIEW_TEXELS {
+                for tx in 0..TOP_VIEW_TEXELS {
+                    let (mut sum, mut cover) = ([0.0f32; 3], 0.0f32);
+                    for sy in 0..TOP_VIEW_SAMPLES {
+                        for sx in 0..TOP_VIEW_SAMPLES {
+                            let i =
+                                (ty * TOP_VIEW_SAMPLES + sy) * samples + tx * TOP_VIEW_SAMPLES + sx;
+                            if colour[i][3] > 0.0 {
+                                for k in 0..3 {
+                                    sum[k] += colour[i][k];
+                                }
+                                cover += 1.0;
                             }
-                            cover += 1.0;
                         }
                     }
+                    let n_samples = (TOP_VIEW_SAMPLES * TOP_VIEW_SAMPLES) as f32;
+                    let rgb = if cover > 0.0 {
+                        sum.map(|c| c / cover)
+                    } else {
+                        mean
+                    };
+                    let o = ((cy + ty) * w + cx + tx) * 4;
+                    out[o] = rgb[0] as u8;
+                    out[o + 1] = rgb[1] as u8;
+                    out[o + 2] = rgb[2] as u8;
+                    out[o + 3] = (255.0 * cover / n_samples) as u8;
                 }
-                let n_samples = (TOP_VIEW_SAMPLES * TOP_VIEW_SAMPLES) as f32;
-                let rgb = if cover > 0.0 {
-                    sum.map(|c| c / cover)
-                } else {
-                    mean
-                };
-                let o = ((cy + ty) * w + cx + tx) * 4;
-                out[o] = rgb[0] as u8;
-                out[o + 1] = rgb[1] as u8;
-                out[o + 2] = rgb[2] as u8;
-                out[o + 3] = (255.0 * cover / n_samples) as u8;
             }
+            // The square's texel middles at its corners.
+            let uv_of = |f: Vec2| {
+                Vec2::new(
+                    (cx as f32 + 0.5 + f.x * (side - 1.0)) / w as f32,
+                    (cy as f32 + 0.5 + f.y * (side - 1.0)) / total as f32,
+                )
+            };
+            own.push(Cell {
+                low,
+                size,
+                nearest,
+                uv: [
+                    uv_of(Vec2::new(0.0, 0.0)),
+                    uv_of(Vec2::new(1.0, 0.0)),
+                    uv_of(Vec2::new(1.0, 1.0)),
+                    uv_of(Vec2::new(0.0, 1.0)),
+                ],
+            });
         }
-        // The far card: the box at its highest point, its uv the square's
-        // texel middles at its corners.
-        let uv_of = |f: Vec2| {
-            Vec2::new(
-                (cx as f32 + 0.5 + f.x * (side - 1.0)) / w as f32,
-                (cy as f32 + 0.5 + f.y * (side - 1.0)) / total as f32,
-            )
-        };
-        let corner = |f: Vec2| ShapeVertex {
-            place: (low + f * size).extend(top),
-            sway: 0.0,
-            uv: uv_of(f),
-            shade: 1.0,
-            ground: false,
-            top: false,
-            normal: Some(Vec3::Z),
-            frond: Vec4::ZERO,
-            root: Vec3::ZERO,
-            stalk: None,
-        };
-        let (a, b, c, d) = (
-            corner(Vec2::new(0.0, 0.0)),
-            corner(Vec2::new(1.0, 0.0)),
-            corner(Vec2::new(1.0, 1.0)),
-            corner(Vec2::new(0.0, 1.0)),
-        );
-        let mut card = vec![a, b, c, a, c, d];
-        card.extend(template.iter().map(|v| {
-            let mut v = *v;
-            v.uv.y *= squeeze;
-            v
-        }));
-        cards.push(card);
+        cells.push(own);
     }
     let mut picture = TextureIr {
         width: w as u32,
@@ -1239,8 +1362,218 @@ fn top_views(
         ..art.clone()
     };
     picture.facts.clamp = true;
-    Some((cards, picture))
+    Some((picture, h as f32 / total as f32, cells))
 }
+
+/// The map `map`, as wide and high as a picture that `bake_views` grew to
+/// `total` rows, with its gutter repeating its top row and the rest
+/// `fill`, so the map's texels stay where the picture's are.
+fn grown_map(map: TextureIr, total: u32, fill: [u8; 4]) -> TextureIr {
+    let Some(rgba) = rgba_of(&map) else {
+        return map;
+    };
+    let (w, h) = (map.width as usize, map.height as usize);
+    if h == 0 || total as usize <= h || rgba.len() < w * h * 4 {
+        return map;
+    }
+    let mut out = rgba[..w * h * 4].to_vec();
+    let top_row = rgba[(h - 1) * w * 4..h * w * 4].to_vec();
+    for _ in 0..TOP_VIEW_GUTTER {
+        out.extend_from_slice(&top_row);
+    }
+    while out.len() < w * total as usize * 4 {
+        out.extend_from_slice(&fill);
+    }
+    TextureIr {
+        height: total,
+        mips: asset_odyssey::texture::made_mips(out, w, total as usize),
+        ..map
+    }
+}
+
+/// Two triangles over the cell `cell` of the view `view`, `along` from the
+/// mesh's origin along the view's `toward`, showing the cell's square. Each
+/// corner sways as far as it stands high (`ShapeVertex::sway`).
+fn cell_card(view: &View, cell: &Cell, along: f32, sways: bool) -> Vec<ShapeVertex> {
+    let corner = |f: Vec2, uv: Vec2| {
+        let at = cell.low + f * cell.size;
+        let place = view.across * at.x + view.up * at.y + view.toward * along;
+        ShapeVertex {
+            place,
+            sway: if sways { place.z.max(0.0) } else { 0.0 },
+            uv,
+            shade: 1.0,
+            ground: false,
+            top: false,
+            normal: Some(Vec3::Z),
+            frond: Vec4::ZERO,
+            root: Vec3::ZERO,
+            stalk: None,
+        }
+    };
+    let a = corner(Vec2::new(0.0, 0.0), cell.uv[0]);
+    let b = corner(Vec2::new(1.0, 0.0), cell.uv[1]);
+    let c = corner(Vec2::new(1.0, 1.0), cell.uv[2]);
+    let d = corner(Vec2::new(0.0, 1.0), cell.uv[3]);
+    vec![a, b, c, a, c, d]
+}
+
+/// The pieces `templates` that lie on the ground, each followed by its far
+/// card: two triangles over its box seen from above, at its highest point,
+/// showing its top view (`bake_views`). Returns the pieces, the corner at
+/// which each one's far card starts, and the picture `art` with the top
+/// views added. Each piece's own uv moves to where `art`'s texels now lie.
+fn top_views(
+    templates: &[Vec<ShapeVertex>],
+    art: &TextureIr,
+) -> Option<(Vec<Vec<ShapeVertex>>, Vec<usize>, TextureIr)> {
+    let top = View {
+        across: Vec3::X,
+        up: Vec3::Y,
+        toward: Vec3::Z,
+    };
+    let (picture, squeeze, cells) = bake_views(templates, art, &[top])?;
+    let mut pieces = Vec::with_capacity(templates.len());
+    let mut far_from = Vec::with_capacity(templates.len());
+    for (template, cells) in templates.iter().zip(&cells) {
+        let mut piece: Vec<ShapeVertex> = template
+            .iter()
+            .map(|v| {
+                let mut v = *v;
+                v.uv.y *= squeeze;
+                v
+            })
+            .collect();
+        far_from.push(piece.len());
+        piece.extend(cell_card(&top, &cells[0], cells[0].nearest, false));
+        pieces.push(piece);
+    }
+    Some((pieces, far_from, picture))
+}
+
+/// The standing meshes `templates`, each followed by its far form `form`
+/// (`flora::FarShape`). Returns the meshes, the corner at which each one's
+/// far form starts, and, for the cards, the picture `art` with the side
+/// views added and the share of its height `art` takes. Each mesh's own uv
+/// then moves to where `art`'s texels now lie.
+fn far_forms(
+    templates: Vec<Vec<ShapeVertex>>,
+    art: &TextureIr,
+    form: crate::flora::FarShape,
+) -> (Vec<Vec<ShapeVertex>>, Vec<usize>, Option<(TextureIr, f32)>) {
+    use crate::flora::FarShape;
+    let far_from: Vec<usize> = templates.iter().map(Vec::len).collect();
+    match form {
+        FarShape::Simple => {
+            let meshes = templates
+                .into_iter()
+                .map(|mut t| {
+                    let copy = t.clone();
+                    t.extend(copy);
+                    t
+                })
+                .collect();
+            (meshes, far_from, None)
+        }
+        FarShape::Fronds => {
+            let meshes = templates
+                .into_iter()
+                .map(|mut t| {
+                    let far = larger_fronds(&t);
+                    t.extend(far);
+                    t
+                })
+                .collect();
+            (meshes, far_from, None)
+        }
+        FarShape::Cards => {
+            // Two upright cards, one along the mesh's x and one along its y.
+            let views = [
+                View {
+                    across: Vec3::X,
+                    up: Vec3::Z,
+                    toward: -Vec3::Y,
+                },
+                View {
+                    across: Vec3::Y,
+                    up: Vec3::Z,
+                    toward: Vec3::X,
+                },
+            ];
+            let Some((picture, squeeze, cells)) = bake_views(&templates, art, &views) else {
+                let meshes = templates
+                    .into_iter()
+                    .map(|mut t| {
+                        let copy = t.clone();
+                        t.extend(copy);
+                        t
+                    })
+                    .collect();
+                return (meshes, far_from, None);
+            };
+            let meshes = templates
+                .into_iter()
+                .zip(&cells)
+                .map(|(t, cells)| {
+                    let mut mesh: Vec<ShapeVertex> = t
+                        .into_iter()
+                        .map(|mut v| {
+                            v.uv.y *= squeeze;
+                            v
+                        })
+                        .collect();
+                    for (view, cell) in views.iter().zip(cells) {
+                        mesh.extend(cell_card(view, cell, 0.0, true));
+                    }
+                    mesh
+                })
+                .collect();
+            (meshes, far_from, Some((picture, squeeze)))
+        }
+    }
+}
+
+/// A far form's fronds (`flora::FarShape::Fronds`): the larger half of the
+/// mesh `template`'s fronds (`ShapeVertex::frond`'s x), by their leaves'
+/// area, spread wider about the plant's middle so they cover about as much
+/// as all of them did. Each frond keeps its sway, its root and its stalk
+/// spread with it.
+fn larger_fronds(template: &[ShapeVertex]) -> Vec<ShapeVertex> {
+    let mut fronds: Vec<(u32, f32, Vec<usize>)> = Vec::new();
+    for (t, tri) in template.chunks_exact(3).enumerate() {
+        let id = tri[0].frond.x.to_bits();
+        let area = 0.5 * (tri[1].place - tri[0].place).cross(tri[2].place - tri[0].place).length();
+        match fronds.iter_mut().find(|f| f.0 == id) {
+            Some(f) => {
+                f.1 += area;
+                f.2.push(t);
+            }
+            None => fronds.push((id, area, vec![t])),
+        }
+    }
+    let all: f32 = fronds.iter().map(|f| f.1).sum();
+    fronds.sort_by(|a, b| b.1.total_cmp(&a.1));
+    fronds.truncate(fronds.len().div_ceil(2).max(1));
+    let kept: f32 = fronds.iter().map(|f| f.1).sum();
+    let spread = (all / kept.max(1e-9)).sqrt().clamp(1.0, FRONDS_MOST_SPREAD);
+    let wide = |p: Vec3| Vec3::new(p.x * spread, p.y * spread, p.z);
+    let mut out = Vec::new();
+    for (_, _, triangles) in &fronds {
+        for &t in triangles {
+            for v in &template[t * 3..t * 3 + 3] {
+                let mut v = *v;
+                v.place = wide(v.place);
+                v.root = wide(v.root);
+                v.stalk = v.stalk.map(|(p, share)| (wide(p), share));
+                out.push(v);
+            }
+        }
+    }
+    out
+}
+
+/// The most a far form's fronds spread (`larger_fronds`).
+const FRONDS_MOST_SPREAD: f32 = 1.4;
 
 /// A part of a plant whose lowest point stands higher than this share of
 /// the plant's height floats: it joins the part nearest to it, and turns
@@ -1872,27 +2205,80 @@ impl Shapes {
                     height_m,
                     lie,
                     maps,
+                    far,
                 } => {
                     let Some(templates) = mesh_variants(obj, *height_m, *lie) else {
                         continue;
                     };
-                    let Some(own_art) = picture(file) else {
+                    let Some(original) = picture(file) else {
                         continue;
                     };
+                    let own_maps = leaf_maps(maps, &original);
                     // A piece that lies on the ground has a far card, its
                     // top view, drawn in its place from its layer's
-                    // `flat_from_m` on.
-                    let (templates, own_art, carded) =
-                        match (*lie).then(|| top_views(&templates, &own_art)) {
-                            Some(Some((templates, art))) => (templates, art, true),
-                            _ => (templates, own_art, false),
-                        };
+                    // `flat_from_m` on. A standing mesh may have a far form
+                    // (`flora::FarForm`), and its near mesh is simplified.
+                    let (templates, own_art, forms) = if *lie {
+                        match top_views(&templates, &original) {
+                            Some((templates, far_from, art)) => (
+                                templates,
+                                art,
+                                Forms {
+                                    far_from,
+                                    ..Forms::default()
+                                },
+                            ),
+                            None => {
+                                let far_from = templates.iter().map(Vec::len).collect();
+                                (
+                                    templates,
+                                    original.clone(),
+                                    Forms {
+                                        far_from,
+                                        ..Forms::default()
+                                    },
+                                )
+                            }
+                        }
+                    } else if let Some(far) = far {
+                        let (templates, far_from, grown) = far_forms(templates, &original, far.form);
+                        let simplify_far = far.form != crate::flora::FarShape::Cards;
+                        let art = grown.map_or_else(|| original.clone(), |(art, _)| art);
+                        (
+                            templates,
+                            art,
+                            Forms {
+                                far_from,
+                                simplify_near: true,
+                                simplify_far,
+                            },
+                        )
+                    } else {
+                        let far_from = templates.iter().map(Vec::len).collect();
+                        (
+                            templates,
+                            original.clone(),
+                            Forms {
+                                far_from,
+                                simplify_near: true,
+                                simplify_far: false,
+                            },
+                        )
+                    };
+                    // The leaf maps follow the picture's texels when it grew.
+                    let own_maps = own_maps.map(|m| {
+                        if own_art.height > original.height {
+                            grown_map(m, own_art.height, [128, 128, 128, 255])
+                        } else {
+                            m
+                        }
+                    });
                     // A piece that lies on the ground keeps its own colour
                     // and takes the floor's (`floor`), not the grass's.
                     let colour = if *lie {
                         Vec3::ONE
                     } else {
-                        tint_of(art_mean(&own_art), kind.pastel)
+                        tint_of(art_mean(&original), kind.pastel)
                     };
                     // Across and up are shares of the mesh's height, which
                     // grows with the tuft's size.
@@ -1910,11 +2296,11 @@ impl Shapes {
                     others.push(Group {
                         templates,
                         // A piece is not shaded, so it reads no relief.
-                        relief: if carded { None } else { relief(&own_art) },
-                        maps: leaf_maps(maps, &own_art),
+                        relief: if *lie { None } else { relief(&own_art) },
+                        maps: own_maps,
                         art: Some(own_art),
                         normals: true,
-                        carded,
+                        forms: Some(forms),
                     });
                     group_of[i] = others.len() as u8;
                 }
@@ -1933,14 +2319,14 @@ impl Shapes {
                         relief: None,
                         maps: None,
                         normals: false,
-                        carded: false,
+                        forms: None,
                     });
                     group_of[i] = others.len() as u8;
                 }
             }
             kinds[i] = gpu;
         }
-        let index = ShapeIndex::of(&templates, &lengths, false);
+        let index = ShapeIndex::of(&templates, &lengths, None);
         Some(Shapes {
             vertices,
             index,
@@ -1978,7 +2364,16 @@ impl Shapes {
         out.push(self);
         for group in others {
             let (vertices, templates, lengths) = padded(group.templates);
-            let index = ShapeIndex::of(&templates, &lengths, group.carded);
+            let index = ShapeIndex::of(&templates, &lengths, group.forms.as_ref());
+            if let Some(forms) = &group.forms {
+                let mesh: usize = forms.far_from.iter().sum::<usize>() / 3;
+                let near: u32 = index.drawn.iter().sum::<u32>() / 3;
+                let far: u32 = index.far_drawn.iter().sum::<u32>() / 3;
+                info!(
+                    "flora shapes: {} variants, {mesh} triangles, {near} once simplified, far forms {far}",
+                    templates.len()
+                );
+            }
             out.push(Shapes {
                 vertices,
                 index,
@@ -2021,6 +2416,22 @@ impl Shapes {
                 kind.tier = layer.height as u32 as f32;
                 if layer.flat_from_m.is_some() {
                     kind.flags |= KIND_FLAT_FAR;
+                }
+                // A standing mesh turns into its own far form from its own
+                // distance, and never into a flat card.
+                if let crate::flora::KindShape::Mesh { lie: false, far, .. } =
+                    &flora.kinds[usize::from(plant)].shape
+                {
+                    match far {
+                        Some(far) => {
+                            kind.flat_m = far.from_m;
+                            kind.flags |= KIND_FLAT_FAR;
+                        }
+                        None => {
+                            kind.flat_m = 0.0;
+                            kind.flags &= !KIND_FLAT_FAR;
+                        }
+                    }
                 }
                 if layer.camera_fade {
                     kind.flags |= KIND_CAMERA_FADE;
@@ -2129,7 +2540,7 @@ impl Shapes {
                 }
             }
         }
-        let index = ShapeIndex::of(&templates, &lengths, false);
+        let index = ShapeIndex::of(&templates, &lengths, None);
         Some(Shapes {
             vertices,
             index,
@@ -2166,6 +2577,18 @@ impl Shapes {
     /// mesh. A shape's list draws this many.
     pub fn drawn(&self) -> &[u32] {
         &self.index.drawn
+    }
+
+    /// Each shape's far form's first index in `indices` and its number of
+    /// indices, 0 when it has none (`Forms`).
+    pub fn far_forms(&self) -> (&[u32], &[u32]) {
+        (&self.index.far_firsts, &self.index.far_drawn)
+    }
+
+    /// Whether its shapes have far forms of their own, drawn indexed from
+    /// their own lists (`Forms`), in place of one flat card each.
+    pub fn has_far_forms(&self) -> bool {
+        self.index.far_drawn.iter().any(|&n| n > 0)
     }
 
     /// Each shape's own number of corners, each of which the vertex shader
@@ -2212,14 +2635,15 @@ impl Shapes {
             Some(k) => *k,
             None => KindGpu::default(),
         };
-        // Cards turn flat, and so does a mesh that lies on the ground, as
-        // its top view (`top_views`). A mesh that stands does not.
-        let lies = (k.flags & KIND_LIE) != 0;
+        // Cards turn flat. A real mesh turns into its far form: a piece
+        // that lies on the ground into its top view (`top_views`), a
+        // standing mesh into its `far_forms`, over `FAR_BAND_M`.
+        let mesh = (k.flags & KIND_MESH) != 0;
         let flat = (k.flags & KIND_FLAT_FAR) != 0
-            && ((k.flags & KIND_MESH) == 0 || lies)
+            && (!mesh || self.has_far_forms())
             && k.flat_m > 0.0;
-        let flat_end = if lies {
-            k.flat_m + LIE_FLAT_BAND_M
+        let flat_end = if mesh {
+            k.flat_m + FAR_BAND_M
         } else {
             k.flat_m
         };
@@ -2287,12 +2711,13 @@ impl Shapes {
                 f32::from_bits(k.carpet_cell),
                 k.width,
             ]);
-            put(&[
-                k.near_m * k.near_m,
-                k.far_m * k.far_m,
-                k.flat_m * k.flat_m,
-                k.floor,
-            ]);
+            // A real mesh with no far form of its own here never changes.
+            let flat_m = if (k.flags & KIND_MESH) != 0 && !self.has_far_forms() {
+                0.0
+            } else {
+                k.flat_m
+            };
+            put(&[k.near_m * k.near_m, k.far_m * k.far_m, flat_m * flat_m, k.floor]);
             let shading = k.shading;
             put(&[
                 shading.occlusion,

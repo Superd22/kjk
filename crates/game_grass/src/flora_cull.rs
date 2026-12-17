@@ -15,13 +15,17 @@
 //!   kept when its square's box and its sphere are in the view, and it is
 //!   nearer the camera than its kind's distance of fading out, which the
 //!   shader faded it to nothing at. Each kept plant goes into the list of
-//!   its shape, or into the list of far flat cards of its patch when its
-//!   kind turns flat at its distance, and the pass counts the list's
-//!   plants in the list's indirect draw.
+//!   its shape, or into a far list when its kind changes at its distance:
+//!   the list of far flat cards of its patch, or, for a real mesh, its
+//!   shape's own far list (`Shapes::far_forms`). Over the band where a
+//!   real mesh changes (`grass_blades::FAR_BAND_M`) it goes into both. The
+//!   pass counts the list's plants in the list's indirect draw.
 //! - Each list is drawn with one indexed indirect draw of its shape's own
 //!   triangles, whose corners are shared between them (`Shapes::indices`),
 //!   so the vertex shader runs once a corner and not three times a
-//!   triangle. The far cards are drawn without an index, 6 vertices each. The shapes are no longer drawn at
+//!   triangle. A real mesh's far form is drawn the same way, from its own
+//!   triangles. The far flat cards are drawn without an index, 6 vertices
+//!   each. The shapes are no longer drawn at
 //!   the length of the longest shape of their group (`Shapes::lengths`).
 //!   The list is bound as a vertex buffer stepped per plant, from the
 //!   list's start, so every draw starts at plant 0 and needs no
@@ -234,6 +238,8 @@ impl CullBlock {
         let mut kinds = HashMap::new();
         let mut capacity = vec![0u32; templates];
         let mut far_capacity = 0u32;
+        let own_far_forms = shapes.has_far_forms();
+        let mut far_capacities = vec![0u32; templates];
         let mut plants = Vec::with_capacity(tufts.len());
         for (tuft, bits) in tufts.iter().zip(&bits) {
             let kind = (bits & 31) as usize;
@@ -250,7 +256,12 @@ impl CullBlock {
                 });
             let (lift, radius) = sphere(&cull, reach, tuft, quad, wind);
             capacity[shape] += 1;
-            let far = if cull.flat2 > 0.0 {
+            // A real mesh's far form is its shape's own far list; every
+            // other kind's far card goes to the patch's one far list.
+            let far = if cull.flat2 > 0.0 && own_far_forms {
+                far_capacities[shape] += 1;
+                (templates + shape) as u32
+            } else if cull.flat2 > 0.0 {
                 far_capacity += 1;
                 templates as u32
             } else {
@@ -292,7 +303,15 @@ impl CullBlock {
                 }
             })
             .collect();
-        if far_capacity > 0 {
+        if own_far_forms {
+            let (far_firsts, far_drawn) = shapes.far_forms();
+            lists.extend((0..templates).map(|shape| List {
+                vertices: far_drawn.get(shape).copied().unwrap_or(0),
+                capacity: far_capacities[shape],
+                first: far_firsts.get(shape).copied().unwrap_or(NO_INDEX),
+                corners: corners.get(shape).copied().unwrap_or(longest),
+            }));
+        } else if far_capacity > 0 {
             let vertices = FAR_CARD_VERTICES.min(longest);
             lists.push(List {
                 vertices,
