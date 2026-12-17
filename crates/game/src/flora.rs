@@ -440,6 +440,11 @@ pub struct Flora {
     pub kinds: Vec<Kind>,
     pub layers: Vec<Layer>,
     pub wind: Wind,
+    /// The plants' pictures' smaller mips keep the full picture's cover:
+    /// each mip's alpha is scaled so the share of its texels past the alpha
+    /// test is the full picture's (`grass_blades::opaque_mips`). Far leaves
+    /// are then drawn solid where they were dithered.
+    pub opaque_mips: bool,
 }
 
 /// How the plants move in the wind at a distance. The motion of a plant
@@ -516,6 +521,8 @@ struct FileToml {
     sway: SwayToml,
     #[serde(default)]
     wind: WindToml,
+    #[serde(default)]
+    opaque_mips: bool,
     #[serde(default)]
     vars: Vec<String>,
     #[serde(default)]
@@ -876,6 +883,7 @@ impl Flora {
             kinds,
             layers,
             wind: t.wind.wind(),
+            opaque_mips: t.opaque_mips,
         })
     }
 

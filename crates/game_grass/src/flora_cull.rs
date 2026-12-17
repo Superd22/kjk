@@ -256,6 +256,7 @@ impl CullBlock {
         // whole (`List::core`): its core with no alpha test.
         let cores = shapes.cores();
         let split = shapes.has_cores();
+        let core_from2 = shapes.core_from_m().powi(2);
         let mut split_capacity = vec![0u32; templates];
         let mut plants = Vec::with_capacity(tufts.len());
         for (tuft, bits) in tufts.iter().zip(&bits) {
@@ -308,7 +309,7 @@ impl CullBlock {
                 0.0,
                 cull.near2,
                 f32::from_bits(whole),
-                0.0,
+                core_from2,
                 0.0,
             ]);
         }

@@ -60,8 +60,9 @@ struct Square {
 // `shadow.y` how far below its point (metres) its shadow can fall, and
 // `shadow.z` the distance² to which it is also drawn as itself beside its
 // far card (a piece that lies on the ground, changing over a band).
-// `whole.x` is the distance² to which it is fully faded in, and `whole.y`
-// its list of whole plants (`flora_cull.rs`'s `List::core`), as an integer,
+// `whole.x` is the distance² to which it is fully faded in, `whole.z` the
+// distance² from which it may be drawn whole (with opaque mips, where its
+// picture's mips show no gaps), and `whole.y` its list of whole plants (`flora_cull.rs`'s `List::core`), as an integer,
 // 0xffff for none: there its shape's solid core is drawn with no alpha
 // test.
 struct Plant {
@@ -205,7 +206,8 @@ fn cull(
             // A plant fully faded in, short of its far form, is drawn whole
             // from its list of whole plants when its shape has one.
             let whole = bitcast<u32>(plant.whole.y);
-            let faded_in = distance2 <= plant.whole.x && (plant.flat2 <= 0.0 || distance2 <= plant.flat2);
+            let faded_in = distance2 <= plant.whole.x && distance2 >= plant.whole.z
+                && (plant.flat2 <= 0.0 || distance2 <= plant.flat2);
             var list = bits & NO_LIST;
             if whole != NO_LIST && faded_in && !shadow && !flat {
                 list = whole;

@@ -217,6 +217,8 @@ struct ShapeIndex {
     cores: Vec<u32>,
     /// The shapes' triangles were put in order, cores first.
     cored: bool,
+    /// From how far (metres) a plant is drawn whole (`Group::core_from`).
+    core_from: f32,
 }
 
 impl ShapeIndex {
@@ -485,6 +487,9 @@ struct Group {
     /// Which of each template's mesh triangles are solid (`solid_triangles`),
     /// `None` for cards and blades.
     solid: Option<Vec<Vec<bool>>>,
+    /// From how far (metres) a plant is drawn whole, its core with no
+    /// alpha test (`CORE_FROM_M`).
+    core_from: f32,
 }
 
 /// The most kinds of plant (`grass.wesl`'s `KINDS`).
@@ -1103,24 +1108,79 @@ const TOP_VIEW_SAMPLES: usize = 3;
 /// views.
 const TOP_VIEW_GUTTER: usize = 32;
 
-/// Which triangles of each mesh `templates` are solid: every texel of the
-/// picture `art` within `2^mip` texels of the triangle is fully opaque, so
-/// the triangle's alpha at that mip and every smaller one is 1 at every
-/// pixel and passes `grass.wesl`'s `kept` at a fade of 1. A solid
-/// triangle can then be drawn with no alpha test (`ShapeIndex::cores`).
-/// `None` when the picture cannot be read.
-fn solid_triangles(templates: &[Vec<ShapeVertex>], art: &TextureIr, mip: usize) -> Option<Vec<Vec<bool>>> {
-    let rgba = rgba_of(art)?;
-    let (w, h) = (art.width as usize, art.height as usize);
-    if w == 0 || h == 0 || rgba.len() < w * h * 4 {
+/// The alpha test's cut (`grass.wesl`'s `ALPHA_TEST`), out of 255.
+const ALPHA_CUT: u32 = 102;
+
+/// `picture`'s smaller mips scaled in alpha so that each keeps the full
+/// picture's cover: the share of its texels past the alpha test
+/// (`ALPHA_CUT`) is the full picture's. A mip of a picture made of thin
+/// leaves loses cover as its texels average leaf and gap; scaling its
+/// alpha up keeps the leaves as much of the picture as they were, and
+/// their middles fully opaque. Only an RGBA8 picture with mips changes.
+pub fn opaque_mips(picture: &mut TextureIr) {
+    if picture.encoding != Encoding::Rgba8 || picture.mips.len() < 2 {
+        return;
+    }
+    let cover = |level: &[u8], scale: f32| -> f32 {
+        let texels = (level.len() / 4).max(1);
+        let past = level
+            .chunks_exact(4)
+            .filter(|t| (f32::from(t[3]) * scale).min(255.0) > ALPHA_CUT as f32)
+            .count();
+        past as f32 / texels as f32
+    };
+    let wanted = cover(&picture.mips[0], 1.0);
+    for level in picture.mips.iter_mut().skip(1) {
+        // The cover only grows with the scale: halve the range until the
+        // mip's cover is the full picture's. Alpha only ever grows.
+        if cover(level, 1.0) >= wanted {
+            continue;
+        }
+        let (mut low, mut high) = (1.0f32, 16.0f32);
+        for _ in 0..24 {
+            let middle = (low * high).sqrt();
+            if cover(level, middle) < wanted {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        for texel in level.chunks_exact_mut(4) {
+            texel[3] = (f32::from(texel[3]) * high).round().min(255.0) as u8;
+        }
+    }
+}
+
+/// Which triangles of each mesh `templates` are solid at the mips `mips`
+/// of the picture `art`: at each of those mips, every texel a bilinear
+/// read of the triangle can reach is fully opaque, so the triangle's alpha
+/// there is 1 at every pixel and passes `grass.wesl`'s `kept` at a fade of
+/// 1. A solid triangle can then be drawn with no alpha test
+/// (`ShapeIndex::cores`). `None` when the picture cannot be read.
+fn solid_triangles(
+    templates: &[Vec<ShapeVertex>],
+    art: &TextureIr,
+    mips: std::ops::RangeInclusive<usize>,
+) -> Option<Vec<Vec<bool>>> {
+    let art = if art.encoding == Encoding::Rgba8 {
+        art.clone()
+    } else {
+        art.decoded()
+    };
+    let (w0, h0) = (art.width as usize, art.height as usize);
+    if w0 == 0 || h0 == 0 || art.mips.is_empty() {
         return None;
     }
-    let opaque_texel = |x: i64, y: i64| -> bool {
-        let x = x.rem_euclid(w as i64) as usize;
-        let y = y.clamp(0, h as i64 - 1) as usize;
-        rgba[(y * w + x) * 4 + 3] == 255
-    };
-    let reach = (1u32 << mip.min(12)) as f32;
+    let levels: Vec<(usize, usize, &[u8])> = mips
+        .filter_map(|m| {
+            let level = art.mips.get(m.min(art.mips.len() - 1))?;
+            let (w, h) = ((w0 >> m).max(1), (h0 >> m).max(1));
+            (level.len() >= w * h * 4).then_some((w, h, level.as_slice()))
+        })
+        .collect();
+    if levels.is_empty() {
+        return None;
+    }
     Some(
         templates
             .iter()
@@ -1128,20 +1188,28 @@ fn solid_triangles(templates: &[Vec<ShapeVertex>], art: &TextureIr, mip: usize) 
                 template
                     .chunks_exact(3)
                     .map(|tri| {
-                        let p: Vec<Vec2> = tri
-                            .iter()
-                            .map(|v| Vec2::new(v.uv.x * w as f32, v.uv.y * h as f32))
-                            .collect();
-                        let low = p[0].min(p[1]).min(p[2]) - Vec2::splat(reach + 1.0);
-                        let high = p[0].max(p[1]).max(p[2]) + Vec2::splat(reach + 1.0);
-                        if (high - low).max_element() > 4096.0 {
-                            return false;
-                        }
-                        (low.y.floor() as i64..=high.y.ceil() as i64).all(|y| {
-                            (low.x.floor() as i64..=high.x.ceil() as i64).all(|x| {
-                                let q = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-                                point_triangle_distance(q, p[0], p[1], p[2]) > reach
-                                    || opaque_texel(x, y)
+                        levels.iter().all(|&(w, h, rgba)| {
+                            let p: Vec<Vec2> = tri
+                                .iter()
+                                .map(|v| Vec2::new(v.uv.x * w as f32, v.uv.y * h as f32))
+                                .collect();
+                            // A bilinear read reaches a texel past the triangle.
+                            let reach = 1.0;
+                            let low = p[0].min(p[1]).min(p[2]) - Vec2::splat(reach + 1.0);
+                            let high = p[0].max(p[1]).max(p[2]) + Vec2::splat(reach + 1.0);
+                            if (high - low).max_element() > 4096.0 {
+                                return false;
+                            }
+                            (low.y.floor() as i64..=high.y.ceil() as i64).all(|y| {
+                                (low.x.floor() as i64..=high.x.ceil() as i64).all(|x| {
+                                    let q = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+                                    if point_triangle_distance(q, p[0], p[1], p[2]) > reach {
+                                        return true;
+                                    }
+                                    let tx = x.rem_euclid(w as i64) as usize;
+                                    let ty = y.clamp(0, h as i64 - 1) as usize;
+                                    rgba[(ty * w + tx) * 4 + 3] == 255
+                                })
                             })
                         })
                     })
@@ -1151,18 +1219,31 @@ fn solid_triangles(templates: &[Vec<ShapeVertex>], art: &TextureIr, mip: usize) 
     )
 }
 
-/// The smallest a plant is drawn against its kind's size (a tuft's size),
-/// the widest a pixel is (radians: 70 degrees over 720 rows), for
-/// `core_mip`.
-const CORE_SMALLEST: f32 = 0.5;
-const CORE_PIXEL: f32 = 70.0 / 720.0 * std::f32::consts::PI / 180.0;
+/// The smallest and largest a plant is drawn against its kind's size (a
+/// tuft's size), and a pixel's width (radians: 60 degrees over 1080 rows),
+/// for `core_mip`. A screen with smaller pixels reads finer mips, where a
+/// solid core may cover a few texels of a leaf's gap.
+const CORE_SMALLEST: f32 = 0.75;
+const CORE_LARGEST: f32 = 1.25;
+const CORE_PIXEL: f32 = 60.0 / 1080.0 * std::f32::consts::PI / 180.0;
+/// With opaque mips (`flora::Flora::opaque_mips`), a plant is drawn whole,
+/// its core with no alpha test, from this far out (metres) to where its
+/// layer starts to fade it; nearer, its picture's full mip shows its
+/// leaves' gaps.
+pub const CORE_FROM_M: f32 = 10.0;
 
-/// The largest mip of the picture `art` that a mesh `templates`, `metres`
-/// high at its kind's size, is drawn with at `far_m` (its layer's distance
-/// of fading out): the picture's texels per metre of the mesh, at its
-/// smallest (`CORE_SMALLEST`), over a pixel at that distance at its widest
-/// (`CORE_PIXEL`). The texels per metre are the middle of its triangles'.
-fn core_mip(templates: &[Vec<ShapeVertex>], art: &TextureIr, metres: f32, far_m: f32) -> usize {
+/// The mip of the picture `art` that a mesh `templates`, `metres` high at
+/// its kind's size, is drawn with at `distance` metres, at `metres`
+/// times `size` and with pixels `pixel` radians wide: the picture's texels
+/// per metre of the mesh over a pixel at that distance. The texels per
+/// metre are the middle of its triangles'.
+fn core_mip(
+    templates: &[Vec<ShapeVertex>],
+    art: &TextureIr,
+    metres: f32,
+    distance: f32,
+    pixel: f32,
+) -> f32 {
     let (w, h) = (art.width as f32, art.height as f32);
     let mut density: Vec<f32> = templates
         .iter()
@@ -1172,19 +1253,18 @@ fn core_mip(templates: &[Vec<ShapeVertex>], art: &TextureIr, metres: f32, far_m:
                 * (tri[1].place - tri[0].place)
                     .cross(tri[2].place - tri[0].place)
                     .length()
-                * (metres * CORE_SMALLEST).powi(2);
+                * metres.powi(2);
             let uv = |v: &ShapeVertex| Vec2::new(v.uv.x * w, v.uv.y * h);
             let texels = 0.5 * (uv(&tri[1]) - uv(&tri[0])).perp_dot(uv(&tri[2]) - uv(&tri[0])).abs();
             (world > 1e-10 && texels > 0.0).then(|| (texels / world).sqrt())
         })
         .collect();
     if density.is_empty() {
-        return 0;
+        return 0.0;
     }
     density.sort_by(f32::total_cmp);
     let per_metre = density[density.len() / 2];
-    let texels = per_metre * far_m * CORE_PIXEL;
-    texels.max(1.0).log2().ceil().clamp(0.0, 12.0) as usize
+    (per_metre * distance * pixel).max(1.0).log2().clamp(0.0, 12.0)
 }
 
 /// The distance from `q` to the triangle `a`, `b`, `c` (0 inside it).
@@ -1963,7 +2043,10 @@ impl Shapes {
         use crate::flora::KindShape;
         let rgba = rgba_of(area)?;
         let own = quarters(&rgba, area.width as usize, area.height as usize);
-        let art = picture(&flora.sheet)?;
+        let mut art = picture(&flora.sheet)?;
+        if flora.opaque_mips {
+            opaque_mips(&mut art);
+        }
         let mut dice = Dice(0x9e37_79b9);
         let tops = flora.kinds.iter().any(|k| k.top_cell.is_some());
         let mut cards = curved_cards(&mut dice, true, true);
@@ -2024,17 +2107,55 @@ impl Shapes {
                     let Some(own_art) = picture(file) else {
                         continue;
                     };
+                    let mut own_art = own_art;
+                    if flora.opaque_mips {
+                        opaque_mips(&mut own_art);
+                    }
                     // The solid core: the triangles fully opaque at every
-                    // mip the plant is drawn with, out to where its layers
-                    // fade it out.
-                    let far_m = flora
+                    // mip the plant is drawn with while it is drawn whole,
+                    // from `core_from` (`CORE_FROM_M` with opaque mips, else
+                    // the camera) to where its layers start to fade it.
+                    let near_m = flora
                         .layers
                         .iter()
                         .filter(|layer| layer.plants().contains(&(i as u8)))
-                        .map(|layer| layer.fade_m.1)
-                        .fold(0.0, f32::max);
-                    let mip = core_mip(&templates, &own_art, height_m * kind.scale, far_m.max(1.0));
-                    let solid = solid_triangles(&templates, &own_art, mip);
+                        .map(|layer| layer.fade_m.0)
+                        .fold(0.0, f32::max)
+                        .max(1.0);
+                    let tall = height_m * kind.scale;
+                    // The mips a plant reads from `from` metres to its fade:
+                    // the finest at its largest, one finer for a mip bias,
+                    // the coarsest at its smallest, one coarser for the
+                    // blend between mips.
+                    let mips = |from: f32| {
+                        let finest = if from <= 0.0 {
+                            0
+                        } else {
+                            (core_mip(&templates, &own_art, CORE_LARGEST * tall, from, CORE_PIXEL) - 1.0)
+                                .floor()
+                                .max(0.0) as usize
+                        };
+                        let coarsest = (core_mip(&templates, &own_art, CORE_SMALLEST * tall, near_m, CORE_PIXEL) + 1.0)
+                            .ceil() as usize;
+                        finest.min(coarsest)..=coarsest
+                    };
+                    // A core from the camera when the picture has one there;
+                    // else, with opaque mips, from `CORE_FROM_M`.
+                    let near_solid = solid_triangles(&templates, &own_art, mips(0.0));
+                    let any = |solid: &Option<Vec<Vec<bool>>>| {
+                        solid.as_ref().is_some_and(|s| s.iter().flatten().any(|&f| f))
+                    };
+                    let far_from = CORE_FROM_M.min(near_m);
+                    let (solid, core_from) = if !any(&near_solid) && flora.opaque_mips && far_from < near_m {
+                        (solid_triangles(&templates, &own_art, mips(far_from)), far_from)
+                    } else {
+                        (near_solid, 0.0)
+                    };
+                    let (finest, coarsest) = {
+                        let range = mips(core_from);
+                        (*range.start(), *range.end())
+                    };
+
                     if let Some(solid) = &solid {
                         let area = |t: &[ShapeVertex]| {
                             0.5 * (t[1].place - t[0].place).cross(t[2].place - t[0].place).length()
@@ -2049,7 +2170,7 @@ impl Shapes {
                             }
                         }
                         info!(
-                            "flora cores: {}: mip {mip} out to {far_m} m, {:.1}% of the area solid",
+                            "flora cores: {}: mips {finest} to {coarsest}, {core_from} m to {near_m} m, {:.1}% of the area solid",
                             kind.name,
                             100.0 * core / f32::max(all, 1e-9)
                         );
@@ -2082,6 +2203,11 @@ impl Shapes {
                         gpu.flags &= !KIND_SHADED;
                     }
                     gpu.flags &= !(KIND_CARPET | KIND_TOP);
+                    // A far card's picture was made again with its own mips.
+                    let mut own_art = own_art;
+                    if flora.opaque_mips {
+                        opaque_mips(&mut own_art);
+                    }
                     others.push(Group {
                         templates,
                         // A piece is not shaded, so it reads no relief.
@@ -2091,6 +2217,7 @@ impl Shapes {
                         normals: true,
                         carded,
                         solid,
+                        core_from,
                     });
                     group_of[i] = others.len() as u8;
                 }
@@ -2111,6 +2238,7 @@ impl Shapes {
                         normals: false,
                         carded: false,
                         solid: None,
+                        core_from: 0.0,
                     });
                     group_of[i] = others.len() as u8;
                 }
@@ -2155,7 +2283,8 @@ impl Shapes {
         out.push(self);
         for group in others {
             let (vertices, templates, lengths) = padded(group.templates);
-            let index = ShapeIndex::of(&templates, &lengths, group.carded, group.solid.as_deref());
+            let mut index = ShapeIndex::of(&templates, &lengths, group.carded, group.solid.as_deref());
+            index.core_from = group.core_from;
             out.push(Shapes {
                 vertices,
                 index,
@@ -2348,6 +2477,12 @@ impl Shapes {
     /// Whether any shape has a solid core (`solid_triangles`).
     pub fn has_cores(&self) -> bool {
         self.index.cores.iter().any(|&n| n > 0)
+    }
+
+    /// From how far (metres) its plants are drawn whole, their cores with
+    /// no alpha test (`CORE_FROM_M`); 0 from the camera.
+    pub fn core_from_m(&self) -> f32 {
+        self.index.core_from
     }
 
     /// Each shape's number of indices: three for each triangle of its
