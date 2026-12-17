@@ -544,6 +544,11 @@ struct CullGpu {
     /// area's plants' range of heights and `SHADOW_DROP_M`.
     fall: f32,
     bind_group: Option<BindGroup>,
+    /// Each square's middle (game space), in the order of `Statics::squares`.
+    middles: Vec<Vec3>,
+    /// The scene camera's place (world) when the squares were last put in
+    /// order from it (`SquareOrder`).
+    ordered_from: Option<Vec3>,
     /// A test (`log`): each view's name this frame, and the draws issued.
     view_names: Vec<&'static str>,
     issued: log::Issued,
@@ -557,7 +562,18 @@ struct Statics {
     plants: Buffer,
     starts: Buffer,
     shown: Buffer,
+    /// The squares, nearest the scene camera first: the cull's workgroup
+    /// n culls square `order[n]` (`ORDER_STEP_M`).
+    order: Buffer,
 }
+
+/// The squares are put in order again, nearest the scene camera first,
+/// when the camera has moved this far (metres) since. The GPU starts the
+/// cull's workgroups about in their order, so the near plants take the
+/// first places of every list and are drawn first. Their depth is then
+/// written before the plants behind them run their pixels, which the depth
+/// test throws away.
+const ORDER_STEP_M: f32 = 1.0;
 
 /// The buffers made again when there are more views than they hold.
 struct Dynamics {
@@ -586,6 +602,7 @@ fn init(mut commands: Commands, cache: Res<PipelineCache>) {
                 storage_buffer_read_only_sized(false, None),
                 storage_buffer_sized(false, None),
                 storage_buffer_sized(false, None),
+                storage_buffer_read_only_sized(false, None),
             ),
         ),
     );
@@ -854,6 +871,7 @@ fn prepare(
     }
     // The scene cameras, each followed by its sun's cascades.
     let mut placed: Vec<(Entity, Vec<u8>, &'static str)> = Vec::new();
+    let mut camera_eye: Option<Vec3> = None;
     for &camera in &cpu.cameras {
         let Ok((view, frustum)) = views.get(camera) else {
             continue;
@@ -868,6 +886,7 @@ fn prepare(
             &mut bytes,
         );
         let world_from_view = view.world_from_view;
+        camera_eye.get_or_insert(view.world_from_view.translation());
         placed.push((camera, bytes, "camera"));
         let Ok(cascades) = lights.get(camera) else {
             continue;
@@ -951,8 +970,28 @@ fn prepare(
                 statics.shown.as_entire_binding(),
                 dynamics.args.as_entire_binding(),
                 dynamics.visible.as_entire_binding(),
+                statics.order.as_entire_binding(),
             )),
         ));
+    }
+    // The squares nearest the scene camera first.
+    if let Some(eye) = camera_eye
+        && gpu
+            .ordered_from
+            .is_none_or(|from| from.distance_squared(eye) >= ORDER_STEP_M * ORDER_STEP_M)
+        && !gpu.middles.is_empty()
+    {
+        let m = cpu.frame.world_from_local;
+        let near: Vec<f32> = gpu
+            .middles
+            .iter()
+            .map(|middle| m.transform_point3(*middle).distance_squared(eye))
+            .collect();
+        let mut order: Vec<u32> = (0..gpu.middles.len() as u32).collect();
+        order.sort_unstable_by(|a, b| near[*a as usize].total_cmp(&near[*b as usize]));
+        let bytes: Vec<u8> = order.iter().flat_map(|s| s.to_le_bytes()).collect();
+        queue.write_buffer(&statics.order, 0, &bytes);
+        gpu.ordered_from = Some(eye);
     }
     for (index, (view, ..)) in placed.iter().enumerate() {
         gpu.view_of.insert(*view, index as u32);
@@ -973,6 +1012,7 @@ fn build_statics(cpu: &CullCpu, gpu: &mut CullGpu, device: &RenderDevice) {
     gpu.bind_group = None;
     gpu.region = 0;
     gpu.squares = 0;
+    gpu.middles.clear();
     gpu.issued = log::Issued::new(cpu.patches.len());
     if cpu.patches.is_empty() {
         return;
@@ -1027,6 +1067,7 @@ fn build_statics(cpu: &CullCpu, gpu: &mut CullGpu, device: &RenderDevice) {
             });
         }
         for square in &block.squares {
+            gpu.middles.push(0.5 * (square.low + square.high));
             for value in [square.low.x, square.low.y, square.low.z, square.far2] {
                 squares.extend(value.to_le_bytes());
             }
@@ -1067,6 +1108,12 @@ fn build_statics(cpu: &CullCpu, gpu: &mut CullGpu, device: &RenderDevice) {
     };
     let starts: Vec<u8> = gpu.starts.iter().flat_map(|s| s.to_le_bytes()).collect();
     let shown = vec![0u8; cpu.patches.len() * 4];
+    // The squares in their own order until the camera puts them in its.
+    let mut order: Vec<u8> = (0..gpu.squares).flat_map(|s| s.to_le_bytes()).collect();
+    if order.is_empty() {
+        order.resize(4, 0);
+    }
+    gpu.ordered_from = None;
     // A buffer may not be empty.
     if indices.is_empty() {
         indices.resize(4, 0);
@@ -1081,6 +1128,7 @@ fn build_statics(cpu: &CullCpu, gpu: &mut CullGpu, device: &RenderDevice) {
         plants: buffer("flora_cull_plants", &plants),
         starts: buffer("flora_cull_starts", &starts),
         shown: buffer("flora_cull_shown", &shown),
+        order: buffer("flora_cull_order", &order),
     });
 }
 

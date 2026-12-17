@@ -91,6 +91,10 @@ struct DrawArgs {
 // The kept plants: each its number in its patch's tuft list, with
 // `FAR_CARD` set when it is drawn as its far flat card.
 @group(0) @binding(6) var<storage, read_write> visible: array<u32>;
+// The squares nearest the scene camera first (`flora_cull.rs`'s
+// `ORDER_STEP_M`): workgroup n culls square `order[n]`, so the near plants
+// take the first places of every list and are drawn first.
+@group(0) @binding(7) var<storage, read> order: array<u32>;
 
 const FAR_CARD: u32 = 0x80000000u;
 const NO_LIST: u32 = 0xffffu;
@@ -133,9 +137,13 @@ fn cull(
     @builtin(num_workgroups) groups: vec3<u32>,
     @builtin(local_invocation_index) lane: u32,
 ) {
-    let s = group.x + group.y * groups.x;
+    let n = group.x + group.y * groups.x;
     let view_index = group.z;
-    if s >= arrayLength(&squares) || view_index >= frame.counts.z {
+    if n >= arrayLength(&squares) || n >= arrayLength(&order) || view_index >= frame.counts.z {
+        return;
+    }
+    let s = order[n];
+    if s >= arrayLength(&squares) {
         return;
     }
     let square = squares[s];
