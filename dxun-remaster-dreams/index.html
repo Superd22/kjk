@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dxun, a 2026 remaster imagined</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0b100d;--panel:#141b16;--line:#26322a;--fg:#e3ebe5;--muted:#8d9c92;--orig:#b8c2cc;--now:#8fd35a;--focus:#c9f27a;--display:"Oxanium","Arial Narrow",sans-serif;--body:"IBM Plex Sans",Arial,sans-serif;--mono:"IBM Plex Mono",Menlo,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg);color:var(--fg)}
+body{margin:0;font:15px/1.5 var(--body);padding:20px max(16px,env(safe-area-inset-left,0px)) 32px;overflow-x:clip}
+.wrap{max-width:1500px;margin:0 auto;display:grid;gap:16px}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px 24px}
+h1{font:700 clamp(22px,3vw,32px)/1.1 var(--display);margin:0}
+h1 small{display:block;font:400 13px var(--mono);color:var(--muted);margin-bottom:4px}
+.modes{display:flex;gap:4px;padding:3px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.modes button{font:500 13px var(--body);color:var(--muted);background:none;border:0;padding:9px 14px;border-radius:6px;cursor:pointer;min-height:40px}
+.modes button[aria-pressed=true]{background:var(--line);color:var(--fg)}
+.views{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.views button{flex:none;display:grid;gap:6px;width:150px;padding:0;background:none;border:0;color:var(--muted);font:500 12px var(--body);text-align:left;cursor:pointer}
+.views img{width:150px;aspect-ratio:16/9;object-fit:cover;border-radius:4px;border:2px solid transparent;opacity:.65}
+.views button:hover img{opacity:1}
+.views button[aria-current=true]{color:var(--fg)}
+.views button[aria-current=true] img{border-color:var(--now);opacity:1}
+.stage{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden;user-select:none;touch-action:none}
+.stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.stage .top{clip-path:inset(0 calc(100% - var(--x,50%)) 0 0)}
+.stage.flip .top{clip-path:none}
+.stage.flip.now .top{visibility:hidden}
+.handle{position:absolute;top:0;bottom:0;left:var(--x,50%);width:2px;margin-left:-1px;background:var(--fg);cursor:ew-resize}
+.handle::after{content:"◂ ▸";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font:700 12px var(--mono);color:var(--bg);background:var(--fg);padding:6px 8px;border-radius:99px;white-space:nowrap}
+.stage.flip .handle{display:none}
+.tag{position:absolute;top:12px;font:500 12px var(--body);padding:4px 8px;border-radius:4px;background:rgba(0,0,0,.65);pointer-events:none}
+.tag.o{left:12px;color:var(--orig)}.tag.r{right:12px;color:var(--now)}
+.stage.flip .tag.o,.stage.flip .tag.r{display:none}
+.flipTag{display:none;left:12px}.stage.flip .flipTag{display:block}
+.side{display:none;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.side figure{margin:0;display:grid;gap:6px}
+.side img{width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:4px}
+.side figcaption{font:500 13px var(--body)}
+.wrap.sbs .stage{display:none}.wrap.sbs .side{display:grid}
+@media(max-width:700px){.side{grid-template-columns:minmax(0,1fr)}}
+.caption{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between}
+.caption p{margin:0;max-width:70ch}
+.caption code{font:13px var(--mono);color:var(--muted)}
+.keys,.notes{font-size:14px;color:var(--muted);margin:0;max-width:90ch}
+.notes strong{color:var(--fg)}
+kbd{font:12px var(--mono);padding:1px 6px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--fg)}
+button:focus-visible,.handle:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+</style></head><body>
+<div class="wrap" id="wrap">
+  <header>
+    <h1><small>KOTOR 2 · Dxun, 401DXN landing site and 402DXN jungle · images made with Nano Banana</small>A 2026 remaster, imagined, against a 2026 remaster imagined</h1>
+    <div class="modes" role="group" aria-label="Compare mode">
+      <button id="m-wipe" aria-pressed="true">Wipe</button>
+      <button id="m-flip" aria-pressed="false">Flip</button>
+      <button id="m-sbs" aria-pressed="false">Side by side</button>
+    </div>
+  </header>
+  <nav class="views" id="views" aria-label="Views"></nav>
+  <div class="stage" id="stage">
+    <img id="img-r" alt=""><img id="img-o" class="top" alt="">
+    <div class="handle" id="handle" tabindex="0" role="slider" aria-label="Wipe position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
+    <span class="tag o">Dxun in kjk</span><span class="tag r">A 2026 remaster, imagined</span>
+    <span class="tag flipTag" id="flipTag">Dxun in kjk</span>
+  </div>
+  <div class="side">
+    <figure><img id="sbs-o" alt=""><figcaption style="color:var(--orig)">Dxun in kjk</figcaption></figure>
+    <figure><img id="sbs-r" alt=""><figcaption style="color:var(--now)">A 2026 remaster, imagined</figcaption></figure>
+  </div>
+  <div class="caption"><p id="note"></p><code id="cam"></code></div>
+  <p class="keys"><kbd>←</kbd> <kbd>→</kbd> change the view. <kbd>Space</kbd> switches between the two pictures in Flip mode. In Wipe mode, drag the line or click anywhere on the picture.</p>
+  <p class="notes"><strong>What this is.</strong> This page is a game of "what if", not engine work. The left side is Dxun drawn by kjk v0.25.0, the same 16 pictures as the Dxun Grass 4K page. The right side is an image made from each picture by Google's Nano Banana image model, asked to show what a very high fidelity 2026 remaster of the same view could look like. It was told to keep the camera, the place and Dxun's dark, stormy jungle mood, and to add whatever a top remaster would add. Nothing on the right is drawn by kjk.</p>
+<p class="notes"><strong>Why.</strong> The images are a source of ideas for the remaster. Under each view, the list says what the image added, so we can pick what is worth building. The images are 1344 by 756 pixels, the largest size the model makes at 16:9, so they are softer than the 4K pictures on the left.</p>
+</div>
+<script>
+{
+const VIEWS = [
+  { id: "401dxn-wide", name: "Landing, wide", cam: "", note: "What the image adds: Taller, denser layered jungle canopy crowning the distant misty cliff wall, plus hanging vines and thick wet moss draping over the massive boulder and right-hand tree trunk. A more turbulent waterfall with churning white spray, billowing mist, and rippling water around the left-hand reeds. Glistening dark mud puddles, wet pebbles, and fallen leaves inside the lower-left foreground grass gap. Steady falling rain streaks, subtle cool volumetric god rays across the misty cliff wall, tiny glowing spores near the wet reeds, and distant silhouettes of winged jungle creatures high above the canopy." },
+  { id: "401dxn-close", name: "Landing, close", cam: "", note: "What the image adds: Macro-detailed rain-beaded grass blades and veined three-lobed clover sprouts glistening with water droplets. Rich dark wet mud with reflective rain puddles, pebbles, twigs, and fallen wet leaves in the foreground patch. Two tiny glossy dark jungle beetles resting on the foreground wet leaves. Damp segmented reed stalks rising from rippling misty water in the upper left, plus gnarled mossy roots and tiny ferns around the rock base." },
+  { id: "401dxn-character", name: "Landing, game camera", cam: "", note: "What the image adds: Complete removal of all KOTOR 2 HUD overlays (minimap, top-right icons, action bar, character portrait, and center targeting dot), seamlessly replaced with stormy sky, cliffs, and jungle floor. Realistic wet skin, damp hair, and weathered stitched undersuit fabric with detailed weapons on the protagonist while keeping his exact stance and silhouette. Taller, denser layered jungle canopy crowning the distant cliff wall, plus draping vines, thick wet moss, and ferns on the boulder and trees. A richer churning waterfall with billowing mist, glistening mud puddles behind the foreground grass, steady falling rain streaks, and heavy overcast storm clouds." },
+  { id: "402dxn-wide", name: "Jungle path, wide", cam: "", note: "What the image adds: Richly sculpted wet muddy jungle trail with glistening rainwater puddles reflecting the cool distant light, subtle boot tracks, mossy pebbles, fallen leaves, and gnarled roots. Deeply craggy wet stone canyon walls blanketed in thick dripping moss, hanging vines, ferns, and trickling rainwater rivulets. Lush 3D rain-slicked grass tufts and wet leafy sprouts lining both sides of the path. Dense volumetric cool slate-blue jungle mist rolling through the curving canyon opening ahead with soft stormy light filtering down through the canopy and fine rain." },
+  { id: "402dxn-close", name: "Jungle path, close", cam: "", note: "What the image adds: Sculpted glistening wet dark mud with subtle muddy boot-print impressions, wet pebbles, twigs, and decaying fallen jungle leaves. Shallow reflective rainwater puddles catching the cool slate-blue overcast light with tiny raindrop ripples. Crisp 3D rain-beaded grass blades, damp velvety moss on the right rock edge, and veined leafy sprouts along the lower-right bank. A tiny iridescent jungle beetle resting on one of the lower-right sprout leaves." },
+  { id: "402dxn-character", name: "Jungle path, character", cam: "", note: "What the image adds: Upgraded protagonist with rain-dampened skin, wet hair, detailed weathered undersuit seams and straps, muddy boots, blaster, hilt, and cool overcast rim lighting from the canyon opening ahead. Richly sculpted wet muddy jungle trail with glistening rainwater puddles, mossy stones, fallen leaves, and gnarled exposed roots replacing the flat dark ground. Deeply craggy wet stone tunnel walls blanketed in thick dripping moss, ferns, and hanging vines. Subtle weathered mossy crate edge tucked unobtrusively along the far-left rock bank, plus volumetric cool mist drifting through the canyon opening." },
+  { id: "401dxn-lilac-eye", name: "Lilac bank, eye height", cam: "photo -51.4 -94.2 53.7 -4 17 60", note: "A bank of lilac bushes in half shade beside green grass, from eye height." },
+  { id: "401dxn-lilac-third", name: "Lilac bank, third person", cam: "", note: "What the image adds: Deeply sculpted craggy wet cliff walls on both sides draped in thick hanging vines, dripping moss, clinging ferns, and gnarled exposed roots at the left cliff base. Lush 3D rain-slicked grass mixed with ferns and subtle pale-lilac wild jungle blossoms. Wet dark mud, shallow rainwater puddles, and fallen leaves winding through the foreground. Deeper layered jungle canopy and cool slate-blue volumetric mist filling the corridor around the distant spindly tree, plus steady falling rain." },
+  { id: "401dxn-blue-ferns-eye", name: "Blue ferns, eye height", cam: "photo -61.4 -138.1 45.5 4 16 60", note: "Pastel blue ferns at the foot of a large rock in shade, from eye height." },
+  { id: "401dxn-blue-ferns-third", name: "Blue ferns, third person", cam: "", note: "What the image adds: Clusters of lush wet blue-green and deep-teal alien jungle ferns and mossy fronds along the left hollow and boulder crevices. Glistening dark mud puddles and scattered mossy stones on the path floor. Deeply craggy wet rock surfaces with dripping moss, lichens, hanging cliff vines, and rainwater sheen on both boulders. Cool jungle mist drifting down the left hollow and steady falling rain." },
+  { id: "401dxn-shade-corner-eye", name: "Shaded corner, eye height", cam: "photo 69.4 -12.2 90.4 9 32 60", note: "A shaded corner under bamboo with blue ferns and broad leaves, from eye height." },
+  { id: "401dxn-shade-corner-third", name: "Shaded corner, third person", cam: "", note: "What the image adds: Lush 3D rain-slicked tall grass blended with shade-loving ferns, wild clover, fallen leaves, and glistening mud puddles (especially along the lower-right foreground). Deeply textured wet bark with thick moss, shelf fungi, gnarled exposed roots, and hanging vines on the left-of-center tree trunk. Craggy wet mossy cliff wall draped in dense hanging vines in the background. Rippling shallow slate-blue water on the right with realistic 3D segmented jungle reeds, drifting ground mist, fine falling rain, and tiny glowing insects in the shaded foliage." },
+  { id: "401dxn-flowers-sun-eye", name: "Flowers by the Ebon Hawk, eye height", cam: "photo -116.3 -130.2 44.4 7 -156 60", note: "A pink flower drift in a lit clearing in front of the Ebon Hawk, from eye height." },
+  { id: "401dxn-flowers-sun-third", name: "Flowers by the Ebon Hawk, third person", cam: "", note: "What the image adds: Hyper-detailed weathered hull plating, panels, mechanical greebling, scorch marks, wet rain streaks, and subtle warm underside boarding-light reflections on the Ebon Hawk. Mud-splattered hydraulic landing struts resting in wet grass. Dense 3D rain-slicked tall grass speckled with small wild white-and-yellow jungle flowers and ferns. A glistening dark mud puddle with fallen wet leaves and roots in the foreground gap. Taller, denser mist-shrouded jungle canopy with hanging vines behind the ship, dramatic stormy clouds, faint cool volumetric light rays, and steady falling rain." },
+  { id: "401dxn-shore-reeds-eye", name: "Stream bank, eye height", cam: "photo -120.0 -162.8 44.4 8 51 60", note: "The bank of the stream, with ferns along the water and a broad-leaved plant by a tree, from eye height." },
+  { id: "401dxn-shore-reeds-third", name: "Stream bank, third person", cam: "", note: "What the image adds: Hyper-detailed weathered rust-orange hull plating, rivets, panel seams, and rain streaks on the Ebon Hawk wingtip on the far upper-left. Lush 3D broad-leafed tropical jungle plants with prominent veins, wet specular sheen, and water droplets. Deeply textured mossy tree bark wrapped in vines with gnarled roots gripping the muddy, pebbled shoreline. Realistic shallow stream water on the right with concentric raindrop ripples, submerged mossy pebbles, cool reflections, segmented reeds, and tiny hovering insects. A richer churning waterfall, denser layered misty jungle canopy, hanging vines, and steady falling rain in the background." },
+  { id: "401dxn-blend-lilac-tall-eye", name: "Groups meet with lilac, eye height", cam: "photo -118.4 -106.1 45.1 8 -3 60", note: "Tall grass, lilac bushes and ferns meeting around a tree, from eye height." },
+  { id: "401dxn-blend-lilac-tall-third", name: "Groups meet with lilac, third person", cam: "", note: "What the image adds: Subtle muted pale-lilac wild jungle blossoms and delicate fern fronds woven through the wet sloping grass. Glistening damp mud, scattered stones, and fallen wet leaves peeking between the grass clumps. Rough rain-soaked bark with thick moss, creeping vines, gnarled buttress roots, and shelf fungi on the central tree trunk. Sculpted wet mossy boulders with draping lianas, denser misty jungle background, and fine falling rain." },
+  { id: "401dxn-blend-flowers-tall-eye", name: "Groups meet with flowers, eye height", cam: "photo -18.7 60.3 113.8 17 -41 60", note: "Tall grass giving way to a flower drift under the trees, from eye height." },
+  { id: "401dxn-blend-flowers-tall-third", name: "Groups meet with flowers, third person", cam: "", note: "What the image adds: Lush 3D rain-slicked jungle grass mixed with small delicate wild jungle blossoms and low ferns. Glistening dark mud puddles, wet pebbles, twigs, and fallen leaves in the lower-left soil gap. Thick dripping moss, shelf fungi, gnarled exposed roots, and creeping vines on both tree trunks. Sculpted wet cliff strata with hanging vines, drifting jungle mist, and tiny glowing spores near the cliff base." },
+  { id: "402dxn-flowers-ridge-eye", name: "Flower ridge, eye height", cam: "photo 28.8 131.5 26.7 22 35 60", note: "A flower drift on a lit ridge in 402dxn, with a figure standing in it, from eye height." },
+  { id: "402dxn-flowers-ridge-third", name: "Flower ridge, third person", cam: "", note: "What the image adds: Rain-streaked, scratched gunmetal/slate-blue Mandalorian armor with weathered T-visor helmet and damp underlayer on the warrior while keeping his exact profile stance and KOTOR silhouette. A weathered Mandalorian field supply case tucked into the tall wet foreground grass on the left. Lush 3D rain-slicked tall grass speckled with tiny wild yellow-green jungle flowers and ferns along the ridge, plus dripping moss and hanging vines on the sheer cliff drop-off. Glistening mud puddles, gnarled roots, and damp ferns across the lower-right valley floor leading toward the cool-lit cavern mouth on the far right. Taller, denser layered jungle canopy behind the ridge, steady falling rain, cool volumetric god rays breaking through storm clouds, and distant silhouettes of winged Dxun creatures soaring above the trees." },
+  { id: "402dxn-fern-bank-eye", name: "Fern bank, eye height", cam: "photo -80.9 13.3 6.7 3 79 60", note: "A fern bank along the bamboo wall in 402dxn, from eye height." },
+  { id: "402dxn-fern-bank-third", name: "Fern bank, third person", cam: "", note: "What the image adds: Glistening wet muddy path with reflective rainwater puddles, raindrop ripples, pebbles, and fallen wet leaves across the foreground. Thick velvety dripping moss, gnarled roots, delicate ferns, and lush 3D wet grass covering the diagonal raised bank. Richly veined broad-leafed tropical plant on the left glistening with water droplets. Crisp segmented bamboo-like stalks in the center illuminated by a soft cool volumetric shaft of overcast light filtering down through mist and fine rain, with tiny glowing spores in the air. Towering craggy wet cliff wall blanketed in dense hanging vines behind the bank." },
+  { id: "401dxn-pool-bamboo", name: "Pool by the bamboo", cam: "", note: "What the image adds: Realistic dark jungle pool water with concentric raindrop ripples, floating leaves, cool reflections, and billowing low mist drifting off the waterfall base. Richly textured segmented bamboo-like jungle reeds with wet leaf sheaths and water droplets. Deeply sculpted mossy boulder and gnarled root-covered tree base with clinging ferns and a glowing-green tropical shoot. Lush 3D rain-slicked grass, ferns, clover, glistening mud puddles, twigs, and pebbles in the foreground gap. Vine-draped distant cliff wall, steady falling rain, and tiny glowing insects hovering over the misty pool." },
+];
+for (let i = VIEWS.length - 1; i >= 0; i--) { if (VIEWS[i].id.endsWith("-eye")) VIEWS.splice(i, 1); else VIEWS[i].name = VIEWS[i].name.replace(", third person", ""); }
+const $ = (id) => document.getElementById(id);
+const wrap = $("wrap"), stage = $("stage"), handle = $("handle"), nav = $("views");
+let current = 0, mode = "wipe", showNow = false;
+nav.innerHTML = VIEWS.map((v) => '<button><img src="dreams/' + v.id + '.jpg" alt="" loading="lazy"><span></span></button>').join("");
+[...nav.children].forEach((b, i) => { b.querySelector("span").textContent = VIEWS[i].name; b.addEventListener("click", () => show(i)); });
+function show(i) {
+  current = (i + VIEWS.length) % VIEWS.length;
+  const v = VIEWS[current];
+  $("img-o").src = $("sbs-o").src = "base/" + v.id + ".jpg";
+  $("img-r").src = $("sbs-r").src = "dreams/" + v.id + ".jpg";
+  $("img-o").alt = $("sbs-o").alt = v.name + ", Dxun in kjk";
+  $("img-r").alt = $("sbs-r").alt = v.name + ", A 2026 remaster, imagined";
+  $("note").textContent = v.note; $("cam").textContent = v.cam;
+  [...nav.children].forEach((b, j) => b.setAttribute("aria-current", j === current ? "true" : "false"));
+  nav.children[current].scrollIntoView({ block: "nearest", inline: "nearest" });
+  new Image().src = "base/" + VIEWS[(current + 1) % VIEWS.length].id + ".jpg";
+  new Image().src = "dreams/" + VIEWS[(current + 1) % VIEWS.length].id + ".jpg";
+  try { localStorage.setItem("view", v.id); } catch (e) {}
+  if (location.hash.slice(1) !== v.id) history.replaceState(null, "", "#" + v.id);
+}
+function setMode(m) {
+  mode = m;
+  ["wipe", "flip", "sbs"].forEach((k) => $("m-" + k).setAttribute("aria-pressed", k === m ? "true" : "false"));
+  stage.classList.toggle("flip", m === "flip"); wrap.classList.toggle("sbs", m === "sbs");
+}
+$("m-wipe").onclick = () => setMode("wipe"); $("m-flip").onclick = () => setMode("flip"); $("m-sbs").onclick = () => setMode("sbs");
+function flip() {
+  showNow = !showNow; stage.classList.toggle("now", showNow);
+  const t = $("flipTag"); t.textContent = showNow ? "A 2026 remaster, imagined" : "Dxun in kjk"; t.style.color = showNow ? "var(--now)" : "var(--orig)";
+}
+$("flipTag").style.color = "var(--orig)";
+function setX(p) { p = Math.max(0, Math.min(100, p)); stage.style.setProperty("--x", p + "%"); handle.setAttribute("aria-valuenow", Math.round(p)); }
+function fromEvent(e) { const r = stage.getBoundingClientRect(); setX(((e.clientX - r.left) / r.width) * 100); }
+let dragging = false;
+stage.addEventListener("pointerdown", (e) => { if (mode === "flip") { flip(); return; } dragging = true; stage.setPointerCapture(e.pointerId); fromEvent(e); });
+stage.addEventListener("pointermove", (e) => { if (dragging) fromEvent(e); });
+stage.addEventListener("pointerup", () => { dragging = false; });
+stage.addEventListener("pointercancel", () => { dragging = false; });
+handle.addEventListener("keydown", (e) => {
+  const n = parseFloat(handle.getAttribute("aria-valuenow"));
+  if (e.key === "ArrowLeft") { setX(n - 5); e.preventDefault(); e.stopPropagation(); }
+  if (e.key === "ArrowRight") { setX(n + 5); e.preventDefault(); e.stopPropagation(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight") show(current + 1);
+  else if (e.key === "ArrowLeft") show(current - 1);
+  else if (e.key === " ") { e.preventDefault(); if (mode !== "flip") setMode("flip"); flip(); }
+});
+window.addEventListener("hashchange", () => { const i = VIEWS.findIndex((v) => v.id === location.hash.slice(1)); if (i >= 0 && i !== current) show(i); });
+let start = VIEWS.findIndex((v) => v.id === location.hash.slice(1));
+if (start < 0) { try { start = VIEWS.findIndex((v) => v.id === localStorage.getItem("view")); } catch (e) {} }
+show(start < 0 ? 0 : start); setX(50);
+}
+</script>
+</body></html>
