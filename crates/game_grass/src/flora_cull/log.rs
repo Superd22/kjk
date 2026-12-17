@@ -18,7 +18,7 @@ use bevy::render::render_resource::{
 };
 use bevy::render::renderer::RenderDevice;
 
-use super::{CullCpu, CullGpu, MOST_VIEWS};
+use super::{CullBlock, CullCpu, CullGpu, FAR_PLANE, MOST_VIEWS, NO_LIST};
 
 /// The frames between two counts.
 const EVERY: u64 = 60;
@@ -105,6 +105,13 @@ pub(super) struct CullLog {
 
 struct Copied {
     buffer: Buffer,
+    /// The views' planes, eyes and projections, the patches, the flora's
+    /// transform and the flat colour views, for the count by distance and
+    /// kind (`bands`).
+    view_debug: Vec<ViewDebug>,
+    blocks: Vec<Arc<CullBlock>>,
+    world_from_local: Mat4,
+    flat: bool,
     views: Vec<&'static str>,
     vertices: Vec<u32>,
     /// Per patch: its first list, its lists, its plants and its longest
@@ -161,6 +168,7 @@ pub(super) fn after_cull(
     });
     encoder.copy_buffer_to_buffer(&dynamics.args, 0, &buffer, 0, bytes);
     gpu.issued.take();
+    let mut blocks = vec![None; cpu.patches.len()];
     let mut patches = vec![(0, 0, 0, 0); cpu.patches.len()];
     for (entity, block) in &cpu.patches {
         if let Some(lists) = gpu.patch_of.get(entity) {
@@ -170,11 +178,16 @@ pub(super) fn after_cull(
                 block.plants.len() as u32,
                 block.longest,
             );
+            blocks[lists.index as usize] = Some(block.clone());
         }
     }
     log.busy.store(true, Ordering::Release);
     log.copied = Some(Copied {
         buffer,
+        view_debug: gpu.view_debug.clone(),
+        blocks: blocks.into_iter().flatten().collect(),
+        world_from_local: cpu.frame.world_from_local,
+        flat: cpu.frame.flat,
         views: gpu.view_names.clone(),
         vertices: gpu.lists.iter().map(|list| list.vertices).collect(),
         patches,
@@ -216,6 +229,148 @@ fn report(copied: &Copied, (draws, drawn): &(Vec<u32>, Vec<u64>), data: &[u8]) {
             info!(
                 "flora cull: {name} {view} {pass_name}: {kept} plants and {kept_triangles} triangles drawn, before {whole} plants and {padded} triangles, {issued} draws"
             );
+            // The camera's main pass, and each cascade's shadow pass: the
+            // prepass draws what the main pass draws.
+            if (pass == 1 && *name == "camera") || (pass == 2 && *name != "camera") {
+                let patches: Vec<usize> = (0..copied.patches.len())
+                    .filter(|patch| {
+                        drawn
+                            .get(at * copied.words + patch / 64)
+                            .copied()
+                            .unwrap_or(0)
+                            & (1 << (patch % 64))
+                            != 0
+                    })
+                    .collect();
+                bands(copied, view, name, &patches, kept);
+            }
         }
     }
+}
+
+/// A view as the test's count by distance and kind replays the cull for
+/// it: its planes, the eye its plants are judged from, the way it looks,
+/// and its projection's vertical scale (0 for a shadow cascade).
+#[derive(Clone, Copy)]
+pub(super) struct ViewDebug {
+    planes: [Vec4; 6],
+    eye: Vec3,
+    forward: Vec3,
+    focal: f32,
+}
+
+impl ViewDebug {
+    pub(super) fn new(
+        frustum: &bevy::camera::primitives::Frustum,
+        eye: Vec3,
+        forward: Vec3,
+        focal: f32,
+    ) -> ViewDebug {
+        let planes = frustum.half_spaces.map(|half| {
+            let plane = half.normal_d();
+            let d = if plane.w.is_finite() {
+                plane.w
+            } else {
+                FAR_PLANE * plane.w.signum()
+            };
+            plane.truncate().extend(d)
+        });
+        ViewDebug {
+            planes,
+            eye,
+            forward,
+            focal,
+        }
+    }
+}
+
+/// The bands of distance from the camera (metres) the count splits by.
+const BANDS: [f32; 7] = [5.0, 10.0, 15.0, 20.0, 30.0, 45.0, 60.0];
+const BAND_NAMES: [&str; 8] = [
+    "0-5", "5-10", "10-15", "15-20", "20-30", "30-45", "45-60", "60+",
+];
+/// The rows of a 1080p picture, half of them each side of its middle.
+const HALF_ROWS_1080: f32 = 540.0;
+
+/// The cull of `flora_cull.wesl` replayed on the CPU for the view `view`
+/// over the patches it drew: per kind and band of distance, the plants
+/// kept, their triangles, and for the camera the plants' mean and median
+/// height on a 1080p picture, each plant at most the picture's height. One line per kind and band that holds a plant, then the
+/// replay's total against the GPU's (`kept`).
+fn bands(copied: &Copied, view: usize, name: &str, patches: &[usize], kept: u64) {
+    let Some(debug) = copied.view_debug.get(view) else {
+        return;
+    };
+    let m = copied.world_from_local;
+    // Per kind and band: plants, triangles, the sum of heights in pixels.
+    // Each plant's height in pixels is at most the picture's height.
+    let mut sums: std::collections::BTreeMap<(String, usize), (u64, u64, Vec<f32>)> =
+        Default::default();
+    let mut total = 0u64;
+    for &patch in patches {
+        let Some(block) = copied.blocks.get(patch) else {
+            continue;
+        };
+        for (index, plant) in block.plants.iter().enumerate() {
+            let base = m.transform_point3(Vec3::new(plant[0], plant[1], plant[2]));
+            let to_eye = debug.eye - base;
+            let distance2 = to_eye.length_squared();
+            if !copied.flat && distance2 >= plant[3] {
+                continue;
+            }
+            let centre = m.transform_point3(Vec3::new(plant[0], plant[1], plant[2] + plant[4]));
+            if debug
+                .planes
+                .iter()
+                .any(|plane| plane.truncate().dot(centre) + plane.w + plant[5] <= 0.0)
+            {
+                continue;
+            }
+            let lists = plant[7].to_bits();
+            let far = lists >> 16;
+            let list = if far != NO_LIST && plant[6] > 0.0 && distance2 > plant[6] {
+                far
+            } else {
+                lists & NO_LIST
+            };
+            let triangles = block
+                .lists
+                .get(list as usize)
+                .map_or(0, |list| u64::from(list.vertices) / 3);
+            let distance = distance2.sqrt();
+            let band = BANDS
+                .iter()
+                .position(|&end| distance < end)
+                .unwrap_or(BANDS.len());
+            let kind = block.kinds.get(index).copied().unwrap_or(0);
+            let kind_name = block
+                .names
+                .get(usize::from(kind))
+                .cloned()
+                .unwrap_or_else(|| format!("kind {kind}"));
+            let depth = (base - debug.eye).dot(debug.forward).max(0.1);
+            let pixels = if debug.focal > 0.0 {
+                (block.heights.get(index).copied().unwrap_or(0.0) * debug.focal * HALF_ROWS_1080
+                    / depth)
+                    .min(2.0 * HALF_ROWS_1080)
+            } else {
+                0.0
+            };
+            let entry = sums.entry((kind_name, band)).or_default();
+            entry.0 += 1;
+            entry.1 += triangles;
+            entry.2.push(pixels);
+            total += 1;
+        }
+    }
+    for ((kind, band), (plants, triangles, pixels)) in &mut sums {
+        pixels.sort_by(f32::total_cmp);
+        let mean = pixels.iter().map(|&p| f64::from(p)).sum::<f64>() / *plants as f64;
+        let median = pixels.get(pixels.len() / 2).copied().unwrap_or(0.0);
+        info!(
+            "flora bands: {name} {view} | {kind} | {} | {plants} | {triangles} | {mean:.1} | {median:.1}",
+            BAND_NAMES[*band]
+        );
+    }
+    info!("flora bands: {name} {view} replay keeps {total} plants, the GPU {kept}");
 }

@@ -1235,6 +1235,27 @@ fn spawn(
         clock.elapsed().as_millis()
     );
     let mut floor_colours = kjk_game::grass_blades::FloorColours::default();
+    // A test (`KJK_FLORA_LOG`'s count by distance and kind): each of the
+    // shapes' kinds named by its plant and its layer.
+    let kind_names = std::sync::Arc::new({
+        let mut names: Vec<String> = (0..32).map(|i| format!("kind {i}")).collect();
+        if let Some(flora) = flora {
+            for (index, layer) in flora.layers.iter().enumerate() {
+                for plant in layer.plants() {
+                    let slot = slots
+                        .get(index)
+                        .and_then(|slot| slot.get(usize::from(plant)))
+                        .copied();
+                    if let (Some(slot), Some(kind)) = (slot, flora.kinds.get(usize::from(plant)))
+                        && let Some(name) = names.get_mut(usize::from(slot))
+                    {
+                        *name = format!("{} ({})", kind.name, layer.name);
+                    }
+                }
+            }
+        }
+        names
+    });
     // A test (`KJK_FLORA_LOG`): each group's patches, lists (the indirect
     // draws of one view), plants, and triangles, without and with the
     // padding of every shape to its group's longest (`Shapes::lengths`).
@@ -1395,7 +1416,8 @@ fn spawn(
                         &bytes,
                         grass.quad_size,
                         grass.wind,
-                    );
+                    )
+                    .named(kind_names.clone());
                     let tuft_list =
                         buffers.add(ShaderBuffer::new(bytes, RenderAssetUsages::RENDER_WORLD));
                     let mut shaped = material.clone();

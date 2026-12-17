@@ -105,6 +105,12 @@ pub struct CullBlock {
     /// The longest shape's vertices, which every shape was padded to
     /// before (the test's count, `log`).
     longest: u32,
+    /// The test's count by distance and kind (`log`): each plant's kind
+    /// (an index of the shapes' kinds), its height in metres at the mean
+    /// of its dice, and the kinds' names.
+    kinds: Vec<u8>,
+    heights: Vec<f32>,
+    names: Arc<Vec<String>>,
 }
 
 /// A 16 m square of one patch: its plants' box round their spheres (game
@@ -201,6 +207,8 @@ impl CullBlock {
         let mut capacity = vec![0u32; templates];
         let mut far_capacity = 0u32;
         let mut plants = Vec::with_capacity(tufts.len());
+        let mut plant_kinds = Vec::with_capacity(tufts.len());
+        let mut heights = Vec::with_capacity(tufts.len());
         for (tuft, bits) in tufts.iter().zip(&bits) {
             let kind = (bits & 31) as usize;
             let shape = ((bits >> 5) as usize).min(templates - 1);
@@ -215,6 +223,8 @@ impl CullBlock {
                     stiff: false,
                 });
             let (lift, radius) = sphere(&cull, reach, tuft, quad, wind);
+            plant_kinds.push(kind as u8);
+            heights.push(quad * tuft.size * cull.height);
             capacity[shape] += 1;
             let far = if cull.flat2 > 0.0 {
                 far_capacity += 1;
@@ -281,7 +291,17 @@ impl CullBlock {
             squares,
             lists,
             longest,
+            kinds: plant_kinds,
+            heights,
+            names: Arc::default(),
         }
+    }
+
+    /// The block with the names of its kinds, for the test's count by
+    /// distance and kind (`log`).
+    pub fn named(mut self, names: Arc<Vec<String>>) -> CullBlock {
+        self.names = names;
+        self
     }
 
     /// The patch's lists: one per shape, then its far cards' when it has
@@ -486,6 +506,7 @@ struct CullGpu {
     bind_group: Option<BindGroup>,
     /// A test (`log`): each view's name this frame, and the draws issued.
     view_names: Vec<&'static str>,
+    view_debug: Vec<log::ViewDebug>,
     issued: log::Issued,
 }
 
@@ -717,6 +738,7 @@ fn prepare(
     }
     // The scene cameras, each followed by its sun's cascades.
     let mut placed: Vec<(Entity, Vec<u8>, &'static str)> = Vec::new();
+    let mut debug = Vec::new();
     for &camera in &cpu.cameras {
         let Ok((view, frustum)) = views.get(camera) else {
             continue;
@@ -729,6 +751,12 @@ fn prepare(
             &mut bytes,
         );
         placed.push((camera, bytes, "camera"));
+        debug.push(log::ViewDebug::new(
+            frustum,
+            view.world_from_view.translation(),
+            view.world_from_view.forward().into(),
+            view.clip_from_view.y_axis.y,
+        ));
         let Ok(cascades) = lights.get(camera) else {
             continue;
         };
@@ -751,6 +779,7 @@ fn prepare(
             let mut bytes = Vec::with_capacity(VIEW_BYTES);
             view_bytes(frustum, eye, true, &mut bytes);
             placed.push((cascade, bytes, "cascade"));
+            debug.push(log::ViewDebug::new(frustum, eye, Vec3::ZERO, 0.0));
         }
     }
     placed.truncate(MOST_VIEWS);
@@ -806,6 +835,8 @@ fn prepare(
         gpu.view_of.insert(*view, index as u32);
     }
     gpu.view_names = placed.iter().map(|(.., name)| *name).collect();
+    debug.truncate(placed.len());
+    gpu.view_debug = debug;
     gpu.views = views_now;
 }
 
