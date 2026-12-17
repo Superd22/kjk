@@ -18,7 +18,7 @@ use bevy::render::render_resource::{
 };
 use bevy::render::renderer::RenderDevice;
 
-use super::{ARGS_BYTES, CullCpu, CullGpu, LIST_ARGS, MOST_VIEWS};
+use super::{ARGS_BYTES, CullCpu, CullGpu, MOST_VIEWS};
 
 /// The frames between two counts.
 const EVERY: u64 = 60;
@@ -151,7 +151,7 @@ pub(super) fn after_cull(
     let Some(dynamics) = &gpu.dynamics else {
         return;
     };
-    let bytes = u64::from(gpu.views) * gpu.lists.len() as u64 * LIST_ARGS * ARGS_BYTES;
+    let bytes = u64::from(gpu.views) * gpu.lists.len() as u64 * ARGS_BYTES;
     if bytes == 0 {
         return;
     }
@@ -211,9 +211,7 @@ fn report(copied: &Copied, (draws, drawn): &(Vec<u32>, Vec<u64>), data: &[u8]) {
                 whole += u64::from(plants);
                 padded += u64::from(plants) * u64::from(longest) / 3;
                 for list in first as usize..(first + count) as usize {
-                    let plants = u64::from(word(
-                        (view * lists + list) * (LIST_ARGS * ARGS_BYTES) as usize + 4,
-                    ));
+                    let plants = u64::from(word((view * lists + list) * ARGS_BYTES as usize + 4));
                     kept += plants;
                     kept_triangles += plants * u64::from(copied.vertices[list]) / 3;
                     kept_corners += plants * u64::from(copied.corners[list]);

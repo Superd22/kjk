@@ -60,10 +60,6 @@ struct Square {
 // `shadow.y` how far below its point (metres) its shadow can fall, and
 // `shadow.z` the distance² to which it is also drawn as itself beside its
 // far card (a piece that lies on the ground, changing over a band).
-// `whole.x` is the distance² to which it is fully faded in, and `whole.y`
-// its list of whole plants (`flora_cull.rs`'s `List::core`), as an integer,
-// 0xffff for none: there its shape's solid core is drawn with no alpha
-// test.
 struct Plant {
     base: vec4<f32>,
     lift: f32,
@@ -71,7 +67,6 @@ struct Plant {
     flat2: f32,
     lists: u32,
     shadow: vec4<f32>,
-    whole: vec4<f32>,
 }
 
 // `wgpu::util::DrawIndexedIndirectArgs`, its plant count written here. A
@@ -98,9 +93,6 @@ struct DrawArgs {
 @group(0) @binding(6) var<storage, read_write> visible: array<u32>;
 
 const FAR_CARD: u32 = 0x80000000u;
-// Each list's draws in `args` (`flora_cull.rs`'s `LIST_ARGS`): its whole
-// shapes, their solid cores and their edges.
-const LIST_ARGS: u32 = 3u;
 const NO_LIST: u32 = 0xffffu;
 const LANES: u32 = 64u;
 
@@ -198,34 +190,13 @@ fn cull(
         let flat = far != NO_LIST && plant.flat2 > 0.0 && distance2 > plant.flat2;
         if flat {
             let global = square.range.z + far;
-            let slot = atomicAdd(&args[(view_index * lists + global) * LIST_ARGS].instance_count, 1u);
+            let slot = atomicAdd(&args[view_index * lists + global].instance_count, 1u);
             visible[view_index * region + list_starts[global] + slot] = own | FAR_CARD;
         }
         if !flat || distance2 < plant.shadow.z {
-            // A plant fully faded in, short of its far form, is drawn whole
-            // from its list of whole plants when its shape has one.
-            let whole = bitcast<u32>(plant.whole.y);
-            let faded_in = distance2 <= plant.whole.x && (plant.flat2 <= 0.0 || distance2 <= plant.flat2);
-            var list = bits & NO_LIST;
-            if whole != NO_LIST && faded_in && !shadow && !flat {
-                list = whole;
-            }
-            let global = square.range.z + list;
-            let slot = atomicAdd(&args[(view_index * lists + global) * LIST_ARGS].instance_count, 1u);
+            let global = square.range.z + (bits & NO_LIST);
+            let slot = atomicAdd(&args[view_index * lists + global].instance_count, 1u);
             visible[view_index * region + list_starts[global] + slot] = own;
         }
     }
-}
-
-// Each list's plant count, which the cull wrote in its whole shapes' draw,
-// given to its cores' and its edges' draws (`LIST_ARGS`).
-@compute @workgroup_size(64)
-fn spread(@builtin(global_invocation_id) id: vec3<u32>) {
-    let draw = id.x;
-    if draw >= frame.counts.x * frame.counts.z {
-        return;
-    }
-    let plants = atomicLoad(&args[draw * LIST_ARGS].instance_count);
-    atomicStore(&args[draw * LIST_ARGS + 1u].instance_count, plants);
-    atomicStore(&args[draw * LIST_ARGS + 2u].instance_count, plants);
 }

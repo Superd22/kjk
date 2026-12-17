@@ -212,11 +212,6 @@ struct ShapeIndex {
     /// Each shape's first `KEPT_CORNERS` corners are its far card and not
     /// part of its mesh (`top_views`).
     carded: bool,
-    /// Each shape's number of indices of its solid core (`solid_triangles`),
-    /// whose triangles come first in its mesh, before its edges.
-    cores: Vec<u32>,
-    /// The shapes' triangles were put in order, cores first.
-    cored: bool,
 }
 
 impl ShapeIndex {
@@ -228,23 +223,13 @@ impl ShapeIndex {
     /// With `carded`, a shape's first `KEPT_CORNERS` corners are its far
     /// card (`top_views`): they are kept as they are and left out of the
     /// index, so only the far card's draw reads them.
-    ///
-    /// With `solid`, each shape's mesh triangles (after its far card) that
-    /// are solid come first, as its core (`ShapeIndex::cores`), and its
-    /// edges after them.
-    fn of(
-        templates: &[Vec<ShapeVertex>],
-        lengths: &[usize],
-        carded: bool,
-        solid: Option<&[Vec<bool>]>,
-    ) -> ShapeIndex {
+    fn of(templates: &[Vec<ShapeVertex>], lengths: &[usize], carded: bool) -> ShapeIndex {
         let mut index = ShapeIndex {
             carded,
-            cored: solid.is_some(),
             ..ShapeIndex::default()
         };
         let mut indices = Vec::new();
-        for (shape, (template, &length)) in templates.iter().zip(lengths).enumerate() {
+        for (template, &length) in templates.iter().zip(lengths) {
             let length = length.min(template.len());
             let measures = plant_measures(template);
             let mut records: Vec<[u32; RECORD_WORDS]> = Vec::new();
@@ -269,30 +254,6 @@ impl ShapeIndex {
             if carded {
                 // The far card is not part of the mesh.
                 own.drain(..KEPT_CORNERS.min(own.len()));
-            }
-            let mut core = 0;
-            if let Some(solid) = solid
-                && own.len().is_multiple_of(3)
-            {
-                // The core's triangles first, then the edges'.
-                let flags = solid.get(shape).map_or(&[][..], Vec::as_slice);
-                let (mut inner, mut edges) = (Vec::new(), Vec::new());
-                for (t, tri) in own.chunks_exact(3).enumerate() {
-                    if flags.get(t).copied().unwrap_or(false) {
-                        inner.extend_from_slice(tri);
-                    } else {
-                        edges.extend_from_slice(tri);
-                    }
-                }
-                core = inner.len();
-                for part in [&mut inner, &mut edges] {
-                    if !part.is_empty() {
-                        *part = meshopt::optimize_vertex_cache(part, records.len());
-                    }
-                }
-                own = inner;
-                own.append(&mut edges);
-            } else if carded {
                 if own.len().is_multiple_of(3) {
                     own = meshopt::optimize_vertex_cache(&own, records.len());
                 }
@@ -304,7 +265,6 @@ impl ShapeIndex {
             }
             index.firsts.push(indices.len() as u32);
             index.drawn.push(own.len() as u32);
-            index.cores.push(core as u32);
             index.counts.push(records.len() as u32);
             index.corners = index.corners.max(records.len());
             indices.extend(own);
@@ -321,7 +281,7 @@ impl ShapeIndex {
 #[doc(hidden)]
 pub fn indexed_corners(templates: Vec<Vec<ShapeVertex>>, carded: bool) -> (Vec<u32>, bool) {
     let (_, templates, lengths) = padded(templates);
-    let index = ShapeIndex::of(&templates, &lengths, carded, None);
+    let index = ShapeIndex::of(&templates, &lengths, carded);
     let holds = index_holds(&templates, &lengths, &index);
     (index.counts, holds)
 }
@@ -356,7 +316,7 @@ fn index_holds(templates: &[Vec<ShapeVertex>], lengths: &[usize], index: &ShapeI
             .map(|(v, m)| corner_record(v, m))
             .collect();
         let kept = (0..KEPT_CORNERS.min(length)).all(|k| {
-            (index.carded || index.cored || own.get(k).is_some_and(|&n| n as usize == k))
+            (index.carded || own.get(k).is_some_and(|&n| n as usize == k))
                 && records.get(k) == Some(&wanted[k])
         });
         let given: Option<Vec<Triangle>> = own
@@ -446,9 +406,6 @@ pub struct KindCull {
     /// A real mesh, and a piece of one that lies on the ground.
     pub mesh: bool,
     pub lies: bool,
-    /// It fades for the main character (`KIND_CAMERA_FADE`), so it is never
-    /// drawn whole with no alpha test.
-    pub camera_fade: bool,
     /// Gone from this distance² from the camera.
     pub far2: f32,
     /// Whole to this distance² from the camera, fading out from there to
@@ -482,9 +439,6 @@ struct Group {
     /// Each template's first `KEPT_CORNERS` corners are its far card, and
     /// not part of its mesh (`top_views`).
     carded: bool,
-    /// Which of each template's mesh triangles are solid (`solid_triangles`),
-    /// `None` for cards and blades.
-    solid: Option<Vec<Vec<bool>>>,
 }
 
 /// The most kinds of plant (`grass.wesl`'s `KINDS`).
@@ -1102,105 +1056,6 @@ const TOP_VIEW_SAMPLES: usize = 3;
 /// picture's top row, so the picture's smaller mips do not read the top
 /// views.
 const TOP_VIEW_GUTTER: usize = 32;
-
-/// Which triangles of each mesh `templates` are solid: every texel of the
-/// picture `art` within `2^mip` texels of the triangle is fully opaque, so
-/// the triangle's alpha at that mip and every smaller one is 1 at every
-/// pixel and passes `grass.wesl`'s `kept` at a fade of 1. A solid
-/// triangle can then be drawn with no alpha test (`ShapeIndex::cores`).
-/// `None` when the picture cannot be read.
-fn solid_triangles(templates: &[Vec<ShapeVertex>], art: &TextureIr, mip: usize) -> Option<Vec<Vec<bool>>> {
-    let rgba = rgba_of(art)?;
-    let (w, h) = (art.width as usize, art.height as usize);
-    if w == 0 || h == 0 || rgba.len() < w * h * 4 {
-        return None;
-    }
-    let opaque_texel = |x: i64, y: i64| -> bool {
-        let x = x.rem_euclid(w as i64) as usize;
-        let y = y.clamp(0, h as i64 - 1) as usize;
-        rgba[(y * w + x) * 4 + 3] == 255
-    };
-    let reach = (1u32 << mip.min(12)) as f32;
-    Some(
-        templates
-            .iter()
-            .map(|template| {
-                template
-                    .chunks_exact(3)
-                    .map(|tri| {
-                        let p: Vec<Vec2> = tri
-                            .iter()
-                            .map(|v| Vec2::new(v.uv.x * w as f32, v.uv.y * h as f32))
-                            .collect();
-                        let low = p[0].min(p[1]).min(p[2]) - Vec2::splat(reach + 1.0);
-                        let high = p[0].max(p[1]).max(p[2]) + Vec2::splat(reach + 1.0);
-                        if (high - low).max_element() > 4096.0 {
-                            return false;
-                        }
-                        (low.y.floor() as i64..=high.y.ceil() as i64).all(|y| {
-                            (low.x.floor() as i64..=high.x.ceil() as i64).all(|x| {
-                                let q = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-                                point_triangle_distance(q, p[0], p[1], p[2]) > reach
-                                    || opaque_texel(x, y)
-                            })
-                        })
-                    })
-                    .collect()
-            })
-            .collect(),
-    )
-}
-
-/// The smallest a plant is drawn against its kind's size (a tuft's size),
-/// the widest a pixel is (radians: 70 degrees over 720 rows), for
-/// `core_mip`.
-const CORE_SMALLEST: f32 = 0.5;
-const CORE_PIXEL: f32 = 70.0 / 720.0 * std::f32::consts::PI / 180.0;
-
-/// The largest mip of the picture `art` that a mesh `templates`, `metres`
-/// high at its kind's size, is drawn with at `far_m` (its layer's distance
-/// of fading out): the picture's texels per metre of the mesh, at its
-/// smallest (`CORE_SMALLEST`), over a pixel at that distance at its widest
-/// (`CORE_PIXEL`). The texels per metre are the middle of its triangles'.
-fn core_mip(templates: &[Vec<ShapeVertex>], art: &TextureIr, metres: f32, far_m: f32) -> usize {
-    let (w, h) = (art.width as f32, art.height as f32);
-    let mut density: Vec<f32> = templates
-        .iter()
-        .flat_map(|t| t.chunks_exact(3))
-        .filter_map(|tri| {
-            let world = 0.5
-                * (tri[1].place - tri[0].place)
-                    .cross(tri[2].place - tri[0].place)
-                    .length()
-                * (metres * CORE_SMALLEST).powi(2);
-            let uv = |v: &ShapeVertex| Vec2::new(v.uv.x * w, v.uv.y * h);
-            let texels = 0.5 * (uv(&tri[1]) - uv(&tri[0])).perp_dot(uv(&tri[2]) - uv(&tri[0])).abs();
-            (world > 1e-10 && texels > 0.0).then(|| (texels / world).sqrt())
-        })
-        .collect();
-    if density.is_empty() {
-        return 0;
-    }
-    density.sort_by(f32::total_cmp);
-    let per_metre = density[density.len() / 2];
-    let texels = per_metre * far_m * CORE_PIXEL;
-    texels.max(1.0).log2().ceil().clamp(0.0, 12.0) as usize
-}
-
-/// The distance from `q` to the triangle `a`, `b`, `c` (0 inside it).
-fn point_triangle_distance(q: Vec2, a: Vec2, b: Vec2, c: Vec2) -> f32 {
-    let area = (b - a).perp_dot(c - a);
-    let side = |p: Vec2, s: Vec2, e: Vec2| (e - s).perp_dot(p - s) * area.signum();
-    if area.abs() > 1e-9 && side(q, a, b) >= 0.0 && side(q, b, c) >= 0.0 && side(q, c, a) >= 0.0 {
-        return 0.0;
-    }
-    let segment = |s: Vec2, e: Vec2| {
-        let d = e - s;
-        let t = ((q - s).dot(d) / d.length_squared().max(1e-12)).clamp(0.0, 1.0);
-        (s + d * t).distance(q)
-    };
-    segment(a, b).min(segment(b, c)).min(segment(c, a))
-}
 
 /// The far cards of the pieces `templates` that lie on the ground, and the
 /// picture `art` with their top views added. Each piece is drawn from
@@ -2024,36 +1879,6 @@ impl Shapes {
                     let Some(own_art) = picture(file) else {
                         continue;
                     };
-                    // The solid core: the triangles fully opaque at every
-                    // mip the plant is drawn with, out to where its layers
-                    // fade it out.
-                    let far_m = flora
-                        .layers
-                        .iter()
-                        .filter(|layer| layer.plants().contains(&(i as u8)))
-                        .map(|layer| layer.fade_m.1)
-                        .fold(0.0, f32::max);
-                    let mip = core_mip(&templates, &own_art, height_m * kind.scale, far_m.max(1.0));
-                    let solid = solid_triangles(&templates, &own_art, mip);
-                    if let Some(solid) = &solid {
-                        let area = |t: &[ShapeVertex]| {
-                            0.5 * (t[1].place - t[0].place).cross(t[2].place - t[0].place).length()
-                        };
-                        let (mut core, mut all) = (0.0, 0.0);
-                        for (template, flags) in templates.iter().zip(solid) {
-                            for (tri, &flag) in template.chunks_exact(3).zip(flags) {
-                                all += area(tri);
-                                if flag {
-                                    core += area(tri);
-                                }
-                            }
-                        }
-                        info!(
-                            "flora cores: {}: mip {mip} out to {far_m} m, {:.1}% of the area solid",
-                            kind.name,
-                            100.0 * core / f32::max(all, 1e-9)
-                        );
-                    }
                     // A piece that lies on the ground has a far card, its
                     // top view, drawn in its place from its layer's
                     // `flat_from_m` on.
@@ -2090,7 +1915,6 @@ impl Shapes {
                         art: Some(own_art),
                         normals: true,
                         carded,
-                        solid,
                     });
                     group_of[i] = others.len() as u8;
                 }
@@ -2110,14 +1934,13 @@ impl Shapes {
                         maps: None,
                         normals: false,
                         carded: false,
-                        solid: None,
                     });
                     group_of[i] = others.len() as u8;
                 }
             }
             kinds[i] = gpu;
         }
-        let index = ShapeIndex::of(&templates, &lengths, false, None);
+        let index = ShapeIndex::of(&templates, &lengths, false);
         Some(Shapes {
             vertices,
             index,
@@ -2155,7 +1978,7 @@ impl Shapes {
         out.push(self);
         for group in others {
             let (vertices, templates, lengths) = padded(group.templates);
-            let index = ShapeIndex::of(&templates, &lengths, group.carded, group.solid.as_deref());
+            let index = ShapeIndex::of(&templates, &lengths, group.carded);
             out.push(Shapes {
                 vertices,
                 index,
@@ -2306,7 +2129,7 @@ impl Shapes {
                 }
             }
         }
-        let index = ShapeIndex::of(&templates, &lengths, false, None);
+        let index = ShapeIndex::of(&templates, &lengths, false);
         Some(Shapes {
             vertices,
             index,
@@ -2337,17 +2160,6 @@ impl Shapes {
     /// A shape draws `lengths` of them.
     pub fn indices(&self) -> (Arc<Vec<u32>>, &[u32]) {
         (self.index.indices.clone(), &self.index.firsts)
-    }
-
-    /// Each shape's number of indices of its solid core, drawn first in
-    /// its triangles (`solid_triangles`), 0 when it has none.
-    pub fn cores(&self) -> &[u32] {
-        &self.index.cores
-    }
-
-    /// Whether any shape has a solid core (`solid_triangles`).
-    pub fn has_cores(&self) -> bool {
-        self.index.cores.iter().any(|&n| n > 0)
     }
 
     /// Each shape's number of indices: three for each triangle of its
@@ -2419,7 +2231,6 @@ impl Shapes {
             widen: (k.flags & KIND_WIDEN) != 0,
             mesh: (k.flags & KIND_MESH) != 0,
             lies: (k.flags & KIND_LIE) != 0,
-            camera_fade: (k.flags & KIND_CAMERA_FADE) != 0,
             far2: k.far_m * k.far_m,
             near2: k.near_m * k.near_m,
             flat2: if flat { k.flat_m * k.flat_m } else { 0.0 },
