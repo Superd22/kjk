@@ -562,9 +562,17 @@ fn effective_coverage(facts: &TextureFacts, mean_alpha: f32) -> f32 {
 }
 
 /// The mean colour of a texture in linear light, from a small level, and
-/// its effective occlusion coverage (`effective_coverage`).
+/// its effective occlusion coverage (`effective_coverage`). The colour comes
+/// from the texture's colour map (`<texture>_a` in a mod's override folder)
+/// when it has one, as Enhanced and Baked lighting draw it. The coverage
+/// always comes from the texture's own TXI.
 fn albedo(resolver: &Resolver, name: &str) -> Option<(Vec3, f32)> {
-    let texture = TextureIr::from_texture(&resolver.texture(name)?, None)?;
+    let stock = TextureIr::from_texture(&resolver.texture(name)?, None)?;
+    let colour = resolver
+        .read_mod_only_texture(&format!("{name}_a"))
+        .and_then(Result::ok)
+        .and_then(|(texture, txi)| TextureIr::from_texture(&texture, txi.as_ref()));
+    let texture = colour.as_ref().unwrap_or(&stock);
     let size = |level: usize| {
         (
             (texture.width as usize >> level).max(1),
@@ -597,7 +605,7 @@ fn albedo(resolver: &Resolver, name: &str) -> Option<(Vec3, f32)> {
     if count <= 0.0 {
         return None;
     }
-    let coverage = effective_coverage(&texture.facts, alpha / count);
+    let coverage = effective_coverage(&stock.facts, alpha / count);
     Some((sum / count, coverage))
 }
 

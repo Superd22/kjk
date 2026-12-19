@@ -1,7 +1,10 @@
-//! A texture's glow map (`<texture>_e`), height map (`<texture>_h`) and
-//! paint coat (where its `<texture>_rm` map's alpha is under 1). Any
-//! texture pack can ship them in the game's override folder, next to the
-//! texture they belong to. They are drawn under Enhanced lighting only.
+//! A texture's glow map (`<texture>_e`), height map (`<texture>_h`),
+//! colour map (`<texture>_a`) and paint coat (where its `<texture>_rm`
+//! map's alpha is under 1). Any texture pack can ship them in the game's
+//! override folder, next to the texture they belong to. They are drawn
+//! under Enhanced lighting only. A colour map lets a pack give a texture
+//! the brightness of a real material for Enhanced lighting, while Classic
+//! lighting keeps the game's own colours, which carry baked-in shade.
 //!
 //! A material whose texture has none of them is drawn as it always was,
 //! and binds nothing more (`material::MapsBound`).
@@ -235,14 +238,17 @@ impl MaterialLook {
 }
 
 /// The suffixes of a texture's companion maps: its normal map, its
-/// roughness and metalness map, its glow map and its height map.
-pub const COMPANION_SUFFIXES: [&str; 4] = ["_n", "_rm", "_e", "_h"];
+/// roughness and metalness map, its glow map, its height map and its colour
+/// map. The colour map (`_a`) takes the texture's place under Enhanced and
+/// Baked lighting only, so Classic lighting still draws the game's own
+/// colours (`Spawner`'s materials and `detail-bake`'s bounced light).
+pub const COMPANION_SUFFIXES: [&str; 5] = ["_n", "_rm", "_e", "_h", "_a"];
 
 /// The companion maps of `texture` that `viewer::textures` loads with it
 /// when a mod's override folder holds them (`Resolver::mod_only_texture`):
 /// each one's file name, such as `<texture>_h`, and the key it is kept
 /// under in the area's textures (`companion_key`).
-pub fn companions(texture: &str) -> [(String, String); 4] {
+pub fn companions(texture: &str) -> [(String, String); 5] {
     let lower = texture.to_ascii_lowercase();
     COMPANION_SUFFIXES.map(|suffix| (format!("{lower}{suffix}"), companion_key(&lower, suffix)))
 }
@@ -362,7 +368,8 @@ impl AreaMaps {
         irs: &BTreeMap<String, TextureIr>,
     ) -> Option<MaterialMaps> {
         let look = &self.look_of(texture, irs);
-        let [_, rm, glow, height] = COMPANION_SUFFIXES.map(|suffix| companion_key(texture, suffix));
+        let [_, rm, glow, height, _] =
+            COMPANION_SUFFIXES.map(|suffix| companion_key(texture, suffix));
         let emissive = handle(glow.as_str()).filter(|_| look.emissive_strength > 0.0);
         let height_map = handle(height.as_str())
             .filter(|_| relief && look.parallax_depth > 0.0 && !self.flat.contains(&height));

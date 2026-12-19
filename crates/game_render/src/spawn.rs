@@ -1420,10 +1420,13 @@ impl<'t> Spawner<'t> {
             return;
         }
         for (name, texture) in self.irs {
-            let candidate = texture.facts.blending
-                == asset_odyssey::texture::Blending::PunchThrough
-                || (kjk_game::render_options::binary_cutout_enabled()
-                    && texture.facts.binary_alpha);
+            // A colour map (`_a`) is cut out as the texture it stands in for
+            // is, whose TXI it does not carry.
+            let facts = (name.strip_suffix(".kjk_a"))
+                .and_then(|stock| self.irs.get(stock))
+                .map_or(&texture.facts, |stock| &stock.facts);
+            let candidate = facts.blending == asset_odyssey::texture::Blending::PunchThrough
+                || (kjk_game::render_options::binary_cutout_enabled() && facts.binary_alpha);
             if !candidate
                 || !texture.can_rescale_alpha_mips()
                 || self.cutouts.images.contains_key(name.as_str())
@@ -2249,14 +2252,24 @@ impl<'t> Spawner<'t> {
         // A prop's glow that stands in for the room's light
         // (`Placed::room_glow`) takes a material of its own too.
         bits[10] |= u32::from(placed.room_glow) << 6;
+        // A colour map (`<texture>_a` in a mod's override folder) takes the
+        // texture's place under Enhanced and Baked lighting only, so the
+        // material keeps a Classic variant with the game's own colours.
+        let albedo: Option<&'t str> = texture.and_then(|name| {
+            let key = kjk_game::material_maps::companion_key(name, "_a");
+            self.irs.get_key_value(key.as_str()).map(|(key, _)| key.as_str())
+        });
+        let enhanced_colour = albedo.or(texture);
         let enhanced_cutout_can_rescale = enhanced_surface == Surface::Cutout
+            && albedo.is_none()
             && kjk_game::render_options::alpha_mip_coverage_enabled()
             && texture
                 .and_then(|name| self.irs.get(name))
                 .is_some_and(TextureIr::can_rescale_alpha_mips);
         let needs_mode_swap = mode_swapped_water
             || classic_surface != enhanced_surface
-            || enhanced_cutout_can_rescale;
+            || enhanced_cutout_can_rescale
+            || albedo.is_some();
         let classic_diff_override = (classic_surface != surface).then_some(classic_surface);
         let mut new_mode_swapped: Option<(
             Handle<OdysseyMaterial>,
@@ -2265,7 +2278,7 @@ impl<'t> Spawner<'t> {
         )> = None;
         if self.enhanced
             && (surface == Surface::Cutout || whole == Some(Surface::Cutout))
-            && let Some(name) = texture
+            && let Some(name) = enhanced_colour
         {
             self.cutouts.use_texture(name, (self.irs, self.shared));
         }
@@ -2284,7 +2297,7 @@ impl<'t> Spawner<'t> {
             ))
             .or_insert_with(|| {
                 let handle = |name: Option<&str>| name.and_then(|name| textures.get(name).cloned());
-                let cutout_diffuse = texture.and_then(|name| {
+                let cutout_diffuse = enhanced_colour.and_then(|name| {
                     self.cutouts
                         .images
                         .get(name)
@@ -2382,7 +2395,9 @@ impl<'t> Spawner<'t> {
                         )
                     });
                     let diffuse_handle = if enhanced && surface == Surface::Cutout {
-                        cutout_diffuse.clone().or_else(|| handle(texture))
+                        cutout_diffuse.clone().or_else(|| handle(enhanced_colour))
+                    } else if enhanced {
+                        handle(enhanced_colour)
                     } else {
                         handle(texture)
                     };
