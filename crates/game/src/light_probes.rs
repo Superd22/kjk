@@ -1807,6 +1807,12 @@ impl ProbeState {
 
 pub struct LightProbesPlugin;
 
+/// Changed when the scene's probes were put in place of others without
+/// spawning the scene again (a new bake in kjk Studio). The objects then take
+/// their light from the new probes, as after a new scene.
+#[derive(Resource, Default)]
+pub struct ProbesSwapped(pub u64);
+
 impl Plugin for LightProbesPlugin {
     fn build(&self, app: &mut App) {
         let _ = app
@@ -1816,6 +1822,7 @@ impl Plugin for LightProbesPlugin {
                 &AREA_PROBES,
                 crate::shader_data::buffer_of(&ProbeList::default()),
             );
+        app.init_resource::<ProbesSwapped>();
         app.add_systems(
             PostUpdate,
             (own_armed_meshes, light_objects)
@@ -1914,12 +1921,13 @@ fn light_objects(
     mut last_sun: Local<Option<[Vec4; 5]>>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
     mut facts: ResMut<DumpFacts>,
+    swapped: Res<ProbesSwapped>,
 ) {
     let Some(scene) = scene else { return };
     let loaded = &scene.0;
     // A new scene's models take their numbers afresh: the old list goes.
     let mut changed = false;
-    if scene.is_changed() {
+    if scene.is_changed() || swapped.is_changed() {
         changed = state.shown;
         *state = ProbeState::new(&loaded.models, &loaded.rooms);
     }
