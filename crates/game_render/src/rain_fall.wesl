@@ -13,6 +13,7 @@ import bevy_pbr::render::view_transformations::position_world_to_clip;
 @if(NORMAL_PREPASS && !MULTISAMPLED) import bevy_pbr::render::mesh_view_bindings::normal_prepass_texture;
 import bevy_pbr::render::view_transformations::depth_ndc_to_view_z;
 import kjk::air_light;
+import kjk::lighting::linear_flash;
 import kjk::rain_map;
 
 struct GpuLight {
@@ -185,7 +186,7 @@ fn drop_light(at: vec3<f32>, to_eye: vec3<f32>, grid: bool) -> vec3<f32> {
         let distance = length(to_flash);
         let radius = lights.flash_at.w;
         let falloff = saturate(1.0 - distance / radius);
-        sum += lights_on * decoded(lights.flash_colour.rgb) * falloff * falloff
+        sum += lights_on * linear_flash(lights.flash_colour.rgb) * falloff * falloff
             * scatter(-to_flash / max(distance, 1e-3), to_eye);
     }
     let cones = min(u32(rain.ambient.w), MAX_CONES);

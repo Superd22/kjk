@@ -114,7 +114,11 @@ stands only where the executables were silent, and those points are marked
   the player and up to 9.9 m aside in each of x and y. The next check is
   armed when it ends. Every Odyssey material and the grass add the light's
   falloff (`Flash`, held in the area's shared light list), rooms included,
-  and the sum stops at full.
+  and the fixed-function sum stops at full. Layered ground in Enhanced
+  lighting, grass with linear lightmaps or vertex lighting, rain, spray,
+  and waterfall highlights convert the keyed gain to a cold linear pulse.
+  Ground adds that light after composing the water in a boot print, so
+  the film on the grains and the standing water can each reflect it.
 - **Thunder** is TSL's four sounds: `as_wt_thundercl1`/`2` with a flash,
   `as_wt_thunderds1`/`2` without, at once, only while the area's ambient
   sound plays. K1 has none.

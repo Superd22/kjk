@@ -18,6 +18,7 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 @if(FALL_SHEET) import kjk::odyssey_helpers::{view_distance};
 @if(FALL_SHEET && VIEW_TRANSMISSION_TEXTURE) import bevy_pbr::render::mesh_view_bindings::{view_transmission_texture, view_transmission_sampler};
 import kjk::tone::{decode_22};
+@if(FALL_SHEET) import kjk::lighting::linear_flash;
 import kjk::odyssey_bindings::{LUMA, base_sampler, base_texture, lights, params, water_spectrum_sampler};
 import kjk::odyssey_brdf::{ggx_spec};
 @if(FALL_FEET) import kjk::odyssey_water_river::{river_now};
@@ -819,7 +820,7 @@ fn fall_sheet(
         let to_flash = lights.flash_at.xyz - p;
         let d = length(to_flash);
         let falloff = saturate(1.0 - d / lights.flash_at.w);
-        let flash_col = decode_22(lights.flash_colour.rgb) * falloff * falloff;
+        let flash_col = linear_flash(lights.flash_colour.rgb * falloff) * falloff;
         spec += flash_col * ggx_spec(n_sheet, view_dir, to_flash / max(d, 1e-3), mix(0.38, 0.10, gloss), vec3<f32>(0.02)) * 0.6 * tube_guard;
         spec += flash_col * foam * 0.35;
     }

@@ -11,6 +11,7 @@ import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 import kjk::screen_copy::{on_frame, frame_at};
 import kjk::air_light;
+import kjk::lighting::linear_flash;
 
 struct GpuLight {
     position_radius: vec4<f32>,
@@ -135,7 +136,7 @@ fn water_light(at: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
         let to_flash = lights.flash_at.xyz - at;
         let distance = length(to_flash);
         let falloff = saturate(1.0 - distance / lights.flash_at.w);
-        sum += decoded(lights.flash_colour.rgb) * falloff * falloff
+        sum += linear_flash(lights.flash_colour.rgb) * falloff * falloff
             * scatter(-to_flash / max(distance, 1e-3), to_eye);
     }
     let cones = min(u32(runoff.look.w), MAX_CONES);

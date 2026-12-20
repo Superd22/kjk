@@ -16,6 +16,7 @@ import bevy_pbr::render::view_transformations::position_world_to_clip;
 @if(DEPTH_PREPASS && !MULTISAMPLED) import bevy_pbr::render::mesh_view_bindings::depth_prepass_texture;
 import bevy_pbr::render::view_transformations::depth_ndc_to_view_z;
 import kjk::air_light;
+import kjk::lighting::linear_flash;
 
 struct Emitter {
     // xyz one end of the line particles are born along, w the radius round it.
@@ -111,10 +112,6 @@ fn phase(travel: vec3<f32>, to_eye: vec3<f32>, g: f32) -> f32 {
     return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5);
 }
 
-fn decoded(colour: vec3<f32>) -> vec3<f32> {
-    return pow(max(colour, vec3<f32>(0.0)), vec3<f32>(2.2));
-}
-
 // How far a particle thrown at `v0` has gone after `age` seconds, with
 // `drag` slowing it, `gravity` pulling it down and the wind carrying it.
 fn travelled(v0: vec3<f32>, age: f32, drag: f32, gravity: f32, wind: vec3<f32>) -> vec3<f32> {
@@ -147,7 +144,7 @@ fn particle_light(at: vec3<f32>, to_eye: vec3<f32>) -> vec3<f32> {
         let distance = length(to_flash);
         let falloff = saturate(1.0 - distance / frame.flash_at.w);
         let p = mix(1.0, phase(-to_flash / max(distance, 1e-3), to_eye, 0.6), forward);
-        sum += decoded(frame.flash_colour.rgb) * falloff * falloff * p;
+        sum += linear_flash(frame.flash_colour.rgb) * falloff * falloff * p;
     }
     return sum * emitter.colour.rgb;
 }

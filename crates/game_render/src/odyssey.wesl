@@ -10,7 +10,7 @@
 import bevy_pbr::render::forward_io::VertexOutput;
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import bevy_pbr::render::mesh_functions::{get_world_from_local, get_tag};
-import kjk::lighting::{flash, fog};
+import kjk::lighting::{flash, fog, linear_flash};
 import kjk::tone::{decode, encode, decode_22, encode_22};
 @if(AO_DEBUG_NORMALS) import bevy_pbr::render::mesh_view_bindings::normal_prepass_texture;
 @if(DEPTH_PREPASS) import bevy_pbr::render::mesh_view_bindings::depth_prepass_texture;
@@ -2490,7 +2490,13 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     // keys up to 1 × multiplier 100) shows a surface's own texture, not
     // white.
     // Without a flash nothing here runs: the look is as it was.
-    if lights.flash_at.w > 0.0 {
+@if(GROUND_LAYERS) {
+    // Layered ground takes the flash in linear light after the print fills.
+    let flash_ground = ground_on && linear_output && pbr_on;
+} @else {
+    let flash_ground = false;
+}
+    if lights.flash_at.w > 0.0 && !flash_ground {
         lighting = min(
             vec3<f32>(1.0),
             lighting + flash(in.world_position.xyz, lights.flash_at, lights.flash_colour.rgb)
@@ -3120,6 +3126,28 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         let ripple = smoothstep(0.0, 0.035, length(ring_slope));
         let muddy_bed = colour * vec3<f32>(0.68, 0.61, 0.53) / (1.0 + 115.0 * max(0.0, dot(colour, LUMA)));
         colour = mix(colour, muddy_bed + glint + open_sky * (0.008 + 0.016 * ripple), water_share);
+    }
+}
+@if(GROUND_LAYERS) {
+    if flash_ground && lights.flash_at.w > 0.0 {
+        let bolt = linear_flash(flash(in.world_position.xyz, lights.flash_at, lights.flash_colour.rgb));
+        let incoming = safe_normalize(lights.flash_at.xyz - in.world_position.xyz, geom_normal);
+        let facing = saturate(dot(shade_normal, incoming));
+        let diffuse = decode_22(base.rgb) * diffuse_scale * (0.18 + 0.82 * facing);
+        var response = diffuse;
+@if(WET_SURFACE) {
+        // The rough film breaks the highlight across grains and boot rims.
+        // Standing water reflects a broader patch of the illuminated sky.
+        let pool = max(puddle_mask, ground_pool_out * ground_boot * (1.0 - ground_stamp_out));
+        let wet = max(pool, soil_share * saturate(weather.rain.z));
+        let half_way = safe_normalize(incoming + view_dir, geom_normal);
+        let facet = saturate(dot(shade_normal, half_way));
+        let slick = 1.0 - smoothstep(0.18, 0.74, pbr.roughness);
+        let sheen = wet * facing * (0.003 + (0.008 + 0.032 * slick) * pow(facet, 24.0));
+        let sky = pool * (0.016 + 0.040 * pow(facet, 8.0));
+        response = diffuse * (1.0 - 0.75 * pool) + vec3<f32>(sheen + sky);
+}
+        colour += bolt * response;
     }
 }
 @if(HAS_EMISSIVE_MAP) {

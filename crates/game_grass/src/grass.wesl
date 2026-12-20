@@ -30,7 +30,7 @@ import bevy_pbr::render::mesh_bindings;
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::view_transformations::position_world_to_clip;
 @if(MOTION_VECTOR_PREPASS) import bevy_pbr::prepass::bindings::previous_view_uniforms;
-@if(!PREPASS_PIPELINE) import kjk::lighting::{flash, fog};
+@if(!PREPASS_PIPELINE) import kjk::lighting::{flash, fog, linear_flash};
 @if(!PREPASS_PIPELINE) import kjk::tone::{decode_22, encode_22};
 @if(!PREPASS_PIPELINE && GRASS_CONTACT) import kjk::rain_map;
 @if(!PREPASS_PIPELINE && GRASS_CONTACT && DEPTH_PREPASS) import bevy_pbr::render::mesh_view_bindings::depth_prepass_texture;
@@ -2262,7 +2262,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
         // radiance with no half-gain multiplier or gamma 2.2 encoding.
         var lightmap = base_lm * decode_22(shape);
         if grass.flash_at.w > 0.0 {
-            lightmap = lightmap + decode_22(lit);
+            lightmap = lightmap + linear_flash(lit) * shape;
         }
         let linear_colour = decode_22(albedo) * lightmap;
         if linear_main {
@@ -2452,7 +2452,7 @@ fn fragment(in: Varyings) -> @location(0) vec4<f32> {
     if is_linear_lightmap {
         var lightmap = max(mapped, vec3<f32>(0.0)) * decode_22(vec3<f32>(shape_val));
         if grass.flash_at.w > 0.0 {
-            lightmap = lightmap + decode_22(lit);
+            lightmap = lightmap + linear_flash(lit) * shape_val;
         }
         let linear_colour = decode_22(albedo) * lightmap;
         colour = select(pow(max(linear_colour, vec3<f32>(0.0)), vec3<f32>(1.0 / 2.2)), linear_colour, linear_main);
@@ -2701,7 +2701,7 @@ fn fragment(in: Varyings, @builtin(front_facing) front_facing: bool) -> @locatio
         let base_rad = max(mapped, vec3<f32>(0.0)) * hang_bright;
         var lightmap = base_rad * decode_22(vec3<f32>(shape_val));
         if grass.flash_at.w > 0.0 {
-            lightmap = lightmap + decode_22(lit);
+            lightmap = lightmap + linear_flash(lit) * shape_val;
         }
         let lin_albedo = decode_22(albedo);
         let transmitted = lin_albedo * back_tint * base_rad * (trans_amt * 0.85);
