@@ -1066,6 +1066,7 @@ pub(crate) fn redraw(
     match draw(&mut state) {
         Ok(scene) => {
             state.draw_failed = None;
+            state.area_data = Some(std::sync::Arc::clone(&scene.area_data));
             commands.insert_resource(SceneContent(Box::new(scene)));
         }
         Err(why) => {
