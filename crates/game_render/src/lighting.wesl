@@ -14,10 +14,10 @@ fn flash(world_position: vec3<f32>, at: vec4<f32>, colour: vec3<f32>) -> vec3<f3
 }
 
 // The original flash keys include a gain of 100 to saturate the fixed
-// function light sum. In HDR, allow three stops above white at the source
+// function light sum. In HDR, keep 80% of that gain in linear light
 // and preserve both the keyed pulse and its distance falloff.
 fn linear_flash(light: vec3<f32>) -> vec3<f32> {
-    return min(light * 0.08, vec3<f32>(8.0)) * vec3<f32>(0.54, 0.78, 1.0);
+    return min(light * 0.8, vec3<f32>(80.0)) * vec3<f32>(0.54, 0.78, 1.0);
 }
 
 // The area's linear fog (the ARE's `SunFogNear` and `SunFogFar`,
