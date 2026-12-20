@@ -1058,6 +1058,9 @@ pub(crate) struct Spawner<'t> {
     /// Its area's look file, when it has one: the materials take its
     /// weather (`weather_of`).
     pub(crate) look: Option<Arc<kjk_game::look_file::Look>>,
+    /// The area's remaster data, whose rooms and models may be replaced
+    /// (`replacement`). None draws every model as it is.
+    pub(crate) area_data: Option<Arc<kjk_game::area_data::AreaData>>,
 }
 
 /// Builds the cut-out images that spawns of this frame reserved and use
@@ -1215,6 +1218,11 @@ impl<'t> Spawner<'t> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
+        spawner.area_data = shared
+            .area_data
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         spawner
     }
 
@@ -1262,6 +1270,7 @@ impl<'t> Spawner<'t> {
             rest_box: None,
             maps: kjk_game::material_maps::AreaMaps::default(),
             look: None,
+            area_data: None,
         };
         spawner.prepare_enhanced(enhanced, images);
         spawner
@@ -1454,12 +1463,30 @@ impl<'t> Spawner<'t> {
         };
         let mut pending_merges: BTreeMap<StaticMergeKey, Vec<PendingStaticPart>> = BTreeMap::new();
         let mut parts = Vec::new();
+        // A mod's replacement of the room or the model (`replacement`), drawn
+        // only. A room whose replacement gives its meshes new lightmaps is
+        // drawn replaced only under a bake, the one thing that can light
+        // them. A room's parts apply only under a bake.
+        let replaced = self.area_data.as_deref().and_then(|area_data| {
+            let drawn = if self.area.baked {
+                kjk_game::replacement::draw_meshes(area_data, &placed.ir, is_room)
+            } else {
+                kjk_game::replacement::unbaked_meshes(area_data, &placed.ir, is_room)
+            }?;
+            (!is_room
+                || self.area.baked
+                || kjk_game::replacement::new_lightmaps(&placed.ir, &drawn).is_empty())
+            .then_some(drawn)
+        });
+        let draw: &[asset_odyssey::model::MeshIr] = replaced
+            .as_deref()
+            .map_or(&placed.ir.meshes, |meshes| meshes.as_slice());
         let mut room_flat_light = if is_room && self.area.baked && !self.area.dark_unlit {
-            crate::room_flat_light::light(&placed.ir, &placed.ir.meshes, self.irs)
+            crate::room_flat_light::light(&placed.ir, draw, self.irs)
         } else {
             Vec::new()
         };
-        for (part_index, part) in placed.ir.meshes.iter().enumerate() {
+        for (part_index, part) in draw.iter().enumerate() {
             // The mesh's baked light, where the bake gave every vertex one.
             // The bake lit the mesh with its long triangles split
             // (`placeable_light::subdivide`), and the game draws it so.
@@ -2884,6 +2911,11 @@ pub(crate) fn spawn_scene(
         .look
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = loaded.look.clone();
+    *loaded
+        .images
+        .area_data
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(loaded.area_data.clone());
     let mut spawner = Spawner::sharing(
         &loaded.textures,
         loaded.area_light(),

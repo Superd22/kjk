@@ -1013,6 +1013,10 @@ pub struct SharedImages {
     /// The area's look file. Everything spawned in the area later takes its
     /// weather too.
     pub look: std::sync::Mutex<Option<Arc<crate::look_file::Look>>>,
+
+    /// The area's remaster data. Everything spawned in the area later is
+    /// drawn with its replacements too (`replacement`).
+    pub area_data: std::sync::Mutex<Option<Arc<crate::area_data::AreaData>>>,
 }
 
 /// A texture's name, its variant and its frame (`SharedImages::images`).
