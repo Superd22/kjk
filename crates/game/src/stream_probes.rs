@@ -1280,7 +1280,7 @@ pub fn probes() -> Checks {
             // installer's real `AreaCache` (with bakes/import when present) and
             // assert 0 disallowed reads + 0 voice reads whenever `gathered_stored`.
             rec.clear();
-            let rec_live = session::plan_with_additions(
+            let _rec_live = session::plan_with_additions(
                 &rec,
                 &req,
                 anims,
