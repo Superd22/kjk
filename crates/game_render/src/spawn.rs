@@ -1513,9 +1513,12 @@ impl<'t> Spawner<'t> {
             Vec::new()
         };
         if self.keep_lit && room_flat_light.iter().any(Option::is_some) {
-            self.light_meshes
-                .rooms
-                .insert(self.light_model, RoomCorners { draw: draw.to_vec() });
+            self.light_meshes.rooms.insert(
+                self.light_model,
+                RoomCorners {
+                    draw: draw.to_vec(),
+                },
+            );
         }
         for (part_index, part) in draw.iter().enumerate() {
             // The mesh's baked light, where the bake gave every vertex one.
@@ -1566,7 +1569,12 @@ impl<'t> Spawner<'t> {
                     self.light_meshes.meshes.push(VertexLitMesh {
                         mesh,
                         model: self.light_model,
-                        parts: vec![LitRange { part: part_index, first: 0, corners: None, room }],
+                        parts: vec![LitRange {
+                            part: part_index,
+                            first: 0,
+                            corners: None,
+                            room,
+                        }],
                     });
                 }
                 parts.push(crate::shadow_tiles::SpawnedPart {
@@ -2393,20 +2401,24 @@ impl<'t> Spawner<'t> {
                     let mesh = stores.meshes.add(mesh);
                     if let (Some(_), Some((part, room))) = (&light, self.lit_part) {
                         let mut seen = std::collections::BTreeSet::new();
-                        let corners: Vec<u32> =
-                            piece.iter().copied().filter(|&corner| seen.insert(corner)).collect();
+                        let corners: Vec<u32> = piece
+                            .iter()
+                            .copied()
+                            .filter(|&corner| seen.insert(corner))
+                            .collect();
                         self.light_meshes.meshes.push(VertexLitMesh {
                             mesh: mesh.id(),
                             model: self.light_model,
-                            parts: vec![LitRange { part, first: 0, corners: Some(corners), room }],
+                            parts: vec![LitRange {
+                                part,
+                                first: 0,
+                                corners: Some(corners),
+                                room,
+                            }],
                         });
                     }
                     let child = commands
-                        .spawn((
-                            Mesh3d(mesh),
-                            MeshMaterial3d(material.clone()),
-                            local_xform,
-                        ))
+                        .spawn((Mesh3d(mesh), MeshMaterial3d(material.clone()), local_xform))
                         .id();
                     if let Some(room) = self.room {
                         commands.entity(child).insert(room_tag(room));
