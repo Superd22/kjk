@@ -1012,6 +1012,7 @@ pub(crate) fn redraw(
     // is starts from that scene's lights. Drawing the area again first would
     // give the same lights, and took 0.8 seconds on tat_m18aa.
     if state.bake_request.is_some()
+        && !state.force_redraw
         && state.quiet >= SETTLE_FRAMES
         && !state.dragging
         && let Some(shown) = shown.as_ref()
@@ -1110,7 +1111,6 @@ pub(crate) fn redraw(
         match draw(&mut state) {
             Ok(scene) => {
                 state.draw_failed = None;
-                state.area_data = Some(std::sync::Arc::clone(&scene.area_data));
                 commands.queue(move |world: &mut bevy::prelude::World| {
                     if let Err((why, scene)) =
                         game_render::bake_swap::swap_baked_light(world, scene)
@@ -1133,7 +1133,6 @@ pub(crate) fn redraw(
     match draw(&mut state) {
         Ok(scene) => {
             state.draw_failed = None;
-            state.area_data = Some(std::sync::Arc::clone(&scene.area_data));
             commands.insert_resource(SceneContent(Box::new(scene)));
         }
         Err(why) => {
