@@ -710,16 +710,7 @@ pub(super) fn draw(state: &mut EditorState) -> Result<LoadedScene, String> {
     // A bake asked for starts from the scene's lights, before the editor's
     // markers join the scene.
     if let Some(label) = state.bake_request.take() {
-        match start_bake(state, &scene, label) {
-            Ok(job) => state.bake_job = Some(job),
-            // The notes for the bake go with it. They stayed until the
-            // next bake wrote over them.
-            Err(why) => {
-                state.bake_from = None;
-                state.bake_renew = false;
-                state.say(format!("Failed to start bake: {why}"));
-            }
-        }
+        begin_bake(state, &scene, label);
     }
 
     // Each room's level, measured once, from the stored lightmaps.
@@ -1027,14 +1018,7 @@ pub(crate) fn redraw(
         && state.shown_lights == (state.light_view, state.bake.clone(), state.show_lights)
     {
         let label = state.bake_request.take().expect("checked above");
-        match start_bake(&state, &shown.0, label) {
-            Ok(job) => state.bake_job = Some(job),
-            Err(why) => {
-                state.bake_from = None;
-                state.bake_renew = false;
-                state.say(format!("Failed to start bake: {why}"));
-            }
-        }
+        begin_bake(&mut state, &shown.0, label);
     }
     let asked = state.bake_request.is_some();
     // The Room levels window measures the rooms when a scene is drawn.
@@ -2040,4 +2024,18 @@ pub(crate) fn pick(
         return smallest.map(|(_, target)| target);
     }
     best.map(|(_, target)| target)
+}
+
+/// Starts the bake `label` from `scene`'s lights (`start_bake`). A bake that
+/// fails to start takes its notes with it, which would otherwise stay until
+/// the next bake wrote over them.
+fn begin_bake(state: &mut EditorState, scene: &LoadedScene, label: String) {
+    match start_bake(state, scene, label) {
+        Ok(job) => state.bake_job = Some(job),
+        Err(why) => {
+            state.bake_from = None;
+            state.bake_renew = false;
+            state.say(format!("Failed to start bake: {why}"));
+        }
+    }
 }
