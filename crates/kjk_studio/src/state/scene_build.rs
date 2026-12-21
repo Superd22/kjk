@@ -909,7 +909,7 @@ pub(crate) fn redraw(
     mut commands: Commands,
     mut state: ResMut<EditorState>,
     time: Option<Res<Time>>,
-    shown: Option<Res<SceneContent>>,
+    shown: PrimaryScene,
 ) {
     if let Some(time) = time {
         state.timings.frame(time.delta_secs() * 1000.0);
@@ -1006,9 +1006,9 @@ pub(crate) fn redraw(
         && !state.force_redraw
         && state.quiet >= SETTLE_FRAMES
         && !state.dragging
-        && let Some(shown) = shown.as_ref()
-        && shown.0.name == state.editor.project.module
-        && !shown.0.models.is_empty()
+        && let Some(shown) = shown.get()
+        && shown.name == state.editor.project.module
+        && !shown.models.is_empty()
         && state.draw_failed.is_none()
         && state.built == state.editor.changes()
         && state.drawn_exact
@@ -1018,7 +1018,7 @@ pub(crate) fn redraw(
         && state.shown_lights == (state.light_view, state.bake.clone(), state.show_lights)
     {
         let label = state.bake_request.take().expect("checked above");
-        begin_bake(&mut state, &shown.0, label);
+        begin_bake(&mut state, shown, label);
     }
     let asked = state.bake_request.is_some();
     // The Room levels window measures the rooms when a scene is drawn.
@@ -1083,7 +1083,7 @@ pub(crate) fn redraw(
     // the scene again (`game_render::bake_swap`). When that cannot be, it is
     // spawned as a new scene.
     let baked = kjk_game::light_mode::Mode::Baked;
-    let bake_only = shown.is_some()
+    let bake_only = shown.get().is_some()
         && !others_stale_but_lights(&state, forced, measure, asked)
         && state.built == state.editor.changes()
         && state.shown_lights.0 == baked
@@ -1102,7 +1102,7 @@ pub(crate) fn redraw(
                         bevy::log::info!(
                             "the new bake is shown by spawning the scene again: {why}"
                         );
-                        world.insert_resource(SceneContent(scene));
+                        kjk_game::scene::set_primary_scene_world(world, scene);
                     }
                 });
             }
@@ -1117,7 +1117,7 @@ pub(crate) fn redraw(
     match draw(&mut state) {
         Ok(scene) => {
             state.draw_failed = None;
-            commands.insert_resource(SceneContent(Box::new(scene)));
+            set_primary_scene_commands(&mut commands, Box::new(scene));
         }
         Err(why) => {
             state.say(format!("Failed to render area: {why}"));
@@ -1151,11 +1151,11 @@ fn others_stale_but_lights(state: &EditorState, forced: bool, measure: bool, ask
 /// redraws)` so idle frames do zero work (finding 60).
 pub(crate) fn follow(
     state: Res<EditorState>,
-    scene: Option<Res<SceneContent>>,
+    primary: PrimaryScene,
     mut roots: Query<(&SceneModel, &mut Transform)>,
     mut last: Local<Option<(u64, u64)>>,
 ) {
-    let Some(scene) = scene else { return };
+    let Some(scene) = primary.get() else { return };
     let key = (state.editor.changes(), state.redraws as u64);
     if *last == Some(key) {
         return;
@@ -1186,7 +1186,7 @@ pub(crate) fn follow(
             _ => None,
         };
         for &model in models {
-            let Some(placed) = scene.0.models.get(model) else {
+            let Some(placed) = scene.models.get(model) else {
                 continue;
             };
             if placed.hook.is_some() {
