@@ -1804,7 +1804,8 @@ impl<'t> Spawner<'t> {
                 light,
                 merge,
             ) {
-                if let Some(room) = lit.filter(|_| self.keep_lit) {
+                // `mesh` forgets `lit_part` when the mesh keeps its own look.
+                if let (Some((_, room)), true) = (self.lit_part, self.keep_lit) {
                     self.light_meshes.meshes.push(VertexLitMesh {
                         mesh,
                         model: self.light_model,
@@ -2181,6 +2182,13 @@ impl<'t> Spawner<'t> {
                         .any(|surface| matches!(surface, Surface::BlendVertex | Surface::Lighten)),
                 )
         });
+        // A room's mesh that keeps its own look keeps it under every bake.
+        if is_room
+            && light.is_none()
+            && let Some((part, true)) = self.lit_part.take()
+        {
+            self.light_meshes.refused.insert((self.light_model, part));
+        }
         let flat_lit = is_room && light.is_some();
         let lighting = Lighting {
             self_illum: if switched > 0.0 {
@@ -3199,6 +3207,10 @@ pub struct BakedLightMeshes {
     /// reads from the baked lightmaps (`room_flat_light`), by the room's
     /// model's number in the scene.
     pub rooms: BTreeMap<usize, RoomCorners>,
+    /// The rooms' meshes that keep their own look and take no light per
+    /// corner under any bake (`room_flat_light::takes_light`), by the room's
+    /// model's number and the mesh's.
+    pub refused: std::collections::BTreeSet<(usize, usize)>,
 }
 
 /// Present when the meshes that carry the bake's light of a placeable keep
