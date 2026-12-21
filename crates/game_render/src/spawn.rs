@@ -1493,17 +1493,19 @@ impl<'t> Spawner<'t> {
         // only. A room whose replacement gives its meshes new lightmaps is
         // drawn replaced only under a bake, the one thing that can light
         // them. A room's parts apply only under a bake.
-        let replaced = self.area_data.as_deref().and_then(|area_data| {
-            let drawn = if self.area.baked {
-                kjk_game::replacement::draw_meshes(area_data, &placed.ir, is_room)
-            } else {
-                kjk_game::replacement::unbaked_meshes(area_data, &placed.ir, is_room)
-            }?;
-            (!is_room
-                || self.area.baked
-                || kjk_game::replacement::new_lightmaps(&placed.ir, &drawn).is_empty())
-            .then_some(drawn)
-        });
+        let replaced = (self.area_data.as_deref())
+            .filter(|area_data| area_data.has_replacements())
+            .and_then(|area_data| {
+                let drawn = if self.area.baked {
+                    kjk_game::replacement::draw_meshes(area_data, &placed.ir, is_room)
+                } else {
+                    kjk_game::replacement::unbaked_meshes(area_data, &placed.ir, is_room)
+                }?;
+                (!is_room
+                    || self.area.baked
+                    || kjk_game::replacement::new_lightmaps(&placed.ir, &drawn).is_empty())
+                .then_some(drawn)
+            });
         let draw: &[asset_odyssey::model::MeshIr] = replaced
             .as_deref()
             .map_or(&placed.ir.meshes, |meshes| meshes.as_slice());
@@ -1565,7 +1567,7 @@ impl<'t> Spawner<'t> {
                 light,
                 merge,
             ) {
-                if let Some(room) = lit {
+                if let Some(room) = lit.filter(|_| self.keep_lit) {
                     self.light_meshes.meshes.push(VertexLitMesh {
                         mesh,
                         model: self.light_model,
@@ -1601,7 +1603,7 @@ impl<'t> Spawner<'t> {
             // parts the bake lit (`BakedLightMeshes`).
             let mut first_vertex = 0;
             let mut lit_parts = Vec::new();
-            for part in &bucket {
+            for part in bucket.iter().filter(|_| self.keep_lit) {
                 if let Some(room) = part.lit {
                     lit_parts.push(LitRange {
                         part: part.part_index,
@@ -2399,7 +2401,9 @@ impl<'t> Spawner<'t> {
                         mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
                     }
                     let mesh = stores.meshes.add(mesh);
-                    if let (Some(_), Some((part, room))) = (&light, self.lit_part) {
+                    if let (Some(_), Some((part, room)), true) =
+                        (&light, self.lit_part, self.keep_lit)
+                    {
                         let mut seen = std::collections::BTreeSet::new();
                         let corners: Vec<u32> = piece
                             .iter()
