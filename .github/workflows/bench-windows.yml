@@ -1,0 +1,48 @@
+# Builds kjk and its measuring client for Windows, one job for each commit in
+# bench-commits.json. Only for benchmarks. This branch is never merged.
+name: bench-windows
+on:
+  push:
+    branches: [cheaper-draws-windows]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      commits: ${{ steps.read.outputs.commits }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: echo "commits=$(jq -c . bench-commits.json)" >> "$GITHUB_OUTPUT"
+  build:
+    needs: list
+    name: ${{ matrix.commit }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: ${{ fromJson(needs.list.outputs.commits) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.commit }}
+          fetch-depth: 0
+      - run: rustup toolchain install
+      - shell: pwsh
+        run: Add-MpPreference -ExclusionPath "${{ github.workspace }}", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: bench-windows-v1
+      - run: cargo build --release -p launcher -p perf_job
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kjk-${{ matrix.commit }}
+          path: |
+            target/release/kjk.exe
+            target/release/perf-job.exe
+            target/release/steam_api64.dll
+          if-no-files-found: error
