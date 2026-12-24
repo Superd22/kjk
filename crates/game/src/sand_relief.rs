@@ -104,6 +104,8 @@ pub const SAND_MAPS: [(Handle<Image>, TextureFormat, MapSide, bool); 6] = [
 pub fn maps(side: Option<u32>) -> [(Handle<Image>, Image); 6] {
     SAND_MAPS.map(|(handle, ..)| {
         let side = side.filter(|_| handle != SAND_SUNS);
+        // Trial: every ground reads its random numbers from this map.
+        let side = side.or((handle == SAND_CELLS).then_some(1));
         let image = map(&handle, side);
         (handle, image)
     })

@@ -129,10 +129,18 @@ fn need_depth(
 
 /// What the maps were last drawn from.
 #[derive(Resource, Default)]
-struct Drawn {
+pub(crate) struct Drawn {
     shape: Option<(TextureId, TextureId, u32)>,
     /// The suns' map and the suns it was drawn for.
     suns: Option<(TextureId, SandSuns)>,
+}
+
+impl Drawn {
+    /// Trial: whether the random numbers are there for the canvas.
+    pub(crate) fn cells(&self, cells: TextureId, field: TextureId) -> bool {
+        self.shape
+            .is_some_and(|(from, map, _)| from == field && (map == cells || map != from))
+    }
 }
 
 #[derive(Resource)]
@@ -250,7 +258,7 @@ fn level(image: &GpuImage, level: u32) -> TextureView {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw(
+pub(crate) fn draw(
     pipelines: Option<Res<Pipelines>>,
     suns: Option<Res<SandSuns>>,
     frame: Option<Res<GroundCanvasFrame>>,
@@ -283,7 +291,45 @@ fn draw(
             let width = map.texture.width();
             width == texels.texels(side) || (*handle == SAND_SUNS && width == 1)
         });
-    if side < 3 || !fits {
+    // Trial: an area without traced sand still needs the random numbers.
+    if side < 3 {
+        let cells = maps[CELLS];
+        let from = Some((field.texture.id(), cells.texture.id(), 0));
+        if cells.texture.width() < 3 || drawn.shape == from {
+            return;
+        }
+        let Some(ready) = cache.get_render_pipeline(pipelines.draw[CELLS]) else {
+            return;
+        };
+        let ground = device.create_bind_group(
+            "sand_maps_ground",
+            &cache.get_bind_group_layout(&pipelines.ground),
+            &[
+                BindGroupEntry {
+                    binding: 54,
+                    resource: params.buffer.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 77,
+                    resource: BindingResource::TextureView(&field.texture_view),
+                },
+            ],
+        );
+        let empty = device.create_bind_group(
+            "sand_maps_empty",
+            &cache.get_bind_group_layout(&pipelines.empty),
+            &[],
+        );
+        fill(
+            ctx.command_encoder(),
+            &level(cells, 0),
+            ready,
+            &[&empty, &empty, &empty, &ground],
+        );
+        drawn.shape = from;
+        return;
+    }
+    if !fits {
         return;
     }
     let shape = Some((

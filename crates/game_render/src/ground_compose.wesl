@@ -4,7 +4,8 @@
 // canvas's update pass (`ground_canvas.wesl`) runs the same functions, so the
 // canvas cannot drift from what the floor draws.
 
-@if(SAND_RELIEF) import kjk::sand_switches::{STORED_NOISE, STORED_RISE, STORED_SLOPES};
+@if(GROUND_LAYERS) import kjk::sand_switches::{STORED_NOISE};
+@if(SAND_RELIEF) import kjk::sand_switches::{STORED_RISE, STORED_SLOPES};
 
 @if(GROUND_LAYERS) {
 // `ground::GroundParams`: bounds xy the mask's corner (game X and Y), z 1
@@ -217,7 +218,7 @@ fn ground_value_noise(p: vec2<f32>) -> f32 {
     let cell = floor(p);
     let f = p - cell;
     let u = f * f * (3.0 - 2.0 * f);
-@if(SAND_RELIEF) {
+@if(true) {
     if STORED_NOISE {
         let h = textureGather(0, sand_cells, ground_surface_sampler, (cell + 1.0) / SAND_CELLS);
         return mix(mix(h.w, h.z, u.x), mix(h.x, h.y, u.x), u.y);

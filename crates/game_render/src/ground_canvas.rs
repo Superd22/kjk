@@ -61,6 +61,7 @@ impl Plugin for GroundCanvasPlugin {
             .add_systems(
                 RenderGraph,
                 draw.in_set(RenderGraphSystems::Render)
+                    .after(crate::sand_maps::draw)
                     .before(bevy::core_pipeline::schedule::camera_driver),
             );
     }
@@ -106,7 +107,7 @@ fn init(mut commands: Commands, cache: Res<PipelineCache>) {
     // read here by the compute stage.
     let entries: Vec<_> = crate::material::ground_entries()
         .into_iter()
-        .filter(|e| matches!(e.binding, 52..=59 | 74..=76 | 84))
+        .filter(|e| matches!(e.binding, 52..=59 | 74..=76 | 83 | 84))
         .map(|mut e| {
             e.visibility = ShaderStages::COMPUTE;
             e
@@ -159,6 +160,7 @@ fn draw(
     frame: Option<Res<GroundCanvasFrame>>,
     pipeline: Option<Res<Pipeline>>,
     mut drawn: ResMut<Drawn>,
+    maps: Option<Res<crate::sand_maps::Drawn>>,
     cache: Res<PipelineCache>,
     images: Res<RenderAssets<GpuImage>>,
     buffers: Res<RenderAssets<GpuShaderBuffer>>,
@@ -199,6 +201,7 @@ fn draw(
         GROUND_STAMP_PICTURES,
         GROUND_STAMP_DATA,
         kjk_game::line_map::GROUND_LINES,
+        kjk_game::sand_relief::SAND_CELLS,
     ];
     let (Some(canvas), Some(ground_params), Some(stamps), Some(pictures)) = (
         images.get(&GROUND_CANVAS),
@@ -211,6 +214,14 @@ fn draw(
     ) else {
         return off(&mut drawn);
     };
+    let field = images.get(&kjk_game::sand_relief::SAND_RIPPLES);
+    let cells = images.get(&kjk_game::sand_relief::SAND_CELLS);
+    let there = maps.zip(field).zip(cells).is_some_and(|((maps, field), cells)| {
+        maps.cells(cells.texture.id(), field.texture.id())
+    });
+    if !there {
+        return off(&mut drawn);
+    }
     let levels = frame.levels;
     if canvas.texture.width() != frame.side || canvas.texture.depth_or_array_layers() != levels {
         // The image of the new size is not on the graphics card yet.
@@ -267,10 +278,10 @@ fn draw(
             &cache.get_bind_group_layout(&pipeline.empty),
             &[],
         );
-        let [mask, surfaces, surfaces_pbr, cover, cover_data, stamp_pictures, stamp_data, lines] =
+        let [mask, surfaces, surfaces_pbr, cover, cover_data, stamp_pictures, stamp_data, lines, cells] =
             pictures[..]
         else {
-            unreachable!("eight pictures");
+            unreachable!("nine pictures");
         };
         let ground = device.create_bind_group(
             "ground_canvas_ground",
@@ -323,6 +334,10 @@ fn draw(
                 BindGroupEntry {
                     binding: 84,
                     resource: BindingResource::TextureView(&lines.texture_view),
+                },
+                BindGroupEntry {
+                    binding: 83,
+                    resource: BindingResource::TextureView(&cells.texture_view),
                 },
             ],
         );
