@@ -37,7 +37,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: bench-windows-v1
-      - run: cargo build --release -p launcher -p perf_job --features launcher/fsr
+      - run: cargo build --release -p launcher -p perf_job
       - uses: actions/upload-artifact@v4
         with:
           name: kjk-${{ matrix.commit }}
