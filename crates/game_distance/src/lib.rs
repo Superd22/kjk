@@ -60,7 +60,7 @@ struct DistancePlugin;
 impl Plugin for DistancePlugin {
     fn build(&self, app: &mut App) {
         game_render::extract_gates::gate_material::<LandMaterial>(app);
-        game_render::warmup::register_stand_ins(app, WARMUP_KIND, 0, stand_in);
+        game_render::warmup::register_background_stand_ins(app, WARMUP_KIND, 0, stand_in);
         app.add_plugins(MaterialPlugin::<LandMaterial>::default())
             .add_systems(
                 Update,

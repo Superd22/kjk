@@ -63,7 +63,7 @@ impl Plugin for SkyPlugin {
             .world_mut()
             .resource_mut::<Assets<Image>>()
             .insert(&SKY_TABLE, sky_table());
-        game_render::warmup::register_stand_ins(app, WARMUP_KIND, 0, stand_in);
+        game_render::warmup::register_background_stand_ins(app, WARMUP_KIND, 0, stand_in);
         app.add_plugins(MaterialPlugin::<DomeMaterial>::default())
             .add_systems(
                 Update,

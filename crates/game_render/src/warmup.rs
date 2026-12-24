@@ -13,6 +13,10 @@
 //! so they cover no pixel. Pairs already warmed in this process for the
 //! active camera pipeline key (`WarmedSet`) are skipped cleanly in 0 ms.
 //!
+//! The loading screen does not wait for the painted ground, the rock walls,
+//! the far land, the calculated sky, its ships and their trails, except on
+//! macOS (`LaterPairs`). They are compiled in the background meanwhile.
+//!
 //! The full-screen passes (the tonemapping, the reflections, the
 //! volumetrics, the ambient occlusion, the ray-traced lighting and the
 //! others) look up their pipelines through `Compiled::render` and
@@ -446,6 +450,11 @@ pub type StandInMaker = fn(words: &[&str], entity: Entity, world: &mut World);
 #[derive(Resource, Default)]
 pub struct StandIns(Vec<(&'static str, usize, StandInMaker)>);
 
+/// The kinds of pairs that no loading screen waits for
+/// (`register_background_stand_ins`).
+#[derive(Resource, Default)]
+struct BackgroundKinds(Vec<&'static str>);
+
 /// The set of the systems that read the meshes spawned after a scene's
 /// warm-up began, in `PostUpdate`. A rendering system marks its meshes
 /// (`WarmupMesh`) before it, so that the warm-up reads them in the same frame.
@@ -483,6 +492,21 @@ pub fn register_stand_ins(app: &mut App, kind: &'static str, words: usize, maker
         .get_resource_or_init::<StandIns>()
         .0
         .push((kind, words, maker));
+}
+
+/// Registers `maker` as `register_stand_ins` does, for a kind that no
+/// loading screen waits for (`LaterPairs`).
+pub fn register_background_stand_ins(
+    app: &mut App,
+    kind: &'static str,
+    words: usize,
+    maker: StandInMaker,
+) {
+    app.world_mut()
+        .get_resource_or_init::<BackgroundKinds>()
+        .0
+        .push(kind);
+    register_stand_ins(app, kind, words, maker);
 }
 
 /// A stand-in of `sample` that has no material yet, for a registered
@@ -980,7 +1004,7 @@ pub(crate) fn start(
     compiled: Option<Res<Compiled>>,
     shapes: Option<Res<Shapes>>,
     features: kjk_game::scene_camera::SceneCameraFeatures,
-    warmed: Res<WarmedSet>,
+    (warmed, mut later): (Res<WarmedSet>, LaterPairs),
     module: Option<Res<WarmupModule>>,
 ) {
     let (Some(compiled), Some(shapes)) = (compiled, shapes) else {
@@ -1004,6 +1028,13 @@ pub(crate) fn start(
     add_missing(&mut pairs, made_pairs());
 
     let same_camera = warmed.camera_key == Some(camera_key);
+    later.take(
+        &mut commands,
+        &mut pairs,
+        camera_key,
+        |pair| same_camera && warmed.lines.contains(pair),
+        (&mut meshes, &mut bindposes, &mut materials),
+    );
     if let Some(mut prev) = previous {
         let opt = session::load_pace_opt_enabled();
         if !prev.scene && prev.camera_key == camera_key {
@@ -1494,7 +1525,7 @@ fn extend(
     shapes: Option<Res<Shapes>>,
     compiled: Option<Res<Compiled>>,
     mut warmup: ResMut<Warmup>,
-    warmed: Res<WarmedSet>,
+    (warmed, mut later): (Res<WarmedSet>, LaterPairs),
     module: Option<Res<WarmupModule>>,
     odyssey: OdysseyEntity<(
         Without<StandIn>,
@@ -1525,12 +1556,25 @@ fn extend(
         marked.iter(),
     );
     let same_camera = warmed.camera_key == Some(warmup.camera_key);
-    let added: Vec<String> = pairs
+    let mut added: Vec<String> = pairs
         .into_iter()
         .filter(|pair| {
             !warmup.lines.contains(pair) && (!same_camera || !warmed.lines.contains(pair))
         })
         .collect();
+    if added.is_empty() {
+        return;
+    }
+    if let Some(module) = module.as_deref().and_then(|m| m.0.as_deref()) {
+        remember_pairs(module, &added);
+    }
+    later.take(
+        &mut commands,
+        &mut added,
+        warmup.camera_key,
+        |_| false,
+        (&mut meshes, &mut bindposes, &mut materials),
+    );
     if added.is_empty() {
         return;
     }
@@ -1543,11 +1587,8 @@ fn extend(
         &mut materials,
     );
     warmup.stand_ins.extend(spawned);
-    warmup.lines.extend(added.iter().cloned());
+    warmup.lines.extend(added);
     warmup.frame = compiled.frames();
-    if let Some(module) = module.as_deref().and_then(|m| m.0.as_deref()) {
-        remember_pairs(module, &added);
-    }
 }
 
 /// Remembers exact pairs of meshes spawned after a scene's warm-up.
@@ -1774,6 +1815,75 @@ impl HeldStandIns {
         }
         compiled
     }
+}
+
+/// Draws the pairs that no loading screen waits for: the painted ground, the
+/// rock walls and every kind registered with `register_background_stand_ins`.
+/// Their pipelines are compiled in the background lane (`lanes`), from the
+/// pre-warm on. A pipeline that a mesh on screen draws with before it is
+/// compiled moves to the urgent lane, and the mesh shows once it is compiled.
+///
+/// On macOS these pairs are warmed with the others behind the loading screen,
+/// because a pipeline compiled during play stops the picture there
+/// (`LIVE_BACKGROUND`).
+#[derive(SystemParam)]
+pub(crate) struct LaterPairs<'w> {
+    kinds: Option<Res<'w, BackgroundKinds>>,
+    drawing: ResMut<'w, HeldStandIns>,
+    watch: Res<'w, PipelineWatch>,
+}
+
+impl LaterPairs<'_> {
+    /// Takes the pairs that no loading screen waits for out of `pairs`, and
+    /// draws those that are not `warm` in the background lane, for cameras
+    /// of the pipeline key `camera_key`.
+    fn take(
+        &mut self,
+        commands: &mut Commands,
+        pairs: &mut Vec<String>,
+        camera_key: kjk_game::scene_camera::CameraPipelineKey,
+        warm: impl Fn(&str) -> bool,
+        (meshes, bindposes, materials): (
+            &mut Assets<Mesh>,
+            &mut Assets<SkinnedMeshInverseBindposes>,
+            &mut WarmMaterials,
+        ),
+    ) {
+        if !LIVE_BACKGROUND {
+            return;
+        }
+        let kinds = self.kinds.as_deref().map_or(&[][..], |kinds| &kinds.0);
+        let later: Vec<String> = pairs
+            .extract_if(.., |pair| in_background(kinds, pair))
+            .filter(|pair| !warm(pair))
+            .collect();
+        if later.is_empty() {
+            return;
+        }
+        self.drawing.for_camera(commands, &self.watch, camera_key);
+        for pair in later {
+            self.drawing
+                .draw(commands, (pair, true), &self.watch, |commands, pair| {
+                    spawn_pair_stand_ins(
+                        commands,
+                        &[pair.to_string()],
+                        false,
+                        meshes,
+                        bindposes,
+                        materials,
+                    )
+                });
+        }
+    }
+}
+
+/// Whether no loading screen waits for `pair` (`LaterPairs`): it is of one
+/// of `kinds`, or it draws the ground's layers.
+fn in_background(kinds: &[&str], pair: &str) -> bool {
+    pair.split_whitespace()
+        .next()
+        .is_some_and(|kind| kinds.contains(&kind))
+        || parse_odyssey_pair(pair).is_some_and(|(spec, _)| spec.ground)
 }
 
 /// How often at most `show_when_compiled` saves the pipeline disk cache
@@ -2448,6 +2558,7 @@ fn prewarm(
     compiled: Option<Res<Compiled>>,
     features: kjk_game::scene_camera::SceneCameraFeatures,
     module: Option<Res<WarmupModule>>,
+    (warmed, mut later): (Res<WarmedSet>, LaterPairs),
 ) {
     commands.remove_resource::<PrewarmAtLaunch>();
     commands.remove_resource::<PrewarmInMenu>();
@@ -2468,6 +2579,15 @@ fn prewarm(
     if crate::saber_capsule::enabled() && !pairs.iter().any(|pair| pair == "capsule") {
         pairs.push("capsule".into());
     }
+    let camera_key = features.pipeline_key();
+    let same_camera = warmed.camera_key == Some(camera_key);
+    later.take(
+        &mut commands,
+        &mut pairs,
+        camera_key,
+        |pair| same_camera && warmed.lines.contains(pair),
+        (&mut meshes, &mut bindposes, &mut materials),
+    );
     let target = screen.iter().flatten().next().cloned();
     let stands = PrewarmStands {
         commands: &mut commands,
@@ -2623,6 +2743,7 @@ fn prewarm_install(
     (compiled, warmup, warmed): (Option<Res<Compiled>>, Option<Res<Warmup>>, Res<WarmedSet>),
     features: kjk_game::scene_camera::SceneCameraFeatures,
     mut seen: ResMut<PrewarmInstallSeen>,
+    mut later: LaterPairs,
 ) {
     // A new install under way: started, not committed yet.
     let Some(started) = loading
@@ -2661,6 +2782,13 @@ fn prewarm_install(
         module = %loading.module,
         pairs = pairs.len(),
         "pipeline pre-warm (install): the module's remembered pairs not drawn yet"
+    );
+    later.take(
+        &mut commands,
+        &mut pairs,
+        camera_key,
+        |_| false,
+        (&mut meshes, &mut bindposes, &mut materials),
     );
     let Some(target) = scene_cameras.iter().next().filter(|_| !pairs.is_empty()) else {
         return;

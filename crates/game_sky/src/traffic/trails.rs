@@ -119,7 +119,7 @@ pub(super) struct Ribbons(usize, usize);
 
 pub(super) fn add(app: &mut App) {
     game_render::extract_gates::gate_material::<TrailMaterial>(app);
-    game_render::warmup::register_stand_ins(app, WARMUP_KIND, 0, stand_in);
+    game_render::warmup::register_background_stand_ins(app, WARMUP_KIND, 0, stand_in);
     app.add_plugins(MaterialPlugin::<TrailMaterial>::default());
 }
 

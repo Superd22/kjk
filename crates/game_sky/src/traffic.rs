@@ -219,7 +219,7 @@ pub(crate) fn add(app: &mut App) {
                 .after(SkySet)
                 .before(kjk_game::pipelines::WarmupStart),
         );
-    game_render::warmup::register_stand_ins(app, WARMUP_KIND, 0, stand_in);
+    game_render::warmup::register_background_stand_ins(app, WARMUP_KIND, 0, stand_in);
     trails::add(app);
 }
 
