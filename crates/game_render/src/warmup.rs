@@ -1010,8 +1010,9 @@ pub(crate) fn start(
     shapes: Option<Res<Shapes>>,
     features: kjk_game::scene_camera::SceneCameraFeatures,
     warmed: Res<WarmedSet>,
-    (module, watch, mut drawing): (
+    (module, scenes, watch, mut drawing): (
         Option<Res<WarmupModule>>,
+        Option<Res<kjk_game::scene::ActiveScenes>>,
         Res<PipelineWatch>,
         ResMut<HeldStandIns>,
     ),
@@ -1035,6 +1036,9 @@ pub(crate) fn start(
     let scene_module = module.as_deref().and_then(|m| m.0.as_deref());
     if let Some(module) = scene_module {
         remember_pairs(module, &pairs);
+        if let Some(scene) = scenes.as_deref().and_then(|scenes| scenes.primary()) {
+            remember_baked(module, scene.baked);
+        }
     }
     // A creature made in play, in this area or any other, may be made here.
     add_missing(&mut pairs, made_pairs());
@@ -1312,6 +1316,33 @@ const PAIRS: &str = "warmup/pairs";
 fn pairs_key(module: &str) -> store::Key {
     let normalized = module.to_ascii_lowercase();
     store::Key::of("warmup-pairs-v13", &[normalized.as_bytes()])
+}
+
+fn baked_key(module: &str) -> store::Key {
+    let normalized = module.to_ascii_lowercase();
+    store::Key::of("warmup-baked-v1", &[normalized.as_bytes()])
+}
+
+/// Notes in the store whether `module` was drawn under baked light.
+fn remember_baked(module: &str, baked: bool) {
+    let Some(store) = store::Store::open() else {
+        return;
+    };
+    let note: &[u8] = if baked { b"baked" } else { b"plain" };
+    if store.get(PAIRS, &baked_key(module)).as_deref() != Some(note) {
+        let _ = store.put(PAIRS, &baked_key(module), note);
+    }
+}
+
+/// Whether `module` is likely drawn under baked light: as it was the last
+/// time, or on a first visit when the lighting download has its area.
+fn expected_baked(module: &str) -> bool {
+    store::Store::open()
+        .and_then(|store| store.get(PAIRS, &baked_key(module)))
+        .map_or_else(
+            || kjk_game::lighting_bakes::may_bake(module),
+            |note| *note == *b"baked",
+        )
 }
 
 /// Core dismemberment pipelines warmed on every scene so the first planar cut
@@ -2542,6 +2573,10 @@ fn prewarm(
         return;
     };
     let module = module.as_deref().and_then(|m| m.0.clone());
+    // The scene's shaders depend on whether its area shows baked light, and
+    // no scene is made yet. Without this, all those of a baked area with
+    // ray tracing were compiled a second time once its scene was made.
+    kjk_game::light_mode::expect_area(module.as_deref().map(expected_baked));
     let stored = module
         .as_deref()
         .and_then(|module| Some(remembered_pairs(&store::Store::open()?, module)))

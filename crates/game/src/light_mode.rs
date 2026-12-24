@@ -201,6 +201,31 @@ pub fn note_scene_mode(mode: Mode) {
     ACTIVE_SCENE_FITTED.store(mode != Mode::Off, Ordering::Relaxed);
 }
 
+/// How the area being loaded is expected to be lit, while no area is drawn
+/// yet (`expect_area`): 0 for unknown, 1 for without baked light, 2 for
+/// under it.
+static EXPECTED: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Notes whether the area being loaded will be drawn under its baked light,
+/// or `None` when that is not known. Shaders that are prepared before the
+/// area's scene is made then take the switches the scene will have.
+pub fn expect_area(baked: Option<bool>) {
+    EXPECTED.store(
+        baked.map_or(0, |baked| 1 + u8::from(baked)),
+        Ordering::Relaxed,
+    );
+    if baked == Some(true) {
+        note_scene_mode(Mode::Baked);
+    }
+}
+
+/// Whether the area drawn is under its baked light (`drawn`,
+/// `LoadedScene::baked`), or, while none is drawn, whether the area being
+/// loaded is expected to be (`expect_area`).
+pub fn drawn_or_expected(drawn: Option<bool>) -> bool {
+    drawn.unwrap_or_else(|| EXPECTED.load(Ordering::Relaxed) == 2)
+}
+
 /// Whether the shaders hold the fitted lights and the trials that use them
 /// (`odyssey.wesl`'s `FITTED_LIGHTS`). They do for the whole run when
 /// `KJK_FITTED_LIGHTS` is set to anything but `off`, under
