@@ -18,12 +18,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: main
+          - name: glow2
             profile: dist
-            commit: bd359e659a4a9dee53d915dd83cadfb0b58d761b
-          - name: glow
-            profile: dist
-            commit: 5722d427ce0f0a2642de26bce816f19a6c6adb71
+            commit: fabe8d05593a878af7f137de66caff52e1412728
     steps:
       - uses: actions/checkout@v4
         with:
