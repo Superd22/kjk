@@ -35,7 +35,7 @@ enum PendingCommandBuffer {
         #[cfg(feature = "trace")]
         name: Cow<'static, str>,
     },
-    /// kjk: an encoder that the thread of [`finisher`] finishes already.
+    /// kjk: an encoder that a thread of [`finishers`] finishes already.
     #[cfg(not(target_arch = "wasm32"))]
     Finishing(SyncCell<std::sync::mpsc::Receiver<CommandBuffer>>),
 }
@@ -167,22 +167,33 @@ fn finish_parallel(
 #[cfg(not(target_arch = "wasm32"))]
 const FINISH_EARLY_DRAWS: u32 = 32;
 
-/// kjk: the thread that finishes large encoders. It is not a thread of the [`ComputeTaskPool`],
-/// because the main thread's systems wait for those.
+/// kjk: the threads that finish large encoders. They are not threads of the [`ComputeTaskPool`],
+/// because the main thread's systems wait for those. There are two, so that the lists of the depth
+/// pass and of the main pass do not wait for each other.
 #[cfg(not(target_arch = "wasm32"))]
-fn finisher() -> &'static std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>> {
-    static FINISHER: std::sync::OnceLock<std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>>> =
+fn finishers() -> &'static std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>> {
+    static FINISHERS: std::sync::OnceLock<std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>>> =
         std::sync::OnceLock::new();
-    FINISHER.get_or_init(|| {
+    FINISHERS.get_or_init(|| {
         let (sender, jobs) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
-        std::thread::Builder::new()
-            .name("Command finisher".into())
-            .spawn(move || {
-                for job in jobs {
-                    job();
-                }
-            })
-            .expect("the operating system starts a thread");
+        let jobs = std::sync::Arc::new(std::sync::Mutex::new(jobs));
+        for _ in 0..2 {
+            let jobs = jobs.clone();
+            std::thread::Builder::new()
+                .name("Command finisher".into())
+                .spawn(move || loop {
+                    // The lock is held only while this thread waits for a job.
+                    let job = jobs
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .recv();
+                    match job {
+                        Ok(job) => job(),
+                        Err(_) => break,
+                    }
+                })
+                .expect("the operating system starts a thread");
+        }
         sender
     })
 }
@@ -197,7 +208,7 @@ struct RenderContextStateInner {
 }
 
 impl RenderContextStateInner {
-    /// kjk: hands an encoder with many draw calls to the thread of [`finisher`], which finishes it
+    /// kjk: hands an encoder with many draw calls to the threads of [`finishers`], which finish it
     /// while the next systems record theirs. The command buffer keeps its place in the order.
     #[cfg(not(target_arch = "wasm32"))]
     fn finish_large_encoder(&mut self, _system: &SystemName) {
@@ -214,7 +225,7 @@ impl RenderContextStateInner {
                 let _span = span.entered();
                 let _ = sender.send(encoder.finish());
             });
-            finisher()
+            finishers()
                 .send(job)
                 .expect("the thread that finishes command encoders has panicked");
             self.commands.push(PendingCommandBuffer::Finishing(SyncCell::new(finished)));
