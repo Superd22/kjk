@@ -17,7 +17,9 @@ use bevy_ecs::world::DeferredWorld;
 #[cfg(feature = "trace")]
 use bevy_log::info_span;
 #[cfg(not(target_arch = "wasm32"))]
-use bevy_tasks::{ComputeTaskPool, Task};
+use bevy_platform::cell::SyncCell;
+#[cfg(not(target_arch = "wasm32"))]
+use bevy_tasks::ComputeTaskPool;
 use core::marker::PhantomData;
 use wgpu::CommandBuffer;
 
@@ -33,9 +35,9 @@ enum PendingCommandBuffer {
         #[cfg(feature = "trace")]
         name: Cow<'static, str>,
     },
-    /// kjk: an encoder that a thread of the [`ComputeTaskPool`] finishes already.
+    /// kjk: an encoder that a thread of [`finishers`] finishes already.
     #[cfg(not(target_arch = "wasm32"))]
-    Finishing(Task<CommandBuffer>),
+    Finishing(SyncCell<std::sync::mpsc::Receiver<CommandBuffer>>),
 }
 
 wgpu_wrapper!(struct WgpuPendingCommandBuffersInner(PendingCommandBuffersInner));
@@ -121,6 +123,7 @@ fn finish_parallel(
     commands: impl Iterator<Item = PendingCommandBuffer>,
 ) -> impl Iterator<Item = CommandBuffer> {
     let mut command_buffers = Vec::with_capacity(commands.size_hint().0);
+    let mut finishing = Vec::new();
     let mut finished_encoders = ComputeTaskPool::get().scope(|scope| {
         for (index, command) in commands.into_iter().enumerate() {
             match command {
@@ -139,14 +142,20 @@ fn finish_parallel(
                         (index, encoder.finish())
                     });
                 }
-                PendingCommandBuffer::Finishing(task) => {
-                    scope.spawn(async move { (index, task.await) });
+                PendingCommandBuffer::Finishing(finished) => {
+                    finishing.push((index, finished));
                 }
             }
         }
     });
 
     command_buffers.append(&mut finished_encoders);
+    command_buffers.extend(finishing.into_iter().map(|(index, finished)| {
+        let command_buffer = SyncCell::to_inner(finished)
+            .recv()
+            .expect("the thread that finishes command encoders has panicked");
+        (index, command_buffer)
+    }));
     command_buffers.sort_unstable_by_key(|(index, _)| *index);
     command_buffers
         .into_iter()
@@ -158,6 +167,37 @@ fn finish_parallel(
 #[cfg(not(target_arch = "wasm32"))]
 const FINISH_EARLY_DRAWS: u32 = 32;
 
+/// kjk: the threads that finish large encoders. They are not threads of the [`ComputeTaskPool`],
+/// because the main thread's systems wait for those. There are two, so that the lists of the depth
+/// pass and of the main pass do not wait for each other.
+#[cfg(not(target_arch = "wasm32"))]
+fn finishers() -> &'static std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>> {
+    static FINISHERS: std::sync::OnceLock<std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>>> =
+        std::sync::OnceLock::new();
+    FINISHERS.get_or_init(|| {
+        let (sender, jobs) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
+        let jobs = std::sync::Arc::new(std::sync::Mutex::new(jobs));
+        for _ in 0..2 {
+            let jobs = jobs.clone();
+            std::thread::Builder::new()
+                .name("Command finisher".into())
+                .spawn(move || loop {
+                    // The lock is held only while this thread waits for a job.
+                    let job = jobs
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .recv();
+                    match job {
+                        Ok(job) => job(),
+                        Err(_) => break,
+                    }
+                })
+                .expect("the operating system starts a thread");
+        }
+        sender
+    })
+}
+
 #[derive(Default)]
 struct RenderContextStateInner {
     command_encoder: Option<CommandEncoder>,
@@ -168,7 +208,7 @@ struct RenderContextStateInner {
 }
 
 impl RenderContextStateInner {
-    /// kjk: hands an encoder with many draw calls to the [`ComputeTaskPool`], which finishes it
+    /// kjk: hands an encoder with many draw calls to the threads of [`finishers`], which finish it
     /// while the next systems record theirs. The command buffer keeps its place in the order.
     #[cfg(not(target_arch = "wasm32"))]
     fn finish_large_encoder(&mut self, _system: &SystemName) {
@@ -179,12 +219,16 @@ impl RenderContextStateInner {
         if let Some(encoder) = self.command_encoder.take() {
             #[cfg(feature = "trace")]
             let span = info_span!("finish_command_buffer", system = _system.as_str());
-            let task = ComputeTaskPool::get().spawn(async move {
+            let (sender, finished) = std::sync::mpsc::channel();
+            let job = Box::new(move || {
                 #[cfg(feature = "trace")]
                 let _span = span.entered();
-                encoder.finish()
+                let _ = sender.send(encoder.finish());
             });
-            self.commands.push(PendingCommandBuffer::Finishing(task));
+            finishers()
+                .send(job)
+                .expect("the thread that finishes command encoders has panicked");
+            self.commands.push(PendingCommandBuffer::Finishing(SyncCell::new(finished)));
         }
     }
 
