@@ -11,7 +11,7 @@ import bevy_pbr::render::view_transformations::position_world_to_clip;
 @if(!PREPASS_PIPELINE) import bevy_pbr::render::forward_io::{Vertex, VertexOutput};
 import kjk::sway::{SwayVertex, last_slot, NO_SLOT};
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(19) var<storage, read> sway: array<SwayVertex>;
+@group(1) @binding(19) var<storage, read> sway: array<SwayVertex>;
 
 fn place(at: array<f32, 3>) -> vec4<f32> {
     return vec4<f32>(at[0], at[1], at[2], 1.0);

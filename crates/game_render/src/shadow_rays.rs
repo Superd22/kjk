@@ -49,7 +49,6 @@ use bevy::render::view::{
 };
 use bevy::render::{Render, RenderApp, RenderStartup, RenderSystems};
 
-use crate::material::OdysseyMaterial;
 use crate::ray_structures::RayStructures;
 use crate::rt_gi::RtGiResources;
 use kjk_game::lifecycle_view::SceneCamera;
@@ -136,8 +135,8 @@ struct ShadowRaysState {
 }
 
 /// Required tiled pixel capacity for `ShadowRaysResources::output`, updated in
-/// `PostUpdate` before `AssetEventSystems` so touched `OdysseyMaterial` bind
-/// groups rebind the resized buffer on the exact same render frame.
+/// `PostUpdate`. `shared_group` binds a resized buffer in the same render
+/// frame.
 #[derive(Resource, ExtractResource, Clone, Copy, Default)]
 #[extract_app(bevy::render::RenderApp)]
 struct ShadowRaysCapacity(u64);
@@ -178,9 +177,9 @@ impl Plugin for ShadowRaysPlugin {
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
             return;
         };
-        // `OdysseyMaterial::as_bind_group` binds the output buffer on every card
+        // `shared_group` binds the output buffer on every card
         // with ray queries, so the buffer is made even when the pass is off.
-        // Without it no material is ever ready, and the world draws black.
+        // Without it no shared group is ever ready, and the world draws black.
         render_app.add_systems(RenderStartup, init);
         if !compute_shadow_rays_enabled() {
             return;
@@ -276,7 +275,6 @@ fn sync_output_capacity(
     >,
     mut capacity: ResMut<ShadowRaysCapacity>,
     mut idle_frames: Local<u32>,
-    mut materials: ResMut<Assets<OdysseyMaterial>>,
 ) {
     let mut needed = 0u64;
     let traced = queries.is_some_and(|q| q.traced);
@@ -305,16 +303,12 @@ fn sync_output_capacity(
         *idle_frames = 0;
         if needed > capacity.0 {
             capacity.0 = grow_capacity(capacity.0, needed);
-            // Touch materials before `AssetEventSystems` so `OdysseyMaterial::as_bind_group`
-            // rebinds the resized `ShadowRaysResources::output` buffer on this exact frame.
-            for (_, _) in materials.iter_mut() {}
         }
     } else if capacity.0 > 0 {
         *idle_frames = idle_frames.saturating_add(1);
         if *idle_frames >= IDLE_SHRINK_FRAMES {
             capacity.0 = 0;
             *idle_frames = 0;
-            for (_, _) in materials.iter_mut() {}
         }
     }
 }
@@ -468,7 +462,7 @@ fn init(mut commands: Commands, device: Res<RenderDevice>, cache: Res<PipelineCa
 }
 
 /// Resizes `ShadowRaysResources::output` before `PrepareAssets` runs
-/// `OdysseyMaterial::as_bind_group`, so any resolution (including 4K+ / ultrawide)
+/// `shared_group::prepare` binds it, so any resolution (including 4K+ / ultrawide)
 /// works without a fixed pixel cap and releases VRAM back to 48 B when inactive.
 fn ensure_output_buffer(
     capacity: Res<ShadowRaysCapacity>,

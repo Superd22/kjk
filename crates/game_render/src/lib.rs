@@ -65,6 +65,7 @@ pub mod saber_capsule;
 pub mod shaders;
 pub mod shadow_rays;
 pub mod shadow_tiles;
+mod shared_group;
 pub mod shell;
 mod skin_once;
 mod sky_box;

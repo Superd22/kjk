@@ -8,7 +8,7 @@
 //!
 //! `OdysseyMaterial::specialize` knows what the shaders of a prepass
 //! pipeline read. It gives a pipeline that reads no material Bevy's empty
-//! layout in the material's place (`leave_out`). The meshes of such a
+//! layout in the material's place and in the shared group's (`leave_out`). The meshes of such a
 //! pipeline then take Bevy's draw function for a depth-only prepass, which
 //! sets no material (`draw_without`). wgpu refuses a pipeline whose shader
 //! reads a binding that its layout lacks, so a shader that starts to read
@@ -19,11 +19,13 @@ use bevy::ecs::system::SystemChangeTick;
 use bevy::pbr::{DrawDepthOnlyPrepass, SpecializedPrepassMaterialPipelineCache};
 use bevy::prelude::*;
 use bevy::render::render_phase::DrawFunctions;
-use bevy::render::render_resource::{PipelineCache, RenderPipelineDescriptor};
+use bevy::render::render_resource::{
+    BindGroupLayoutDescriptor, PipelineCache, RenderPipelineDescriptor,
+};
 use bevy::render::{Render, RenderApp, RenderSystems};
 
-/// The bind groups that Bevy's prepass leaves empty and the material's.
-const EMPTY_GROUP: usize = 1;
+use crate::shared_group::SHARED_GROUP;
+
 const MATERIAL_GROUP: usize = bevy::pbr::MATERIAL_BIND_GROUP_INDEX;
 
 pub struct PrepassMaterialPlugin;
@@ -42,9 +44,11 @@ impl Plugin for PrepassMaterialPlugin {
     }
 }
 
-/// Takes the material out of a prepass pipeline.
+/// Takes the material and the shared group out of a prepass pipeline.
 pub(crate) fn leave_out(descriptor: &mut RenderPipelineDescriptor) {
-    descriptor.layout[MATERIAL_GROUP] = descriptor.layout[EMPTY_GROUP].clone();
+    let empty = BindGroupLayoutDescriptor::default();
+    descriptor.layout[SHARED_GROUP] = empty.clone();
+    descriptor.layout[MATERIAL_GROUP] = empty;
 }
 
 /// Whether `leave_out` took the material out of the pipeline.

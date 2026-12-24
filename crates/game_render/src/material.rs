@@ -26,7 +26,6 @@
 
 use bevy::asset::uuid_handle;
 use bevy::ecs::system::SystemParamItem;
-use bevy::ecs::system::lifetimeless::SRes;
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{MaterialPipeline, MaterialPipelineKey};
 use bevy::prelude::*;
@@ -37,14 +36,15 @@ use bevy::render::render_resource::{
     BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResources, BindingType, BlendComponent,
     BlendFactor, BlendOperation, BlendState, Buffer, BufferBindingType, BufferInitDescriptor,
     BufferUsages, ColorWrites, CompareFunction, OwnedBindingResource, OwnedData, PipelineCache,
-    PreparedBindGroup, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
-    ShaderStages, ShaderType, SpecializedMeshPipelineError, TextureSampleType,
-    TextureViewDimension, UnpreparedBindingResource, encase::StorageBuffer,
+    PreparedBindGroup, RenderPipelineDescriptor, ShaderStages, ShaderType,
+    SpecializedMeshPipelineError, TextureSampleType, TextureViewDimension,
+    UnpreparedBindingResource, encase::StorageBuffer,
 };
 use bevy::render::renderer::RenderDevice;
 use bevy::render::storage::{GpuShaderBuffer, ShaderBuffer};
 use bevy::shader::{ShaderDefVal, ShaderRef};
 
+use crate::shared_group::SharedKey;
 #[cfg(feature = "probes")]
 use asset_odyssey::texture::TextureFacts;
 use kjk_game::lights::{
@@ -537,7 +537,7 @@ impl Plugin for OdysseyMaterialPlugin {
                 kjk_game::shader_data::buffer_of(&kjk_game::water_sdf::WaterSdfParams::default()),
             );
         // The rain map a material of an area with weather binds
-        // (`WeatherBound`), empty until such an area loads.
+        // (`shared_group`), empty until such an area loads.
         let _ = app
             .world_mut()
             .resource_mut::<Assets<Image>>()
@@ -562,6 +562,7 @@ impl Plugin for OdysseyMaterialPlugin {
                 crate::motion_proxy::MotionProxyPlugin,
                 crate::prepass_wait::PrepassWaitPlugin,
                 crate::prepass_material::PrepassMaterialPlugin,
+                crate::shared_group::SharedGroupPlugin,
             ));
         if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
             render.add_systems(
@@ -697,10 +698,9 @@ pub struct OdysseyParams {
 }
 
 /// An Odyssey mesh's material. Its bind group is made by hand
-/// (`AsBindGroup` below). It binds what `OdysseyBound` binds. When the
-/// structures are available (`kjk_game::render_options::available`), it also binds
-/// the scene's acceleration structure and the numbers of the merged
-/// placeables' and doors' geometries.
+/// (`AsBindGroup` below). It binds its numbers and what `OdysseyBound`
+/// binds. What it shares with the area's other surfaces is in a group of
+/// its own (`shared_group`).
 #[derive(Asset, TypePath, Clone, Debug)]
 pub struct OdysseyMaterial {
     pub params: OdysseyParams,
@@ -711,13 +711,6 @@ pub struct OdysseyMaterial {
     pub envmap: Option<Handle<Image>>,
     /// The lights it is lit by: `AREA_LIGHTS` unless set.
     pub lights: Handle<ShaderBuffer>,
-    /// The characters casting shadows now, and their capsules
-    /// (`shadows::AREA_SHADOWS`).
-    pub shadows: Handle<ShaderBuffer>,
-    /// The placeables' boxes (`shadows::AREA_BOXES`).
-    pub boxes: Handle<ShaderBuffer>,
-    /// The animated materials' slots (`ANIMATED`).
-    pub animated: Handle<ShaderBuffer>,
     /// An emitter's particles, four `GpuParticle` vertices a quad, which
     /// place its mesh's vertices by their index (`model_fx::Spray`):
     /// written in place each frame, where a mesh written anew is freed and
@@ -726,13 +719,6 @@ pub struct OdysseyMaterial {
     /// A flat env map, sphere-mapped (`sphere_envmap`), where `envmap` is
     /// none.
     pub sphere_envmap: Option<Handle<Image>>,
-    /// The shadow tiles' atlas (`shadow_tiles::ATLAS`), a layer for the
-    /// characters' tiles and one for the placeables', read through a
-    /// comparison sampler.
-    pub shadow_tiles: Option<Handle<Image>>,
-    /// The light probes' light of each placed model
-    /// (`light_probes::AREA_PROBES`). Only `odyssey.wesl` reads it.
-    pub probes: Handle<ShaderBuffer>,
     /// Bump heightmap or RGB tangent normal map (`HAS_BUMPMAP` / `HAS_NORMAL_MAP`).
     pub bump_normal: Option<Handle<Image>>,
     /// Companion PBR map (`_rm`: R=roughness, G=metalness, B=cavity; `HAS_PBR_RM`).
@@ -744,7 +730,7 @@ pub struct OdysseyMaterial {
     /// `OdysseyBound` binds and nothing more. Boxed, so a material without
     /// them is one pointer larger, not the size of the maps.
     pub maps: Option<Box<MaterialMaps>>,
-    /// The weather of its area's look file (`WeatherBound`), when that file
+    /// The weather of its area's look file (`WeatherParams`), when that file
     /// sets the area's fog or rain. None in every other area. Boxed, as the
     /// maps are.
     pub weather: Option<Box<WeatherParams>>,
@@ -829,72 +815,22 @@ pub struct OdysseyBound {
     #[texture(5, dimension = "cube")]
     #[sampler(6)]
     envmap: Option<Handle<Image>>,
-    #[storage(7, read_only, visibility(fragment))]
-    lights: Handle<ShaderBuffer>,
-    #[storage(8, read_only, visibility(fragment))]
-    shadows: Handle<ShaderBuffer>,
-    #[storage(13, read_only, visibility(fragment))]
-    boxes: Handle<ShaderBuffer>,
-    #[storage(9, read_only, visibility(fragment))]
-    animated: Handle<ShaderBuffer>,
     #[storage(10, read_only)]
     particles: Handle<ShaderBuffer>,
     #[texture(11)]
     #[sampler(12)]
     sphere_envmap: Option<Handle<Image>>,
-    #[texture(14, sample_type = "depth", dimension = "2d_array")]
-    #[sampler(15, sampler_type = "comparison")]
-    shadow_tiles: Option<Handle<Image>>,
-    #[storage(16, read_only, visibility(fragment))]
-    probes: Handle<ShaderBuffer>,
-    #[storage(19, read_only, visibility(vertex))]
-    sway: Handle<ShaderBuffer>,
-    /// The fitted lights' grid (`fitted_lights::grid_handle`). Only the fragment
-    /// stage reads it. Metal gives a vertex stage 31 buffer slots, and one
-    /// more buffer seen by the vertex stage left the prepass's vertex
-    /// buffers no slot, so no pipeline built on a Mac.
-    #[storage(20, read_only, visibility(fragment))]
-    fitted: Handle<ShaderBuffer>,
     #[texture(21, visibility(fragment))]
     bump_normal: Option<Handle<Image>>,
     #[texture(22, visibility(fragment))]
     pbr_rm: Option<Handle<Image>>,
     #[texture(23, visibility(fragment))]
     dir_lightmap: Option<Handle<Image>>,
-    #[texture(24, visibility(fragment))]
-    #[sampler(25, visibility(fragment))]
-    water_spectrum: Handle<Image>,
-    #[texture(26, visibility(fragment))]
-    water_foam: Handle<Image>,
-    #[texture(27, visibility(fragment))]
-    #[sampler(28, visibility(fragment))]
-    water_sdf: Handle<Image>,
-    #[storage(29, read_only, visibility(fragment))]
-    water_sdf_params: Handle<ShaderBuffer>,
-    /// In a look-dev build, the look-dev values: the spare values, then the
-    /// numbers of the armed functions (`lookdev::VALUES`).
-    #[cfg(feature = "disk-shaders")]
-    #[storage(47, read_only, visibility(fragment))]
-    lookdev_values: Handle<ShaderBuffer>,
-    /// In a look-dev build, the spare textures, which the material's
-    /// `water_spectrum_sampler` samples (`lookdev::SPARE_TEXTURES`).
-    #[cfg(feature = "disk-shaders")]
-    #[texture(48, visibility(fragment))]
-    lookdev_texture_0: Handle<Image>,
-    #[cfg(feature = "disk-shaders")]
-    #[texture(49, visibility(fragment))]
-    lookdev_texture_1: Handle<Image>,
-    #[cfg(feature = "disk-shaders")]
-    #[texture(50, visibility(fragment))]
-    lookdev_texture_2: Handle<Image>,
-    #[cfg(feature = "disk-shaders")]
-    #[texture(51, visibility(fragment))]
-    lookdev_texture_3: Handle<Image>,
 }
 
 /// What a material with a glow map, a height map or a paint coat binds
 /// besides `OdysseyBound` (`OdysseyMaterial::maps`). Its bindings are in
-/// the layout of such a material alone (`extended`).
+/// the layout of such a material alone (`with_maps`).
 #[derive(AsBindGroup)]
 pub struct MapsBound {
     #[texture(33)]
@@ -903,20 +839,6 @@ pub struct MapsBound {
     height: Option<Handle<Image>>,
     #[texture(35)]
     height_aux: Option<Handle<Image>>,
-}
-
-/// What a material of an area whose look file sets its fog or its rain
-/// binds besides `OdysseyBound` (`OdysseyMaterial::weather`). Its bindings
-/// are in the layout of such a material alone (`extended`).
-#[derive(AsBindGroup)]
-pub struct WeatherBound {
-    #[texture(37, filterable = false)]
-    rain_map: Handle<Image>,
-    #[storage(38, read_only)]
-    rain_map_params: Handle<ShaderBuffer>,
-    #[texture(40)]
-    #[sampler(41)]
-    puddle_map: Handle<Image>,
 }
 
 /// How an area's weather draws on a material (`odyssey_bindings.wesl`'s
@@ -951,28 +873,13 @@ impl WeatherParams {
     }
 }
 
-/// The layout of a material with maps, with weather, or with both:
-/// `material`'s, the material layout every other material has, with
-/// `MapsBound`'s and `WeatherBound`'s bindings added.
-fn extended(
-    material: &BindGroupLayoutDescriptor,
-    maps: bool,
-    weather: bool,
-) -> BindGroupLayoutDescriptor {
+/// The layout of a material with maps: `material`'s, the layout every other
+/// material has, with `MapsBound`'s bindings added.
+fn with_maps(material: &BindGroupLayoutDescriptor) -> BindGroupLayoutDescriptor {
     let mut entries = material.entries.clone();
-    if maps {
-        entries.extend(maps_entries());
-    }
-    if weather {
-        entries.extend(weather_entries());
-    }
+    entries.extend(maps_entries());
     BindGroupLayoutDescriptor {
-        label: match (maps, weather) {
-            (true, true) => "OdysseyMaterial maps weather",
-            (true, false) => "OdysseyMaterial maps",
-            _ => "OdysseyMaterial weather",
-        }
-        .into(),
+        label: "OdysseyMaterial maps".into(),
         entries,
     }
 }
@@ -991,88 +898,6 @@ fn maps_entries() -> [BindGroupLayoutEntry; 3] {
     };
     [texture(33), texture(34), texture(35)]
 }
-
-/// The binding of the rain map's sampler (`odyssey_bindings.wesl`'s
-/// `rain_map_sampler`), which `as_bind_group` adds to `WeatherBound`'s.
-const RAIN_MAP_SAMPLER_BINDING: u32 = 39;
-
-/// The rain map's sampler: nearest, so it does not filter.
-fn rain_map_sampler(device: &RenderDevice) -> Sampler {
-    static SAMPLER: std::sync::OnceLock<Sampler> = std::sync::OnceLock::new();
-    SAMPLER
-        .get_or_init(|| {
-            device.create_sampler(&SamplerDescriptor {
-                label: Some("rain_map_sampler"),
-                ..Default::default()
-            })
-        })
-        .clone()
-}
-
-/// `WeatherBound`'s bindings, read by the fragment stage alone.
-fn weather_entries() -> [BindGroupLayoutEntry; 5] {
-    [
-        BindGroupLayoutEntry {
-            binding: 37,
-            visibility: ShaderStages::FRAGMENT,
-            ty: BindingType::Texture {
-                sample_type: TextureSampleType::Float { filterable: false },
-                view_dimension: TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        },
-        BindGroupLayoutEntry {
-            binding: 38,
-            visibility: ShaderStages::FRAGMENT,
-            ty: BindingType::Buffer {
-                ty: BufferBindingType::Storage { read_only: true },
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        },
-        BindGroupLayoutEntry {
-            binding: RAIN_MAP_SAMPLER_BINDING,
-            visibility: ShaderStages::FRAGMENT,
-            ty: BindingType::Sampler(SamplerBindingType::NonFiltering),
-            count: None,
-        },
-        BindGroupLayoutEntry {
-            binding: 40,
-            visibility: ShaderStages::FRAGMENT,
-            ty: BindingType::Texture {
-                sample_type: TextureSampleType::Float { filterable: true },
-                view_dimension: TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        },
-        BindGroupLayoutEntry {
-            binding: 41,
-            visibility: ShaderStages::FRAGMENT,
-            ty: BindingType::Sampler(SamplerBindingType::Filtering),
-            count: None,
-        },
-    ]
-}
-
-/// The binding of the scene's acceleration structure (`odyssey_bindings.wesl`'s
-/// `scene_rays`, `ray_structures`).
-const RAYS_BINDING: u32 = 17;
-
-/// The binding of the numbers of the merged placeables' and doors'
-/// geometries (`odyssey_bindings.wesl`'s `ray_numbers`, `RayStructures::numbers`).
-const NUMBERS_BINDING: u32 = 18;
-
-/// The binding of Phase 6 live DDGI diffuse GI probe volume (`odyssey_bindings.wesl`'s `ddgi`).
-const DDGI_BINDING: u32 = 30;
-
-/// The binding of Phase 6 live ReSTIR DI half-res direct lighting grid (`odyssey_bindings.wesl`'s `rt_direct`).
-const RT_DIRECT_BINDING: u32 = 31;
-
-/// The binding of pre-main-pass compute shadow-ray outputs (`odyssey_bindings.wesl`'s `shadow_rays_out`).
-const SHADOW_RAYS_OUT_BINDING: u32 = 43;
 
 impl OdysseyMaterial {
     /// The texture and the alpha at or under which the scene draws nothing
@@ -1101,7 +926,6 @@ impl OdysseyMaterial {
             &self.lightmap,
             &self.envmap,
             &self.sphere_envmap,
-            &self.shadow_tiles,
             &self.bump_normal,
             &self.pbr_rm,
             &self.dir_lightmap,
@@ -1118,38 +942,27 @@ impl OdysseyMaterial {
 }
 
 impl OdysseyMaterial {
+    /// The shared group it reads.
+    pub(crate) fn shared_key(&self) -> SharedKey {
+        SharedKey {
+            lights: self.lights.id(),
+            rays: self.particles.id() == NO_PARTICLES.id()
+                && writes_depth(self.surface)
+                && !self.on_top
+                && !self.motion_only,
+        }
+    }
+
     fn bound(&self) -> OdysseyBound {
         OdysseyBound {
             base: self.base.clone(),
             lightmap: self.lightmap.clone(),
             envmap: self.envmap.clone(),
-            lights: self.lights.clone(),
-            shadows: self.shadows.clone(),
-            boxes: self.boxes.clone(),
-            animated: self.animated.clone(),
             particles: self.particles.clone(),
             sphere_envmap: self.sphere_envmap.clone(),
-            shadow_tiles: self.shadow_tiles.clone(),
-            probes: self.probes.clone(),
-            sway: kjk_game::dangly::SWAY,
-            fitted: crate::fitted_lights::grid_handle(),
             bump_normal: self.bump_normal.clone(),
             pbr_rm: self.pbr_rm.clone(),
             dir_lightmap: self.dir_lightmap.clone(),
-            water_spectrum: kjk_game::water_spectrum::WATER_SPECTRUM,
-            water_foam: kjk_game::water_sdf::WATER_FOAM,
-            water_sdf: kjk_game::water_sdf::WATER_SDF,
-            water_sdf_params: kjk_game::water_sdf::WATER_SDF_PARAMS,
-            #[cfg(feature = "disk-shaders")]
-            lookdev_values: crate::lookdev::VALUES,
-            #[cfg(feature = "disk-shaders")]
-            lookdev_texture_0: crate::lookdev::SPARE_TEXTURES[0].clone(),
-            #[cfg(feature = "disk-shaders")]
-            lookdev_texture_1: crate::lookdev::SPARE_TEXTURES[1].clone(),
-            #[cfg(feature = "disk-shaders")]
-            lookdev_texture_2: crate::lookdev::SPARE_TEXTURES[2].clone(),
-            #[cfg(feature = "disk-shaders")]
-            lookdev_texture_3: crate::lookdev::SPARE_TEXTURES[3].clone(),
         }
     }
 }
@@ -1208,15 +1021,6 @@ impl OdysseyMaterial {
             height_aux: maps.height_aux.clone(),
         })
     }
-
-    fn weather_bound(&self) -> Option<WeatherBound> {
-        self.weather.as_ref()?;
-        Some(WeatherBound {
-            rain_map: crate::rain::RAIN_MAP,
-            rain_map_params: crate::rain::RAIN_MAP_PARAMS,
-            puddle_map: crate::rain::PUDDLE_MAP,
-        })
-    }
 }
 
 /// The bindings a `BindGroupBuilder` collected, as a `PreparedBindGroup`
@@ -1269,19 +1073,11 @@ fn owned_bindings(
 }
 
 /// The material makes its bind group itself (`as_bind_group`), because
-/// Bevy's bind groups hold neither a storage buffer made from a value nor an
-/// acceleration structure. With the structures available, its layout has the
-/// structure at `RAYS_BINDING` and the numbers of the merged placeables' and
-/// doors' geometries at `NUMBERS_BINDING`.
+/// Bevy's derive makes no storage buffer from a value, and a material with
+/// maps has a layout of its own.
 impl AsBindGroup for OdysseyMaterial {
     type Data = OdysseyKey;
-    type Param = (
-        <OdysseyBound as AsBindGroup>::Param,
-        Option<SRes<crate::ray_structures::RayStructures>>,
-        Option<SRes<crate::rt_gi::RtGiResources>>,
-        Option<SRes<crate::rt_direct::RtDirectResources>>,
-        Option<SRes<crate::shadow_rays::ShadowRaysResources>>,
-    );
+    type Param = <OdysseyBound as AsBindGroup>::Param;
 
     fn label() -> &'static str {
         "OdysseyMaterial"
@@ -1312,38 +1108,20 @@ impl AsBindGroup for OdysseyMaterial {
         param: &mut SystemParamItem<'_, '_, Self::Param>,
     ) -> Result<PreparedBindGroup, AsBindGroupError> {
         let maps = self.maps_bound();
-        let weather = self.weather_bound();
-        let layout = if maps.is_some() || weather.is_some() {
-            cache.get_bind_group_layout(&extended(
-                layout_descriptor,
-                maps.is_some(),
-                weather.is_some(),
-            ))
+        let layout = if maps.is_some() {
+            cache.get_bind_group_layout(&with_maps(layout_descriptor))
         } else {
             cache.get_bind_group_layout(layout_descriptor)
         };
         let mut builder = BindGroupBuilder::default();
         self.bound()
-            .build_bind_group(&layout, device, &mut param.0, false, &mut builder)?;
+            .build_bind_group(&layout, device, param, false, &mut builder)?;
         builder.binding_resources.0.push((
             NUMBERS_OF_MATERIAL_BINDING,
             UnpreparedBindingResource::Buffer(self.numbers_buffer(device)),
         ));
         if let Some(maps) = maps {
-            maps.build_bind_group(&layout, device, &mut param.0, false, &mut builder)?;
-        }
-        if let Some(weather) = weather {
-            weather.build_bind_group(&layout, device, &mut param.0, false, &mut builder)?;
-            // The rain map's gathers take a sampler that does not filter.
-            // Bevy's `#[sampler]` would refuse one for a 32-bit float map on
-            // a card that can filter it, so it is bound here.
-            builder.binding_resources.0.push((
-                RAIN_MAP_SAMPLER_BINDING,
-                UnpreparedBindingResource::Sampler(
-                    SamplerBindingType::NonFiltering,
-                    rain_map_sampler(device),
-                ),
-            ));
+            maps.build_bind_group(&layout, device, param, false, &mut builder)?;
         }
         // Bevy 0.20 binds a stand-in for a shader buffer that is not on the
         // card yet, and makes the bind group anew once it is. This bind
@@ -1356,7 +1134,7 @@ impl AsBindGroup for OdysseyMaterial {
         if waiting {
             return Err(AsBindGroupError::RetryNextUpdate);
         }
-        let mut entries: Vec<BindGroupEntry> = builder
+        let entries: Vec<BindGroupEntry> = builder
             .binding_resources
             .iter()
             .map(|(index, binding)| BindGroupEntry {
@@ -1364,45 +1142,6 @@ impl AsBindGroup for OdysseyMaterial {
                 resource: binding.get_binding(fallback_buffer, shader_buffers),
             })
             .collect();
-        if kjk_game::render_options::available() {
-            let (Some(structures), Some(rt_gi), Some(rt_direct), Some(shadow_rays)) = (
-                param.1.as_ref(),
-                param.2.as_ref(),
-                param.3.as_ref(),
-                param.4.as_ref(),
-            ) else {
-                return Err(AsBindGroupError::RetryNextUpdate);
-            };
-            let can_trace = self.particles.id() == NO_PARTICLES.id()
-                && writes_depth(self.surface)
-                && !self.on_top
-                && !self.motion_only;
-            let tlas = if can_trace {
-                structures.tlas()
-            } else {
-                structures.empty_tlas()
-            };
-            entries.push(BindGroupEntry {
-                binding: RAYS_BINDING,
-                resource: tlas.as_binding(),
-            });
-            entries.push(BindGroupEntry {
-                binding: NUMBERS_BINDING,
-                resource: structures.numbers().as_entire_binding(),
-            });
-            entries.push(BindGroupEntry {
-                binding: DDGI_BINDING,
-                resource: rt_gi.volume().as_entire_binding(),
-            });
-            entries.push(BindGroupEntry {
-                binding: RT_DIRECT_BINDING,
-                resource: rt_direct.output().as_entire_binding(),
-            });
-            entries.push(BindGroupEntry {
-                binding: SHADOW_RAYS_OUT_BINDING,
-                resource: shadow_rays.output().as_entire_binding(),
-            });
-        }
         let bind_group = device.create_bind_group(Self::label(), &layout, &entries);
         drop(entries);
         Ok(PreparedBindGroup {
@@ -1426,56 +1165,6 @@ impl AsBindGroup for OdysseyMaterial {
             },
             count: None,
         });
-        if kjk_game::render_options::available() {
-            entries.push(BindGroupLayoutEntry {
-                binding: RAYS_BINDING,
-                visibility: ShaderStages::FRAGMENT,
-                ty: BindingType::AccelerationStructure {
-                    vertex_return: false,
-                },
-                count: None,
-            });
-            entries.push(BindGroupLayoutEntry {
-                binding: NUMBERS_BINDING,
-                visibility: ShaderStages::FRAGMENT,
-                ty: BindingType::Buffer {
-                    ty: BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            });
-            entries.push(BindGroupLayoutEntry {
-                binding: DDGI_BINDING,
-                visibility: ShaderStages::FRAGMENT,
-                ty: BindingType::Buffer {
-                    ty: BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            });
-            entries.push(BindGroupLayoutEntry {
-                binding: RT_DIRECT_BINDING,
-                visibility: ShaderStages::FRAGMENT,
-                ty: BindingType::Buffer {
-                    ty: BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            });
-            entries.push(BindGroupLayoutEntry {
-                binding: SHADOW_RAYS_OUT_BINDING,
-                visibility: ShaderStages::FRAGMENT,
-                ty: BindingType::Buffer {
-                    ty: BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            });
-        }
         entries
     }
 }
@@ -1616,7 +1305,7 @@ impl OdysseyMaterial {
         self
     }
 
-    /// Draws it with its area's weather (`WeatherBound`), or as before with
+    /// Draws it with its area's weather (`WeatherParams`), or as before with
     /// none.
     pub fn weather(mut self, weather: Option<WeatherParams>) -> OdysseyMaterial {
         self.weather = weather.map(Box::new);
@@ -1741,13 +1430,8 @@ impl OdysseyMaterial {
             lightmap,
             envmap,
             lights: AREA_LIGHTS,
-            shadows: kjk_game::shadows::AREA_SHADOWS,
-            boxes: kjk_game::shadows::AREA_BOXES,
-            animated: ANIMATED,
             particles: NO_PARTICLES,
             sphere_envmap: None,
-            shadow_tiles: Some(crate::shadow_tiles::ATLAS),
-            probes: kjk_game::light_probes::AREA_PROBES,
             bump_normal: None,
             pbr_rm: None,
             dir_lightmap: None,
@@ -3784,7 +3468,7 @@ pub struct OdysseyKey {
     /// struct and shadow evaluation from unshadowed skyboxes, backdrops, and emissives.
     shadowed: bool,
     /// Binds `MapsBound` (`OdysseyMaterial::maps`), so its pipelines take the
-    /// layout with maps (`extended`).
+    /// layout with maps (`with_maps`).
     maps: bool,
     /// Glows by its glow map under Enhanced lighting (`HAS_EMISSIVE_MAP`).
     emissive_map: bool,
@@ -3795,9 +3479,9 @@ pub struct OdysseyKey {
     /// Has a paint coat where its `_rm` map's alpha is under 1, under
     /// Enhanced lighting (`HAS_PAINT_COAT`).
     paint_coat: bool,
-    /// Binds `WeatherBound` (`OdysseyMaterial::weather`), so its pipelines
-    /// take the layout with weather (`extended`), and its fog follows the
-    /// weather (`MATERIAL_WEATHER`).
+    /// Its area's look file sets the fog or the rain
+    /// (`OdysseyMaterial::weather`), and its fog follows the weather
+    /// (`MATERIAL_WEATHER`).
     weather: bool,
     /// Rain wets it or fills puddles on it, under Enhanced lighting
     /// (`WET_SURFACE`).
@@ -4291,12 +3975,13 @@ impl Material for OdysseyMaterial {
         // A material with maps binds the layout with maps, so its pipelines
         // must take it where they take the material's layout. A depth-only
         // prepass that reads no material takes an empty layout instead.
-        if (key.maps || key.weather)
+        if key.maps
             && let Some(material) = descriptor.layout.get_mut(3)
             && material.label == <OdysseyMaterial as AsBindGroup>::label()
         {
-            *material = extended(material, key.maps, key.weather);
+            *material = with_maps(material);
         }
+        descriptor.layout[crate::shared_group::SHARED_GROUP] = crate::shared_group::layout();
         let defs = &descriptor.vertex.shader_defs;
         let prepass = defs.contains(&"PREPASS_PIPELINE".into());
         let cull_mode = key

@@ -428,6 +428,10 @@ struct MaterialNumbers {
     weather: WeatherParams,
 }
 
+// The bindings are in two groups. Group 1 holds what every surface of the
+// area reads alike, bound once for a pass (`shared_group.rs`). The material's
+// group holds the numbers and the pictures of the drawn material alone.
+//
 // The numbers and the pictures of the material that is drawn. Only the
 // functions below name these bindings, so that where a material's numbers
 // and pictures come from is written in one place. The list holds one entry,
@@ -534,29 +538,29 @@ fn weather_sky() -> vec4<f32> {
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var lightmap_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var envmap_texture: texture_cube<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var envmap_sampler: sampler;
-@group(constants::MATERIAL_BIND_GROUP) @binding(7) var<storage, read> lights: LightList;
-@group(constants::MATERIAL_BIND_GROUP) @binding(8) var<storage, read> shadows: ShadowList;
-@group(constants::MATERIAL_BIND_GROUP) @binding(13) var<storage, read> boxes: BoxList;
-@group(constants::MATERIAL_BIND_GROUP) @binding(9) var<storage, read> animated: array<Animated, 1024>;
+@group(1) @binding(7) var<storage, read> lights: LightList;
+@group(1) @binding(8) var<storage, read> shadows: ShadowList;
+@group(1) @binding(13) var<storage, read> boxes: BoxList;
+@group(1) @binding(9) var<storage, read> animated: array<Animated, 1024>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(11) var sphere_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(12) var sphere_sampler: sampler;
-@group(constants::MATERIAL_BIND_GROUP) @binding(14) var tile_atlas: texture_depth_2d_array;
-@group(constants::MATERIAL_BIND_GROUP) @binding(15) var tile_sampler: sampler_comparison;
-@group(constants::MATERIAL_BIND_GROUP) @binding(16) var<storage, read> probe_list: ProbeList;
+@group(1) @binding(14) var tile_atlas: texture_depth_2d_array;
+@group(1) @binding(15) var tile_sampler: sampler_comparison;
+@group(1) @binding(16) var<storage, read> probe_list: ProbeList;
 @group(constants::MATERIAL_BIND_GROUP) @binding(21) var bump_normal_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(22) var pbr_rm_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(23) var dir_lightmap_texture: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(24) var water_spectrum_texture: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(25) var water_spectrum_sampler: sampler;
+@group(1) @binding(24) var water_spectrum_texture: texture_2d<f32>;
+@group(1) @binding(25) var water_spectrum_sampler: sampler;
 struct WaterSdfParams {
     bounds: vec4<f32>,
     info: vec4<f32>,
     extra: vec4<f32>,
 }
-@group(constants::MATERIAL_BIND_GROUP) @binding(26) var water_foam_texture: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(27) var water_sdf_texture: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(28) var water_sdf_sampler: sampler;
-@group(constants::MATERIAL_BIND_GROUP) @binding(29) var<storage, read> water_sdf_params: WaterSdfParams;
+@group(1) @binding(26) var water_foam_texture: texture_2d<f32>;
+@group(1) @binding(27) var water_sdf_texture: texture_2d<f32>;
+@group(1) @binding(28) var water_sdf_sampler: sampler;
+@group(1) @binding(29) var<storage, read> water_sdf_params: WaterSdfParams;
 // A material's glow map, height map and paint coat (`material_maps.rs`),
 // bound only for a material that has one of them (`material::MapsBound`).
 @if(MATERIAL_MAPS) {
@@ -569,17 +573,17 @@ struct WaterSdfParams {
 // dilated highest height of each mip, A the 3x3 dilated lowest.
 @group(constants::MATERIAL_BIND_GROUP) @binding(35) var height_aux_texture: texture_2d<f32>;
 }
-// The area's weather (`material::WeatherBound`), bound only for a material
-// of an area whose look file sets its fog or its rain.
+// The area's rain, read only by a material of an area whose look file sets
+// its fog or its rain. Every other area has empty maps here.
 @if(MATERIAL_WEATHER) {
 // The area's rain occlusion map (`kjk::rain_map`).
-@group(constants::MATERIAL_BIND_GROUP) @binding(37) var rain_map_texture: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(38) var<storage, read> rain_map_params: rain_map::RainMapParams;
+@group(1) @binding(37) var rain_map_texture: texture_2d<f32>;
+@group(1) @binding(38) var<storage, read> rain_map_params: rain_map::RainMapParams;
 // The rain map's sampler, which does not filter, for its gathers.
-@group(constants::MATERIAL_BIND_GROUP) @binding(39) var rain_map_sampler: sampler;
+@group(1) @binding(39) var rain_map_sampler: sampler;
 // The puddles' field over the rain map's cells (`rain::PuddleField`).
-@group(constants::MATERIAL_BIND_GROUP) @binding(40) var puddle_map: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(41) var puddle_sampler: sampler;
+@group(1) @binding(40) var puddle_map: texture_2d<f32>;
+@group(1) @binding(41) var puddle_sampler: sampler;
 }
 // The fitted lights' grid (`fitted_lights::grid`, `GRID_WORDS` / 4 long),
 // or one `vec4` of zeros where no area has had fitted lights yet
@@ -587,7 +591,7 @@ struct WaterSdfParams {
 // and nothing past it is read. Only a run that may show the fitted lights
 // reads it (`FITTED_LIGHTS`, `fitted_lights::in_shaders`).
 @if(FITTED_LIGHTS || RT_DIRECT_SHADING) {
-@group(constants::MATERIAL_BIND_GROUP) @binding(20) var<storage, read> fitted: array<vec4<u32>>;
+@group(1) @binding(20) var<storage, read> fitted: array<vec4<u32>>;
 }
 @if(RAY_QUERIES) {
 // The scene's acceleration structure: the casting characters, placeables
@@ -595,11 +599,11 @@ struct WaterSdfParams {
 // (`ray_structures.rs`). Bound only when the structures are available, and
 // read only by a view that blends its frames, when the material loads this
 // file with `enable wgpu_ray_query;` in front.
-@group(constants::MATERIAL_BIND_GROUP) @binding(17) var scene_rays: acceleration_structure;
+@group(1) @binding(17) var scene_rays: acceleration_structure;
 // The number of each geometry of the placeables' and the doors' merged
 // structures, as the mesh's own instance would carry it
 // (`ray_structures.rs`'s `numbers`).
-@group(constants::MATERIAL_BIND_GROUP) @binding(18) var<storage, read> ray_numbers: array<u32>;
+@group(1) @binding(18) var<storage, read> ray_numbers: array<u32>;
 }
 @if(RAY_QUERIES || COMPUTE_SHADOW_RAYS) {
 struct DdgiHeader {
@@ -652,8 +656,8 @@ struct RtDirectGrid {
     texels: array<vec4<u32>, 3686400>,
 }
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(30) var<storage, read> ddgi: DdgiVolume;
-@group(constants::MATERIAL_BIND_GROUP) @binding(31) var<storage, read> rt_direct: RtDirectGrid;
+@group(1) @binding(30) var<storage, read> ddgi: DdgiVolume;
+@group(1) @binding(31) var<storage, read> rt_direct: RtDirectGrid;
 }
 @if(COMPUTE_SHADOW_RAYS) {
 struct ShadowRaysOut {
@@ -662,7 +666,7 @@ struct ShadowRaysOut {
     pixels: array<vec4<u32>>,
 }
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(43) var<storage, read> shadow_rays_out: ShadowRaysOut;
+@group(1) @binding(43) var<storage, read> shadow_rays_out: ShadowRaysOut;
 }
 // A picture read with a mip bias (`_biased`), at a mip level (`_level`) or
 // as the screen asks for it (`_at`), and its size in texels (`_size`).
@@ -766,8 +770,8 @@ const ANIMATED_SLOTS: u32 = 1024u;
 // which `water_spectrum_sampler` samples. A shader reads the spare values and
 // textures through the spare module that `lookdev/spare.rs` makes, and never
 // names these bindings.
-@if(LOOKDEV) @group(constants::MATERIAL_BIND_GROUP) @binding(47) var<storage, read> lookdev_values: array<f32>;
-@if(LOOKDEV) @group(constants::MATERIAL_BIND_GROUP) @binding(48) var lookdev_texture_0: texture_2d<f32>;
-@if(LOOKDEV) @group(constants::MATERIAL_BIND_GROUP) @binding(49) var lookdev_texture_1: texture_2d<f32>;
-@if(LOOKDEV) @group(constants::MATERIAL_BIND_GROUP) @binding(50) var lookdev_texture_2: texture_2d<f32>;
-@if(LOOKDEV) @group(constants::MATERIAL_BIND_GROUP) @binding(51) var lookdev_texture_3: texture_2d<f32>;
+@if(LOOKDEV) @group(1) @binding(47) var<storage, read> lookdev_values: array<f32>;
+@if(LOOKDEV) @group(1) @binding(48) var lookdev_texture_0: texture_2d<f32>;
+@if(LOOKDEV) @group(1) @binding(49) var lookdev_texture_1: texture_2d<f32>;
+@if(LOOKDEV) @group(1) @binding(50) var lookdev_texture_2: texture_2d<f32>;
+@if(LOOKDEV) @group(1) @binding(51) var lookdev_texture_3: texture_2d<f32>;
