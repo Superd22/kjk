@@ -203,6 +203,7 @@ impl Warmup {
         lines: Vec<String>,
     ) -> Warmup {
         compiled.note_warming();
+        info!(target: "pipelines", "KEYLOG {phase} scene {scene} {} pairs {camera_key:?}", lines.len());
         Warmup {
             stand_ins,
             started: Instant::now(),
@@ -1073,6 +1074,7 @@ pub(crate) fn start(
                     }
                     prev.lines.extend(missing);
                 }
+                info!(target: "pipelines", "KEYLOG scene takes over the pre-warm, {camera_key:?}");
                 prev.scene = true;
                 prev.phase = "pipeline warm-up";
                 prev.frame = compiled.frames();
@@ -1203,6 +1205,7 @@ fn finish(
     if !ready {
         return;
     }
+    info!(target: "pipelines", "KEYLOG {} ends, warmed before {:?}", warmup.phase, warmed.camera_key);
     if warmed.camera_key != Some(warmup.camera_key) {
         warmed.lines.clear();
         warmed.camera_key = Some(warmup.camera_key);
