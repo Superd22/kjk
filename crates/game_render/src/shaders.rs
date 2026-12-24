@@ -282,7 +282,7 @@ fn mismatched_lengths() -> Vec<String> {
     let source = &main_source();
     let prepass = &ODYSSEY_PREPASS.text();
     let shadow_rays = &SHADOW_RAYS.text();
-    let wanted: [(&str, Option<usize>, usize); 49] = [
+    let wanted: [(&str, Option<usize>, usize); 46] = [
         ("CASTERS", wgsl_const(source, "CASTERS"), shadows::CASTERS),
         (
             "NEAR_BOXES",
@@ -322,18 +322,8 @@ fn mismatched_lengths() -> Vec<String> {
             kjk_game::lights::ANIMATED_SLOTS,
         ),
         (
-            "prepass ANIMATED_SLOTS",
-            wgsl_const(prepass, "ANIMATED_SLOTS"),
-            kjk_game::lights::ANIMATED_SLOTS,
-        ),
-        (
             "animated",
             wgsl_array(source, "animated"),
-            kjk_game::lights::ANIMATED_SLOTS,
-        ),
-        (
-            "prepass animated",
-            wgsl_array(prepass, "animated"),
             kjk_game::lights::ANIMATED_SLOTS,
         ),
         (
@@ -501,11 +491,6 @@ fn mismatched_lengths() -> Vec<String> {
         (
             "prepass SR_CASTERS",
             wgsl_const(prepass, "SR_CASTERS"),
-            shadows::CASTERS,
-        ),
-        (
-            "prepass casters",
-            wgsl_array(prepass, "casters"),
             shadows::CASTERS,
         ),
     ];

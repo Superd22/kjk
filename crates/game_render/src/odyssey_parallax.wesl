@@ -3,10 +3,14 @@
 
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import kjk::odyssey_bindings::{
-    ENHANCED_BIT, FIGHT_CORE, LUMA, ON_TOP, VIS_ROOMS, base_sampler, base_texture, lights, params
+    ENHANCED_BIT, FIGHT_CORE, LUMA, ON_TOP, VIS_ROOMS, base_level, base_size, lights,
+    material_flags
 };
 @if(FITTED_LIGHTS) import kjk::odyssey_bindings::{fitted};
-@if(MATERIAL_MAPS) import kjk::odyssey_bindings::{height_aux_texture, height_texture, maps};
+@if(MATERIAL_MAPS) import kjk::odyssey_bindings::{
+    height_aux_level, height_aux_size, height_level, height_size, maps_glow, maps_height_bounds,
+    maps_height_light, maps_parallax
+};
 import kjk::odyssey_shadows::{SUN_RADIUS};
 import kjk::odyssey_fitted_lights::{FITTED_CELLS};
 @if(FITTED_LIGHTS) import kjk::odyssey_fitted_lights::{fitted_word};
@@ -85,7 +89,7 @@ fn parallax_uv(
     duv1: vec2<f32>,
     duv2: vec2<f32>,
 ) -> vec2<f32> {
-    if (lights.enhanced & ENHANCED_BIT) == 0u || (params.flags & ON_TOP) != 0u {
+    if (lights.enhanced & ENHANCED_BIT) == 0u || (material_flags() & ON_TOP) != 0u {
         return uv;
     }
     let to_eye = view.world_position - world;
@@ -99,7 +103,7 @@ fn parallax_uv(
     var n = face * inverseSqrt(face_len2);
     n = select(n, -n, dot(n, v) < 0.0);
     let ndotv = dot(n, v);
-    let fade = (1.0 - smoothstep(maps.parallax.z, maps.parallax.w, dist))
+    let fade = (1.0 - smoothstep(maps_parallax().z, maps_parallax().w, dist))
         * smoothstep(PARALLAX_GRAZE_LOW, PARALLAX_GRAZE_HIGH, ndotv);
     if fade <= 0.001 {
         return uv;
@@ -112,7 +116,7 @@ fn parallax_uv(
     }
     let grad_u = (dp2perp * duv1.x + dp1perp * duv2.x) / det;
     let grad_v = (dp2perp * duv1.y + dp1perp * duv2.y) / det;
-    let dims = vec2<f32>(textureDimensions(height_texture));
+    let dims = vec2<f32>(height_size());
     // Explicit mip level from UV gradients (minor axis clamped within 2 mips of
     // major axis), avoiding 16x anisotropic fetches on every step of the height
     // and shadow marches while keeping grazing floors and walls sharp.
@@ -121,23 +125,23 @@ fn parallax_uv(
     let d2_max = max(dot(dx, dx), dot(dy, dy));
     let d2_min = min(dot(dx, dx), dot(dy, dy));
     let mip = max(0.5 * log2(max(max(d2_min, d2_max * 0.0625), 1e-12)), 0.0);
-    let shift = -(maps.parallax.x * fade / ndotv) * vec2<f32>(dot(grad_u, v), dot(grad_v, v));
+    let shift = -(maps_parallax().x * fade / ndotv) * vec2<f32>(dot(grad_u, v), dot(grad_v, v));
     parallax_grad_u = grad_u;
     parallax_grad_v = grad_v;
     parallax_normal = n;
     parallax_mip = mip;
 @if(HAS_PACKED_HEIGHT) {
-    var min_d = maps.height_bounds.x;
-    var max_d = maps.height_bounds.y;
+    var min_d = maps_height_bounds().x;
+    var max_d = maps_height_bounds().y;
     // Conservative local [min, max] depth bracket from the 3x3 dilated extrema
     // mip pyramid (`height_aux_texture.ba`): skips empty air above recesses and
     // collapses flat plates to a single fetch without ever missing a hit.
     let half_d = 0.5 * (max_d - min_d);
     let mid_uv = uv + shift * (min_d + half_d);
-    let aux_dims = vec2<f32>(textureDimensions(height_aux_texture));
+    let aux_dims = vec2<f32>(height_aux_size());
     let rad_aux = abs(shift * aux_dims) * half_d;
     let mip_aux = ceil(log2(max(2.0 * max(rad_aux.x, rad_aux.y), 1.0)));
-    let aux_ba = textureSampleLevel(height_aux_texture, base_sampler, mid_uv, mip_aux).ba;
+    let aux_ba = height_aux_level(mid_uv, mip_aux).ba;
     let local_min_d = height_to_depth(aux_ba.x);
     let local_max_d = height_to_depth(aux_ba.y);
     min_d = clamp(local_min_d, min_d, max_d);
@@ -186,7 +190,7 @@ fn parallax_uv(
             }
             let hit = above + (below - above) * above_gap / max(above_gap - below_gap, 1e-5);
             parallax_hit = vec4<f32>(uv + shift * hit, hit, fade);
-            if max_d * maps.parallax.x <= PARALLAX_WALL_DEEP {
+            if max_d * maps_parallax().x <= PARALLAX_WALL_DEEP {
                 return parallax_hit.xy;
             }
             parallax_wall = parallax_steepness(parallax_hit.xy, grad_u, grad_v, dims) * fade;
@@ -220,7 +224,7 @@ fn parallax_uv(
 // A seam or a greeble is too narrow to sink that average, so it stays
 // plate. Both read mips, which change smoothly as `uv` slides along an edge.
 fn parallax_steepness(uv: vec2<f32>, grad_u: vec3<f32>, grad_v: vec3<f32>, dims: vec2<f32>) -> f32 {
-    let area = parallax_depth_level(uv, PARALLAX_WALL_AREA_MIP) * maps.parallax.x;
+    let area = parallax_depth_level(uv, PARALLAX_WALL_AREA_MIP) * maps_parallax().x;
     if area <= PARALLAX_WALL_DEEP {
         return 0.0;
     }
@@ -230,13 +234,13 @@ fn parallax_steepness(uv: vec2<f32>, grad_u: vec3<f32>, grad_v: vec3<f32>, dims:
     let north = parallax_depth_level(uv + vec2<f32>(0.0, step.y), PARALLAX_WALL_MIP);
     let south = parallax_depth_level(uv - vec2<f32>(0.0, step.y), PARALLAX_WALL_MIP);
     let metres = 2.0 * step / max(vec2<f32>(length(grad_u), length(grad_v)), vec2<f32>(1e-6));
-    let slope = length(vec2<f32>(east - west, north - south) * maps.parallax.x / metres);
+    let slope = length(vec2<f32>(east - west, north - south) * maps_parallax().x / metres);
     return smoothstep(PARALLAX_WALL_LOW, PARALLAX_WALL_HIGH, slope)
         * smoothstep(PARALLAX_WALL_DEEP, PARALLAX_WALL_DEEP + 0.02, area);
 }
 
 fn parallax_depth_level(uv: vec2<f32>, level: f32) -> f32 {
-    let h = textureSampleLevel(height_texture, base_sampler, uv, level).r;
+    let h = height_level(uv, level).r;
     return height_to_depth(h);
 }
 
@@ -245,14 +249,14 @@ fn parallax_depth_level(uv: vec2<f32>, level: f32) -> f32 {
 // and not from the screen's derivatives, so a wall may read it in a branch
 // that only some pixels of a 2x2 quad take.
 fn parallax_wall_level(dims: vec2<u32>) -> f32 {
-    let scale = log2(f32(max(dims.x, 1u)) / f32(max(textureDimensions(height_texture).x, 1u)));
+    let scale = log2(f32(max(dims.x, 1u)) / f32(max(height_size().x, 1u)));
     return max(parallax_mip + scale + view.mip_bias + PARALLAX_WALL_BLUR, 0.0);
 }
 
 // The colour of a wall hit: the texture blurred over PARALLAX_WALL_BLUR
 // mips, so the rim's texels do not streak, and darker the deeper it lies.
 fn parallax_wall_colour(colour: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
-    let blurred = textureSampleLevel(base_texture, base_sampler, uv, parallax_wall_level(textureDimensions(base_texture))).rgb;
+    let blurred = base_level(uv, parallax_wall_level(base_size())).rgb;
     let lit = mix(PARALLAX_WALL_TOP, PARALLAX_WALL_FLOOR, clamp(parallax_hit.z, 0.0, 1.0));
     return mix(colour, blurred * lit, parallax_wall);
 }
@@ -262,7 +266,7 @@ fn parallax_wall_colour(colour: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
 // the open, darker where an edge stands over the ray, softer the farther
 // the edge is.
 fn parallax_shadow(light: vec3<f32>) -> f32 {
-    return parallax_shadow_from(light, maps.parallax.y, PARALLAX_SHADOW_GRAZE_LOW, PARALLAX_SHADOW_GRAZE_HIGH, 0.0);
+    return parallax_shadow_from(light, maps_parallax().y, PARALLAX_SHADOW_GRAZE_LOW, PARALLAX_SHADOW_GRAZE_HIGH, 0.0);
 }
 
 // `parallax_shadow` with its own strength, and the light's cosines to the
@@ -278,9 +282,9 @@ fn parallax_can_shadow() -> bool {
         return false;
     }
 @if(HAS_PACKED_HEIGHT) {
-    let bias = PARALLAX_SHADOW_BIAS / maps.parallax.x;
+    let bias = PARALLAX_SHADOW_BIAS / maps_parallax().x;
     let layer = (parallax_hit.z + PARALLAX_RAISE) / PARALLAX_SHADOW_STEPS;
-    let global_stop = parallax_hit.z - (maps.height_bounds.x + bias);
+    let global_stop = parallax_hit.z - (maps_height_bounds().x + bias);
     if global_stop < layer {
         return false;
     }
@@ -288,13 +292,13 @@ fn parallax_can_shadow() -> bool {
     // before scanning the fitted lights grid: skips flat plates on deep maps
     // (such as the Ebon Hawk hull) whose global max lies elsewhere.
     let per_metre = vec2<f32>(length(parallax_grad_u), length(parallax_grad_v));
-    let aux_dims = vec2<f32>(textureDimensions(height_aux_texture));
-    let max_shift_m = (maps.parallax.x * parallax_hit.w / PARALLAX_LAMP_RISE) * global_stop;
+    let aux_dims = vec2<f32>(height_aux_size());
+    let max_shift_m = (maps_parallax().x * parallax_hit.w / PARALLAX_LAMP_RISE) * global_stop;
     let rad_aux = per_metre * aux_dims * max_shift_m;
     let mip_aux = ceil(log2(max(2.0 * max(rad_aux.x, rad_aux.y), 1.0)));
-    let local_max_h = textureSampleLevel(height_aux_texture, base_sampler, parallax_hit.xy, mip_aux).b;
+    let local_max_h = height_aux_level(parallax_hit.xy, mip_aux).b;
     let local_min_d = max(
-        maps.height_bounds.x,
+        maps_height_bounds().x,
         height_to_depth(local_max_h),
     );
     if parallax_hit.z - (local_min_d + bias) < layer {
@@ -313,26 +317,26 @@ fn parallax_shadow_from(light: vec3<f32>, power: f32, graze_low: f32, graze_high
         return 1.0;
     }
     let rise = max(ndotl, PARALLAX_LAMP_RISE);
-    let bias = PARALLAX_SHADOW_BIAS / maps.parallax.x;
-    let near = PARALLAX_SHADOW_NEAR / maps.parallax.x;
+    let bias = PARALLAX_SHADOW_BIAS / maps_parallax().x;
+    let near = PARALLAX_SHADOW_NEAR / maps_parallax().x;
     let reach = parallax_hit.z + PARALLAX_RAISE;
     let layer = reach / PARALLAX_SHADOW_STEPS;
     var stop_up = reach;
-    let shift = (maps.parallax.x * fade / rise)
+    let shift = (maps_parallax().x * fade / rise)
         * vec2<f32>(dot(parallax_grad_u, light), dot(parallax_grad_v, light));
 @if(HAS_PACKED_HEIGHT) {
-    let global_stop = parallax_hit.z - (maps.height_bounds.x + bias);
+    let global_stop = parallax_hit.z - (maps_height_bounds().x + bias);
     if global_stop < layer {
         return 1.0;
     }
     stop_up = min(stop_up, global_stop);
-    let aux_dims = vec2<f32>(textureDimensions(height_aux_texture));
+    let aux_dims = vec2<f32>(height_aux_size());
     let half_span = shift * (0.5 * stop_up);
     let rad_aux = abs(half_span * aux_dims);
     let mip_aux = ceil(log2(max(2.0 * max(rad_aux.x, rad_aux.y), 1.0)));
-    let local_max_h = textureSampleLevel(height_aux_texture, base_sampler, parallax_hit.xy + half_span, mip_aux).b;
+    let local_max_h = height_aux_level(parallax_hit.xy + half_span, mip_aux).b;
     let local_min_d = max(
-        maps.height_bounds.x,
+        maps_height_bounds().x,
         height_to_depth(local_max_h),
     );
     let local_stop = parallax_hit.z - (local_min_d + bias);
@@ -454,7 +458,7 @@ fn parallax_lamp_share(position: vec3<f32>, normal: vec3<f32>, room: u32) -> vec
         if gives[k] <= 0.0 {
             continue;
         }
-        kept = kept + gives[k] * parallax_shadow_from(ways[k], maps.height_light.y, PARALLAX_LAMP_GRAZE_LOW, PARALLAX_LAMP_GRAZE_HIGH, PARALLAX_LAMP_SOFT_RISE);
+        kept = kept + gives[k] * parallax_shadow_from(ways[k], maps_height_light().y, PARALLAX_LAMP_GRAZE_LOW, PARALLAX_LAMP_GRAZE_HIGH, PARALLAX_LAMP_SOFT_RISE);
         traced = traced + gives[k];
     }
     return vec2<f32>(saturate(kept / max(traced, 1e-6)), 1.0);
@@ -485,22 +489,22 @@ const PARALLAX_AO_NEAR: f32 = 0.25;
 // corners, for the highlights and reflections.
 fn parallax_occlusion() -> vec2<f32> {
     let fade = parallax_hit.w;
-    let power = maps.height_light.x * fade;
+    let power = maps_height_light().x * fade;
     if power <= 0.001 {
         return vec2<f32>(1.0);
     }
 @if(HAS_PACKED_HEIGHT) {
-    let aux_mip = max(parallax_mip - maps.height_bounds.z, 0.0);
-    let baked = textureSampleLevel(height_aux_texture, base_sampler, parallax_hit.xy, aux_mip).rg;
+    let aux_mip = max(parallax_mip - maps_height_bounds().z, 0.0);
+    let baked = height_aux_level(parallax_hit.xy, aux_mip).rg;
     return mix(vec2<f32>(1.0), baked, power);
 } @else {
-    let reach = maps.height_light.z;
-    let depth = maps.parallax.x;
+    let reach = maps_height_light().z;
+    let depth = maps_parallax().x;
     // UVs per metre along u and v.
     let per_metre = vec2<f32>(length(parallax_grad_u), length(parallax_grad_v));
-    let dims = vec2<f32>(textureDimensions(height_texture));
+    let dims = vec2<f32>(height_size());
     let here = parallax_hit.z;
-    let grain = max(maps.glow.y * PARALLAX_AO_GRAIN, PARALLAX_AO_GRAIN_LEAST);
+    let grain = max(maps_glow().y * PARALLAX_AO_GRAIN, PARALLAX_AO_GRAIN_LEAST);
     var open = 0.0;
     var open_near = 0.0;
     for (var w = 0u; w < PARALLAX_AO_WAYS; w++) {

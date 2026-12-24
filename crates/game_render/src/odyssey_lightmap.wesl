@@ -1,7 +1,7 @@
 // The lightmap: its bicubic sampling. It is split out of the main surface
 // shader, `odyssey.wesl`, which imports it.
 
-import kjk::odyssey_bindings::{LUMA, lightmap_sampler, lightmap_texture};
+import kjk::odyssey_bindings::{LUMA, lightmap_level, lightmap_size};
 import kjk::odyssey_helpers::{max3};
 
 fn bicubic_tap_weight(
@@ -27,7 +27,7 @@ fn sample_lightmap_bicubic(
     duy: vec2<f32>,
     center: vec4<f32>,
 ) -> vec4<f32> {
-    let tex_size = vec2<f32>(textureDimensions(lightmap_texture));
+    let tex_size = vec2<f32>(lightmap_size());
     if tex_size.x < 16.0 || tex_size.y < 16.0 {
         return center;
     }
@@ -67,25 +67,25 @@ fn sample_lightmap_bicubic(
     var acc = vec4<f32>(0.0);
     var w_sum = 0.0;
     {
-        let c = textureSampleLevel(lightmap_texture, lightmap_sampler, vec2<f32>(t0.x, t0.y), lod);
+        let c = lightmap_level(vec2<f32>(t0.x, t0.y), lod);
         let w = s0.x * s0.y * bicubic_tap_weight(c.rgb, center.rgb, c_lum, inv_edge, lit_center, center_is_green, green_thresh);
         acc = acc + c * w;
         w_sum = w_sum + w;
     }
     {
-        let c = textureSampleLevel(lightmap_texture, lightmap_sampler, vec2<f32>(t1.x, t0.y), lod);
+        let c = lightmap_level(vec2<f32>(t1.x, t0.y), lod);
         let w = s1.x * s0.y * bicubic_tap_weight(c.rgb, center.rgb, c_lum, inv_edge, lit_center, center_is_green, green_thresh);
         acc = acc + c * w;
         w_sum = w_sum + w;
     }
     {
-        let c = textureSampleLevel(lightmap_texture, lightmap_sampler, vec2<f32>(t0.x, t1.y), lod);
+        let c = lightmap_level(vec2<f32>(t0.x, t1.y), lod);
         let w = s0.x * s1.y * bicubic_tap_weight(c.rgb, center.rgb, c_lum, inv_edge, lit_center, center_is_green, green_thresh);
         acc = acc + c * w;
         w_sum = w_sum + w;
     }
     {
-        let c = textureSampleLevel(lightmap_texture, lightmap_sampler, vec2<f32>(t1.x, t1.y), lod);
+        let c = lightmap_level(vec2<f32>(t1.x, t1.y), lod);
         let w = s1.x * s1.y * bicubic_tap_weight(c.rgb, center.rgb, c_lum, inv_edge, lit_center, center_is_green, green_thresh);
         acc = acc + c * w;
         w_sum = w_sum + w;

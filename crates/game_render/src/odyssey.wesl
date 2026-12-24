@@ -19,21 +19,25 @@ import kjk::tone::{decode, encode, decode_22, encode_22};
 import kjk::odyssey_bindings::{
     ADD_FADE, ANIMATED_SLOTS, BAKED_GAIN, BAKED_GAIN_PROBES, BAKED_UNLIT_LIGHT, COMBAT_WRAP,
     CONTACT_SHADOWS_BIT, DARK_UNLIT, DISCARD_ZERO_ALPHA, ENHANCED_BIT, ENVMAP, EVEN_LIGHT,
-    FIGHT_GAIN, FIGHT_GAIN_ENHANCED, FOG, GLOW_BY_ROOM, HAS_BUMPMAP, HAS_DIR_LIGHTMAP, HAS_LIGHTMAP,
-    HAS_NORMAL_MAP, HAS_PBR_RM, LAMP_TEXELS, LIGHT_COMBAT, LIGHT_DYNAMIC_TYPE_ALL, LINEAR_LIGHTMAP,
-    LINEAR_MAIN_BIT, LUMA, MODERN_WATER_BIT, ON_TOP, OPAQUE_ALPHA, OPAQUE_SURFACE, OPAQUE_TEXTURE,
-    OPAQUE_WATER, PBR_BIT, PROBED, PROBE_FLOOR, PROBE_SLOTS, PUNCH_THROUGH, PUNCH_THROUGH_CUT,
-    RECOLOUR, ROOM, ROOM_GLOW, ROOM_LIGHTMAP, RT_DIRECT_BIT, RT_GI_BIT, SHADOWED, SHORE_WATER,
-    SOFT_PARTICLES_BIT, SPHERE_ENVMAP, SSR_BIT, STATIC, TERM_ABOVE, TERM_FITTED, TERM_FLOOR,
-    TERM_GLOW, TERM_LAMPS, TERM_MASK, TERM_PROBES, TERM_SIDES, TERM_WHOLE, UNLIT, VERTEX_ALPHA,
-    VERTEX_LIGHT, VERTEX_LIGHT_ALONE, VIS_ROOMS, WATER, animated, base_sampler, base_texture,
-    bump_normal_texture, dir_lightmap_texture, envmap_sampler, envmap_texture, lightmap_sampler,
-    lightmap_texture, lights, params, pbr_rm_texture, probe_list, shadows, sphere_sampler,
-    sphere_texture
+    FIGHT_GAIN, FIGHT_GAIN_ENHANCED, FOG, GLOW_BY_ROOM, HAS_BUMPMAP, HAS_DIR_LIGHTMAP,
+    HAS_LIGHTMAP, HAS_NORMAL_MAP, HAS_PBR_RM, LAMP_TEXELS, LIGHT_COMBAT, LIGHT_DYNAMIC_TYPE_ALL,
+    LINEAR_LIGHTMAP, LINEAR_MAIN_BIT, LUMA, MODERN_WATER_BIT, ON_TOP, OPAQUE_ALPHA,
+    OPAQUE_SURFACE, OPAQUE_TEXTURE, OPAQUE_WATER, PBR_BIT, PROBED, PROBE_FLOOR, PROBE_SLOTS,
+    PUNCH_THROUGH, PUNCH_THROUGH_CUT, RECOLOUR, ROOM, ROOM_GLOW, ROOM_LIGHTMAP, RT_DIRECT_BIT,
+    RT_GI_BIT, SHADOWED, SHORE_WATER, SOFT_PARTICLES_BIT, SPHERE_ENVMAP, SSR_BIT, STATIC,
+    TERM_ABOVE, TERM_FITTED, TERM_FLOOR, TERM_GLOW, TERM_LAMPS, TERM_MASK, TERM_PROBES,
+    TERM_SIDES, TERM_WHOLE, UNLIT, VERTEX_ALPHA, VERTEX_LIGHT, VERTEX_LIGHT_ALONE, VIS_ROOMS,
+    WATER, animated, base_biased, bump_normal_biased, dir_lightmap_at, envmap_at, lightmap_at,
+    lights, material_ambient, material_diffuse, material_flags, material_fog_color,
+    material_fog_range, material_glow, material_self_illum, material_slot, material_tint,
+    material_uv_offset, material_world_ambient, pbr_rm_biased, pbr_rm_level, pbr_rm_size,
+    probe_list, shadows, sphere_at
 };
 @if(SHADOW_DEBUG) import kjk::odyssey_bindings::{tile_atlas, tile_sampler};
-@if(MATERIAL_MAPS) import kjk::odyssey_bindings::{maps};
-@if(MATERIAL_WEATHER) import kjk::odyssey_bindings::{rain_map_params, weather};
+@if(MATERIAL_MAPS) import kjk::odyssey_bindings::{maps_height_light, maps_paint};
+@if(MATERIAL_WEATHER) import kjk::odyssey_bindings::{
+    rain_map_params, weather_area, weather_rain, weather_sky, weather_wet
+};
 @if(RAY_QUERIES || COMPUTE_SHADOW_RAYS) import kjk::odyssey_bindings::{ddgi, rt_direct};
 @if(COMPUTE_SHADOW_RAYS) import kjk::odyssey_bindings::{shadow_rays_out};
 import kjk::odyssey_helpers::{lamp_strength, max3, safe_normalize, sanitize_hdr, view_distance};
@@ -149,33 +153,33 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 @if(OVERDRAW_PRE_DISCARD) {
     return overdraw_colour();
 }
-    let moving = animated[min(params.slot, ANIMATED_SLOTS - 1u)];
+    let moving = animated[min(material_slot(), ANIMATED_SLOTS - 1u)];
 @if(SLOT_TINT) {
     // A material tinted through its slot (`material::Animated::tint`).
-    let tint = vec4<f32>(params.tint.rgb * moving.illum_alpha.rgb, params.tint.a * moving.illum_alpha.a);
+    let tint = vec4<f32>(material_tint().rgb * moving.illum_alpha.rgb, material_tint().a * moving.illum_alpha.a);
 } @else {
-    let tint = vec4<f32>(params.tint.rgb, params.tint.a * moving.illum_alpha.a);
+    let tint = vec4<f32>(material_tint().rgb, material_tint().a * moving.illum_alpha.a);
 }
 @if(VERTEX_UVS_A) {
-    let uv = in.uv + params.uv_offset + moving.uv.xy;
+    let uv = in.uv + material_uv_offset() + moving.uv.xy;
 } @else {
     let uv = vec2<f32>(0.0);
 }
-    var texel = textureSampleBias(base_texture, base_sampler, uv, view.mip_bias);
-    if (params.flags & OPAQUE_TEXTURE) != 0u {
+    var texel = base_biased(uv, view.mip_bias);
+    if (material_flags() & OPAQUE_TEXTURE) != 0u {
         texel.a = 1.0;
     }
     var shade_tint = tint;
-    if (params.flags & RECOLOUR) != 0u {
+    if (material_flags() & RECOLOUR) != 0u {
         let high = max(texel.r, max(texel.g, texel.b));
         let low = min(texel.r, min(texel.g, texel.b));
         texel = vec4<f32>(vec3<f32>(low) + (high - low) * tint.rgb, texel.a);
         shade_tint = vec4<f32>(1.0, 1.0, 1.0, tint.a);
     }
     let base = texel * shade_tint;
-    var alpha = select(base.a, 1.0, (params.flags & OPAQUE_ALPHA) != 0u);
+    var alpha = select(base.a, 1.0, (material_flags() & OPAQUE_ALPHA) != 0u);
 @if(VERTEX_COLORS) {
-    if (params.flags & VERTEX_ALPHA) != 0u {
+    if (material_flags() & VERTEX_ALPHA) != 0u {
         alpha = alpha * in.color.a;
     }
 }
@@ -185,10 +189,10 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     }
 }
 @if(ALPHA_TEST) {
-    if (params.flags & DISCARD_ZERO_ALPHA) != 0u && alpha == 0.0 {
+    if (material_flags() & DISCARD_ZERO_ALPHA) != 0u && alpha == 0.0 {
         discard;
     }
-    if (params.flags & PUNCH_THROUGH) != 0u && alpha <= PUNCH_THROUGH_CUT {
+    if (material_flags() & PUNCH_THROUGH) != 0u && alpha <= PUNCH_THROUGH_CUT {
         discard;
     }
 }
@@ -202,7 +206,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     colour = colour * in.color.rgb;
 }
 @if(ADDITIVE_BLEND) {
-    if (params.flags & FOG) == 0u && max3(colour) <= 0.001 {
+    if (material_flags() & FOG) == 0u && max3(colour) <= 0.001 {
         discard;
     }
 }
@@ -217,7 +221,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 @if(MULTISAMPLED) {
     let linear_output = false;
 } @else {
-    let linear_output = (lights.enhanced & LINEAR_MAIN_BIT) != 0u && (params.flags & ON_TOP) == 0u;
+    let linear_output = (lights.enhanced & LINEAR_MAIN_BIT) != 0u && (material_flags() & ON_TOP) == 0u;
 }
 }
     if linear_output {
@@ -228,12 +232,12 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     let linear_output = false;
 }
 @if(VERTEX_COLORS) {
-    if (params.flags & VERTEX_ALPHA) == 0u {
+    if (material_flags() & VERTEX_ALPHA) == 0u {
         colour = colour * in.color.a;
     }
 }
-    if (params.flags & FOG) != 0u
-        && (enhanced || (params.flags & (OPAQUE_SURFACE | DISCARD_ZERO_ALPHA)) != 0u)
+    if (material_flags() & FOG) != 0u
+        && (enhanced || (material_flags() & (OPAQUE_SURFACE | DISCARD_ZERO_ALPHA)) != 0u)
     {
 @if(MATERIAL_WEATHER) {
         let fog_dist = length(in.world_position.xyz - view.world_position);
@@ -251,29 +255,29 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         }
 } @else {
         let fog_dist = length(in.world_position.xyz - view.world_position);
-        let fog_amount = 1.0 - clamp((params.fog_range.y - fog_dist) / max(params.fog_range.y - params.fog_range.x, 1e-4), 0.0, 1.0);
+        let fog_amount = 1.0 - clamp((material_fog_range().y - fog_dist) / max(material_fog_range().y - material_fog_range().x, 1e-4), 0.0, 1.0);
         if fog_amount > 0.0 {
             if linear_output {
                 let base_lin = clamp(colour, vec3<f32>(0.0), vec3<f32>(1.0));
                 let over_lin = max(colour - vec3<f32>(1.0), vec3<f32>(0.0));
-                let fogged_gamma = mix(encode_22(base_lin), params.fog_color.rgb, fog_amount);
+                let fogged_gamma = mix(encode_22(base_lin), material_fog_color().rgb, fog_amount);
                 colour = decode_22(fogged_gamma) + over_lin * (1.0 - fog_amount);
             } else {
-                colour = mix(colour, params.fog_color.rgb, fog_amount);
+                colour = mix(colour, material_fog_color().rgb, fog_amount);
             }
         }
 }
     }
-    if (params.flags & ADD_FADE) != 0u {
+    if (material_flags() & ADD_FADE) != 0u {
         colour = colour * clamp(tint.a, 0.0, 1.0);
     }
 @if(ENHANCED_LIGHTING) {
     if enhanced && (lights.enhanced & SOFT_PARTICLES_BIT) != 0u
-        && (params.flags & (OPAQUE_SURFACE | DISCARD_ZERO_ALPHA | PUNCH_THROUGH | OPAQUE_ALPHA)) == 0u
-        && (params.flags & ON_TOP) == 0u
+        && (material_flags() & (OPAQUE_SURFACE | DISCARD_ZERO_ALPHA | PUNCH_THROUGH | OPAQUE_ALPHA)) == 0u
+        && (material_flags() & ON_TOP) == 0u
     {
 @if(DEPTH_PREPASS) {
-        if params.glow.w <= 0.5 {
+        if material_glow().w <= 0.5 {
             let sp_min = vec2<i32>(view.viewport.xy);
             let sp_max = max(
                 min(
@@ -312,10 +316,10 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         // Particles whose vertex colours hold the room's light already
         // (`particle_light.rs`) skip the area's flat ambient. The numbers
         // of this tint are copied in `particle_light::old_tint`.
-        if (params.flags & VERTEX_ALPHA) != 0u && (params.flags & UNLIT) != 0u && params.glow.x <= 1.0
-            && params.glow.z < 0.5 && params.glow.w <= 0.5
+        if (material_flags() & VERTEX_ALPHA) != 0u && (material_flags() & UNLIT) != 0u && material_glow().x <= 1.0
+            && material_glow().z < 0.5 && material_glow().w <= 0.5
         {
-            var amb_src = params.world_ambient.rgb;
+            var amb_src = material_world_ambient().rgb;
             if linear_output {
                 amb_src = decode_22(amb_src);
             }
@@ -323,10 +327,10 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             colour = colour * mix(vec3<f32>(1.0), amb_tint, 0.45);
         }
     }
-    if enhanced && params.glow.x != 1.0 {
-        var glow_scale = params.glow.x;
+    if enhanced && material_glow().x != 1.0 {
+        var glow_scale = material_glow().x;
         if linear_output {
-            glow_scale = pow(max(params.glow.x, 0.0), 2.2);
+            glow_scale = pow(max(material_glow().x, 0.0), 2.2);
         }
         colour = colour * glow_scale;
     }
@@ -360,8 +364,8 @@ fn finish_surface(
     // saber trail); on additive surfaces the alpha scales what is added,
     // on vertex-alpha ones it fades the blend. A placeable's baked light is
     // no colour of its surface (`VERTEX_LIGHT`).
-    if (params.flags & VERTEX_LIGHT) != 0u {
-    } else if (params.flags & VERTEX_ALPHA) != 0u {
+    if (material_flags() & VERTEX_LIGHT) != 0u {
+    } else if (material_flags() & VERTEX_ALPHA) != 0u {
         var vcol = in.color.rgb;
         if linear_output {
             vcol = decode_22(vcol);
@@ -377,8 +381,8 @@ fn finish_surface(
     }
 }
 }
-    let fog_active = (params.flags & FOG) != 0u
-        && (enhanced || (params.flags & (OPAQUE_SURFACE | DISCARD_ZERO_ALPHA)) != 0u);
+    let fog_active = (material_flags() & FOG) != 0u
+        && (enhanced || (material_flags() & (OPAQUE_SURFACE | DISCARD_ZERO_ALPHA)) != 0u);
     if fog_active {
 @if(MATERIAL_WEATHER) {
         let fog_dist = length(in.world_position.xyz - view.world_position);
@@ -389,17 +393,17 @@ fn finish_surface(
         var hdr_keep = 1.0 - fog_amount;
         // The fog that fills low ground, such as a pit, under the look
         // file's `height_fog_density`.
-        if linear_output && weather.area.z > 0.001 {
+        if linear_output && weather_area().z > 0.001 {
             // A look file can thin the fog over the far sky
             // (`look_file::AreaLook::sky_fog`).
-            let sky_t = select(0.0, smoothstep(weather.sky.x, weather.sky.y, fog_dist), weather.sky.y > 0.0);
-            let pit_depth = max(weather.area.w - in.world_position.y, 0.0);
+            let sky_t = select(0.0, smoothstep(weather_sky().x, weather_sky().y, fog_dist), weather_sky().y > 0.0);
+            let pit_depth = max(weather_area().w - in.world_position.y, 0.0);
             let pit_t = clamp(pit_depth / 14.0, 0.0, 1.0);
             let dist_t = smoothstep(24.0, 160.0, fog_dist);
-            let density = weather.area.z * select(1.0, rain_map_params.fog.z, rain_map_params.weather.w > 0.5);
+            let density = weather_area().z * select(1.0, rain_map_params.fog.z, rain_map_params.weather.w > 0.5);
             let hf = 1.0 - exp(-density * (pit_t * pit_t * 2.6 + dist_t * 0.52));
             let near_fog = max(fog_amount, clamp(hf, 0.0, 0.82));
-            let sky_fog = min(fog_amount, weather.sky.z);
+            let sky_fog = min(fog_amount, weather_sky().z);
             fog_amount = mix(near_fog, sky_fog, sky_t);
             hdr_keep = mix(1.0 - fog_amount * 0.35, 1.0, sky_t);
         }
@@ -417,17 +421,17 @@ fn finish_surface(
         }
 } @else {
         let fog_dist = length(in.world_position.xyz - view.world_position);
-        let fog_amount = 1.0 - clamp((params.fog_range.y - fog_dist) / max(params.fog_range.y - params.fog_range.x, 1e-4), 0.0, 1.0);
+        let fog_amount = 1.0 - clamp((material_fog_range().y - fog_dist) / max(material_fog_range().y - material_fog_range().x, 1e-4), 0.0, 1.0);
         if fog_amount > 0.0 {
             if linear_output {
                 // Blend [0, 1] perceptually so distant fog matches Classic contrast
                 // instead of washing out shadow detail in linear light.
                 let base_lin = clamp(colour, vec3<f32>(0.0), vec3<f32>(1.0));
                 let over_lin = max(colour - vec3<f32>(1.0), vec3<f32>(0.0));
-                let fogged_gamma = mix(encode_22(base_lin), params.fog_color.rgb, fog_amount);
+                let fogged_gamma = mix(encode_22(base_lin), material_fog_color().rgb, fog_amount);
                 colour = decode_22(fogged_gamma) + over_lin * (1.0 - fog_amount);
             } else {
-                colour = mix(colour, params.fog_color.rgb, fog_amount);
+                colour = mix(colour, material_fog_color().rgb, fog_amount);
             }
         }
 }
@@ -444,31 +448,31 @@ fn finish_surface(
     // hides nothing behind it.
 @if(ALPHA_TEST) {
 @if(!ALPHA_TO_COVERAGE) {
-    if (params.flags & DISCARD_ZERO_ALPHA) != 0u && alpha == 0.0 {
+    if (material_flags() & DISCARD_ZERO_ALPHA) != 0u && alpha == 0.0 {
         discard;
     }
-    if (params.flags & PUNCH_THROUGH) != 0u && alpha <= PUNCH_THROUGH_CUT {
+    if (material_flags() & PUNCH_THROUGH) != 0u && alpha <= PUNCH_THROUGH_CUT {
         discard;
     }
 }
 }
     // An added surface a clip fades (the swoop's thruster cards, its start
     // lights' flares) adds by the alpha it keys (`faded_additive`).
-    if (params.flags & ADD_FADE) != 0u {
+    if (material_flags() & ADD_FADE) != 0u {
         colour = colour * clamp(tint.a, 0.0, 1.0);
     }
 @if(ENHANCED_LIGHTING) {
     if enhanced && (lights.enhanced & SOFT_PARTICLES_BIT) != 0u && !water
-        && (params.flags & (OPAQUE_SURFACE | DISCARD_ZERO_ALPHA | PUNCH_THROUGH | OPAQUE_ALPHA)) == 0u
-        && (params.flags & ON_TOP) == 0u
+        && (material_flags() & (OPAQUE_SURFACE | DISCARD_ZERO_ALPHA | PUNCH_THROUGH | OPAQUE_ALPHA)) == 0u
+        && (material_flags() & ON_TOP) == 0u
     {
         // Particles whose vertex colours hold the room's light already
         // (`particle_light.rs`) skip the area's flat ambient. The numbers
         // of this tint are copied in `particle_light::old_tint`.
-        if (params.flags & VERTEX_ALPHA) != 0u && (params.flags & UNLIT) != 0u && params.glow.x <= 1.0
-            && params.glow.z < 0.5 && params.glow.w <= 0.5
+        if (material_flags() & VERTEX_ALPHA) != 0u && (material_flags() & UNLIT) != 0u && material_glow().x <= 1.0
+            && material_glow().z < 0.5 && material_glow().w <= 0.5
         {
-            var amb_src = params.world_ambient.rgb;
+            var amb_src = material_world_ambient().rgb;
             if linear_output {
                 amb_src = decode_22(amb_src);
             }
@@ -478,10 +482,10 @@ fn finish_surface(
     }
     // An effect that glows is brighter than white under Enhanced lighting,
     // and bloom spreads what is above white (`rolloff.rs`).
-    if enhanced && params.glow.x != 1.0 {
-        var glow_scale = params.glow.x;
+    if enhanced && material_glow().x != 1.0 {
+        var glow_scale = material_glow().x;
         if linear_output {
-            glow_scale = pow(max(params.glow.x, 0.0), 2.2);
+            glow_scale = pow(max(material_glow().x, 0.0), 2.2);
         }
         colour = colour * glow_scale;
     }
@@ -497,7 +501,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     ray_pixel = floor(in.position.xy);
 }
     // Its slot's values over its own (slot 0, none, leaves them).
-    let moving = animated[min(params.slot, ANIMATED_SLOTS - 1u)];
+    let moving = animated[min(material_slot(), ANIMATED_SLOTS - 1u)];
 @if(TWO_SIDED) {
     let side = select(moving.sides.y, moving.sides.x, is_front);
     if side <= 0.0 {
@@ -508,15 +512,15 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 }
 @if(SLOT_TINT) {
     // A material tinted through its slot (`material::Animated::tint`).
-    let tint = vec4<f32>(params.tint.rgb * moving.illum_alpha.rgb, params.tint.a * moving.illum_alpha.a * side);
+    let tint = vec4<f32>(material_tint().rgb * moving.illum_alpha.rgb, material_tint().a * moving.illum_alpha.a * side);
 } @else {
-    let tint = vec4<f32>(params.tint.rgb, params.tint.a * moving.illum_alpha.a * side);
+    let tint = vec4<f32>(material_tint().rgb, material_tint().a * moving.illum_alpha.a * side);
 }
     // `uv_surface` is where the fragment lies on the surface, and `uv` where
     // the view ray meets the height map under it (`parallax_uv`).
 @if(VERTEX_UVS_A) {
 @if(HAS_HEIGHT_MAP) {
-    let uv_surface = in.uv + params.uv_offset + moving.uv.xy;
+    let uv_surface = in.uv + material_uv_offset() + moving.uv.xy;
     let uv = parallax_uv(
         uv_surface,
         in.world_position.xyz,
@@ -526,7 +530,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         dpdy(uv_surface),
     );
 } @else {
-    let uv = in.uv + params.uv_offset + moving.uv.xy;
+    let uv = in.uv + material_uv_offset() + moving.uv.xy;
     let uv_surface = uv;
 }
 } @else {
@@ -543,7 +547,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     // pixels a frame than they show) keeps the texture as sharp as the
     // frame shown. The lightmap and the env map take none: they are soft
     // light, not the surface's detail.
-    var texel = textureSampleBias(base_texture, base_sampler, uv, view.mip_bias);
+    var texel = base_biased(uv, view.mip_bias);
 @if(HAS_HEIGHT_MAP) {
     if parallax_wall > 0.001 {
         texel = vec4<f32>(parallax_wall_colour(texel.rgb, uv), texel.a);
@@ -551,13 +555,13 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 }
     // A texture without alpha (DXT1 kept in blocks): its transparent texel
     // is opaque black, as the games drew DXT1.
-    if (params.flags & OPAQUE_TEXTURE) != 0u {
+    if (material_flags() & OPAQUE_TEXTURE) != 0u {
         texel.a = 1.0;
     }
     var shade = tint;
     // A recoloured texture: its whitest part stays white, the rest of its
     // brightness takes the tint's colour.
-    if (params.flags & RECOLOUR) != 0u {
+    if (material_flags() & RECOLOUR) != 0u {
         let high = max(texel.r, max(texel.g, texel.b));
         let low = min(texel.r, min(texel.g, texel.b));
         texel = vec4<f32>(vec3<f32>(low) + (high - low) * tint.rgb, texel.a);
@@ -567,7 +571,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     // Sliced two-sided body pieces (`OdysseyMaterial::sliced_body`): darken
     // interior backfaces into a solid charred carbon lining so hollow armor
     // plates and open robes are never see-through.
-    if !is_front && (params.flags & OPAQUE_SURFACE) != 0u && params.glow.w > 0.5 {
+    if !is_front && (material_flags() & OPAQUE_SURFACE) != 0u && material_glow().w > 0.5 {
         base = vec4<f32>(base.rgb * 0.14 + vec3<f32>(0.025), base.a);
     }
 } @else {
@@ -583,15 +587,15 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 } @else {
     let wound_col = vec4<f32>(0.0, 0.0, 0.0, 1.0);
 }
-    let wound = eval_wound_cap(wound_uv, wound_col, params.uv_offset.x, params.uv_offset.y);
+    let wound = eval_wound_cap(wound_uv, wound_col, material_uv_offset().x, material_uv_offset().y);
     var base = vec4<f32>(wound.albedo * shade.rgb, wound.alpha * shade.a);
     let wound_emissive = wound.emissive;
 }
 @if(ALPHA_TO_COVERAGE) {
-    var a2c_alpha = select(base.a, tint.a, (params.flags & ENVMAP) != 0u);
-    a2c_alpha = select(a2c_alpha, 1.0, (params.flags & OPAQUE_ALPHA) != 0u);
+    var a2c_alpha = select(base.a, tint.a, (material_flags() & ENVMAP) != 0u);
+    a2c_alpha = select(a2c_alpha, 1.0, (material_flags() & OPAQUE_ALPHA) != 0u);
 @if(VERTEX_COLORS) {
-    if (params.flags & VERTEX_LIGHT) == 0u && (params.flags & VERTEX_ALPHA) != 0u {
+    if (material_flags() & VERTEX_LIGHT) == 0u && (material_flags() & VERTEX_ALPHA) != 0u {
         a2c_alpha = a2c_alpha * in.color.a;
     }
 }
@@ -609,10 +613,10 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 @if(MULTISAMPLED) {
     let linear_output = false;
 } @else {
-    let linear_output = (lights.enhanced & LINEAR_MAIN_BIT) != 0u && (params.flags & ON_TOP) == 0u;
+    let linear_output = (lights.enhanced & LINEAR_MAIN_BIT) != 0u && (material_flags() & ON_TOP) == 0u;
 }
 }
-    let pbr_on = enhanced && (lights.enhanced & PBR_BIT) != 0u && (params.flags & WATER) == 0u && (params.flags & ON_TOP) == 0u;
+    let pbr_on = enhanced && (lights.enhanced & PBR_BIT) != 0u && (material_flags() & WATER) == 0u && (material_flags() & ON_TOP) == 0u;
 } @else {
     let enhanced = false;
     let linear_output = false;
@@ -634,7 +638,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     let plain = finish_surface(
         in,
         plain_col,
-        select(base.a, 1.0, (params.flags & OPAQUE_ALPHA) != 0u),
+        select(base.a, 1.0, (material_flags() & OPAQUE_ALPHA) != 0u),
         tint,
         linear_output,
         enhanced,
@@ -655,7 +659,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 @if(!PLAIN_UNLIT_SURFACE || AO_DEBUG || AO_DEBUG_NORMALS || RAY_QUERIES) {
 @if(!AO_DEBUG) {
 @if(!AO_DEBUG_NORMALS) {
-    var plain_unlit = (params.flags & PLAIN_UNLIT_MASK) == UNLIT;
+    var plain_unlit = (material_flags() & PLAIN_UNLIT_MASK) == UNLIT;
 @if(RAY_QUERIES) {
     plain_unlit = plain_unlit && shadows.debug != 5u && shadows.debug != 6u;
 }
@@ -670,7 +674,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         let plain = finish_surface(
             in,
             plain_col,
-            select(base.a, 1.0, (params.flags & OPAQUE_ALPHA) != 0u),
+            select(base.a, 1.0, (material_flags() & OPAQUE_ALPHA) != 0u),
             tint,
             linear_output,
             enhanced,
@@ -682,7 +686,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         }
         var plain_a = plain.a;
 @if(ALPHA_TO_COVERAGE) {
-        if (params.flags & PUNCH_THROUGH) != 0u {
+        if (material_flags() & PUNCH_THROUGH) != 0u {
             plain_a = a2c_sharpened;
         }
 }
@@ -695,8 +699,8 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 }
 @if(HAS_LIGHTMAP_TEX) {
     var lightmap_texel = vec4<f32>(1.0);
-    if (params.flags & HAS_LIGHTMAP) != 0u {
-        lightmap_texel = textureSample(lightmap_texture, lightmap_sampler, uv2);
+    if (material_flags() & HAS_LIGHTMAP) != 0u {
+        lightmap_texel = lightmap_at(uv2);
     }
 } @else {
     let lightmap_texel = vec4<f32>(1.0);
@@ -713,23 +717,23 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 @if(ENHANCED_LIGHTING) {
     if pbr_on {
 @if(HAS_DIR_LIGHTMAP_TEX) {
-        if (params.flags & HAS_DIR_LIGHTMAP) != 0u {
-            dir_lm_texel = textureSample(dir_lightmap_texture, lightmap_sampler, uv2);
+        if (material_flags() & HAS_DIR_LIGHTMAP) != 0u {
+            dir_lm_texel = dir_lightmap_at(uv2);
         }
 }
-        if (params.flags & HAS_NORMAL_MAP) != 0u {
-            bump_texel = textureSampleBias(bump_normal_texture, base_sampler, uv, view.mip_bias);
+        if (material_flags() & HAS_NORMAL_MAP) != 0u {
+            bump_texel = bump_normal_biased(uv, view.mip_bias);
 @if(HAS_HEIGHT_MAP) {
             // A wall's normals are the rim's stretched like its colour.
             bump_texel = mix(bump_texel, vec4<f32>(0.5, 0.5, 1.0, 1.0), parallax_wall);
 }
         }
 @if(HAS_PBR_RM_TEX) {
-        if (params.flags & HAS_PBR_RM) != 0u {
-            rm_texel = textureSampleBias(pbr_rm_texture, base_sampler, uv, view.mip_bias);
+        if (material_flags() & HAS_PBR_RM) != 0u {
+            rm_texel = pbr_rm_biased(uv, view.mip_bias);
 @if(HAS_HEIGHT_MAP) {
             if parallax_wall > 0.001 {
-                let wall_rm = textureSampleLevel(pbr_rm_texture, base_sampler, uv, parallax_wall_level(textureDimensions(pbr_rm_texture)));
+                let wall_rm = pbr_rm_level(uv, parallax_wall_level(pbr_rm_size()));
                 rm_texel = mix(rm_texel, wall_rm, parallax_wall);
             }
 }
@@ -739,7 +743,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 @if(HAS_LIGHTMAP_TEX) {
     var dlm_x = vec2<f32>(0.0);
     var dlm_y = vec2<f32>(0.0);
-    if enhanced && (params.flags & HAS_LIGHTMAP) != 0u {
+    if enhanced && (material_flags() & HAS_LIGHTMAP) != 0u {
         dlm_x = dpdx(uv2);
         dlm_y = dpdy(uv2);
     }
@@ -750,7 +754,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     var dp2 = vec3<f32>(0.0);
     var duv1 = vec2<f32>(0.0);
     var duv2 = vec2<f32>(0.0);
-    if (params.flags & (HAS_BUMPMAP | HAS_NORMAL_MAP | WATER | OPAQUE_WATER | SHORE_WATER)) != 0u {
+    if (material_flags() & (HAS_BUMPMAP | HAS_NORMAL_MAP | WATER | OPAQUE_WATER | SHORE_WATER)) != 0u {
         dp1 = dpdx(in.world_position.xyz);
         dp2 = dpdy(in.world_position.xyz);
         duv1 = dpdx(uv_surface);
@@ -759,10 +763,10 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 }
 @if(TRANSPARENT_SURFACE) {
 @if(SRC_ALPHA_BLEND) {
-    if (params.flags & (OPAQUE_ALPHA | ENVMAP | WATER | OPAQUE_WATER | SHORE_WATER)) == 0u {
+    if (material_flags() & (OPAQUE_ALPHA | ENVMAP | WATER | OPAQUE_WATER | SHORE_WATER)) == 0u {
         var early_a = base.a;
 @if(VERTEX_COLORS) {
-        if (params.flags & VERTEX_LIGHT) == 0u && (params.flags & VERTEX_ALPHA) != 0u {
+        if (material_flags() & VERTEX_LIGHT) == 0u && (material_flags() & VERTEX_ALPHA) != 0u {
             early_a = early_a * in.color.a;
         }
 }
@@ -774,17 +778,17 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 }
 @if(ALPHA_TEST) {
 @if(!ALPHA_TO_COVERAGE) {
-    if (params.flags & (DISCARD_ZERO_ALPHA | PUNCH_THROUGH)) != 0u
-        && (params.flags & (OPAQUE_ALPHA | ENVMAP | WATER | OPAQUE_WATER | SHORE_WATER)) == 0u
+    if (material_flags() & (DISCARD_ZERO_ALPHA | PUNCH_THROUGH)) != 0u
+        && (material_flags() & (OPAQUE_ALPHA | ENVMAP | WATER | OPAQUE_WATER | SHORE_WATER)) == 0u
     {
         var early_a = base.a;
 @if(VERTEX_COLORS) {
-        if (params.flags & VERTEX_LIGHT) == 0u && (params.flags & VERTEX_ALPHA) != 0u {
+        if (material_flags() & VERTEX_LIGHT) == 0u && (material_flags() & VERTEX_ALPHA) != 0u {
             early_a = early_a * in.color.a;
         }
 }
-        if ((params.flags & DISCARD_ZERO_ALPHA) != 0u && early_a == 0.0)
-            || ((params.flags & PUNCH_THROUGH) != 0u && early_a <= PUNCH_THROUGH_CUT)
+        if ((material_flags() & DISCARD_ZERO_ALPHA) != 0u && early_a == 0.0)
+            || ((material_flags() & PUNCH_THROUGH) != 0u && early_a <= PUNCH_THROUGH_CUT)
         {
             discard;
         }
@@ -796,7 +800,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 }
 @if(ENHANCED_LIGHTING) {
 @if(HAS_LIGHTMAP_TEX) {
-    if enhanced && (params.flags & HAS_LIGHTMAP) != 0u {
+    if enhanced && (material_flags() & HAS_LIGHTMAP) != 0u {
         lightmap_texel = sample_lightmap_bicubic(uv2, dlm_x, dlm_y, lightmap_texel);
     }
 }
@@ -806,7 +810,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     let geom_normal = select(vec3<f32>(0.0, 1.0, 0.0), normalize(in.world_normal), raw_has_normal);
     var shade_normal = geom_normal;
 @if(ENHANCED_LIGHTING) {
-    if pbr_on && raw_has_normal && (params.flags & (HAS_BUMPMAP | HAS_NORMAL_MAP)) != 0u {
+    if pbr_on && raw_has_normal && (material_flags() & (HAS_BUMPMAP | HAS_NORMAL_MAP)) != 0u {
         shade_normal = compute_shading_normal(geom_normal, uv, bump_texel, dp1, dp2, duv1, duv2);
     }
     let view_dir = safe_normalize(view.world_position - in.world_position.xyz, vec3<f32>(0.0, 0.0, 1.0));
@@ -835,22 +839,22 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         // a 2x2 quad takes part in the derivative.
         let normal_px = length(fwidth(shade_normal));
         let coat_share = 1.0 - rm_texel.a;
-        if maps.paint.x > 0.0 && (params.flags & HAS_PBR_RM) != 0u && coat_share > 0.004 {
-            pbr.roughness = min(pbr.roughness + maps.paint.z * coat_share, 1.0);
+        if maps_paint().x > 0.0 && (material_flags() & HAS_PBR_RM) != 0u && coat_share > 0.004 {
+            pbr.roughness = min(pbr.roughness + maps_paint().z * coat_share, 1.0);
             // A bumpy patch smaller than a pixel widens the coat's mirror.
-            let coat_rough = min(sqrt(maps.paint.y * maps.paint.y + 0.5 * normal_px * normal_px), 0.6);
-            coat = vec3<f32>(maps.paint.x * coat_share, coat_rough, maps.paint.w);
+            let coat_rough = min(sqrt(maps_paint().y * maps_paint().y + 0.5 * normal_px * normal_px), 0.6);
+            coat = vec3<f32>(maps_paint().x * coat_share, coat_rough, maps_paint().w);
         }
 }
 @if(WET_SURFACE) {
         var cached_rain_exp = -1.0;
         let cam_d_rain = length(view.world_position - in.world_position.xyz);
-        if weather.area.x > 0.001 && (params.flags & ROOM) != 0u && geom_normal.y > 0.85 {
+        if weather_area().x > 0.001 && (material_flags() & ROOM) != 0u && geom_normal.y > 0.85 {
             // A look file can keep puddles near the walkable floor's
             // height (`look_file::AreaLook::puddle_band`), so none forms
             // down in a pit of low-ground fog.
-            let band = weather.sky.w;
-            let deck_band = select(1.0, 1.0 - smoothstep(0.45 * band, band, abs(in.world_position.y - weather.area.w)), band > 0.0);
+            let band = weather_sky().w;
+            let deck_band = select(1.0, 1.0 - smoothstep(0.45 * band, band, abs(in.world_position.y - weather_area().w)), band > 0.0);
             puddle_deck = deck_band;
             if deck_band > 0.001 {
                 let exp_rain = rain_exposure(in.world_position.xyz);
@@ -860,7 +864,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                     // puddles' edges, so the water does not lie over them.
                     let surf_luma = dot(base.rgb, LUMA);
                     let relief = clamp(pbr.cavity * 0.60 + smoothstep(0.28, 0.72, surf_luma) * 0.40, 0.0, 1.0);
-                    let pd = puddle_at(in.world_position.xz, relief, rain_map::puddles_now(rain_map_params, weather.area.x)) * deck_band * exp_rain;
+                    let pd = puddle_at(in.world_position.xz, relief, rain_map::puddles_now(rain_map_params, weather_area().x)) * deck_band * exp_rain;
                     // Rain fills the joints, slots and pits (low cavity)
                     // first, even between the pools.
                     let groove = (1.0 - smoothstep(0.38, 0.55, pbr.cavity)) * deck_band;
@@ -875,7 +879,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                     var pool_n = normalize(mix(shade_normal, geom_normal, puddle_mask * 0.88));
                     let ripple_fade = (1.0 - smoothstep(9.0, 22.0, cam_d_rain)) * puddle_mask * smoothstep(0.15, 0.55, puddle_mask);
                     if ripple_fade > 0.005 {
-                        let drops = rain_map::drops_now(rain_map_params, weather.rain.xy);
+                        let drops = rain_map::drops_now(rain_map_params, weather_rain().xy);
                         let rip = rain_ripples::rings_lod(in.world_position.xz, globals.time, drops, cam_d_rain) * ripple_fade;
                         pool_n = normalize(pool_n + vec3<f32>(rip.x, 0.0, rip.y));
                     }
@@ -884,22 +888,22 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                     // that its tiles never ask for reflections
                     // (`look_file::AreaLook::dry_floor_roughness`), and a
                     // puddle is smooth (0.045) but never as smooth as water.
-                    let dry_rough = max(pbr.roughness * mix(1.0, 0.76, damp), weather.area.y);
+                    let dry_rough = max(pbr.roughness * mix(1.0, 0.76, damp), weather_area().y);
                     pbr.roughness = mix(dry_rough, 0.045, puddle_mask);
                     pbr.f0 = mix(pbr.f0, vec3<f32>(0.04), puddle_mask * 0.75);
                     pbr.shiny = select(pbr.shiny, puddle_mask * 0.78, deck_band > 0.1);
-                } else if weather.area.y > 0.0 {
-                    pbr.roughness = max(pbr.roughness, weather.area.y);
+                } else if weather_area().y > 0.0 {
+                    pbr.roughness = max(pbr.roughness, weather_area().y);
                     pbr.shiny = select(pbr.shiny, 0.0, deck_band > 0.1);
                 }
             } else {
-                pbr.roughness = max(pbr.roughness, weather.area.y);
+                pbr.roughness = max(pbr.roughness, weather_area().y);
             }
         }
         // Rain wets everything under it. The puddles keep their own look.
-        if weather.wet.x > 0.0 && (params.flags & LAMP_TEXELS) == 0u {
+        if weather_wet().x > 0.0 && (material_flags() & LAMP_TEXELS) == 0u {
             let normal_px = length(fwidth(shade_normal));
-            let wet_base = rain_map::wet_now(rain_map_params, weather.wet.x);
+            let wet_base = rain_map::wet_now(rain_map_params, weather_wet().x);
             if wet_base >= 0.002 && puddle_mask < 0.999 {
                 var exp_rain = cached_rain_exp;
                 if exp_rain < 0.0 {
@@ -909,7 +913,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                 if wet >= 0.002 {
                     var paint_share = 0.0;
 @if(HAS_PAINT_COAT) {
-                    paint_share = select(0.0, coat.x / maps.paint.x, maps.paint.x > 0.0);
+                    paint_share = select(0.0, coat.x / maps_paint().x, maps_paint().x > 0.0);
 }
                     let ws = wet_surface(in.world_position.xyz, base.rgb, geom_normal, shade_normal, pbr, paint_share, cam_d_rain, normal_px, wet);
                     let dry = 1.0 - puddle_mask;
@@ -925,7 +929,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                         coat = vec3<f32>(
                             film,
                             select(ws.film_rough, min(coat.y, ws.film_rough), painted),
-                            select(weather.wet.z, max(coat.z, weather.wet.z), painted),
+                            select(weather_wet().z, max(coat.z, weather_wet().z), painted),
                         );
                     }
                 }
@@ -943,7 +947,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     var dom_dir = geom_normal;
     var dir_str = 0.0;
 @if(ENHANCED_LIGHTING) {
-    if pbr_on && (params.flags & HAS_DIR_LIGHTMAP) != 0u && raw_has_normal {
+    if pbr_on && (material_flags() & HAS_DIR_LIGHTMAP) != 0u && raw_has_normal {
         let diff_dir = dir_lm_texel.rgb - vec3<f32>(0.5);
         dir_str = dir_lm_texel.a;
         if dir_str > 0.01 && dot(diff_dir, diff_dir) > 1e-4 {
@@ -964,13 +968,13 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         return ray_debug(in.world_position.xyz, base.rgb, select(1u, 2u, shadows.debug == 6u));
     }
 }
-    let raw_self_lit = select(params.self_illum.rgb, moving.illum_alpha.rgb, moving.uv.z > 0.5);
+    let raw_self_lit = select(material_self_illum().rgb, moving.illum_alpha.rgb, moving.uv.z > 0.5);
     // A room's light fitting or display screen carries `LAMP_TEXELS` or `self_illum`
     // and often has its own fitted-light proxy placed inches in front of its face.
-    let is_room_emissive = (params.flags & ROOM) != 0u
-        && ((params.flags & LAMP_TEXELS) != 0u || max3(raw_self_lit) > 0.05);
+    let is_room_emissive = (material_flags() & ROOM) != 0u
+        && ((material_flags() & LAMP_TEXELS) != 0u || max3(raw_self_lit) > 0.05);
     var self_lit = raw_self_lit;
-    if light_trial() != 0u && (params.flags & LAMP_TEXELS) != 0u {
+    if light_trial() != 0u && (material_flags() & LAMP_TEXELS) != 0u {
         self_lit = self_lit * smoothstep(0.8, 1.0, max3(texel.rgb));
     }
     // A Jedi Academy prop's glow is the room's light where it stands
@@ -984,7 +988,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     // A room is never such a prop, and without Enhanced lighting no probe
     // lights it, so both shaders leave the check out.
 @if(ENHANCED_LIGHTING && !ROOM_SURFACE) {
-    if params.self_illum.w >= ROOM_GLOW && lights.enhanced != 0u && (params.flags & PROBED) != 0u
+    if material_self_illum().w >= ROOM_GLOW && lights.enhanced != 0u && (material_flags() & PROBED) != 0u
         && probe_has_light(mesh_owner(in.instance_index)) {
         self_lit = vec3<f32>(0.0);
     }
@@ -1013,16 +1017,16 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     // Under 8 a room's lightmap is the bake. It is shown whole, and it is
     // stored at 1 / `BAKED_GAIN` of its level so a level above 1 fits.
 @if(HAS_LIGHTMAP_TEX) {
-    let baked_room = baked_trial && (params.flags & ROOM_LIGHTMAP) != 0u
-        && (params.flags & HAS_LIGHTMAP) != 0u;
-    let is_linear_lm = (params.flags & HAS_LIGHTMAP) != 0u && (params.flags & LINEAR_LIGHTMAP) != 0u;
+    let baked_room = baked_trial && (material_flags() & ROOM_LIGHTMAP) != 0u
+        && (material_flags() & HAS_LIGHTMAP) != 0u;
+    let is_linear_lm = (material_flags() & HAS_LIGHTMAP) != 0u && (material_flags() & LINEAR_LIGHTMAP) != 0u;
     var baked = vec3<f32>(0.0);
     var baked_linear_hdr = vec3<f32>(0.0);
     if is_linear_lm {
         // `.klm` stores true linear HDR radiance; apply AO linearly and keep HDR > 1.0 in `baked_linear_hdr`.
         let ao_lin = mix(vec3<f32>(1.0), decode_22(room_kept), LIGHTMAP_OCCLUDED);
         var lin = max(lightmap, vec3<f32>(0.0)) * ao_lin * select(dimmed, 1.0, baked_room) * dir_mod;
-        if enhanced && (params.flags & (OPAQUE_WATER | WATER | SHORE_WATER | ON_TOP)) == 0u {
+        if enhanced && (material_flags() & (OPAQUE_WATER | WATER | SHORE_WATER | ON_TOP)) == 0u {
             lin = apply_dark_room_lift(lin, geom_normal, raw_has_normal, ao_lin);
         }
         baked_linear_hdr = max(lin - vec3<f32>(1.0), vec3<f32>(0.0));
@@ -1035,24 +1039,24 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             lm_rgb = encode_22(decode_22(lightmap) * dir_mod);
         }
 }
-        if enhanced && !baked_room && (params.flags & ROOM) != 0u
-            && (params.flags & HAS_LIGHTMAP) != 0u
-            && (params.flags & OPAQUE_WATER) == 0u
+        if enhanced && !baked_room && (material_flags() & ROOM) != 0u
+            && (material_flags() & HAS_LIGHTMAP) != 0u
+            && (material_flags() & OPAQUE_WATER) == 0u
         {
-            let sky_lum = dot(params.fog_color.rgb, LUMA);
-            let outdoor = select(0.0, smoothstep(0.24, 0.54, sky_lum), (params.flags & FOG) != 0u);
+            let sky_lum = dot(material_fog_color().rgb, LUMA);
+            let outdoor = select(0.0, smoothstep(0.24, 0.54, sky_lum), (material_flags() & FOG) != 0u);
             if outdoor > 0.001 {
                 let lm_luma = dot(lm_rgb, LUMA);
                 let shadow_t = 1.0 - smoothstep(0.02, 0.22, lm_luma);
                 let hemi = select(0.75, 0.55 + 0.45 * clamp(geom_normal.y * 0.5 + 0.5, 0.0, 1.0), raw_has_normal);
-                let sky_fill = mix(params.world_ambient.rgb, params.fog_color.rgb, 0.50) * (0.18 * outdoor * hemi);
+                let sky_fill = mix(material_world_ambient().rgb, material_fog_color().rgb, 0.50) * (0.18 * outdoor * hemi);
                 lm_rgb = min(lm_rgb + sky_fill * shadow_t, vec3<f32>(1.0));
             }
         }
 }
         baked = lm_rgb * mix(vec3<f32>(1.0), room_kept, LIGHTMAP_OCCLUDED)
             * select(dimmed, BAKED_GAIN, baked_room);
-        if enhanced && (params.flags & (OPAQUE_WATER | WATER | SHORE_WATER | ON_TOP)) == 0u && dark_room_light() > 0.001 {
+        if enhanced && (material_flags() & (OPAQUE_WATER | WATER | SHORE_WATER | ON_TOP)) == 0u && dark_room_light() > 0.001 {
             let ao_lin = mix(vec3<f32>(1.0), decode_22(room_kept), LIGHTMAP_OCCLUDED);
             let lifted = apply_dark_room_lift(decode_22(baked), geom_normal, raw_has_normal, ao_lin);
             baked = encode_22(min(lifted, vec3<f32>(1.0)));
@@ -1075,7 +1079,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     // compared to the surrounding door frame and wall".
     var dull = dimmed;
 @if(!ROOM_SURFACE) {
-    if baked_trial && (params.flags & PROBED) != 0u && (params.flags & ROOM) == 0u {
+    if baked_trial && (material_flags() & PROBED) != 0u && (material_flags() & ROOM) == 0u {
         let around = probe_light(mesh_owner(in.instance_index), vec3<f32>(0.0));
         if around.w > 0.5 {
             dull = min(dimmed, max(GLOW_BY_ROOM * BAKED_GAIN * dot(around.rgb, LUMA), 0.22));
@@ -1086,17 +1090,17 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     // A lightmapped surface starts from its baked light plus its own glow;
     // anything else from full light. An unlit surface keeps this as it is.
     var lighting = vec3<f32>(1.0);
-    if (params.flags & HAS_LIGHTMAP) != 0u {
+    if (material_flags() & HAS_LIGHTMAP) != 0u {
         lighting = min(vec3<f32>(1.0), self_lit + baked);
-    } else if (params.flags & ROOM) != 0u && trial {
+    } else if (material_flags() & ROOM) != 0u && trial {
         // Under the trial a room's surface with no lightmap keeps half of
         // its light too, as a lightmapped one does. Under the baked trial
         // one that `DARK_UNLIT` marks keeps `BAKED_UNLIT_LIGHT`.
         // Its bright texels, a strip's tubes, keep full light.
         let dark_kept = mix(BAKED_UNLIT_LIGHT, 1.0, smoothstep(0.6, 0.9, max3(texel.rgb)));
         var unlit_kept = vec3<f32>(select(dimmed, dark_kept,
-            baked_trial && (params.flags & DARK_UNLIT) != 0u));
-        if enhanced && (params.flags & (OPAQUE_WATER | WATER | SHORE_WATER | ON_TOP)) == 0u && dark_room_light() > 0.001 {
+            baked_trial && (material_flags() & DARK_UNLIT) != 0u));
+        if enhanced && (material_flags() & (OPAQUE_WATER | WATER | SHORE_WATER | ON_TOP)) == 0u && dark_room_light() > 0.001 {
             let ao_lin = mix(vec3<f32>(1.0), decode_22(room_kept), LIGHTMAP_OCCLUDED);
             let lifted = apply_dark_room_lift(decode_22(unlit_kept), geom_normal, raw_has_normal, ao_lin);
             unlit_kept = encode_22(min(lifted, vec3<f32>(1.0)));
@@ -1120,9 +1124,9 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     // Classic lighting it stays at nothing.
     var fight_added = vec3<f32>(0.0);
     var fused_fight_spec = vec3<f32>(0.0);
-    let legacy_fight_shiny = select(0.0, 1.0 - texel.a, !pbr_on && (params.flags & ENVMAP) != 0u);
+    let legacy_fight_shiny = select(0.0, 1.0 - texel.a, !pbr_on && (material_flags() & ENVMAP) != 0u);
     let want_fight_spec = enhanced
-        && (params.flags & (WATER | OPAQUE_WATER)) == 0u
+        && (material_flags() & (WATER | OPAQUE_WATER)) == 0u
         && raw_has_normal
         && (pbr_on || legacy_fight_shiny > 0.0);
     var baked_over = vec3<f32>(0.0);
@@ -1132,7 +1136,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     var unshadowed = 1.0;
     var fitted_kept = 1.0;
 @if(SHADOWED_SURFACE) {
-    var run_room_shadow = (params.flags & SHADOWED) != 0u;
+    var run_room_shadow = (material_flags() & SHADOWED) != 0u;
 } @else {
     var run_room_shadow = false;
 }
@@ -1151,21 +1155,21 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     var term_floor = vec3<f32>(0.0);
     var term_fitted = vec3<f32>(0.0);
     var has_term_fitted = false;
-    if (params.flags & UNLIT) == 0u {
+    if (material_flags() & UNLIT) == 0u {
         run_room_shadow = false;
         // Fixed-function lighting, per fragment: an ambient sum, which the
         // material's ambient colour scales, and a diffuse sum, which its
         // diffuse colour scales, starting from the surface's own glow.
-        let is_static = (params.flags & STATIC) != 0u;
+        let is_static = (material_flags() & STATIC) != 0u;
         let enhanced_room_foliage = enhanced
-            && (params.flags & ROOM) != 0u
-            && (params.flags & PUNCH_THROUGH) != 0u
-            && (params.flags & HAS_LIGHTMAP) == 0u
-            && (params.flags & DARK_UNLIT) == 0u;
-        let even = (params.flags & EVEN_LIGHT) != 0u;
+            && (material_flags() & ROOM) != 0u
+            && (material_flags() & PUNCH_THROUGH) != 0u
+            && (material_flags() & HAS_LIGHTMAP) == 0u
+            && (material_flags() & DARK_UNLIT) == 0u;
+        let even = (material_flags() & EVEN_LIGHT) != 0u;
         // What scales the ambient sum: the material's ambient colour, or
         // nothing on a surface lit evenly.
-        let ambient_colour = select(params.ambient.rgb, vec3<f32>(1.0), even);
+        let ambient_colour = select(material_ambient().rgb, vec3<f32>(1.0), even);
         var ambient_sum = vec3<f32>(0.0);
         var diffuse_sum = self_lit;
         // Whether the light probes gave this mesh the room's light.
@@ -1179,19 +1183,19 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         // colour does not scale it, as it does not scale a lightmap.
         var vertex_lit = false;
 @if(VERTEX_COLORS) {
-        vertex_lit = enhanced && baked_trial && (params.flags & VERTEX_LIGHT) != 0u;
+        vertex_lit = enhanced && baked_trial && (material_flags() & VERTEX_LIGHT) != 0u;
 }
         let owner = mesh_owner(in.instance_index);
         let hybrid_probe = enhanced && baked_trial && !vertex_lit
-            && (params.flags & HAS_LIGHTMAP) == 0u
-            && (params.flags & PROBED) != 0u
+            && (material_flags() & HAS_LIGHTMAP) == 0u
+            && (material_flags() & PROBED) != 0u
             && probe_is_hybrid(owner);
         var indirect_lin = vec3<f32>(0.0);
         var indirect_raw = vec3<f32>(0.0);
         var hybrid_ao = vec3<f32>(1.0);
         var char_ddgi = vec4<f32>(0.0);
 @if(RAY_QUERIES || COMPUTE_SHADOW_RAYS) {
-        let want_char_ddgi = (params.flags & HAS_LIGHTMAP) == 0u
+        let want_char_ddgi = (material_flags() & HAS_LIGHTMAP) == 0u
             && !vertex_lit
             && (hybrid_probe || !is_static || enhanced_room_foliage)
             && linear_output
@@ -1202,7 +1206,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             char_ddgi = ddgi_sample(in.world_position.xyz, select(vec3<f32>(0.0, 1.0, 0.0), normal, has_normal), view_dir, false);
         }
 }
-        if (params.flags & HAS_LIGHTMAP) != 0u {
+        if (material_flags() & HAS_LIGHTMAP) != 0u {
             diffuse_sum = self_lit + baked;
         } else if vertex_lit {
 @if(VERTEX_COLORS) {
@@ -1225,7 +1229,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 }
             if probe_list.sun_way.w > 0.5 {
                 let hemi = select(0.75, 0.55 + 0.45 * clamp(normal.y * 0.5 + 0.5, 0.0, 1.0), has_normal);
-                let sky_floor = max(decode_22(params.world_ambient.rgb), decode_22(params.fog_color.rgb) * 0.35);
+                let sky_floor = max(decode_22(material_world_ambient().rgb), decode_22(material_fog_color().rgb) * 0.35);
                 indirect_raw = max(indirect_raw, sky_floor * (0.45 * hemi));
             }
             hybrid_ao = mix(vec3<f32>(1.0), decode_22(room_kept), LIGHTMAP_OCCLUDED);
@@ -1244,14 +1248,14 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             // where it stands instead, which the lightmaps hold without its
             // lamps (`light_probes.rs`), never below `PROBE_FLOOR` of the
             // flat ambient.
-            var area_ambient = params.world_ambient.rgb;
-            if enhanced && (params.flags & PROBED) != 0u {
+            var area_ambient = material_world_ambient().rgb;
+            if enhanced && (material_flags() & PROBED) != 0u {
                 let probed = probe_light(owner, select(vec3<f32>(0.0), normal, has_normal));
                 if probed.w > 0.5 {
                     // Under the baked trial the probes' light is doubled
                     // (below), and the least light is meant after it.
                     let least = select(PROBE_FLOOR, PROBE_FLOOR / BAKED_GAIN_PROBES, baked_trial);
-                    area_ambient = max(probed.rgb, params.world_ambient.rgb * least);
+                    area_ambient = max(probed.rgb, material_world_ambient().rgb * least);
                     from_probes = true;
                     if probe_list.mode == 1u {
                         probe_only = vec4<f32>(probed.rgb, 1.0);
@@ -1298,8 +1302,8 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         // A fight's lights (a blade, a bolt) still light it. The owner saw
         // the rocks' faces toward a lamp lit twice under a bake (24 November
         // 2026).
-        let stands_in = (params.flags & HAS_LIGHTMAP) != 0u && (params.flags & ROOM_LIGHTMAP) != 0u
-            && (params.flags & ROOM) == 0u;
+        let stands_in = (material_flags() & HAS_LIGHTMAP) != 0u && (material_flags() & ROOM_LIGHTMAP) != 0u
+            && (material_flags() & ROOM) == 0u;
         // Whether a light reaches a mesh is judged once for the whole mesh,
         // from its origin, so a creature is lit or not as one piece. The
         // light then fades out over the last tenth of its radius. (The
@@ -1311,7 +1315,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         // own character.
 @if(!TRANSPARENT_SURFACE && !COMPUTE_SHADOW_RAYS) {
 @if(SHADOWED_SURFACE) {
-        if (params.flags & SHADOWED) != 0u {
+        if (material_flags() & SHADOWED) != 0u {
             var near_owner = owner;
             if near_owner == NO_OWNER {
                 near_owner = untagged_owner(origin);
@@ -1322,7 +1326,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 }
         // A room's mesh without a lightmap is lit here too, and takes a
         // fight's lights the way the rest of its room does (below).
-        let room = (params.flags & ROOM) != 0u;
+        let room = (material_flags() & ROOM) != 0u;
         if !room {
             let res = combat_lights_fused(
                 position,
@@ -1348,7 +1352,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         }
 @if(TILED_LIGHTS) {
         let skip_non_combat = hybrid_probe
-            || (vertex_lit && (params.flags & VERTEX_LIGHT_ALONE) != 0u)
+            || (vertex_lit && (material_flags() & VERTEX_LIGHT_ALONE) != 0u)
             || (probed_bake && probe_list.lamps_off != 0u);
         if !skip_non_combat {
             var nmask = lights.light_masks.y;
@@ -1392,7 +1396,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 }
                     }
 }
-                    diffuse_sum = diffuse_sum + ((strength * facing) * kept) * params.diffuse.rgb;
+                    diffuse_sum = diffuse_sum + ((strength * facing) * kept) * material_diffuse().rgb;
                 }
             }
         }
@@ -1413,7 +1417,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             if (probed_bake && light.kind.x != 0u) || stands_in {
                 continue;
             }
-            if vertex_lit && (params.flags & VERTEX_LIGHT_ALONE) != 0u {
+            if vertex_lit && (material_flags() & VERTEX_LIGHT_ALONE) != 0u {
                 continue;
             }
             if probed_bake && probe_list.lamps_off != 0u {
@@ -1449,7 +1453,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 }
                 }
 }
-                diffuse_sum = diffuse_sum + ((strength * facing) * kept) * params.diffuse.rgb;
+                diffuse_sum = diffuse_sum + ((strength * facing) * kept) * material_diffuse().rgb;
             }
         }
 }
@@ -1461,7 +1465,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                 let char_room = select(
                     mesh_room(in.instance_index),
                     min(u32(probe_hybrid_meta(owner).w + 0.5), VIS_ROOMS),
-                    (params.flags & PROBED) != 0u,
+                    (material_flags() & PROBED) != 0u,
                 );
                 char_gain = fitted_room_scale(char_room);
             }
@@ -1469,7 +1473,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             if probe_is_character(owner) {
                 char_gain = char_gain * character_lamp_limit(fitted_res.brightest * char_gain);
             }
-            fight = fight + fitted_res.lit * (params.diffuse.rgb * char_gain);
+            fight = fight + fitted_res.lit * (material_diffuse().rgb * char_gain);
             if pbr_on {
                 pbr_spec = pbr_spec + fitted_res.spec * char_gain;
             }
@@ -1489,7 +1493,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             let s_lit = select(1.0, 0.0, probe_list.sun_way.w > 0.5 && probe_list.sun_curve.w < 0.5);
             var hybrid_block_rooms = true;
 @if(TRANSPARENT_SURFACE) {
-            if (params.flags & EVEN_LIGHT) != 0u {
+            if (material_flags() & EVEN_LIGHT) != 0u {
                 hybrid_block_rooms = false;
             }
 }
@@ -1542,7 +1546,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                 }
             }
             incident_direct = fitted_direct + sun_direct;
-            direct_lin = incident_direct * params.diffuse.rgb;
+            direct_lin = incident_direct * material_diffuse().rgb;
 }
             let local_luma = dot(indirect_raw * hybrid_ao + incident_direct, LUMA);
             let hybrid_dull = min(1.0, pow(max(local_luma, 0.0), 1.0 / 2.2) * 1.25);
@@ -1568,7 +1572,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                 // (`dull_glow`).
                 var own = self_lit;
                 var kept = dull_glow;
-                if (params.flags & HAS_LIGHTMAP) != 0u {
+                if (material_flags() & HAS_LIGHTMAP) != 0u {
                     own = self_lit + baked;
                     kept = own;
                 }
@@ -1597,9 +1601,9 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                             term_sides = ambient_sum * BAKED_GAIN_PROBES;
                         }
                         term_lamps = max(vec3<f32>(0.0), diffuse_sum - own) * dimmed;
-                        term_floor = params.world_ambient.rgb * (PROBE_FLOOR / BAKED_GAIN_PROBES) * scale;
+                        term_floor = material_world_ambient().rgb * (PROBE_FLOOR / BAKED_GAIN_PROBES) * scale;
                     }
-                } else if baked_trial && (params.flags & PROBED) != 0u {
+                } else if baked_trial && (material_flags() & PROBED) != 0u {
                     // A model that no probe is near keeps all of the area's
                     // ambient and lamps, as it does today. The rooms show
                     // their bake whole, so nothing is left to match by halving
@@ -1619,18 +1623,18 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     }
 }
 @if((RAY_QUERIES || COMPUTE_SHADOW_RAYS) && !NON_ROOM_SURFACE && RT_DIRECT_SHADING) {
-    let rt_is_water = (params.flags & WATER) != 0u
-        || ((params.flags & OPAQUE_WATER) != 0u && enhanced && (lights.enhanced & MODERN_WATER_BIT) != 0u);
+    let rt_is_water = (material_flags() & WATER) != 0u
+        || ((material_flags() & OPAQUE_WATER) != 0u && enhanced && (lights.enhanced & MODERN_WATER_BIT) != 0u);
     let rt_direct_on = enhanced && !rt_is_water && linear_output
         && (lights.enhanced & RT_DIRECT_BIT) != 0u
         && (rt_direct.header.dims_flags.z & 1u) != 0u
         && !is_room_emissive
-        && (params.flags & ON_TOP) == 0u
-        && (params.flags & ROOM) != 0u
-        && (params.flags & PROBED) == 0u;
+        && (material_flags() & ON_TOP) == 0u
+        && (material_flags() & ROOM) != 0u
+        && (material_flags() & PROBED) == 0u;
     let ddgi_flags = ddgi.header.near_origin_flags.w;
     let rt_gi_on = (lights.enhanced & RT_GI_BIT) != 0u && (ddgi_flags & 1) != 0;
-    let ddgi_lit_surf = (params.flags & ROOM) != 0u || (params.flags & UNLIT) == 0u;
+    let ddgi_lit_surf = (material_flags() & ROOM) != 0u || (material_flags() & UNLIT) == 0u;
     let ddgi_want_dyn = ddgi_lit_surf && linear_output
         && ((ddgi_flags & 16) != 0 || (!rt_direct_on && (ddgi_flags & 8) == 0 && (ddgi_flags & 33) == 33));
     let ddgi_want_full = !ddgi_want_dyn && (rt_direct_on || (ddgi_lit_surf && linear_output && (ddgi_flags & 8) != 0));
@@ -1645,7 +1649,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 @if(COMPUTE_SHADOW_RAYS) {
 @if(RT_DIRECT_SHADING && !SHADOW_DEBUG) {
         let skip_room_shadow = rt_direct_on && ddgi_res.w >= 0.999 && !trial
-            && (params.flags & SHORE_WATER) == 0u;
+            && (material_flags() & SHORE_WATER) == 0u;
 } @else {
         let skip_room_shadow = false;
 }
@@ -1670,7 +1674,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         // completely (`1.0 - gi_cov == 0.0`), `room_shadow`'s output is
         // multiplied by zero and discarded; skip its rays/capsules losslessly.
         let skip_room_shadow = rt_direct_on && ddgi_res.w >= 0.999 && !trial
-            && (params.flags & SHORE_WATER) == 0u;
+            && (material_flags() & SHORE_WATER) == 0u;
 } @else {
         let skip_room_shadow = false;
 }
@@ -1720,7 +1724,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     // They add as much as the baked light leaves room for: a pool shows in
     // a dark corridor, a lit hall only warms, never washes out to white.
 @if(!TRANSPARENT_SURFACE && !NON_ROOM_SURFACE) {
-    if (params.flags & ROOM) != 0u {
+    if (material_flags() & ROOM) != 0u {
         let room = mesh_room(in.instance_index);
         let has_normal = raw_has_normal;
         let combat_n = select(vec3<f32>(0.0, 0.0, 1.0), select(geom_normal, shade_normal, pbr_on), has_normal);
@@ -1801,7 +1805,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             if sun_vis > 0.01 && probe_list.sun2_way.w > 0.5 && probe_list.sun_curve.w < 0.5 {
                 pbr_spec = pbr_spec + probe_list.sun2_colour.rgb * ggx_spec(shade_normal, view_dir, probe_list.sun2_way.xyz, pbr.roughness, pbr.f0) * sun_vis;
             }
-            if !is_room_emissive && (params.flags & HAS_DIR_LIGHTMAP) != 0u && dir_str > 0.01 {
+            if !is_room_emissive && (material_flags() & HAS_DIR_LIGHTMAP) != 0u && dir_str > 0.01 {
                 let dir_baked = (decode_22(baked) + baked_linear_hdr) * (dir_str * 0.35 * unshadowed * fitted_kept);
                 pbr_spec = pbr_spec + ggx_spec(shade_normal, view_dir, dom_dir, max(pbr.roughness, 0.28), pbr.f0) * dir_baked;
             }
@@ -1847,7 +1851,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     // Transparent room surfaces skip the opaque combat loop above, so compute
     // their combat specular here before `near` goes out of scope.
     var pre_fight_spec = fused_fight_spec;
-    if (params.flags & ROOM) != 0u && want_fight_spec && lights.combat_count != 0u {
+    if (material_flags() & ROOM) != 0u && want_fight_spec && lights.combat_count != 0u {
         let room = mesh_room(in.instance_index);
         if pbr_on {
             pre_fight_spec = fight_highlights_pbr(in.world_position.xyz, shade_normal, geom_normal, view_dir, pbr.roughness, pbr.f0, room, near, in.position.xy);
@@ -1873,7 +1877,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     var colour = lighting * base.rgb;
     var env_shine = vec3<f32>(0.0);
     var has_env_shine = false;
-    if (params.flags & ENVMAP) != 0u {
+    if (material_flags() & ENVMAP) != 0u {
         // Reflection mapping as KOTOR sets it up, done per fragment: the
         // direction from the eye to the point, mirrored about the surface
         // normal, picks the cube map's texel in the game's world (z up), not
@@ -1888,8 +1892,8 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         let mirrored = reflect(incident, reflect_n);
         // Bevy's world (y up) back to the game's (z up).
         let lookup = vec3<f32>(mirrored.x, -mirrored.z, mirrored.y);
-        var shine = textureSample(envmap_texture, envmap_sampler, lookup).rgb;
-        if (params.flags & SPHERE_ENVMAP) != 0u {
+        var shine = envmap_at(lookup).rgb;
+        if (material_flags() & SPHERE_ENVMAP) != 0u {
             // A flat env map, sphere-mapped as fixed function does it: the
             // eye-space reflection r picks (r.x, r.y) / m + 1/2, m being
             // 2 |r + (0, 0, 1)|.
@@ -1901,7 +1905,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             let r = eye * mirrored;
             let m = 2.0 * length(r + vec3<f32>(0.0, 0.0, 1.0));
             let at = r.xy / max(m, 1e-4) + vec2<f32>(0.5);
-            shine = textureSample(sphere_texture, sphere_sampler, at).rgb;
+            shine = sphere_at(at).rgb;
         }
         env_shine = shine;
         has_env_shine = true;
@@ -1910,14 +1914,14 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         }
     }
 @if(WATER_SURFACE) {
-    let water = (params.flags & WATER) != 0u;
-    let opaque_water = (params.flags & OPAQUE_WATER) != 0u && enhanced && (lights.enhanced & MODERN_WATER_BIT) != 0u;
+    let water = (material_flags() & WATER) != 0u;
+    let opaque_water = (material_flags() & OPAQUE_WATER) != 0u && enhanced && (lights.enhanced & MODERN_WATER_BIT) != 0u;
     let modern_water = (water && enhanced && (lights.enhanced & MODERN_WATER_BIT) != 0u) || opaque_water;
     var water_alpha = 1.0;
     var water_foam = 0.0;
     if water || opaque_water {
         if modern_water {
-            let lit_base = select(base.rgb, lighting * base.rgb, opaque_water && (params.flags & HAS_LIGHTMAP) != 0u);
+            let lit_base = select(base.rgb, lighting * base.rgb, opaque_water && (material_flags() & HAS_LIGHTMAP) != 0u);
             let w_res = water_modern(in, uv, dp1, dp2, duv1, duv2, linear_output, lit_base, opaque_water);
             colour = w_res.rgb;
             water_alpha = w_res.alpha;
@@ -1940,7 +1944,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 @if(SHADOWED_SURFACE) {
     if enhanced && (lights.enhanced & CONTACT_SHADOWS_BIT) != 0u && !water && !opaque_water
         && probe_list.mode == 0u
-        && (params.flags & SHADOWED) != 0u && (params.flags & ON_TOP) == 0u
+        && (material_flags() & SHADOWED) != 0u && (material_flags() & ON_TOP) == 0u
         && raw_has_normal && !is_room_emissive
     {
 @if(SS_OPT) {
@@ -1949,10 +1953,10 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         if dot(cs_cam_vec, cs_cam_vec) < 484.0 && tex_glow_keep > 0.01 {
             var cs_dir = vec3<f32>(0.0, 1.0, 0.0);
             var cs_weight = 0.0;
-            let is_room = (params.flags & ROOM) != 0u;
+            let is_room = (material_flags() & ROOM) != 0u;
             var room_cs_dir = vec3<f32>(0.0, 1.0, 0.0);
             var room_cs_weight = 0.0;
-            if baked_room && (params.flags & HAS_DIR_LIGHTMAP) != 0u && dir_str > 0.12 {
+            if baked_room && (material_flags() & HAS_DIR_LIGHTMAP) != 0u && dir_str > 0.12 {
                 room_cs_dir = dom_dir;
                 room_cs_weight = clamp(dir_str * 0.85, 0.32, 0.80);
             } else if is_room {
@@ -1966,7 +1970,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             } else if room_cs_weight > 0.0 {
                 cs_dir = room_cs_dir;
                 cs_weight = room_cs_weight;
-            } else if (params.flags & PROBED) != 0u && !is_room {
+            } else if (material_flags() & PROBED) != 0u && !is_room {
                 let rl = probe_list.room_lights[min(mesh_owner(in.instance_index), PROBE_SLOTS - 1u)];
                 if rl.w > 0.0 && dot(rl.xyz, rl.xyz) > 1e-4 {
                     cs_dir = normalize(rl.xyz);
@@ -1984,10 +1988,10 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 } @else {
         var cs_dir = vec3<f32>(0.0, 1.0, 0.0);
         var cs_weight = 0.0;
-        let is_room = (params.flags & ROOM) != 0u;
+        let is_room = (material_flags() & ROOM) != 0u;
         var room_cs_dir = vec3<f32>(0.0, 1.0, 0.0);
         var room_cs_weight = 0.0;
-        if baked_room && (params.flags & HAS_DIR_LIGHTMAP) != 0u && dir_str > 0.12 {
+        if baked_room && (material_flags() & HAS_DIR_LIGHTMAP) != 0u && dir_str > 0.12 {
             room_cs_dir = dom_dir;
             room_cs_weight = clamp(dir_str * 0.85, 0.32, 0.80);
         } else if is_room {
@@ -2003,7 +2007,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             cs_weight = room_cs_weight;
         } else {
 @if(!ROOM_SURFACE) {
-            if (params.flags & PROBED) != 0u && !is_room {
+            if (material_flags() & PROBED) != 0u && !is_room {
                 let rl = probe_list.room_lights[min(mesh_owner(in.instance_index), PROBE_SLOTS - 1u)];
                 if rl.w > 0.0 && dot(rl.xyz, rl.xyz) > 1e-4 {
                     cs_dir = normalize(rl.xyz);
@@ -2040,7 +2044,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     if enhanced && raw_has_normal && !water && parallax_hit.w > 0.001 {
         let occlusion = parallax_occlusion();
         height_occ = occlusion.x;
-        height_spec_occ = mix(1.0, occlusion.y, maps.height_light.w);
+        height_spec_occ = mix(1.0, occlusion.y, maps_height_light().w);
         if parallax_can_shadow() && !rt_direct_on {
             var light_dir = dom_dir;
             var light_weight = select(0.0, clamp(dir_str * 1.2, 0.0, 1.0), dir_str > 0.12);
@@ -2048,7 +2052,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             // hangs. Where they reach, they stand for the baked light's main
             // direction. What they light comes back from the walls around in
             // part (FITTED_BOUNCE), and that part is not shadowed.
-            if maps.height_light.y > 0.001 {
+            if maps_height_light().y > 0.001 {
                 let lamps = parallax_lamp_share(in.world_position.xyz, geom_normal, mesh_room(in.instance_index));
                 if lamps.y > 0.5 {
                     light_weight = 0.0;
@@ -2056,7 +2060,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                 }
             }
             if probe_list.sun_way.w > 0.5 {
-                let sun_t = select(1.0, smoothstep(0.02, 0.28, lightmap_texel.a), (params.flags & HAS_LIGHTMAP) != 0u);
+                let sun_t = select(1.0, smoothstep(0.02, 0.28, lightmap_texel.a), (material_flags() & HAS_LIGHTMAP) != 0u);
                 light_dir = safe_normalize(mix(light_dir, probe_list.sun_way.xyz, sun_t), probe_list.sun_way.xyz);
                 light_weight = mix(light_weight, 1.0, sun_t);
             }
@@ -2111,7 +2115,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
             }
             let local_luma = ext_luma;
             let env_vis = clamp(local_luma * 1.15 + 0.015, 0.015, 1.15);
-            let ibl_mask = select(pbr.shiny, max(pbr.shiny, pbr.metalness), (params.flags & HAS_PBR_RM) != 0u);
+            let ibl_mask = select(pbr.shiny, max(pbr.shiny, pbr.metalness), (material_flags() & HAS_PBR_RM) != 0u);
 @if(HAS_HEIGHT_MAP) {
             extra = extra + decode_22(env_shine) * f_ibl * (env_vis * ibl_mask * 0.65 * height_spec_occ);
 } @else {
@@ -2120,7 +2124,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
         }
         // A shiny surface also mirrors the light itself. The texture's
         // alpha masks that as it masks the env map.
-        let lit = (params.flags & ROOM) != 0u || (params.flags & UNLIT) == 0u;
+        let lit = (material_flags() & ROOM) != 0u || (material_flags() & UNLIT) == 0u;
         var rt_handled = false;
 @if(RAY_QUERIES || COMPUTE_SHADOW_RAYS) {
 @if(!NON_ROOM_SURFACE && RT_DIRECT_SHADING) {
@@ -2245,7 +2249,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                 let f_ibl = pbr.f0 + (max(vec3<f32>(1.0 - pbr.roughness), pbr.f0) - pbr.f0) * pow(max(1.0 - ndotv, 0.0), 5.0);
                 let local_luma = dot(rt_irrad + gi_lin, LUMA);
                 let env_vis = clamp(local_luma * 1.15 + 0.015, 0.015, 1.15);
-                let ibl_mask = select(pbr.shiny, max(pbr.shiny, pbr.metalness), (params.flags & HAS_PBR_RM) != 0u);
+                let ibl_mask = select(pbr.shiny, max(pbr.shiny, pbr.metalness), (material_flags() & HAS_PBR_RM) != 0u);
 @if(HAS_HEIGHT_MAP) {
                 rt_ibl = decode_22(env_shine) * f_ibl * (env_vis * ibl_mask * 0.65 * height_spec_occ);
 } @else {
@@ -2315,7 +2319,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     var shore_foam = 0.0;
     var shore_edge_fade = 1.0;
 @if(WATER_SURFACE) {
-    let shore_water = (params.flags & SHORE_WATER) != 0u && enhanced && (lights.enhanced & MODERN_WATER_BIT) != 0u;
+    let shore_water = (material_flags() & SHORE_WATER) != 0u && enhanced && (lights.enhanced & MODERN_WATER_BIT) != 0u;
     if shore_water {
         let shore_active = smoothstep(0.01, 0.14, base.a);
         if shore_active > 0.001 {
@@ -2354,7 +2358,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 
                     let sand_lin = select(decode_22(colour), colour, linear_output);
                     let shore_amb = clamp(
-                        dot(decode_22(params.world_ambient.rgb), LUMA) * 1.8 + select(0.24, 0.65, probe_list.sun_way.w > 0.5),
+                        dot(decode_22(material_world_ambient().rgb), LUMA) * 1.8 + select(0.24, 0.65, probe_list.sun_way.w > 0.5),
                         0.26,
                         1.15,
                     );
@@ -2443,11 +2447,11 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 } @else {
     let term = 0u;
 }
-    if term >= TERM_WHOLE && ((params.flags & UNLIT) == 0u || (params.flags & ROOM) != 0u) {
+    if term >= TERM_WHOLE && ((material_flags() & UNLIT) == 0u || (material_flags() & ROOM) != 0u) {
         let whole = encode(decode(lighting) + decode(fight_added) + baked_over + hybrid_over);
         var shown = whole;
 @if(!ROOM_SURFACE) {
-        let model = (params.flags & PROBED) != 0u && (params.flags & ROOM) == 0u;
+        let model = (material_flags() & PROBED) != 0u && (material_flags() & ROOM) == 0u;
         if model && term != TERM_WHOLE {
             shown = select(shown, term_above + term_sides, term == TERM_PROBES);
             shown = select(shown, term_above, term == TERM_ABOVE);
@@ -2465,7 +2469,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     // see-through mesh takes only its own alpha (reone's OIT model does the
     // same), so Dantooine's crystals (alpha 0.9, DXT5 masks) stay solid.
     let coverage = select(
-        select(base.a, tint.a, (params.flags & ENVMAP) != 0u) * water_alpha,
+        select(base.a, tint.a, (material_flags() & ENVMAP) != 0u) * water_alpha,
         water_alpha,
         modern_water,
     );
@@ -2484,7 +2488,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     let finished = finish_surface(
         in,
         colour,
-        select(coverage, 1.0, (params.flags & OPAQUE_ALPHA) != 0u) * shore_edge_fade,
+        select(coverage, 1.0, (material_flags() & OPAQUE_ALPHA) != 0u) * shore_edge_fade,
         tint,
         linear_output,
         enhanced,
@@ -2493,14 +2497,14 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     colour = finished.rgb;
     var alpha = finished.a;
 @if(ALPHA_TO_COVERAGE) {
-    if (params.flags & PUNCH_THROUGH) != 0u {
+    if (material_flags() & PUNCH_THROUGH) != 0u {
         alpha = a2c_sharpened;
     }
 }
 @if(ENHANCED_LIGHTING) {
 @if(!TRANSPARENT_SURFACE) {
     if linear_output && (lights.enhanced & SSR_BIT) != 0u && !water
-        && (params.flags & OPAQUE_SURFACE) != 0u && (params.flags & ON_TOP) == 0u
+        && (material_flags() & OPAQUE_SURFACE) != 0u && (material_flags() & ON_TOP) == 0u
     {
         if opaque_water {
             alpha = select(17.0, 1.0, water_foam > 0.48 || shore_foam > 0.48);
@@ -2529,7 +2533,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                     let pd_fresnel = 0.20 + 0.80 * pow(1.0 - pd_ndotv, 3.4);
                     // Rain roughens the water, which scatters part of what
                     // it mirrors.
-                    let unrest = 1.0 - 0.3 * min(select(0.0, rain_map::drops_now(rain_map_params, weather.rain.xy), weather.rain.y > 0.5), 1.0);
+                    let unrest = 1.0 - 0.3 * min(select(0.0, rain_map::drops_now(rain_map_params, weather_rain().xy), weather_rain().y > 0.5), 1.0);
                     ssr_refl = clamp(puddle_mask * pd_fresnel * 0.86 * unrest, 0.0, 0.84);
                     puddle_refl = ssr_refl;
                 }
@@ -2583,7 +2587,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                 alpha = 1.0;
             }
 } @else {
-            if (params.flags & HAS_PBR_RM) != 0u || pbr.shiny > 0.22 || pbr.metalness > 0.25 {
+            if (material_flags() & HAS_PBR_RM) != 0u || pbr.shiny > 0.22 || pbr.metalness > 0.25 {
                 ssr_refl = clamp(max(pbr.shiny, pbr.metalness * 0.85), 0.0, 1.0);
             } else if pbr.roughness < 0.34 {
                 ssr_refl = clamp((0.34 - pbr.roughness) * 1.45, 0.0, 0.36);

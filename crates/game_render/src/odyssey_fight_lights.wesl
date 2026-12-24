@@ -5,8 +5,9 @@ import bevy_pbr::render::mesh_view_bindings::{view, globals};
 import kjk::lighting::{flash, fog};
 import kjk::tone::{decode, encode, decode_22, encode_22};
 import kjk::odyssey_bindings::{
-    COMBAT_WRAP, FAINT, FIGHT_CORE, GpuLight, HIGHLIGHT_GAIN, HIGHLIGHT_POWER, LIGHT_COMBAT,
-    LIGHT_DYNAMIC_TYPE_ALL, MAX_LIGHTS, PBR_SPEC_CAP, TILE_MASK_WORDS, lights, params, shadows
+    COMBAT_WRAP, FAINT, FIGHT_CORE, HIGHLIGHT_GAIN, HIGHLIGHT_POWER, LIGHT_COMBAT,
+    LIGHT_DYNAMIC_TYPE_ALL, MAX_LIGHTS, PBR_SPEC_CAP, TILE_MASK_WORDS, GpuLight, lights,
+    material_ambient, material_diffuse, shadows
 };
 import kjk::odyssey_helpers::{max3, safe_normalize};
 import kjk::odyssey_light_list::{combat_light_count, fight_point, light_at, reaches_room};
@@ -416,7 +417,7 @@ fn combat_lights_fused(
 }
         if has_diff {
             let colour = select(
-                select(params.diffuse.rgb, params.ambient.rgb, light.kind.x != 0u),
+                select(material_diffuse().rgb, material_ambient().rgb, light.kind.x != 0u),
                 vec3<f32>(1.0),
                 is_room,
             );

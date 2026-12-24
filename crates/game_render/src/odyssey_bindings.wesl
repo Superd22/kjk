@@ -387,7 +387,147 @@ const VIS_ROOMS: u32 = 128u;
 // Rec. 601 luma: how bright a baked light reads.
 const LUMA: vec3<f32> = vec3<f32>(0.299, 0.587, 0.114);
 
-@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: OdysseyParams;
+// `material_maps::MapParams`: glow x how bright the glow map is, y the
+// height map's relief in metres. parallax x how deep the height map's black
+// lies in metres, y how dark its self-shadowing is, z and w where it starts
+// to fade and where it is gone. height_light x how much its recesses darken,
+// y how dark its lamp shadows are, z how far the darkening reaches in
+// metres, w how much of it dims highlights and reflections. paint x the
+// clear coat's strength, y its roughness, z what is added to the roughness
+// under it, w how bright the lights' highlights on it are. height_bounds x
+// and y the least and the most depth of the height map, z the prepared
+// map's mip shift, w unused (`HAS_PACKED_HEIGHT` says it is bound).
+struct MapParams {
+    glow: vec4<f32>,
+    parallax: vec4<f32>,
+    height_light: vec4<f32>,
+    paint: vec4<f32>,
+    height_bounds: vec4<f32>,
+}
+
+// `material::WeatherParams`: area x how much of the floor the puddles
+// cover, y the least roughness of a dry floor, z how dense the fog of low
+// ground is, w the height where it starts. wet x how wet the surface is, y the share of its colour a porous
+// surface keeps, z how bright the highlights on the water film are, w how
+// strongly water runs down in streaks. rain x the rain amount, 1 in heavy
+// rain and 2.5 in a downpour, y 1 where the look file has rain. sky xyz
+// where the low fog thins over the far sky and the most fog it keeps there,
+// w how far from the floor's height puddles form.
+struct WeatherParams {
+    area: vec4<f32>,
+    wet: vec4<f32>,
+    rain: vec4<f32>,
+    sky: vec4<f32>,
+}
+
+// All the numbers of a material (`material::MaterialNumbers`). `maps` and
+// `weather` are zeros on a material without them.
+struct MaterialNumbers {
+    params: OdysseyParams,
+    maps: MapParams,
+    weather: WeatherParams,
+}
+
+// The numbers and the pictures of the material that is drawn. Only the
+// functions below name these bindings, so that where a material's numbers
+// and pictures come from is written in one place. The list holds one entry,
+// the drawn material's.
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<storage, read> materials: array<MaterialNumbers, 1>;
+
+// The drawn material's entry of `materials`.
+fn material_index() -> u32 {
+    return 0u;
+}
+
+fn material_tint() -> vec4<f32> {
+    return materials[material_index()].params.tint;
+}
+
+fn material_self_illum() -> vec4<f32> {
+    return materials[material_index()].params.self_illum;
+}
+
+fn material_ambient() -> vec4<f32> {
+    return materials[material_index()].params.ambient;
+}
+
+fn material_diffuse() -> vec4<f32> {
+    return materials[material_index()].params.diffuse;
+}
+
+fn material_world_ambient() -> vec4<f32> {
+    return materials[material_index()].params.world_ambient;
+}
+
+fn material_fog_color() -> vec4<f32> {
+    return materials[material_index()].params.fog_color;
+}
+
+fn material_fog_range() -> vec4<f32> {
+    return materials[material_index()].params.fog_range;
+}
+
+fn material_uv_offset() -> vec2<f32> {
+    return materials[material_index()].params.uv_offset;
+}
+
+fn material_flags() -> u32 {
+    return materials[material_index()].params.flags;
+}
+
+fn material_slot() -> u32 {
+    return materials[material_index()].params.slot;
+}
+
+fn material_glow() -> vec4<f32> {
+    return materials[material_index()].params.glow;
+}
+
+@if(MATERIAL_MAPS)
+fn maps_glow() -> vec4<f32> {
+    return materials[material_index()].maps.glow;
+}
+
+@if(MATERIAL_MAPS)
+fn maps_parallax() -> vec4<f32> {
+    return materials[material_index()].maps.parallax;
+}
+
+@if(MATERIAL_MAPS)
+fn maps_height_light() -> vec4<f32> {
+    return materials[material_index()].maps.height_light;
+}
+
+@if(MATERIAL_MAPS)
+fn maps_paint() -> vec4<f32> {
+    return materials[material_index()].maps.paint;
+}
+
+@if(MATERIAL_MAPS)
+fn maps_height_bounds() -> vec4<f32> {
+    return materials[material_index()].maps.height_bounds;
+}
+
+@if(MATERIAL_WEATHER)
+fn weather_area() -> vec4<f32> {
+    return materials[material_index()].weather.area;
+}
+
+@if(MATERIAL_WEATHER)
+fn weather_wet() -> vec4<f32> {
+    return materials[material_index()].weather.wet;
+}
+
+@if(MATERIAL_WEATHER)
+fn weather_rain() -> vec4<f32> {
+    return materials[material_index()].weather.rain;
+}
+
+@if(MATERIAL_WEATHER)
+fn weather_sky() -> vec4<f32> {
+    return materials[material_index()].weather.sky;
+}
+
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var base_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var base_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var lightmap_texture: texture_2d<f32>;
@@ -420,24 +560,6 @@ struct WaterSdfParams {
 // A material's glow map, height map and paint coat (`material_maps.rs`),
 // bound only for a material that has one of them (`material::MapsBound`).
 @if(MATERIAL_MAPS) {
-// `material_maps::MapParams`: glow x how bright the glow map is, y the
-// height map's relief in metres. parallax x how deep the height map's black
-// lies in metres, y how dark its self-shadowing is, z and w where it starts
-// to fade and where it is gone. height_light x how much its recesses darken,
-// y how dark its lamp shadows are, z how far the darkening reaches in
-// metres, w how much of it dims highlights and reflections. paint x the
-// clear coat's strength, y its roughness, z what is added to the roughness
-// under it, w how bright the lights' highlights on it are. height_bounds x
-// and y the least and the most depth of the height map, z the prepared
-// map's mip shift, w unused (`HAS_PACKED_HEIGHT` says it is bound).
-struct MapParams {
-    glow: vec4<f32>,
-    parallax: vec4<f32>,
-    height_light: vec4<f32>,
-    paint: vec4<f32>,
-    height_bounds: vec4<f32>,
-}
-@group(constants::MATERIAL_BIND_GROUP) @binding(32) var<uniform> maps: MapParams;
 @group(constants::MATERIAL_BIND_GROUP) @binding(33) var emissive_texture: texture_2d<f32>;
 // The height map (`<diffuse>_h`): 128 is the surface, darker lies under it,
 // down to `maps.parallax.x` metres at 0, and lighter above it.
@@ -450,21 +572,6 @@ struct MapParams {
 // The area's weather (`material::WeatherBound`), bound only for a material
 // of an area whose look file sets its fog or its rain.
 @if(MATERIAL_WEATHER) {
-// `material::WeatherParams`: area x how much of the floor the puddles
-// cover, y the least roughness of a dry floor, z how dense the fog of low
-// ground is, w the height where it starts. wet x how wet the surface is, y the share of its colour a porous
-// surface keeps, z how bright the highlights on the water film are, w how
-// strongly water runs down in streaks. rain x the rain amount, 1 in heavy
-// rain and 2.5 in a downpour, y 1 where the look file has rain. sky xyz
-// where the low fog thins over the far sky and the most fog it keeps there,
-// w how far from the floor's height puddles form.
-struct WeatherParams {
-    area: vec4<f32>,
-    wet: vec4<f32>,
-    rain: vec4<f32>,
-    sky: vec4<f32>,
-}
-@group(constants::MATERIAL_BIND_GROUP) @binding(36) var<uniform> weather: WeatherParams;
 // The area's rain occlusion map (`kjk::rain_map`).
 @group(constants::MATERIAL_BIND_GROUP) @binding(37) var rain_map_texture: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(38) var<storage, read> rain_map_params: rain_map::RainMapParams;
@@ -557,6 +664,97 @@ struct ShadowRaysOut {
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(43) var<storage, read> shadow_rays_out: ShadowRaysOut;
 }
+// A picture read with a mip bias (`_biased`), at a mip level (`_level`) or
+// as the screen asks for it (`_at`), and its size in texels (`_size`).
+fn base_biased(uv: vec2<f32>, bias: f32) -> vec4<f32> {
+    return textureSampleBias(base_texture, base_sampler, uv, bias);
+}
+
+fn base_level(uv: vec2<f32>, level: f32) -> vec4<f32> {
+    return textureSampleLevel(base_texture, base_sampler, uv, level);
+}
+
+fn base_size() -> vec2<u32> {
+    return textureDimensions(base_texture);
+}
+
+fn lightmap_level(uv: vec2<f32>, level: f32) -> vec4<f32> {
+    return textureSampleLevel(lightmap_texture, lightmap_sampler, uv, level);
+}
+
+fn lightmap_at(uv: vec2<f32>) -> vec4<f32> {
+    return textureSample(lightmap_texture, lightmap_sampler, uv);
+}
+
+fn lightmap_size() -> vec2<u32> {
+    return textureDimensions(lightmap_texture);
+}
+
+fn envmap_level(way: vec3<f32>, level: f32) -> vec4<f32> {
+    return textureSampleLevel(envmap_texture, envmap_sampler, way, level);
+}
+
+fn envmap_at(way: vec3<f32>) -> vec4<f32> {
+    return textureSample(envmap_texture, envmap_sampler, way);
+}
+
+fn sphere_at(uv: vec2<f32>) -> vec4<f32> {
+    return textureSample(sphere_texture, sphere_sampler, uv);
+}
+
+fn bump_normal_biased(uv: vec2<f32>, bias: f32) -> vec4<f32> {
+    return textureSampleBias(bump_normal_texture, base_sampler, uv, bias);
+}
+
+fn bump_normal_level(uv: vec2<f32>, level: f32) -> vec4<f32> {
+    return textureSampleLevel(bump_normal_texture, base_sampler, uv, level);
+}
+
+fn bump_normal_size() -> vec2<u32> {
+    return textureDimensions(bump_normal_texture);
+}
+
+fn pbr_rm_biased(uv: vec2<f32>, bias: f32) -> vec4<f32> {
+    return textureSampleBias(pbr_rm_texture, base_sampler, uv, bias);
+}
+
+fn pbr_rm_level(uv: vec2<f32>, level: f32) -> vec4<f32> {
+    return textureSampleLevel(pbr_rm_texture, base_sampler, uv, level);
+}
+
+fn pbr_rm_size() -> vec2<u32> {
+    return textureDimensions(pbr_rm_texture);
+}
+
+fn dir_lightmap_at(uv: vec2<f32>) -> vec4<f32> {
+    return textureSample(dir_lightmap_texture, lightmap_sampler, uv);
+}
+
+@if(MATERIAL_MAPS)
+fn emissive_biased(uv: vec2<f32>, bias: f32) -> vec4<f32> {
+    return textureSampleBias(emissive_texture, base_sampler, uv, bias);
+}
+
+@if(MATERIAL_MAPS)
+fn height_level(uv: vec2<f32>, level: f32) -> vec4<f32> {
+    return textureSampleLevel(height_texture, base_sampler, uv, level);
+}
+
+@if(MATERIAL_MAPS)
+fn height_size() -> vec2<u32> {
+    return textureDimensions(height_texture);
+}
+
+@if(MATERIAL_MAPS)
+fn height_aux_level(uv: vec2<f32>, level: f32) -> vec4<f32> {
+    return textureSampleLevel(height_aux_texture, base_sampler, uv, level);
+}
+
+@if(MATERIAL_MAPS)
+fn height_aux_size() -> vec2<u32> {
+    return textureDimensions(height_aux_texture);
+}
+
 const MAX_LIGHTS: u32 = 32u;
 const TILE_MASK_WORDS: u32 = 144u;
 const ANIMATED_SLOTS: u32 = 1024u;

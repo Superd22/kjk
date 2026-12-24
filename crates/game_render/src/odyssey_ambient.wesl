@@ -6,7 +6,7 @@ import kjk::tone::{decode, encode, decode_22, encode_22};
 @if(OCCLUDED) import bevy_pbr::render::mesh_view_bindings::screen_space_ambient_occlusion_texture;
 @if(OCCLUDED) import bevy_pbr::ssao::utils::ssao_multibounce;
 @if(DEPTH_PREPASS) import bevy_pbr::render::mesh_view_bindings::depth_prepass_texture;
-import kjk::odyssey_bindings::{LUMA, lights, params};
+import kjk::odyssey_bindings::{LUMA, lights, material_world_ambient};
 import kjk::odyssey_helpers::{view_distance};
 
 // How open the fragment at `pixel` is to the room's light: 1 in the open,
@@ -73,7 +73,7 @@ fn apply_dark_room_lift(
     }
     let hemi = select(0.84, 0.72 + 0.28 * clamp(normal.y * 0.5 + 0.5, 0.0, 1.0), has_normal);
     let ao_mod = mix(vec3<f32>(1.0), clamp(ao_lin, vec3<f32>(0.25), vec3<f32>(1.0)), 0.65);
-    let amb_lin = decode_22(params.world_ambient.rgb);
+    let amb_lin = decode_22(material_world_ambient().rgb);
     let amb_luma = dot(amb_lin, LUMA);
     let tint = select(
         vec3<f32>(1.0),

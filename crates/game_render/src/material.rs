@@ -35,11 +35,11 @@ use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::{
     AsBindGroup, AsBindGroupError, BindGroupBuilder, BindGroupEntry, BindGroupLayout,
     BindGroupLayoutDescriptor, BindGroupLayoutEntry, BindingResources, BindingType, BlendComponent,
-    BlendFactor, BlendOperation, BlendState, BufferBindingType, ColorWrites, CompareFunction,
-    OwnedBindingResource, OwnedData, PipelineCache, PreparedBindGroup, RenderPipelineDescriptor,
-    Sampler, SamplerBindingType, SamplerDescriptor, ShaderStages, ShaderType,
-    SpecializedMeshPipelineError, TextureSampleType, TextureViewDimension,
-    UnpreparedBindingResource,
+    BlendFactor, BlendOperation, BlendState, Buffer, BufferBindingType, BufferInitDescriptor,
+    BufferUsages, ColorWrites, CompareFunction, OwnedBindingResource, OwnedData, PipelineCache,
+    PreparedBindGroup, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
+    ShaderStages, ShaderType, SpecializedMeshPipelineError, TextureSampleType,
+    TextureViewDimension, UnpreparedBindingResource, encase::StorageBuffer,
 };
 use bevy::render::renderer::RenderDevice;
 use bevy::render::storage::{GpuShaderBuffer, ShaderBuffer};
@@ -665,7 +665,7 @@ fn free_rebound(
     }
 }
 
-#[derive(Clone, Copy, Debug, ShaderType)]
+#[derive(Clone, Copy, Debug, Default, ShaderType)]
 pub struct OdysseyParams {
     /// Multiplies the diffuse; stored values, not linear.
     pub tint: Vec4,
@@ -820,8 +820,6 @@ fn look_of(material: &OdysseyMaterial) -> Look {
 /// shares them with the mesh's vertex buffers.
 #[derive(AsBindGroup)]
 pub struct OdysseyBound {
-    #[uniform(0)]
-    params: OdysseyParams,
     #[texture(1)]
     #[sampler(2)]
     base: Option<Handle<Image>>,
@@ -899,8 +897,6 @@ pub struct OdysseyBound {
 /// the layout of such a material alone (`extended`).
 #[derive(AsBindGroup)]
 pub struct MapsBound {
-    #[uniform(32)]
-    params: MapParams,
     #[texture(33)]
     emissive: Option<Handle<Image>>,
     #[texture(34)]
@@ -914,8 +910,6 @@ pub struct MapsBound {
 /// are in the layout of such a material alone (`extended`).
 #[derive(AsBindGroup)]
 pub struct WeatherBound {
-    #[uniform(36)]
-    params: WeatherParams,
     #[texture(37, filterable = false)]
     rain_map: Handle<Image>,
     #[storage(38, read_only)]
@@ -984,7 +978,7 @@ fn extended(
 }
 
 /// `MapsBound`'s bindings, read by the fragment stage alone.
-fn maps_entries() -> [BindGroupLayoutEntry; 4] {
+fn maps_entries() -> [BindGroupLayoutEntry; 3] {
     let texture = |binding| BindGroupLayoutEntry {
         binding,
         visibility: ShaderStages::FRAGMENT,
@@ -995,21 +989,7 @@ fn maps_entries() -> [BindGroupLayoutEntry; 4] {
         },
         count: None,
     };
-    [
-        BindGroupLayoutEntry {
-            binding: 32,
-            visibility: ShaderStages::FRAGMENT,
-            ty: BindingType::Buffer {
-                ty: BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: Some(MapParams::min_size()),
-            },
-            count: None,
-        },
-        texture(33),
-        texture(34),
-        texture(35),
-    ]
+    [texture(33), texture(34), texture(35)]
 }
 
 /// The binding of the rain map's sampler (`odyssey_bindings.wesl`'s
@@ -1030,18 +1010,8 @@ fn rain_map_sampler(device: &RenderDevice) -> Sampler {
 }
 
 /// `WeatherBound`'s bindings, read by the fragment stage alone.
-fn weather_entries() -> [BindGroupLayoutEntry; 6] {
+fn weather_entries() -> [BindGroupLayoutEntry; 5] {
     [
-        BindGroupLayoutEntry {
-            binding: 36,
-            visibility: ShaderStages::FRAGMENT,
-            ty: BindingType::Buffer {
-                ty: BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: Some(WeatherParams::min_size()),
-            },
-            count: None,
-        },
         BindGroupLayoutEntry {
             binding: 37,
             visibility: ShaderStages::FRAGMENT,
@@ -1150,13 +1120,6 @@ impl OdysseyMaterial {
 impl OdysseyMaterial {
     fn bound(&self) -> OdysseyBound {
         OdysseyBound {
-            #[cfg(not(feature = "disk-shaders"))]
-            params: self.params,
-            #[cfg(feature = "disk-shaders")]
-            params: OdysseyParams {
-                switches: soft_switch_bits(self),
-                ..self.params
-            },
             base: self.base.clone(),
             lightmap: self.lightmap.clone(),
             envmap: self.envmap.clone(),
@@ -1191,11 +1154,55 @@ impl OdysseyMaterial {
     }
 }
 
+/// The numbers of a material as the shaders read them
+/// (`odyssey_bindings.wesl`'s `MaterialNumbers`). A material without maps or
+/// weather holds zeros for them, which no shader of its own reads.
+#[derive(Clone, Copy, Debug, Default, ShaderType)]
+struct MaterialNumbers {
+    params: OdysseyParams,
+    maps: MapParams,
+    weather: WeatherParams,
+}
+
+/// The binding of `MaterialNumbers`, a list with one entry.
+const NUMBERS_OF_MATERIAL_BINDING: u32 = 0;
+
 impl OdysseyMaterial {
+    fn numbers(&self) -> MaterialNumbers {
+        MaterialNumbers {
+            #[cfg(not(feature = "disk-shaders"))]
+            params: self.params,
+            #[cfg(feature = "disk-shaders")]
+            params: OdysseyParams {
+                switches: soft_switch_bits(self),
+                ..self.params
+            },
+            maps: self
+                .maps
+                .as_ref()
+                .map_or_else(MapParams::default, |m| m.params),
+            weather: self
+                .weather
+                .as_deref()
+                .map_or_else(WeatherParams::default, |w| *w),
+        }
+    }
+
+    /// `numbers` in a buffer of their own.
+    fn numbers_buffer(&self, device: &RenderDevice) -> Buffer {
+        let mut data = StorageBuffer::new(Vec::new());
+        data.write(&self.numbers())
+            .expect("a material's numbers have a fixed size");
+        device.create_buffer_with_data(&BufferInitDescriptor {
+            label: Some("OdysseyMaterial numbers"),
+            contents: data.as_ref(),
+            usage: BufferUsages::STORAGE,
+        })
+    }
+
     fn maps_bound(&self) -> Option<MapsBound> {
         let maps = self.maps.as_ref()?;
         Some(MapsBound {
-            params: maps.params,
             emissive: maps.emissive.clone(),
             height: maps.height.clone(),
             height_aux: maps.height_aux.clone(),
@@ -1203,8 +1210,8 @@ impl OdysseyMaterial {
     }
 
     fn weather_bound(&self) -> Option<WeatherBound> {
+        self.weather.as_ref()?;
         Some(WeatherBound {
-            params: *self.weather.as_deref()?,
             rain_map: crate::rain::RAIN_MAP,
             rain_map_params: crate::rain::RAIN_MAP_PARAMS,
             puddle_map: crate::rain::PUDDLE_MAP,
@@ -1261,12 +1268,11 @@ fn owned_bindings(
     )
 }
 
-/// With the structures not available, the bind group is `OdysseyBound`'s
-/// alone, made as Bevy makes a derived one. With them available, Bevy's
-/// bind groups cannot hold an acceleration structure, so the material makes
-/// its bind group itself (`as_bind_group`). Its layout has the structure at
-/// `RAYS_BINDING` and the numbers of the merged placeables' and doors'
-/// geometries at `NUMBERS_BINDING`.
+/// The material makes its bind group itself (`as_bind_group`), because
+/// Bevy's bind groups hold neither a storage buffer made from a value nor an
+/// acceleration structure. With the structures available, its layout has the
+/// structure at `RAYS_BINDING` and the numbers of the merged placeables' and
+/// doors' geometries at `NUMBERS_BINDING`.
 impl AsBindGroup for OdysseyMaterial {
     type Data = OdysseyKey;
     type Param = (
@@ -1287,17 +1293,13 @@ impl AsBindGroup for OdysseyMaterial {
 
     fn build_bind_group(
         &self,
-        layout: &BindGroupLayout,
-        device: &RenderDevice,
-        param: &mut SystemParamItem<'_, '_, Self::Param>,
-        force_no_bindless: bool,
-        output: &mut BindGroupBuilder,
+        _layout: &BindGroupLayout,
+        _device: &RenderDevice,
+        _param: &mut SystemParamItem<'_, '_, Self::Param>,
+        _force_no_bindless: bool,
+        _output: &mut BindGroupBuilder,
     ) -> Result<(), AsBindGroupError> {
-        if kjk_game::render_options::available() || self.maps.is_some() || self.weather.is_some() {
-            return Err(AsBindGroupError::CreateBindGroupDirectly);
-        }
-        self.bound()
-            .build_bind_group(layout, device, &mut param.0, force_no_bindless, output)
+        Err(AsBindGroupError::CreateBindGroupDirectly)
     }
 
     fn as_bind_group(
@@ -1323,6 +1325,10 @@ impl AsBindGroup for OdysseyMaterial {
         let mut builder = BindGroupBuilder::default();
         self.bound()
             .build_bind_group(&layout, device, &mut param.0, false, &mut builder)?;
+        builder.binding_resources.0.push((
+            NUMBERS_OF_MATERIAL_BINDING,
+            UnpreparedBindingResource::Buffer(self.numbers_buffer(device)),
+        ));
         if let Some(maps) = maps {
             maps.build_bind_group(&layout, device, &mut param.0, false, &mut builder)?;
         }
@@ -1410,6 +1416,16 @@ impl AsBindGroup for OdysseyMaterial {
         force_no_bindless: bool,
     ) -> Vec<BindGroupLayoutEntry> {
         let mut entries = OdysseyBound::bind_group_layout_entries(device, force_no_bindless);
+        entries.push(BindGroupLayoutEntry {
+            binding: NUMBERS_OF_MATERIAL_BINDING,
+            visibility: ShaderStages::FRAGMENT,
+            ty: BindingType::Buffer {
+                ty: BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: Some(MaterialNumbers::min_size()),
+            },
+            count: None,
+        });
         if kjk_game::render_options::available() {
             entries.push(BindGroupLayoutEntry {
                 binding: RAYS_BINDING,

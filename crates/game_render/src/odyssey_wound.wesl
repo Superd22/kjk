@@ -2,7 +2,7 @@
 // `odyssey.wesl`, which imports it.
 
 import bevy_pbr::render::mesh_view_bindings::{view, globals};
-import kjk::odyssey_bindings::{base_sampler, base_texture};
+import kjk::odyssey_bindings::{base_level};
 
 @if(!PARTICLE_SURFACE) {
 
@@ -19,7 +19,7 @@ fn wound_noise3_pair(x: vec3<f32>) -> vec2<f32> {
     var f = fract(x);
     f = f * f * (3.0 - 2.0 * f);
     let uv = (p.xy + vec2<f32>(37.0, 239.0) * p.z) + f.xy;
-    let s = textureSampleLevel(base_texture, base_sampler, (uv + vec2<f32>(0.5)) / 256.0, 0.0);
+    let s = base_level((uv + vec2<f32>(0.5)) / 256.0, 0.0);
     let raw = vec2<f32>(mix(s.r, s.g, f.z), mix(s.b, s.a, f.z));
     // Match 3D gradient-noise standard deviation (~0.20) in one FMA.
     return clamp(vec2<f32>(0.5) + (raw - vec2<f32>(0.5)) * 1.22, vec2<f32>(0.0), vec2<f32>(1.0));

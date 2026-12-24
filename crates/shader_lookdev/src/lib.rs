@@ -389,7 +389,10 @@ pub fn soften(
         source,
         tests: &tests,
         features,
-        functions: functions_of(&unit),
+        functions: functions_of(&unit)
+            .into_iter()
+            .filter(|name| !reads_a_number(name))
+            .collect(),
         scopes: vec![globals_of(&unit)],
         edits: Vec::new(),
     };
@@ -398,6 +401,15 @@ pub fn soften(
         return Ok(None);
     }
     Ok(Some(apply(source, pass.edits)))
+}
+
+/// Whether `name` is one of the functions that return one of a material's
+/// numbers (`odyssey_bindings.wesl`). They only read, so a value that calls
+/// one may run on every path.
+fn reads_a_number(name: &str) -> bool {
+    ["material_", "maps_", "weather_"]
+        .iter()
+        .any(|kind| name.starts_with(kind))
 }
 
 /// A replacement of the text from `start` to `end`.

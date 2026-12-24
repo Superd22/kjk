@@ -276,7 +276,8 @@ pub struct SoftSwitch {
     /// The switch's name, as `@if` names it.
     pub name: String,
     /// A WGSL expression of type `bool` that is true when the switch is on,
-    /// such as `(kjk::odyssey_bindings::params.switches & 4u) != 0u`.
+    /// such as
+    /// `(kjk::odyssey_bindings::materials[0].params.switches & 4u) != 0u`.
     pub test: String,
     /// A feature switch the variant must have on to read `test`. In a
     /// variant without it, the switch is off: its test is `false`.
@@ -287,7 +288,7 @@ pub struct SoftSwitch {
 /// when `wide` (`KJK_WIDE_SHADERS` is not `off`), then the spare switches
 /// that `lookdev.toml` names, in its order, and the table of the armed
 /// functions' numbers. A soft switch reads its bit of the material's
-/// uniform. A spare switch reads its value in the look-dev values, which
+/// numbers. A spare switch reads its value in the look-dev values, which
 /// only a variant with [`LOOKDEV`] declares.
 pub fn lookdev<'a>(wide: bool, spare_switches: impl IntoIterator<Item = &'a str>) -> Lookdev {
     let soft = SOFT_SWITCHES
@@ -296,7 +297,10 @@ pub fn lookdev<'a>(wide: bool, spare_switches: impl IntoIterator<Item = &'a str>
         .filter(|_| wide)
         .map(|(bit, name)| SoftSwitch {
             name: (*name).into(),
-            test: format!("({HOME}::params.switches & {}u) != 0u", 1u32 << bit),
+            test: format!(
+                "({HOME}::materials[0].params.switches & {}u) != 0u",
+                1u32 << bit
+            ),
             when: None,
         });
     let spare = spare_switches

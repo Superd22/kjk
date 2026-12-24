@@ -8,10 +8,11 @@ import kjk::tone::{decode, encode, decode_22, encode_22};
 @if(DEPTH_PREPASS) import bevy_pbr::render::mesh_view_bindings::depth_prepass_texture;
 @if(MODERN_WATER && VIEW_TRANSMISSION_TEXTURE) import bevy_pbr::render::mesh_view_bindings::{view_transmission_texture, view_transmission_sampler};
 import kjk::odyssey_bindings::{
-    ENVMAP, HAS_BUMPMAP, LUMA, SHORE_WATER, WATER_BUMP, base_sampler, base_texture,
-    bump_normal_texture, envmap_sampler, envmap_texture, lights, params, probe_list,
-    water_foam_texture, water_sdf_params, water_sdf_sampler, water_sdf_texture,
-    water_spectrum_sampler, water_spectrum_texture
+    ENVMAP, HAS_BUMPMAP, LUMA, SHORE_WATER, WATER_BUMP, base_level, base_size,
+    bump_normal_level, bump_normal_size, envmap_level, lights, material_flags,
+    material_fog_color, material_tint, material_world_ambient, probe_list, water_foam_texture,
+    water_sdf_params, water_sdf_sampler, water_sdf_texture, water_spectrum_sampler,
+    water_spectrum_texture
 };
 import kjk::odyssey_helpers::{safe_normalize, view_distance};
 import kjk::odyssey_light_list::{mesh_room};
@@ -25,10 +26,10 @@ import kjk::odyssey_brdf::{ggx_spec};
 // slopes are taken along the directions in which the texture's U and V grow
 // on the surface.
 fn water_shine(in: VertexOutput, uv: vec2<f32>) -> vec4<f32> {
-    let step = 1.0 / vec2<f32>(textureDimensions(base_texture, 0));
-    let height = textureSampleLevel(base_texture, base_sampler, uv, 0.0).r;
-    let along_u = textureSampleLevel(base_texture, base_sampler, uv + vec2<f32>(step.x, 0.0), 0.0).r - height;
-    let along_v = textureSampleLevel(base_texture, base_sampler, uv + vec2<f32>(0.0, step.y), 0.0).r - height;
+    let step = 1.0 / vec2<f32>(base_size());
+    let height = base_level(uv, 0.0).r;
+    let along_u = base_level(uv + vec2<f32>(step.x, 0.0), 0.0).r - height;
+    let along_v = base_level(uv + vec2<f32>(0.0, step.y), 0.0).r - height;
     let normal = normalize(in.world_normal);
     let dp1 = dpdx(in.world_position.xyz);
     let dp2 = dpdy(in.world_position.xyz);
@@ -44,7 +45,7 @@ fn water_shine(in: VertexOutput, uv: vec2<f32>) -> vec4<f32> {
     let mirrored = reflect(incident, bumped);
     // Bevy's world (y up) back to the game's (z up), as the env map below.
     let lookup = vec3<f32>(mirrored.x, -mirrored.z, mirrored.y);
-    return textureSampleLevel(envmap_texture, envmap_sampler, lookup, 0.0);
+    return envmap_level(lookup, 0.0);
 }
 
 @if(WATER_SURFACE) {
@@ -294,7 +295,7 @@ fn water_modern_core(
 ) -> WaterShade {
     let raw_has_n = dot(in.world_normal, in.world_normal) > 1e-8;
     let geom_n = select(vec3<f32>(0.0, 1.0, 0.0), normalize(in.world_normal), raw_has_n);
-    let is_shore_mat = (params.flags & SHORE_WATER) != 0u;
+    let is_shore_mat = (material_flags() & SHORE_WATER) != 0u;
     let normal = select(geom_n, vec3<f32>(0.0, 1.0, 0.0), is_shore_mat);
     // Vertical falling-water sheets (e.g. Manaan fountain waterfall) need
     // downward aerated cascades instead of horizontal XZ wave stripes or sharp
@@ -302,7 +303,7 @@ fn water_modern_core(
     let waterfall_t = select(0.0, 1.0 - smoothstep(0.35, 0.65, abs(normal.y)), !is_opaque_water);
 
     var bump_offset = vec3<f32>(0.0);
-    if !is_opaque_water || (params.flags & HAS_BUMPMAP) != 0u {
+    if !is_opaque_water || (material_flags() & HAS_BUMPMAP) != 0u {
         let uv2 = vec2<f32>(uv.x * 0.8 - uv.y * 0.6, uv.x * 0.6 + uv.y * 0.8) * 1.65
             + vec2<f32>(-globals.time * 0.006, globals.time * 0.005);
         var h1_u = 0.0;
@@ -310,22 +311,22 @@ fn water_modern_core(
         var h2_u = 0.0;
         var h2_v = 0.0;
         if !is_opaque_water {
-            let tex_step = 1.0 / max(vec2<f32>(textureDimensions(base_texture, 0)), vec2<f32>(1.0));
-            let h1 = textureSampleLevel(base_texture, base_sampler, uv, 0.0).r;
-            h1_u = textureSampleLevel(base_texture, base_sampler, uv + vec2<f32>(tex_step.x, 0.0), 0.0).r - h1;
-            h1_v = textureSampleLevel(base_texture, base_sampler, uv + vec2<f32>(0.0, tex_step.y), 0.0).r - h1;
-            let h2 = textureSampleLevel(base_texture, base_sampler, uv2, 0.0).r;
-            h2_u = textureSampleLevel(base_texture, base_sampler, uv2 + vec2<f32>(tex_step.x, 0.0), 0.0).r - h2;
-            h2_v = textureSampleLevel(base_texture, base_sampler, uv2 + vec2<f32>(0.0, tex_step.y), 0.0).r - h2;
+            let tex_step = 1.0 / max(vec2<f32>(base_size()), vec2<f32>(1.0));
+            let h1 = base_level(uv, 0.0).r;
+            h1_u = base_level(uv + vec2<f32>(tex_step.x, 0.0), 0.0).r - h1;
+            h1_v = base_level(uv + vec2<f32>(0.0, tex_step.y), 0.0).r - h1;
+            let h2 = base_level(uv2, 0.0).r;
+            h2_u = base_level(uv2 + vec2<f32>(tex_step.x, 0.0), 0.0).r - h2;
+            h2_v = base_level(uv2 + vec2<f32>(0.0, tex_step.y), 0.0).r - h2;
         } else {
-            let tex_step = 1.0 / max(vec2<f32>(textureDimensions(bump_normal_texture, 0)), vec2<f32>(1.0));
+            let tex_step = 1.0 / max(vec2<f32>(bump_normal_size()), vec2<f32>(1.0));
             let uv_b = uv + vec2<f32>(globals.time * 0.005, -globals.time * 0.003);
-            let h1 = textureSampleLevel(bump_normal_texture, base_sampler, uv_b, 0.0).r;
-            h1_u = textureSampleLevel(bump_normal_texture, base_sampler, uv_b + vec2<f32>(tex_step.x, 0.0), 0.0).r - h1;
-            h1_v = textureSampleLevel(bump_normal_texture, base_sampler, uv_b + vec2<f32>(0.0, tex_step.y), 0.0).r - h1;
-            let h2 = textureSampleLevel(bump_normal_texture, base_sampler, uv2, 0.0).r;
-            h2_u = textureSampleLevel(bump_normal_texture, base_sampler, uv2 + vec2<f32>(tex_step.x, 0.0), 0.0).r - h2;
-            h2_v = textureSampleLevel(bump_normal_texture, base_sampler, uv2 + vec2<f32>(0.0, tex_step.y), 0.0).r - h2;
+            let h1 = bump_normal_level(uv_b, 0.0).r;
+            h1_u = bump_normal_level(uv_b + vec2<f32>(tex_step.x, 0.0), 0.0).r - h1;
+            h1_v = bump_normal_level(uv_b + vec2<f32>(0.0, tex_step.y), 0.0).r - h1;
+            let h2 = bump_normal_level(uv2, 0.0).r;
+            h2_u = bump_normal_level(uv2 + vec2<f32>(tex_step.x, 0.0), 0.0).r - h2;
+            h2_v = bump_normal_level(uv2 + vec2<f32>(0.0, tex_step.y), 0.0).r - h2;
         }
         let dp2perp = cross(normal, dp2);
         let dp1perp = cross(dp1, normal);
@@ -435,7 +436,7 @@ fn water_modern_core(
     let fresnel = 0.02 + 0.98 * (oma2 * oma2 * oma);
 
     let water_amb = clamp(
-        dot(decode_22(params.world_ambient.rgb), LUMA) * 1.8 + select(0.24, 0.65, probe_list.sun_way.w > 0.5),
+        dot(decode_22(material_world_ambient().rgb), LUMA) * 1.8 + select(0.24, 0.65, probe_list.sun_way.w > 0.5),
         0.22,
         1.15,
     );
@@ -443,7 +444,7 @@ fn water_modern_core(
     let mirrored = reflect(-v_dir, w_normal);
     var env_lin = vec3<f32>(0.0);
     var env_a = 1.0;
-    if (params.flags & ENVMAP) != 0u {
+    if (material_flags() & ENVMAP) != 0u {
         let lookup = vec3<f32>(mirrored.x, -mirrored.z, mirrored.y);
         let slope_mag = length(total_slope_xz);
         // Soften pre-baked room cubemap sampling on translucent pools/waterfalls
@@ -454,15 +455,15 @@ fn water_modern_core(
             mix(0.0, 0.8, clamp(slope_mag * 1.2, 0.0, 1.0)),
             is_opaque_water,
         );
-        let env_sample = textureSampleLevel(envmap_texture, envmap_sampler, lookup, env_lod);
+        let env_sample = envmap_level(lookup, env_lod);
         env_lin = decode_22(env_sample.rgb) * water_amb;
         env_a = clamp(env_sample.a, 0.35, 1.0);
     } else {
         // Synthesize a rich cerulean sky reflection gradient when an opaque sea mesh
         // (such as Lehon's lightmapped `LUN_sea01`) ships without an envmap texture.
-        let fog_lin = decode_22(params.fog_color.rgb);
+        let fog_lin = decode_22(material_fog_color().rgb);
         let sky_lum = clamp(
-            dot(fog_lin, LUMA) * 0.85 + dot(decode_22(params.world_ambient.rgb), LUMA) * 0.45,
+            dot(fog_lin, LUMA) * 0.85 + dot(decode_22(material_world_ambient().rgb), LUMA) * 0.45,
             0.16,
             0.72,
         );
@@ -628,13 +629,13 @@ fn water_modern_core(
     }
     if has_refraction {
         let pool_alpha = clamp(max(shore_alpha, foam * 0.88), 0.0, 1.0);
-        let wf_alpha = clamp(mix(params.tint.a * 0.85, 0.88, foam), 0.28, 0.90);
+        let wf_alpha = clamp(mix(material_tint().a * 0.85, 0.88, foam), 0.28, 0.90);
         let final_alpha = mix(pool_alpha, wf_alpha, waterfall_t);
         return WaterShade(out_lin, final_alpha, foam, foam_lit);
     }
-    let base_alpha = clamp(max(params.tint.a * 0.75, mix(0.28, 0.90, deep)), 0.0, 0.96);
+    let base_alpha = clamp(max(material_tint().a * 0.75, mix(0.28, 0.90, deep)), 0.0, 0.96);
     let pool_legacy_alpha = clamp(max(base_alpha * env_a, fresnel * 0.92) + foam * 0.6, 0.0, 0.98) * shore_alpha;
-    let wf_legacy_alpha = clamp(mix(params.tint.a * 0.82, 0.86, foam), 0.25, 0.88);
+    let wf_legacy_alpha = clamp(mix(material_tint().a * 0.82, 0.86, foam), 0.25, 0.88);
     let final_alpha = mix(pool_legacy_alpha, wf_legacy_alpha, waterfall_t);
     return WaterShade(out_lin, final_alpha, foam, foam_lit);
 }

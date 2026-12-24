@@ -7,9 +7,12 @@ import kjk::lighting::{flash, fog};
 import kjk::tone::{decode, encode, decode_22, encode_22};
 @if(MATERIAL_WEATHER) import kjk::rain_map;
 @if(MATERIAL_WEATHER) import kjk::rain_ripples;
-import kjk::odyssey_bindings::{HAS_PBR_RM, LUMA, lights, params};
+import kjk::odyssey_bindings::{
+    HAS_PBR_RM, LUMA, lights, material_flags, material_fog_color, material_fog_range
+};
 @if(MATERIAL_WEATHER) import kjk::odyssey_bindings::{
-    puddle_map, puddle_sampler, rain_map_params, rain_map_sampler, rain_map_texture, weather
+    puddle_map, puddle_sampler, rain_map_params, rain_map_sampler, rain_map_texture,
+    weather_rain, weather_wet
 };
 import kjk::odyssey_helpers::{max3};
 import kjk::odyssey_material_maps::{PbrProps};
@@ -23,11 +26,11 @@ fn rain_exposure(world_pos: vec3<f32>) -> f32 {
 // The fog's near and far distances now: the material's, as the weather
 // (`weather_air.rs`) moves them.
 fn fog_range_now() -> vec2<f32> {
-    return rain_map::fog_range_now(rain_map_params, params.fog_range.xy);
+    return rain_map::fog_range_now(rain_map_params, material_fog_range().xy);
 }
 // The fog's colour now, as the weather shifts it.
 fn fog_colour_now() -> vec3<f32> {
-    return params.fog_color.rgb + select(vec3<f32>(0.0), rain_map_params.fog_shift.rgb, rain_map_params.weather.w > 0.5);
+    return material_fog_color().rgb + select(vec3<f32>(0.0), rain_map_params.fog_shift.rgb, rain_map_params.weather.w > 0.5);
 }
 }
 @if(!PARTICLE_SURFACE) {
@@ -241,7 +244,7 @@ fn wet_surface(
     // pixel on distant skyline walls (avoids subpixel shimmer and distant SSR).
     var streak = 0.0;
     var drip = vec3<f32>(0.0);
-    if side > 0.01 && weather.wet.w > 0.0 && cam_d < 55.0 {
+    if side > 0.01 && weather_wet().w > 0.0 && cam_d < 55.0 {
         let streak_near = 1.0 - smoothstep(35.0, 55.0, cam_d);
         let across_raw = vec2<f32>(-geom_normal.z, geom_normal.x);
         let across_dir = select(vec2<f32>(1.0, 0.0), normalize(across_raw), dot(across_raw, across_raw) > 1e-6);
@@ -249,7 +252,7 @@ fn wet_surface(
         let h = dot(phased_pos.xz, across_dir);
         let wobble = (wet_gnoise2(vec2<f32>(h * 1.3, phased_pos.y * 0.9)) - 0.5) * 0.35;
         let s = wet_fbm(vec2<f32>((h + wobble) * 9.0, phased_pos.y * 0.45));
-        streak = smoothstep(0.52, 0.62, s) * side * min(weather.wet.w, 1.0) * streak_near;
+        streak = smoothstep(0.52, 0.62, s) * side * min(weather_wet().w, 1.0) * streak_near;
         let drops_near = 1.0 - smoothstep(WET_DROPS_FAR * 0.6, WET_DROPS_FAR, cam_d);
         if drops_near > 0.01 {
             drip = wet_drips(h + wobble, phased_pos.y, globals.time) * (drops_near * side);
@@ -273,7 +276,7 @@ fn wet_surface(
         let sat = (cmax - min(min(col.r, col.g), col.b)) / max(cmax, 1e-3);
         porous = porous_base * (1.0 - 0.5 * smoothstep(0.25, 0.6, sat));
         // A streak stands out from the damp wall around it, most on a porous one.
-        let keep = mix(1.0, mix(0.88, weather.wet.y, porous), soak)
+        let keep = mix(1.0, mix(0.88, weather_wet().y, porous), soak)
             * mix(1.0, 0.78, streak * wet * (0.3 + 0.7 * porous));
         // Water fills the pores, so the colour also saturates a little.
         let saturate = 1.0 + 0.3 * porous * soak;
@@ -310,7 +313,7 @@ fn wet_surface(
     // Drops landing on the ground's film make small rings.
     let ring_near = (1.0 - smoothstep(WET_DROPS_FAR * 0.5, WET_DROPS_FAR, cam_d)) * top * wet;
     if ring_near > 0.01 {
-        let drops = rain_map::drops_now(rain_map_params, weather.rain.xy);
+        let drops = rain_map::drops_now(rain_map_params, weather_rain().xy);
         let ring_xz = world_pos.xz + lights.world_phase_xz.xz;
         let r1 = rain_ripples::ring_layer(ring_xz * 5.5, globals.time * 1.7, 2.3, drops);
         let r2 = rain_ripples::ring_layer(ring_xz * 7.9 + vec2<f32>(3.1, 7.7), globals.time * 1.9, 8.1, drops);
@@ -329,7 +332,7 @@ fn wet_surface(
 // How strongly a surface asks the reflections pass to reflect, from its
 // `_rm` map or its roughness alone.
 fn plain_reflection(pbr: PbrProps) -> f32 {
-    if (params.flags & HAS_PBR_RM) != 0u || pbr.shiny > 0.22 || pbr.metalness > 0.25 {
+    if (material_flags() & HAS_PBR_RM) != 0u || pbr.shiny > 0.22 || pbr.metalness > 0.25 {
         return clamp(max(pbr.shiny, pbr.metalness * 0.85), 0.0, 1.0);
     } else if pbr.roughness < 0.34 {
         return clamp((0.34 - pbr.roughness) * 1.45, 0.0, 0.36);
