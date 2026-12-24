@@ -49,7 +49,7 @@ const CELLS: usize = 5;
 /// The two suns' ways in world space, w 1 where there is one.
 #[derive(Resource, ExtractResource, Clone, Default, PartialEq)]
 #[extract_app(bevy::render::RenderApp)]
-struct SandSuns([Vec4; 2]);
+pub(crate) struct SandSuns([Vec4; 2]);
 
 pub struct SandMapsPlugin;
 
