@@ -10,19 +10,24 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  COMMIT: c8c56e6998c22b0204b59e0499280c31ba05542e
 jobs:
   build:
-    name: ${{ matrix.profile }}
+    name: ${{ matrix.name }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        profile: [dist]
+        include:
+          - name: main
+            profile: dist
+            commit: bd359e659a4a9dee53d915dd83cadfb0b58d761b
+          - name: glow
+            profile: dist
+            commit: 5722d427ce0f0a2642de26bce816f19a6c6adb71
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.COMMIT }}
+          ref: ${{ matrix.commit }}
           fetch-depth: 0
       - run: rustup toolchain install
       - shell: pwsh
@@ -42,7 +47,7 @@ jobs:
       - run: cargo build --profile ${{ matrix.profile }} -p launcher --no-default-features --features wasm-mods,combat-action,combat-rtwp,fsr,relay
       - uses: actions/upload-artifact@v4
         with:
-          name: kjk-${{ matrix.profile }}
+          name: kjk-${{ matrix.name }}
           path: |
             target/${{ matrix.profile }}/kjk.exe
             target/${{ matrix.profile }}/*.dll
