@@ -386,6 +386,13 @@ The copies are `bevy_render` 0.20.1 and `bevy_shader` 0.20.1 from crates.io
     buffer keeps its place in the order, and smaller encoders are finished
     as before.
 
+15. `bevy_render/src/render_resource/pipeline_cache.rs`:
+    `PipelineCache::read_render_pipeline_descriptor` reads the descriptor of
+    a render pipeline, also of one that was queued in the same frame. Upstream's
+    `get_render_pipeline_descriptor` panics for such a pipeline.
+    `game_render`'s `prepass_material` uses it to see whether a prepass
+    pipeline reads the material.
+
 The `shader_cache` patch and the `pipeline_cache` patch's
 `set_wgpu_pipeline_cache` can be removed once upstream Bevy supports
 persistent `wgpu::PipelineCache` and parallel `ShaderCache` compilation.
