@@ -21,8 +21,7 @@ import kjk::odyssey_bindings::{
     material_uv_offset
 };
 @if(COMPUTE_SHADOW_RAYS && PREPASS_FRAGMENT && NORMAL_PREPASS && MOTION_VECTOR_PREPASS) import kjk::odyssey_bindings::{
-    DARK_UNLIT, HAS_LIGHTMAP, LAMP_TEXELS, ON_TOP, OPAQUE_WATER, PROBED, ROOM, SHADOWED, STATIC,
-    UNLIT, VIS_ROOMS, WATER, material_self_illum, shadows
+    VIS_ROOMS, material_facts, shadows
 };
 
 @if(COMPUTE_SHADOW_RAYS && PREPASS_FRAGMENT && NORMAL_PREPASS && MOTION_VECTOR_PREPASS) {
@@ -64,30 +63,37 @@ fn prepass_untagged_owner(origin: vec3<f32>) -> u32 {
     return select(owner, SURF_ID_MASK, owner >= SURF_ID_MASK);
 }
 
+// What the traced shadows need to know of the surface (`surface_facts.rs`).
+// The x part is its `SURF_ROOM`, `SURF_SHADOWED`, `SURF_UNLIT`, `SURF_FLAG27`
+// and `SURF_OPAQUE_WATER` bits, and the y part the slot of `animated` that
+// keys its glow, 0 for none. A surface that reads nothing else of its
+// material has them in a small group in the material's place.
+@if(SURFACE_FACTS) {
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> drawn_facts: vec4<u32>;
+}
+
+fn surface_facts() -> vec2<u32> {
+@if(SURFACE_FACTS) {
+    return drawn_facts.xy;
+} @else {
+    return material_facts().xy;
+}
+}
+
 fn pack_shadow_surface_id(in: VertexOutput, front: bool) -> u32 {
-    let is_room = (material_flags() & ROOM) != 0u;
-    let shadowed = (material_flags() & SHADOWED) != 0u;
-    let is_unlit = (material_flags() & UNLIT) != 0u;
-    let is_opaque_water = (material_flags() & OPAQUE_WATER) != 0u;
-    var flag27 = false;
-    if is_room && is_unlit {
-        var raw_self = material_self_illum().rgb;
-        if material_slot() != 0u {
-            let moving = animated[min(material_slot(), ANIMATED_SLOTS - 1u)];
-            raw_self = select(raw_self, moving.illum_alpha.rgb, moving.uv.z > 0.5);
+    let facts = surface_facts();
+    var kind = facts.x;
+    // A clip that keys the glow of a room's unlit surface decides whether
+    // the surface is bright enough to be left out of the traced light.
+    if facts.y != 0u {
+        let moving = animated[min(facts.y, ANIMATED_SLOTS - 1u)];
+        if moving.uv.z > 0.5 {
+            let glow = moving.illum_alpha.rgb;
+            let bright = max(glow.r, max(glow.g, glow.b)) > 0.05;
+            kind = select(kind & ~SURF_FLAG27, kind | SURF_FLAG27, bright);
         }
-        let self_bright = max(raw_self.r, max(raw_self.g, raw_self.b)) > 0.05;
-        // Exact match to `odyssey.wesl::rt_direct_on` exclusions (`OPAQUE_WATER`
-        // depends on `MODERN_WATER_BIT` and is passed separately via `SURF_OPAQUE_WATER`;
-        // `SHORE_WATER` is intentionally NOT excluded).
-        flag27 = ((material_flags() & (LAMP_TEXELS | WATER | ON_TOP | PROBED)) != 0u) || self_bright;
-    } else if !is_unlit {
-        let enhanced_foliage = is_room
-            && (material_flags() & PUNCH_THROUGH) != 0u
-            && (material_flags() & HAS_LIGHTMAP) == 0u
-            && (material_flags() & DARK_UNLIT) == 0u;
-        flag27 = (material_flags() & STATIC) != 0u && !enhanced_foliage;
     }
+    let is_room = (kind & SURF_ROOM) != 0u;
 @if(VERTEX_NORMALS) {
     let has_normal = dot(in.world_normal, in.world_normal) > 1e-8;
 } @else {
@@ -106,20 +112,16 @@ fn pack_shadow_surface_id(in: VertexOutput, front: bool) -> u32 {
     } else if (raw_tag & SR_OWNER_TAG) != 0u {
         let owner = raw_tag & ~(SR_OWNER_TAG | NEAR_CUT_TAG);
         id20 = select(owner, SURF_ID_MASK, owner >= SURF_ID_MASK);
-    } else if !is_unlit && shadowed && shadows.count > 0u {
+    } else if (kind & (SURF_UNLIT | SURF_SHADOWED)) == SURF_SHADOWED && shadows.count > 0u {
 @if(VERTEX_OUTPUT_INSTANCE_INDEX) {
         let origin = get_world_from_local(in.instance_index)[3].xyz;
         id20 = prepass_untagged_owner(origin);
 }
     }
     return SURF_VALID
-        | select(0u, SURF_ROOM, is_room)
-        | select(0u, SURF_SHADOWED, shadowed)
-        | select(0u, SURF_UNLIT, is_unlit)
-        | select(0u, SURF_FLAG27, flag27)
+        | kind
         | select(0u, SURF_HAS_NORMAL, has_normal)
         | select(0u, SURF_FRONT_FACING, front)
-        | select(0u, SURF_OPAQUE_WATER, is_opaque_water)
         | id20;
 }
 }

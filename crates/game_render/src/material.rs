@@ -942,6 +942,42 @@ impl OdysseyMaterial {
 }
 
 impl OdysseyMaterial {
+    /// Its facts for the traced shadows (`surface_facts`).
+    pub(crate) fn surface_facts(&self) -> UVec4 {
+        use crate::surface_facts::*;
+        let flags = self.params.flags;
+        let has = |flag: u32| flags & flag != 0;
+        let mut kind = 0;
+        for (flag, bit) in [
+            (ROOM, SURF_ROOM),
+            (SHADOWED, SURF_SHADOWED),
+            (UNLIT, SURF_UNLIT),
+            (OPAQUE_WATER, SURF_OPAQUE_WATER),
+        ] {
+            if has(flag) {
+                kind |= bit;
+            }
+        }
+        let mut slot = 0;
+        let flag27 = if has(ROOM) && has(UNLIT) {
+            // As `odyssey.wesl` leaves a surface out of `rt_direct_on`. `OPAQUE_WATER`
+            // depends on the water setting and has a bit of its own. `SHORE_WATER`
+            // is not left out on purpose.
+            let left_out = has(LAMP_TEXELS | WATER | ON_TOP | PROBED);
+            if !left_out {
+                slot = self.params.slot;
+            }
+            left_out || self.params.self_illum.truncate().max_element() > 0.05
+        } else {
+            let foliage = has(ROOM) && has(PUNCH_THROUGH) && !has(HAS_LIGHTMAP) && !has(DARK_UNLIT);
+            !has(UNLIT) && has(STATIC) && !foliage
+        };
+        if flag27 {
+            kind |= SURF_FLAG27;
+        }
+        UVec4::new(kind, slot, 0, 0)
+    }
+
     /// The shared group it reads.
     pub(crate) fn shared_key(&self) -> SharedKey {
         SharedKey {
@@ -975,6 +1011,7 @@ struct MaterialNumbers {
     params: OdysseyParams,
     maps: MapParams,
     weather: WeatherParams,
+    facts: UVec4,
 }
 
 /// The binding of `MaterialNumbers`, a list with one entry.
@@ -998,6 +1035,7 @@ impl OdysseyMaterial {
                 .weather
                 .as_deref()
                 .map_or_else(WeatherParams::default, |w| *w),
+            facts: self.surface_facts(),
         }
     }
 
@@ -3991,9 +4029,10 @@ impl Material for OdysseyMaterial {
             // What the main pass draws, from the same faces and vertices:
             // the main pass tests against this depth.
             descriptor.primitive.cull_mode = cull_mode;
-            let vertex_reads = if key.particles {
+            // A swaying mesh reads its sway in the shared group.
+            let swayed = if key.particles {
                 descriptor.vertex.shader = list_shader(key);
-                true
+                false
             } else {
                 swayed(descriptor, layout)?
             };
@@ -4027,14 +4066,19 @@ impl Material for OdysseyMaterial {
                 }
                 canonicalize_shader_defs(&mut fragment.shader_defs);
             }
-            let fragment_reads = descriptor.fragment.is_some()
-                && (key.motion_only || key.cut || key.sided || write_surface_id);
             // Bevy queues an alpha-tested surface with its material whatever its shader reads.
-            if !vertex_reads
-                && !fragment_reads
-                && !mesh_key.contains(bevy::pbr::MeshPipelineKey::MAY_DISCARD)
-            {
-                crate::prepass_material::leave_out(descriptor);
+            let reads_material = key.particles
+                || mesh_key.contains(bevy::pbr::MeshPipelineKey::MAY_DISCARD)
+                || (descriptor.fragment.is_some() && (key.motion_only || key.cut || key.sided));
+            if !reads_material {
+                if write_surface_id {
+                    crate::prepass_material::facts_alone(descriptor);
+                    if let Some(fragment) = descriptor.fragment.as_mut() {
+                        fragment.shader_defs.push("SURFACE_FACTS".into());
+                    }
+                } else if !swayed {
+                    crate::prepass_material::leave_out(descriptor);
+                }
             }
             return Ok(());
         }

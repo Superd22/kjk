@@ -50,6 +50,7 @@ use bevy::render::{GpuResourceAppExt, Render, RenderApp, RenderStartup, RenderSy
 use std::sync::{Arc, OnceLock};
 
 use crate::material::OdysseyMaterial;
+use crate::surface_facts::SurfaceFacts;
 
 /// The bind group of the shared things (`odyssey_bindings.wesl` writes the
 /// number itself).
@@ -350,15 +351,22 @@ impl Plugin for SharedGroupPlugin {
     }
 }
 
-/// Notes which group each new or changed material reads.
+/// Notes which group each new or changed material reads, and its facts for
+/// the traced shadows.
 fn follow_materials(
     extracted: Res<ExtractedAssets<MeshMaterial3d<OdysseyMaterial>>>,
     mut shared: ResMut<SharedGroups>,
+    mut facts: ResMut<SurfaceFacts>,
 ) {
+    if extracted.removed.is_empty() && extracted.extracted.is_empty() {
+        return;
+    }
     for &id in &extracted.removed {
         shared.remove(id);
+        facts.remove(id);
     }
     for (id, material) in &extracted.extracted {
+        facts.insert(*id, material.surface_facts());
         shared.insert(*id, material.shared_key());
         shared.prepared.push(*id);
     }

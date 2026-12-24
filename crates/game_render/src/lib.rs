@@ -73,6 +73,7 @@ pub mod sky_haze;
 pub mod spawn;
 pub mod ssr;
 mod substitute;
+mod surface_facts;
 mod view_materials;
 pub mod volumetrics;
 pub mod vram_pressure;

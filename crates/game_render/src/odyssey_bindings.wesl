@@ -426,6 +426,9 @@ struct MaterialNumbers {
     params: OdysseyParams,
     maps: MapParams,
     weather: WeatherParams,
+    // What the depth prepass writes for the traced shadows
+    // (`surface_facts.rs`).
+    facts: vec4<u32>,
 }
 
 // The bindings are in two groups. Group 1 holds what every surface of the
@@ -441,6 +444,10 @@ struct MaterialNumbers {
 // The drawn material's entry of `materials`.
 fn material_index() -> u32 {
     return 0u;
+}
+
+fn material_facts() -> vec4<u32> {
+    return materials[material_index()].facts;
 }
 
 fn material_tint() -> vec4<f32> {
