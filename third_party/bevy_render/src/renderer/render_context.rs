@@ -17,7 +17,7 @@ use bevy_ecs::world::DeferredWorld;
 #[cfg(feature = "trace")]
 use bevy_log::info_span;
 #[cfg(not(target_arch = "wasm32"))]
-use bevy_tasks::ComputeTaskPool;
+use bevy_tasks::{ComputeTaskPool, Task};
 use core::marker::PhantomData;
 use wgpu::CommandBuffer;
 
@@ -33,6 +33,9 @@ enum PendingCommandBuffer {
         #[cfg(feature = "trace")]
         name: Cow<'static, str>,
     },
+    /// kjk: an encoder that a thread of the [`ComputeTaskPool`] finishes already.
+    #[cfg(not(target_arch = "wasm32"))]
+    Finishing(Task<CommandBuffer>),
 }
 
 wgpu_wrapper!(struct WgpuPendingCommandBuffersInner(PendingCommandBuffersInner));
@@ -136,6 +139,9 @@ fn finish_parallel(
                         (index, encoder.finish())
                     });
                 }
+                PendingCommandBuffer::Finishing(task) => {
+                    scope.spawn(async move { (index, task.await) });
+                }
             }
         }
     });
@@ -147,15 +153,43 @@ fn finish_parallel(
         .map(|(_, command_buffer)| command_buffer)
 }
 
+/// kjk: a system's encoder with at least this many draw calls is finished as soon as the system
+/// ends. Finishing one with fewer draw calls takes about as long as waking a thread for it.
+#[cfg(not(target_arch = "wasm32"))]
+const FINISH_EARLY_DRAWS: u32 = 32;
+
 #[derive(Default)]
 struct RenderContextStateInner {
     command_encoder: Option<CommandEncoder>,
+    /// The draw calls of `command_encoder`'s tracked render passes.
+    draws: u32,
     commands: Vec<PendingCommandBuffer>,
     render_device: Option<RenderDevice>,
 }
 
 impl RenderContextStateInner {
+    /// kjk: hands an encoder with many draw calls to the [`ComputeTaskPool`], which finishes it
+    /// while the next systems record theirs. The command buffer keeps its place in the order.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn finish_large_encoder(&mut self, _system: &SystemName) {
+        if self.draws < FINISH_EARLY_DRAWS {
+            return;
+        }
+        self.draws = 0;
+        if let Some(encoder) = self.command_encoder.take() {
+            #[cfg(feature = "trace")]
+            let span = info_span!("finish_command_buffer", system = _system.as_str());
+            let task = ComputeTaskPool::get().spawn(async move {
+                #[cfg(feature = "trace")]
+                let _span = span.entered();
+                encoder.finish()
+            });
+            self.commands.push(PendingCommandBuffer::Finishing(task));
+        }
+    }
+
     fn flush_encoder(&mut self) {
+        self.draws = 0;
         if let Some(encoder) = self.command_encoder.take() {
             self.commands.push(PendingCommandBuffer::Encoder {
                 encoder,
@@ -268,7 +302,8 @@ impl<'w, 's> RenderContext<'w, 's> {
     ) -> TrackedRenderPass<'a> {
         self.ensure_device();
 
-        let command_encoder = self.state.0.command_encoder.get_or_insert_with(|| {
+        let state = &mut *self.state.0;
+        let command_encoder = state.command_encoder.get_or_insert_with(|| {
             self.render_device
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some(self.system_name.as_str()),
@@ -276,7 +311,7 @@ impl<'w, 's> RenderContext<'w, 's> {
         });
 
         let render_pass = command_encoder.begin_render_pass(&descriptor);
-        TrackedRenderPass::new(&self.render_device, render_pass)
+        TrackedRenderPass::new(&self.render_device, render_pass).counting_draws(&mut state.draws)
     }
 
     /// Adds a finished command buffer to be submitted later.
@@ -286,6 +321,15 @@ impl<'w, 's> RenderContext<'w, 's> {
             .0
             .commands
             .push(PendingCommandBuffer::Buffer(command_buffer));
+    }
+}
+
+/// kjk: Bevy applies a system's [`RenderContextState`] only when the camera's whole schedule has
+/// run, so a large encoder is handed on here, at the end of its own system.
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for RenderContext<'_, '_> {
+    fn drop(&mut self) {
+        self.state.0.finish_large_encoder(&self.system_name);
     }
 }
 
