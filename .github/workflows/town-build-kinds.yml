@@ -1,5 +1,5 @@
-# Builds one commit of kjk for Windows twice, with the players' profile (dist)
-# and with the plain release profile, both with the features of the players'
+# Builds one commit of kjk for Windows with the players' profile (dist)
+# and the features of the players'
 # package. Only for a benchmark. This branch is never merged.
 name: town-build-kinds
 on:
@@ -10,7 +10,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
-  COMMIT: 02e6340be9ccb709784cce750bbdbb5fc94dbca9
+  COMMIT: c8c56e6998c22b0204b59e0499280c31ba05542e
 jobs:
   build:
     name: ${{ matrix.profile }}
@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [dist, release]
+        profile: [dist]
     steps:
       - uses: actions/checkout@v4
         with:
