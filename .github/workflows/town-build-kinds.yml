@@ -1,0 +1,49 @@
+# Builds one commit of kjk for Windows twice, with the players' profile (dist)
+# and with the plain release profile, both with the features of the players'
+# package. Only for a benchmark. This branch is never merged.
+name: town-build-kinds
+on:
+  push:
+    branches: [town-build-kinds]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  COMMIT: 02e6340be9ccb709784cce750bbdbb5fc94dbca9
+jobs:
+  build:
+    name: ${{ matrix.profile }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [dist, release]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          fetch-depth: 0
+      - run: rustup toolchain install
+      - shell: pwsh
+        run: Add-MpPreference -ExclusionPath "${{ github.workspace }}", "$env:USERPROFILE\.cargo", "$env:USERPROFILE\.rustup"
+      - name: Use lld-link, as the release workflow does
+        shell: pwsh
+        run: |
+          $lld = Get-Command lld-link -ErrorAction SilentlyContinue
+          if (-not $lld -and (Test-Path "C:\Program Files\LLVM\bin\lld-link.exe")) {
+            "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            $lld = "C:\Program Files\LLVM\bin\lld-link.exe"
+          }
+          if ($lld) { "RUSTFLAGS=-Clinker=lld-link" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: town-build-kinds-${{ matrix.profile }}
+      - run: cargo build --profile ${{ matrix.profile }} -p launcher --no-default-features --features wasm-mods,combat-action,combat-rtwp,fsr,relay
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kjk-${{ matrix.profile }}
+          path: |
+            target/${{ matrix.profile }}/kjk.exe
+            target/${{ matrix.profile }}/*.dll
+          if-no-files-found: error
