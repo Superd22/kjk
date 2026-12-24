@@ -600,6 +600,7 @@ impl Plugin for OdysseyMaterialPlugin {
                 MaterialPlugin::<OdysseyMaterial>::default(),
                 crate::motion_proxy::MotionProxyPlugin,
                 crate::prepass_wait::PrepassWaitPlugin,
+                crate::prepass_material::PrepassMaterialPlugin,
             ));
         if let Some(render) = app.get_sub_app_mut(bevy::render::RenderApp) {
             render.add_systems(
@@ -1672,7 +1673,9 @@ impl OdysseyMaterial {
 
     /// The built material's bindings, where the material's key draws them.
     fn built_bound(&self) -> Option<&crate::built_material::BuiltBound> {
-        self.built.as_deref().filter(|_| OdysseyKey::from(self).built)
+        self.built
+            .as_deref()
+            .filter(|_| OdysseyKey::from(self).built)
     }
 
     fn fall_bound(&self) -> Option<FallBound> {
@@ -5020,7 +5023,9 @@ impl Material for OdysseyMaterial {
         }
         if (key.maps || key.weather || key.ground || key.rock_wall || falls)
             && let Some(material) = descriptor.layout.get_mut(3)
-            && material.label.starts_with(<OdysseyMaterial as AsBindGroup>::label())
+            && material
+                .label
+                .starts_with(<OdysseyMaterial as AsBindGroup>::label())
         {
             *material = extended(
                 material,
@@ -5040,15 +5045,20 @@ impl Material for OdysseyMaterial {
             // What the main pass draws, from the same faces and vertices:
             // the main pass tests against this depth.
             descriptor.primitive.cull_mode = cull_mode;
-            if key.particles {
+            let vertex_reads = if key.particles {
                 descriptor.vertex.shader = list_shader(key);
-            } else if !swayed(descriptor, layout)?
-                && !key.cut
-                && !key.motion_only
-                && kjk_game::render_options::slim_prepass_enabled()
-            {
-                slim_prepass(descriptor);
-            }
+                true
+            } else {
+                let swayed = swayed(descriptor, layout)?;
+                if !swayed
+                    && !key.cut
+                    && !key.motion_only
+                    && kjk_game::render_options::slim_prepass_enabled()
+                {
+                    slim_prepass(descriptor);
+                }
+                swayed
+            };
             // Traced sand writes the depth of the point it traced, so even a
             // prepass of depth alone runs its fragment stage.
             if key.sand_relief && descriptor.fragment.is_none() {
@@ -5091,6 +5101,20 @@ impl Material for OdysseyMaterial {
                         kjk_game::detail_normals::prepass_surface_id_target(ColorWrites::ALL);
                 }
                 canonicalize_shader_defs(&mut fragment.shader_defs);
+            }
+            let fragment_reads = descriptor.fragment.is_some()
+                && (key.motion_only
+                    || key.cut
+                    || key.sided
+                    || key.near_cut
+                    || key.sand_relief
+                    || write_surface_id);
+            // Bevy queues an alpha-tested surface with its material whatever its shader reads.
+            if !vertex_reads
+                && !fragment_reads
+                && !mesh_key.contains(bevy::pbr::MeshPipelineKey::MAY_DISCARD)
+            {
+                crate::prepass_material::leave_out(descriptor);
             }
             return Ok(());
         }
