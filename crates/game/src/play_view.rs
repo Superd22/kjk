@@ -2783,6 +2783,7 @@ fn draw(
     mut commands: Commands,
     mut last_scene_rev: Local<u64>,
 ) {
+    let mut part = Some(bevy::log::info_span!("play_view part", name = "scene and models").entered());
     let view = &mut *view;
     // A turn onto an object stepped to, and a while after it, puts the
     // camera where it should be each frame, with nothing to ease out.
@@ -2828,6 +2829,8 @@ fn draw(
     if scene_changed || view.models.len() != scene.models.len() {
         view.models = cast::model_index(&scene_models, primary_cell, scene.models.len());
     }
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "arrivals and leaving").entered());
     view.cast.seed(scene, &view.models);
     // Made creatures come hold their weapons once drawn; those gone go,
     // with them.
@@ -2925,6 +2928,8 @@ fn draw(
                 .redress((seat, id), redress.body, rig, &mut commands),
         );
     }
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "cast the characters").entered());
     view.cast.cast(
         newest,
         &view.level,
@@ -2933,6 +2938,8 @@ fn draw(
         &mut hitboxes,
         &mut commands,
     );
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "disguises and gone creatures").entered());
     // Each in the body it wears: a disguise's once `made` has it.
     view.cast.disguise(
         (newest, &view.level),
@@ -2989,6 +2996,8 @@ fn draw(
         );
         retired.0.extend(blades);
     }
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "seats and nearest").entered());
     let seat_bodies = view.cast.show_seats(newest, &view.models, &mut visibility);
     guns.0 = view.cast.guns();
     roots.0 = view.cast.roots();
@@ -3030,6 +3039,8 @@ fn draw(
         view.me,
         origin.as_deref(),
     );
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "remote steps").entered());
     let shown_ms = view.render_ms;
     while view.render_ms + 1e-6 < target {
         let next = (view.render_ms + STEP_MS).min(target);
@@ -3037,6 +3048,8 @@ fn draw(
         view.render_ms = next;
         view.advance_remote(next, frame);
     }
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "own steps").entered());
     let own_target = view.own.target_ms;
     while view.own.active && view.own.started && view.own.render_ms + 1e-6 < own_target {
         let next = (view.own.render_ms + STEP_MS).min(own_target);
@@ -3048,6 +3061,8 @@ fn draw(
     if let Some(own) = own.as_deref_mut() {
         own.followed = view.own.followed;
     }
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "weapon sounds and fire").entered());
     // Each figure's whooshes as its weapon sounds (`weapon_sounds`).
     if let Some(newest) = view.history.last() {
         let objects = Instances::in_snapshot(&view.level, newest);
@@ -3083,6 +3098,8 @@ fn draw(
             .detach();
     }
     let own = view.own.at(view.me);
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "blades in hands").entered());
     // Where the sim's blades are, for the hands that grip them to reach.
     // A body looked through its own eyes holds its held block in one pose,
     // and its hands reach for that pose's blades.
@@ -3107,6 +3124,8 @@ fn draw(
     // (`first_person::FirstPerson::plan`). The camera takes the same eyes
     // once the body is posed. Leaving first person clears the eye before
     // `cast.draw` so no 1-frame first-person pose flashes in 3rd person.
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "own eye").entered());
     let planning = if may_first {
         own_planning(view, (shown_ms, ms), own.as_ref(), time.delta_secs())
     } else {
@@ -3183,6 +3202,8 @@ fn draw(
         sand_prints.and_then(|prints| prints.0.clone()),
         clock.elapsed_secs_wrapped(),
     );
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "pose the characters").entered());
     let posed = view.cast.draw(
         (&view.history, &view.level),
         ms,
@@ -3198,6 +3219,8 @@ fn draw(
             root: root.iter().next(),
         },
     );
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "emitters and stunts").entered());
     // What the bodies play keys their emitters (`own_fx`).
     if let Some(body_clips) = &mut body_clips {
         body_clips.0 = std::mem::take(&mut view.cast.body_clips);
@@ -3220,10 +3243,14 @@ fn draw(
     );
     // The hilts on the belts hang from the bodies as posed, a cutscene's
     // stunts too.
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "hilts").entered());
     view.cast
         .hang_hilts(ms, &mut transforms, &globals, root.iter().next());
     // A cutscene's next staged line is a cut, which puts every robe back on
     // its target.
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "robes").entered());
     let line = staged_line(view);
     loose.posed(
         (
@@ -3237,6 +3264,8 @@ fn draw(
     view.staged = line;
     // What KOTOR's clips' own events bring as drawn (`clip_events`): the
     // scripts' and rounds' clips, and a cutscene's stunts.
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "sounds and cuts").entered());
     let mut heard = view.cast.heard();
     heard.extend(staged);
     if !heard.is_empty()
@@ -3275,6 +3304,8 @@ fn draw(
     // The cuts the deaths drawn just now made: parted this frame, as their
     // limbs first fly (`severing::apply`, after this system).
     cuts.0.append(&mut view.cast.cuts);
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "shown blades").entered());
     let shown_blades = (sim_blades.is_some() || audit.is_some()).then(|| {
         sim_blades::in_hand(
             &view.cast,
@@ -3288,6 +3319,8 @@ fn draw(
         sim.ms = ms;
         sim.shown = shown_blades.clone().unwrap_or_else(Vec::new);
     }
+    drop(part.take());
+    part = Some(bevy::log::info_span!("play_view part", name = "camera and the rest").entered());
     let Some(at) = view.subject(ms, own.as_ref()) else {
         // No one to look through: the own head shown, its flashes whole.
         view.first.show(&mut commands);
@@ -3703,6 +3736,7 @@ fn draw(
             }),
         );
     }
+    drop(part);
 }
 
 /// The camera's turn: the screen's shake, and the own aim's kick
