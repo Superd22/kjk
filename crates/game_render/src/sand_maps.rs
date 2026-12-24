@@ -144,7 +144,7 @@ impl Drawn {
 }
 
 #[derive(Resource)]
-struct Pipelines {
+pub(crate) struct Pipelines {
     ground: BindGroupLayoutDescriptor,
     empty: BindGroupLayoutDescriptor,
     heights: BindGroupLayoutDescriptor,
