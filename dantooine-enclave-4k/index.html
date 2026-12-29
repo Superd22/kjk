@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dantooine Enclave 4K</title>
+<meta name="claude:search" content="A viewing booth that compares the outside of the Jedi Enclave on Dantooine in KOTOR 1 in two versions: the released kjk v0.26.0 and the current remaster work. Pick one of twelve views and what each side shows, then wipe, flip or show the two side by side, or open a picture in 4K.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#121015;--panel:#1c1920;--line:#352f39;--fg:#e3ebe5;--muted:#8d9c92;--orig:#b8c2cc;--now:#f0b354;--focus:#ffd58a;--display:"Oxanium","Arial Narrow",sans-serif;--body:"IBM Plex Sans",Arial,sans-serif;--mono:"IBM Plex Mono",Menlo,monospace}
+*{box-sizing:border-box;min-width:0}
+html,body{background:var(--bg);color:var(--fg)}
+body{margin:0;font:15px/1.5 var(--body);padding:20px max(16px,env(safe-area-inset-left,0px)) 32px;overflow-x:clip}
+.wrap{max-width:1500px;margin:0 auto;display:grid;gap:16px}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px 24px}
+h1{font:700 clamp(22px,3vw,32px)/1.1 var(--display);margin:0}
+h1 small{display:block;font:400 13px var(--mono);color:var(--muted);margin-bottom:4px}
+.modes{display:flex;gap:4px;padding:3px;background:var(--panel);border:1px solid var(--line);border-radius:8px}
+.modes button{font:500 13px var(--body);color:var(--muted);background:none;border:0;padding:9px 14px;border-radius:6px;cursor:pointer;min-height:40px}
+.modes button[aria-pressed=true]{background:var(--line);color:var(--fg)}
+.views{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.views button{flex:none;display:grid;gap:6px;width:150px;padding:0;background:none;border:0;color:var(--muted);font:500 12px var(--body);text-align:left;cursor:pointer}
+.views img{width:150px;aspect-ratio:16/9;object-fit:cover;border-radius:4px;border:2px solid transparent;opacity:.65}
+.views button:hover img{opacity:1}
+.views button[aria-current=true]{color:var(--fg)}
+.views button[aria-current=true] img{border-color:var(--now);opacity:1}
+.stage{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;overflow:hidden;user-select:none;touch-action:none}
+.stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.stage .top{clip-path:inset(0 calc(100% - var(--x,50%)) 0 0)}
+.stage.flip .top{clip-path:none}
+.stage.flip.now .top{visibility:hidden}
+.handle{position:absolute;top:0;bottom:0;left:var(--x,50%);width:2px;margin-left:-1px;background:var(--fg);cursor:ew-resize}
+.handle::after{content:"◂ ▸";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font:700 12px var(--mono);color:var(--bg);background:var(--fg);padding:6px 8px;border-radius:99px;white-space:nowrap}
+.stage.flip .handle{display:none}
+.tag{position:absolute;top:12px;font:500 12px var(--body);padding:4px 8px;border-radius:4px;background:rgba(0,0,0,.65);pointer-events:none}
+.tag.o{left:12px;color:var(--orig)}.tag.r{right:12px;color:var(--now)}
+.stage.flip .tag.o,.stage.flip .tag.r{display:none}
+.flipTag{display:none;left:12px}.stage.flip .flipTag{display:block}
+.side{display:none;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.side figure{margin:0;display:grid;gap:6px}
+.side img{width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:4px}
+.side figcaption{font:500 13px var(--body)}
+.wrap.sbs .stage{display:none}.wrap.sbs .side{display:grid}
+@media(max-width:700px){.side{grid-template-columns:minmax(0,1fr)}}
+.pick{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;font:500 13px var(--body);color:var(--muted)}
+.pick .modes button{min-height:36px;padding:7px 12px}
+.caption{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between}
+.caption p{margin:0;max-width:70ch}
+.caption code{font:13px var(--mono);color:var(--muted)}
+.keys,.notes{font-size:14px;color:var(--muted);margin:0;max-width:90ch}
+.notes strong{color:var(--fg)}
+.notes a{color:var(--now)}kbd{font:12px var(--mono);padding:1px 6px;border:1px solid var(--line);border-radius:4px;background:var(--panel);color:var(--fg)}
+button:focus-visible,.handle:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+</style></head><body>
+<div class="wrap" id="wrap">
+  <header>
+    <h1><small>KOTOR 1 · Dantooine, the Courtyard of the Jedi Enclave (danm14aa) · 3840×2160</small>The Jedi Enclave: kjk v0.26.0 and today's remaster</h1>
+    <div class="modes" role="group" aria-label="Compare mode">
+      <button id="m-wipe" aria-pressed="true">Wipe</button>
+      <button id="m-flip" aria-pressed="false">Flip</button>
+      <button id="m-sbs" aria-pressed="false">Side by side</button>
+    </div>
+  </header>
+  <nav class="views" id="views" aria-label="Views"></nav>
+  <div class="pick"><span>Left</span><div class="modes" role="group" aria-label="Left picture" id="pick-l"></div><span>Right</span><div class="modes" role="group" aria-label="Right picture" id="pick-r"></div></div>
+  <div class="stage" id="stage">
+    <img id="img-r" alt=""><img id="img-o" class="top" alt="">
+    <div class="handle" id="handle" tabindex="0" role="slider" aria-label="Wipe position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></div>
+    <span class="tag o" id="tag-o">kjk v0.26.0</span><span class="tag r" id="tag-r">Remaster today</span>
+    <span class="tag flipTag" id="flipTag">kjk v0.26.0</span>
+  </div>
+  <div class="side">
+    <figure><img id="sbs-o" alt=""><figcaption id="cap-o" style="color:var(--orig)">kjk v0.26.0</figcaption></figure>
+    <figure><img id="sbs-r" alt=""><figcaption id="cap-r" style="color:var(--now)">Remaster today</figcaption></figure>
+  </div>
+  <div class="caption"><p id="note"></p><code id="cam"></code></div>
+  <p class="keys"><kbd>←</kbd> <kbd>→</kbd> change the view. <kbd>Space</kbd> switches between the two pictures in Flip mode. In Wipe mode, drag the line or click anywhere on the picture.</p>
+  <p class="notes"><a id="full-l" target="_blank" rel="noopener"></a> · <a id="full-r" target="_blank" rel="noopener"></a></p>
+  <p class="notes"><strong>kjk v0.26.0.</strong> The released program, downloaded from GitHub, with the K1 Community Patch and no other mod. It uses Enhanced lighting, which is what a new player gets.</p>
+  <p class="notes"><strong>kjk v0.26.0, Enhanced Lightmaps.</strong> The same program with the released lighting download turned on. Choose it with the Left and Right buttons. It is clearly darker in this level.</p>
+  <p class="notes"><strong>Remaster today.</strong> The remaster as it stands on 29 December 2026, with the program at commit 6726d6b1c. It uses Enhanced Lightmaps with light of its own. New are the building with its great tree, the leaves of all trees, the ivy, the paving, the grass, the river, the cliffs, the far hills, the sky with its clouds, the old objects and the entrance of the Ruins. The people are still KOTOR's.</p>
+  <p class="notes"><strong>The pictures.</strong> Every view has the same camera on both sides, the same Ultra settings and no change of brightness afterwards. The people walk about, so they stand in different places.</p>
+  <p class="notes"><strong>What is not done.</strong> The light of the remaster is a draft. Shaded cliff walls are too dark from close by, and the far hills have no plants yet.</p>
+</div>
+<script>
+{
+const VIEWS = [
+ {
+  "id": "bridge",
+  "name": "From the bridge",
+  "cam": "camera 152 138.5 4.2 180 2 60",
+  "note": "The way every player arrives. The great tree stands in the middle of the Enclave, as it does in the room inside."
+ },
+ {
+  "id": "south",
+  "name": "The great tree",
+  "cam": "camera 70 72 6.0 100 4 60",
+  "note": "The heart of the building from the lawn on its south side, with leaf shadows on the dome."
+ },
+ {
+  "id": "yard",
+  "name": "The yard",
+  "cam": "camera 140 88 7 151 0 60",
+  "note": "One of the four round ends of the arms, with its paved yard and the hanging ivy."
+ },
+ {
+  "id": "valley",
+  "name": "The other yard",
+  "cam": "camera 134.5 196.2 4.8 196 0 65",
+  "note": "The opposite round end, seen from the grass outside the low wall. The far hills are part of the new land."
+ },
+ {
+  "id": "door",
+  "name": "The round end",
+  "cam": "camera 119.5 83.0 3.2 135 6 60",
+  "note": "The arm above the entrance, now carried by visible beams."
+ },
+ {
+  "id": "porch",
+  "name": "The entrance",
+  "cam": "camera 112.3 90.2 3.2 135 4 70",
+  "note": "Under the round end. The door is new, and KOTOR's painted recesses are real shapes."
+ },
+ {
+  "id": "round",
+  "name": "The fountain court",
+  "cam": "camera 119 135.2 3.2 168 -4 66",
+  "note": "The round court between the bridge and the building, with a pool that holds water."
+ },
+ {
+  "id": "bridgeout",
+  "name": "The way out",
+  "cam": "camera 139.0 138.6 4.2 0 -4 60",
+  "note": "Over the bridge toward the cliffs and the standing stones."
+ },
+ {
+  "id": "river",
+  "name": "The river",
+  "cam": "camera 150 140 4.6 105.6 -8 65",
+  "note": "From the bridge, along the garden wall."
+ },
+ {
+  "id": "riverdown",
+  "name": "The river up close",
+  "cam": "camera 150.9 153.6 2.1 256 -27 60",
+  "note": "The water runs over pebbles and breaks at the stones."
+ },
+ {
+  "id": "cliffside",
+  "name": "The cliffs",
+  "cam": "camera 171.0 44.2 8.7 80 -11 65",
+  "note": "The path between the cliffs, from the grass on top."
+ },
+ {
+  "id": "ruins-front",
+  "name": "The Ruins",
+  "cam": "camera 333 95 4 -62.4 -4.4 65",
+  "note": "The entrance of the Rakatan ruins at the far end of the level."
+ }
+];
+const $ = (id) => document.getElementById(id);
+const wrap = $("wrap"), stage = $("stage"), handle = $("handle"), nav = $("views");
+let current = 0, mode = "wipe", showNow = false;
+const SRC = [{ k: "base", name: "kjk v0.26.0", dir: "base/", col: "var(--orig)" }, { k: "maps", name: "kjk v0.26.0, Enhanced Lightmaps", dir: "lightmaps/", col: "var(--orig)" }, { k: "today", name: "Remaster today", dir: "remaster/", col: "var(--now)" }];
+let L = 0, R = 2;
+try { const p = JSON.parse(localStorage.getItem("enclave-pick") || "null"); if (p && p[0] !== p[1] && SRC[p[0]] && SRC[p[1]]) { L = p[0]; R = p[1]; } } catch (e) {}
+function drawPick() {
+  for (const [id, side] of [["pick-l", 0], ["pick-r", 1]]) {
+    $(id).innerHTML = SRC.map((x, i) => '<button data-i="' + i + '" aria-pressed="' + ((side ? R : L) === i) + '">' + x.name + "</button>").join("");
+    [...$(id).children].forEach((b) => b.addEventListener("click", () => setPick(side, +b.dataset.i)));
+  }
+}
+function setPick(side, i) {
+  if (side === 0) { if (i === R) R = L; L = i; } else { if (i === L) L = R; R = i; }
+  try { localStorage.setItem("enclave-pick", JSON.stringify([L, R])); } catch (e) {}
+  drawPick(); show(current);
+}
+nav.innerHTML = VIEWS.map((v) => '<button><img src="thumb/' + v.id + '.jpg" alt="" loading="lazy"><span></span></button>').join("");
+[...nav.children].forEach((b, i) => { b.querySelector("span").textContent = VIEWS[i].name; b.addEventListener("click", () => show(i)); });
+function show(i) {
+  current = (i + VIEWS.length) % VIEWS.length;
+  const v = VIEWS[current];
+  const a = SRC[L], b = SRC[R];
+  $("img-o").src = $("sbs-o").src = a.dir + v.id + ".jpg";
+  $("img-r").src = $("sbs-r").src = b.dir + v.id + ".jpg";
+  $("img-o").alt = $("sbs-o").alt = v.name + ", " + a.name;
+  $("img-r").alt = $("sbs-r").alt = v.name + ", " + b.name;
+  for (const [id, x] of [["tag-o", a], ["cap-o", a], ["tag-r", b], ["cap-r", b]]) { $(id).textContent = x.name; $(id).style.color = x.col; }
+  for (const [id, x] of [["full-l", a], ["full-r", b]]) { $(id).href = x.dir + v.id + ".jpg"; $(id).textContent = "Open in 4K, " + x.name; }
+  flipLabel();
+  $("note").textContent = v.note; $("cam").textContent = v.cam;
+  [...nav.children].forEach((b, j) => b.setAttribute("aria-current", j === current ? "true" : "false"));
+  nav.children[current].scrollIntoView({ block: "nearest", inline: "nearest" });
+  new Image().src = a.dir + VIEWS[(current + 1) % VIEWS.length].id + ".jpg";
+  new Image().src = b.dir + VIEWS[(current + 1) % VIEWS.length].id + ".jpg";
+  try { localStorage.setItem("enclave-view", v.id); } catch (e) {}
+  if (location.hash.slice(1) !== v.id) history.replaceState(null, "", "#" + v.id);
+}
+function setMode(m) {
+  mode = m;
+  ["wipe", "flip", "sbs"].forEach((k) => $("m-" + k).setAttribute("aria-pressed", k === m ? "true" : "false"));
+  stage.classList.toggle("flip", m === "flip"); wrap.classList.toggle("sbs", m === "sbs");
+}
+$("m-wipe").onclick = () => setMode("wipe"); $("m-flip").onclick = () => setMode("flip"); $("m-sbs").onclick = () => setMode("sbs");
+function flip() {
+  showNow = !showNow; stage.classList.toggle("now", showNow);
+  flipLabel();
+}
+function flipLabel() { const x = showNow ? SRC[R] : SRC[L], t = $("flipTag"); t.textContent = x.name; t.style.color = x.col; }
+function setX(p) { p = Math.max(0, Math.min(100, p)); stage.style.setProperty("--x", p + "%"); handle.setAttribute("aria-valuenow", Math.round(p)); }
+function fromEvent(e) { const r = stage.getBoundingClientRect(); setX(((e.clientX - r.left) / r.width) * 100); }
+let dragging = false;
+stage.addEventListener("pointerdown", (e) => { if (mode === "flip") { flip(); return; } dragging = true; stage.setPointerCapture(e.pointerId); fromEvent(e); });
+stage.addEventListener("pointermove", (e) => { if (dragging) fromEvent(e); });
+stage.addEventListener("pointerup", () => { dragging = false; });
+stage.addEventListener("pointercancel", () => { dragging = false; });
+handle.addEventListener("keydown", (e) => {
+  const n = parseFloat(handle.getAttribute("aria-valuenow"));
+  if (e.key === "ArrowLeft") { setX(n - 5); e.preventDefault(); e.stopPropagation(); }
+  if (e.key === "ArrowRight") { setX(n + 5); e.preventDefault(); e.stopPropagation(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight") show(current + 1);
+  else if (e.key === "ArrowLeft") show(current - 1);
+  else if (e.key === " ") { e.preventDefault(); if (mode !== "flip") setMode("flip"); flip(); }
+});
+window.addEventListener("hashchange", () => { const i = VIEWS.findIndex((v) => v.id === location.hash.slice(1)); if (i >= 0 && i !== current) show(i); });
+let start = VIEWS.findIndex((v) => v.id === location.hash.slice(1));
+if (start < 0) { try { start = VIEWS.findIndex((v) => v.id === localStorage.getItem("enclave-view")); } catch (e) {} }
+drawPick(); show(start < 0 ? 0 : start); setX(50);
+}
+</script>
+</body></html>
