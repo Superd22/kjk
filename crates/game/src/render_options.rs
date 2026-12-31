@@ -259,17 +259,45 @@ pub fn share_meshes_enabled() -> bool {
     *ENABLED.get_or_init(|| env_enabled("KJK_SHARE_MESHES"))
 }
 
-/// Horizontal game-XY cell size in metres for static room mesh merging (`KJK_MERGE_CELL_M`,
-/// default `0.0` which merges the whole room per material since rooms are already VIS-culled).
-pub fn merge_cell_meters() -> f32 {
-    static CELL: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-    *CELL.get_or_init(|| {
-        std::env::var("KJK_MERGE_CELL_M")
-            .ok()
+/// When a room's joined mesh is split into squares, and how large the squares are.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoomCells {
+    /// The side of a square on the ground, in metres.
+    pub size_m: f32,
+    /// Only a joined mesh with more triangles than this is split.
+    pub over_triangles: usize,
+}
+
+impl RoomCells {
+    /// A joined mesh is left out only when all of it lies outside the view, so
+    /// one that reaches through the whole room is drawn in nearly every frame.
+    /// For a light mesh that costs less than the draws a split would add.
+    pub const DEFAULT: Self = Self {
+        size_m: 3.0,
+        over_triangles: 10_000,
+    };
+
+    /// The cells for a value of `KJK_MERGE_CELL_M`: squares of that many
+    /// metres for every joined mesh, or none at all for 0.
+    fn from_setting(setting: Option<&str>) -> Option<Self> {
+        let metres = setting
             .and_then(|v| v.trim().parse::<f32>().ok())
-            .filter(|v| v.is_finite())
-            .unwrap_or(0.0)
-    })
+            .filter(|v| v.is_finite());
+        match metres {
+            None => Some(Self::DEFAULT),
+            Some(size_m) => (size_m > 0.0).then_some(Self {
+                size_m,
+                over_triangles: 0,
+            }),
+        }
+    }
+}
+
+/// How a room's joined meshes are split (`KJK_MERGE_CELL_M`), or `None` when each stays whole.
+pub fn room_cells() -> Option<RoomCells> {
+    static CELLS: std::sync::OnceLock<Option<RoomCells>> = std::sync::OnceLock::new();
+    *CELLS
+        .get_or_init(|| RoomCells::from_setting(std::env::var("KJK_MERGE_CELL_M").ok().as_deref()))
 }
 
 /// Whether intermediate static `NodeIr` entities are omitted on pure-static unreferenced rooms
@@ -475,4 +503,24 @@ pub fn parse_vulkan_extra_exts(raw: &str) -> Vec<String> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod room_cells_tests {
+    use super::RoomCells;
+
+    #[test]
+    fn the_setting_replaces_the_rule() {
+        assert_eq!(RoomCells::from_setting(None), Some(RoomCells::DEFAULT));
+        assert_eq!(
+            RoomCells::from_setting(Some("wide")),
+            Some(RoomCells::DEFAULT)
+        );
+        assert_eq!(RoomCells::from_setting(Some("0")), None);
+        let every_mesh = RoomCells {
+            size_m: 5.0,
+            over_triangles: 0,
+        };
+        assert_eq!(RoomCells::from_setting(Some(" 5 ")), Some(every_mesh));
+    }
 }

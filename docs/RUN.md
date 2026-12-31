@@ -34,7 +34,7 @@ KJK_RAIN_RUNOFF_DEBUG=1 kjk …         # the drip edges of the rain's runoff dr
 KJK_PASS_TIMES=1 kjk …                # each timed pass's GPU time logged as a mean over 100 frames; KJK_PASS_TIMES_WINDOW=30 takes the mean over 30 (`game::pass_times`)
 KJK_PERF_SERVE=folder kjk …           # kjk runs as the perf server, taking jobs from that folder; KJK_PERF_PASSES=128 times up to 128 passes a frame (96 by default), and KJK_PERF_DUMP=10 logs the raw timestamps of 10 frames. The client is perf-job (crates/perf_job/README.md)
 KJK_MERGE_ROOMS=off kjk …             # each room part drawn on its own: a room's still, opaque parts that share a material are otherwise drawn as one mesh (`game::scene`)
-KJK_MERGE_CELL_M=8 kjk …              # a room's merged meshes split into squares of this many metres, for a bench; 0, the default, keeps one mesh per material for the whole room
+KJK_MERGE_CELL_M=8 kjk …              # every merged mesh of a room split into squares of this many metres, for a bench; 0 keeps one mesh per material for the whole room; without it, only a merged mesh of more than 10,000 triangles is split, into squares of 3 m (`game::render_options::RoomCells`)
 KJK_MERGE_PROPS=off kjk …             # each placeable part drawn on its own: a placeable's still, opaque parts that share a material are otherwise drawn as one mesh
 KJK_SHARE_MESHES=off kjk …            # every model gets meshes of its own: identical meshes are otherwise shared, so copies of a placeable or a character draw together
 KJK_PRUNE_ROOM_NODES=off kjk …        # every room node gets an entity: a room with no clips, emitters or skins otherwise hangs its meshes from its root

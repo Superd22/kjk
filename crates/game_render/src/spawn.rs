@@ -692,7 +692,6 @@ struct StaticMergeKey {
     has_normals: bool,
     ray_room: bool,
     usage_bits: u8,
-    cell_xy: (i32, i32),
 }
 
 /// What `Spawner::mesh` needs to put a static part into its model's merge
@@ -707,8 +706,6 @@ struct StaticMerge<'a> {
     dynamic: &'a [bool],
     /// Every node's rest pose (`node_rest_transforms`).
     rest: &'a [Mat4],
-    /// Whether the model is a room, which may split its buckets by cell.
-    room: bool,
     buckets: &'a mut BTreeMap<StaticMergeKey, Vec<PendingStaticPart>>,
 }
 
@@ -1265,6 +1262,33 @@ fn hash_buffers_cut(hasher: &mut blake3::Hasher, buffers: &[&[u8]], piece: usize
     for hash in &hashes {
         hasher.update(hash);
     }
+}
+
+/// The parts of a merge bucket, together when the mesh they make is small
+/// enough to stay whole, and otherwise by the square that the mean of a part's
+/// vertices lies in (`RoomCells`).
+fn split_by_cell(
+    bucket: Vec<PendingStaticPart>,
+    rest_xforms: &[Mat4],
+    cells: Option<kjk_game::render_options::RoomCells>,
+) -> Vec<Vec<PendingStaticPart>> {
+    let triangles: usize = bucket.iter().map(|part| part.indices.len() / 3).sum();
+    let Some(cells) = cells.filter(|cells| triangles > cells.over_triangles) else {
+        return vec![bucket];
+    };
+    let mut split: BTreeMap<(i32, i32), Vec<PendingStaticPart>> = BTreeMap::new();
+    for part in bucket {
+        let place = rest_xforms.get(part.node).copied().unwrap_or(Mat4::IDENTITY);
+        let sum: Vec3 = (part.positions.iter())
+            .map(|&at| place.transform_point3(Vec3::from_array(at)))
+            .sum();
+        let square = (sum / part.positions.len() as f32 / cells.size_m).floor();
+        split
+            .entry((square.x as i32, square.y as i32))
+            .or_default()
+            .push(part);
+    }
+    split.into_values().collect()
 }
 
 /// One mesh of `parts`, in the model root's space: each part's vertices
@@ -2508,7 +2532,6 @@ impl<'t> Spawner<'t> {
                 lit,
                 dynamic: &dyn_nodes,
                 rest: &rest_xforms,
-                room: room_merge,
                 buckets: &mut pending_merges,
             });
             self.pack_part = !levels.is_empty() && !self.keep_part;
@@ -2574,9 +2597,17 @@ impl<'t> Spawner<'t> {
                 });
             }
         }
+        let cells = room_merge
+            .then(kjk_game::render_options::room_cells)
+            .flatten();
+        let split = |(key, bucket)| {
+            split_by_cell(bucket, &rest_xforms, cells)
+                .into_iter()
+                .map(move |bucket| (key, bucket))
+        };
         // Each bucket is drawn as one mesh in the model root's space, a
         // bucket of one part too. It counts as merged when it holds more.
-        for (key, bucket) in pending_merges {
+        for (key, bucket) in pending_merges.into_iter().flat_map(split) {
             let Some(first) = bucket.first() else {
                 continue;
             };
@@ -3592,22 +3623,6 @@ impl<'t> Spawner<'t> {
             && !part.indices.is_empty()
         {
             let count = part.positions.len();
-            let cell_xy = if merge.room {
-                let cell_m = kjk_game::render_options::merge_cell_meters();
-                if cell_m > 0.0 {
-                    let m = merge.rest.get(part.node).copied().unwrap_or(Mat4::IDENTITY);
-                    let mut sum = Vec3::ZERO;
-                    for &p in &part.positions {
-                        sum += m.transform_point3(Vec3::from_array(p));
-                    }
-                    let c = sum / count as f32;
-                    ((c.x / cell_m).floor() as i32, (c.y / cell_m).floor() as i32)
-                } else {
-                    (0, 0)
-                }
-            } else {
-                (0, 0)
-            };
             let has_normals = part.normals.len() == count;
             let walled = self.walled || (self.casts_live && lightmap.is_some());
             let ray_room = self.room.is_some() && walled && surface != Surface::Cutout;
@@ -3623,7 +3638,6 @@ impl<'t> Spawner<'t> {
                 has_normals,
                 ray_room,
                 usage_bits: usage.bits(),
-                cell_xy,
             };
             let ray_tris = if ray_room {
                 let glow = texture.and_then(|name| self.glow_map_of(name));
@@ -9943,5 +9957,97 @@ mod wrapped_tests {
                 assert!(ours == theirs || ours.is_nan() && theirs.is_nan(), "{x}");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod room_cell_tests {
+    use super::*;
+    use kjk_game::render_options::RoomCells;
+
+    /// A part of `triangles` small triangles around `x` metres. The number of
+    /// each triangle is written in its first corner's height.
+    fn part(part_index: usize, x: f32, triangles: usize) -> PendingStaticPart {
+        let positions: Vec<[f32; 3]> = (0..triangles)
+            .flat_map(|n| [[x, 0.5, n as f32], [x + 0.1, 0.5, 0.0], [x, 0.6, 0.0]])
+            .collect();
+        let count = positions.len();
+        PendingStaticPart {
+            part_index,
+            lit: None,
+            node: 0,
+            material: Handle::default(),
+            usage: RenderAssetUsages::default(),
+            has_vertex_light: false,
+            normals: None,
+            uv1: vec![[0.0; 2]; count],
+            uv2: vec![[0.0; 2]; count],
+            colors: vec![[1.0; 4]; count],
+            tangents: None,
+            indices: (0..count as u32).collect(),
+            ray_tris: None,
+            positions,
+        }
+    }
+
+    fn part_numbers(split: &[Vec<PendingStaticPart>]) -> Vec<Vec<usize>> {
+        (split.iter())
+            .map(|bucket| bucket.iter().map(|part| part.part_index).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_small_room_stays_whole() {
+        let bucket = vec![part(0, 0.5, 5_000), part(1, 20.0, 5_000)];
+        let split = split_by_cell(bucket, &[], Some(RoomCells::DEFAULT));
+        assert_eq!(part_numbers(&split), [vec![0, 1]]);
+    }
+
+    #[test]
+    fn a_large_mesh_is_split_by_squares() {
+        let bucket = vec![part(0, 0.5, 5_000), part(1, 20.0, 5_000), part(2, 1.5, 1)];
+        let split = split_by_cell(bucket, &[], Some(RoomCells::DEFAULT));
+        assert_eq!(part_numbers(&split), [vec![0, 2], vec![1]]);
+    }
+
+    #[test]
+    fn a_part_counts_where_its_node_puts_it() {
+        let moved = [Mat4::from_translation(Vec3::X * -30.0)];
+        let bucket = vec![part(0, 0.5, 6_000), part(1, 4.0, 6_000)];
+        let split = split_by_cell(bucket, &moved, Some(RoomCells::DEFAULT));
+        assert_eq!(part_numbers(&split), [vec![0], vec![1]]);
+    }
+
+    #[test]
+    fn without_cells_a_large_mesh_stays_whole() {
+        let bucket = vec![part(0, 0.5, 9_000), part(1, 20.0, 9_000)];
+        assert_eq!(split_by_cell(bucket, &[], None).len(), 1);
+    }
+
+    /// The corners of every triangle of the meshes made from `split`, sorted.
+    fn triangles(split: &[Vec<PendingStaticPart>]) -> Vec<[[u32; 3]; 3]> {
+        let mut all = Vec::new();
+        for bucket in split {
+            let mesh = merge_static_parts(bucket, &[]);
+            let at = (mesh.attribute(Mesh::ATTRIBUTE_POSITION))
+                .and_then(|at| at.as_float3())
+                .expect("a joined mesh has positions");
+            let Some(Indices::U32(indices)) = mesh.indices() else {
+                panic!("a joined mesh has long indices");
+            };
+            all.extend((indices.as_chunks::<3>().0.iter()).map(|corners| {
+                corners.map(|corner| at[corner as usize].map(f32::to_bits))
+            }));
+        }
+        all.sort_unstable();
+        all
+    }
+
+    #[test]
+    fn a_split_loses_and_doubles_no_triangle() {
+        let parts = || -> Vec<_> { (0..9).map(|n| part(n, 1.7 * n as f32, 2_000)).collect() };
+        let split = split_by_cell(parts(), &[], Some(RoomCells::DEFAULT));
+        assert!(split.len() > 1);
+        assert_eq!(triangles(&split), triangles(&[parts()]));
     }
 }
