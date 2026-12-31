@@ -344,6 +344,9 @@ const RT_REFLECTIONS_BIT: u32 = 512u;
 const INDIRECT_BAKE_BIT: u32 = 1024u;
 // The area has a split bake (`render_options::SPLIT_LIGHT_BIT`).
 const SPLIT_LIGHT_BIT: u32 = 2048u;
+// The reflections draw the shine of rough satin
+// (`render_options::SATIN_BIT`).
+const SATIN_BIT: u32 = 4096u;
 // The light of a room's lamps on a character (`character_lamp_limit`), as
 // linear light: up to the first number it is kept whole, and it never passes
 // the second. A texture shows its own colour at 1.

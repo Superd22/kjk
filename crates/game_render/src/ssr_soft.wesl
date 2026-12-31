@@ -23,6 +23,19 @@ struct SsrParams {
 
 // How wide `ssr.wesl` tilts the normal, over the roughness squared.
 const TILT: f32 = 1.6;
+// The roughness that `facts.z` and a surface's `bin` hold as 1. It is higher
+// while rough satin asks for reflections too (`ssr.area.w`).
+fn soft_rough_most() -> f32 {
+    return select(0.52, 0.66, ssr.area.w > 0.5);
+}
+// How far apart the roughness of two pixels may lie, as `bin` holds it.
+fn bin_reach() -> f32 {
+    return 0.17 * 0.52 / soft_rough_most();
+}
+// Whether a surface of this roughness is rough satin.
+fn rough_satin(rough: f32) -> bool {
+    return ssr.area.w > 0.5 && rough > 0.344;
+}
 
 fn luma(c: vec3<f32>) -> f32 {
     return dot(c, vec3<f32>(0.299, 0.587, 0.114));
@@ -49,7 +62,7 @@ fn oct_decode(e: vec2<f32>) -> vec3<f32> {
 
 // A satin pixel's surface, as the history keeps it.
 struct Surface {
-    // Over 15, and 0 for a pixel that is not satin.
+    // The roughness over `soft_rough_most`, and 0 for a pixel that is not satin.
     bin: f32,
     // The distance along the view's axis.
     distance: f32,
@@ -89,6 +102,15 @@ fn uv_of(clip: vec4<f32>) -> vec2<f32> {
     return vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
 }
 
+// What a rough satin pixel gives when `frames` are blended in it. After a few
+// frames one ray that met a lamp still outshines all others and would stand as
+// a white crumb. So a young pixel gives no more light than its few rays can
+// vouch for.
+fn vouched(light: vec4<f32>, frames: f32) -> vec4<f32> {
+    let most = 0.5 + 0.25 * frames * frames;
+    return light * min(1.0, most / max(luma(light.rgb), 1e-4));
+}
+
 // How alike two normals are, against the width of a satin cone of `tilt`.
 fn normal_weight(a: vec3<f32>, b: vec3<f32>, tilt: f32) -> f32 {
     return exp(-(1.0 - min(dot(a, b), 1.0)) / (0.5 * tilt * tilt + 0.002));
@@ -120,6 +142,7 @@ struct PreviousViewUniforms {
 // does, which tells when the light in a reflection has changed.
 const FRAMES: f32 = 32.0;
 const QUICK: f32 = 4.0;
+const ROUGH_FRAMES: f32 = 64.0;
 // How far apart the two averages may lie, in standard errors of the quick
 // one.
 const NOISE_WIDTH: f32 = 1.5;
@@ -155,7 +178,7 @@ fn recall(uv: vec2<f32>, size: vec2<f32>, now: Surface, point: vec3<f32>, normal
             continue;
         }
         let s = unpack_surface(textureLoad(old_surface_tex, tap, 0i).rg);
-        if s.bin <= 0.0 || abs(s.bin - now.bin) > 0.17 {
+        if s.bin <= 0.0 || abs(s.bin - now.bin) > bin_reach() {
             continue;
         }
         let there = view_ray(previous.clip_from_view, (vec2<f32>(tap) + 0.5) / size) * s.distance;
@@ -174,6 +197,41 @@ fn recall(uv: vec2<f32>, size: vec2<f32>, now: Surface, point: vec3<f32>, normal
         old.light /= old.share;
         old.frames /= old.share;
         old.quick /= old.share;
+    }
+    return old;
+}
+
+// What the same surface showed round `uv` in the frame before, for a rough
+// satin pixel that has no history of its own, such as the floor behind a
+// person who walks by. Its shine changes slowly over a surface, and one ray
+// tells far less of it than the settled pixels near by.
+fn borrow(uv: vec2<f32>, size: vec2<f32>, now: Surface, point: vec3<f32>, normal: vec3<f32>, tilt: f32, turn: f32) -> Old {
+    var old = Old(vec4<f32>(0.0), 0.0, 0.0, 0.0);
+    let middle = uv * size;
+    for (var i = 0u; i < 32u; i++) {
+        let angle = turn + f32(i) * 2.3999632;
+        let out = 0.12 * size.y * sqrt((f32(i) + 0.5) / 32.0);
+        let tap = vec2<i32>(floor(middle + vec2<f32>(cos(angle), sin(angle)) * out));
+        if any(tap < vec2<i32>(0)) || any(tap >= vec2<i32>(size)) {
+            continue;
+        }
+        let s = unpack_surface(textureLoad(old_surface_tex, tap, 0i).rg);
+        if s.bin <= 0.0 || abs(s.bin - now.bin) > 0.05 || s.frames < 8.0 {
+            continue;
+        }
+        let there = view_ray(previous.clip_from_view, (vec2<f32>(tap) + 0.5) / size) * s.distance;
+        let off = abs(dot(there - point, normal)) / (0.015 + 0.004 * now.distance);
+        let near = 1.0 - 0.8 * out / (0.12 * size.y);
+        let w = exp(-off * off) * normal_weight(s.normal, now.normal, tilt) * near;
+        old.light += sanitize(textureLoad(old_light_tex, tap, 0i)) * w;
+        old.quick += s.quick * w;
+        old.share += w;
+    }
+    if old.share > 0.02 {
+        old.light /= old.share;
+        old.quick /= old.share;
+        old.frames = 7.0;
+        old.share = 1.0;
     }
     return old;
 }
@@ -202,7 +260,7 @@ fn accumulate(in: FullscreenVertexOutput) -> Accumulated {
             normal = normalize(raw);
         }
     }
-    let rough = facts.z * 0.52;
+    let rough = facts.z * soft_rough_most();
     let tilt = rough * rough * TILT;
     let light = sanitize(textureLoad(traced_tex, px, 0i));
     let bright = luma(light.rgb);
@@ -246,6 +304,10 @@ fn accumulate(in: FullscreenVertexOutput) -> Accumulated {
             old = recall(from_uv, size, now, point, turned, tilt, moved);
         }
     }
+    if old.share < 0.05 && rough_satin(rough) && ssr.area.z > 0.5 && perspective {
+        let turn = fract(52.9829189 * fract(dot(vec2<f32>(px), vec2<f32>(0.06711056, 0.00583715)))) * 6.2831853;
+        old = borrow(from_uv, size, now, point, turned, tilt, turn);
+    }
     if old.share < 0.05 {
         return Accumulated(light, pack_surface(now));
     }
@@ -270,7 +332,8 @@ fn accumulate(in: FullscreenVertexOutput) -> Accumulated {
             count += 1.0;
         }
     }
-    var frames = min(old.frames + 1.0, FRAMES);
+    let most = select(FRAMES, ROUGH_FRAMES, rough_satin(rough));
+    var frames = min(old.frames + 1.0, most);
     var kept = old.light;
     if count > 3.0 {
         let was = long / count;
@@ -290,7 +353,13 @@ fn accumulate(in: FullscreenVertexOutput) -> Accumulated {
     }
     now.frames = max(frames, 1.0);
     now.quick = mix(old.quick, bright, 1.0 / min(old.frames + 1.0, QUICK));
-    return Accumulated(mix(kept, light, 1.0 / now.frames), pack_surface(now));
+    // While few rays are blended, one that met a lamp may not outshine what
+    // the others found by more than this.
+    var added = light;
+    if rough_satin(rough) && old.frames < 12.0 {
+        added *= min(1.0, (0.5 + 4.0 * luma(kept.rgb)) / max(bright, 1e-4));
+    }
+    return Accumulated(mix(kept, added, 1.0 / now.frames), pack_surface(now));
 }
 }
 
@@ -304,15 +373,16 @@ fn accumulate(in: FullscreenVertexOutput) -> Accumulated {
 @group(0) @binding(6) var<uniform> ssr: SsrParams;
 
 const TAPS: u32 = 12u;
+const ROUGH_TAPS: u32 = 32u;
 
 // Where on the screen, in pixels from `from_uv`, a tilt of the normal by
 // `lean` sends what the surface mirrors.
-fn lean_on_screen(world: vec3<f32>, toward: vec3<f32>, normal: vec3<f32>, lean: vec3<f32>, reach: f32, size: vec2<f32>) -> vec2<f32> {
+fn lean_on_screen(world: vec3<f32>, toward: vec3<f32>, normal: vec3<f32>, lean: vec3<f32>, reach: f32, size: vec2<f32>, most: f32) -> vec2<f32> {
     let bent = reflect(reflect(toward, normalize(normal + lean)), normal);
     let there = uv_of(view.clip_from_world * vec4<f32>(world + bent * reach, 1.0));
     let here = uv_of(view.clip_from_world * vec4<f32>(world + toward * reach, 1.0));
     let off = (there - here) * size;
-    return off * min(1.0, 32.0 / max(length(off), 1e-3));
+    return off * min(1.0, most / max(length(off), 1e-3));
 }
 
 fn soften(px: vec2<i32>, size: vec2<f32>, facts: vec4<f32>) -> vec4<f32> {
@@ -326,41 +396,74 @@ fn soften(px: vec2<i32>, size: vec2<f32>, facts: vec4<f32>) -> vec4<f32> {
     let world = (view.world_from_view * vec4<f32>(point, 1.0)).xyz;
     let toward = normalize(world - view.world_position);
     let flat_normal = (view.view_from_world * vec4<f32>(own.normal, 0.0)).xyz;
-    let rough = own.bin * 0.52;
+    let rough = own.bin * soft_rough_most();
     let tilt = rough * rough * TILT;
     let reach = select(3.0, 4.0 * facts.x / max(1.0 - facts.x, 1e-3), facts.x > 0.0);
     // A settled average needs a third of the cone's width. A new one takes
     // the whole cone.
-    let width = tilt * max(0.35, 1.0 / sqrt(own.frames));
+    // Rough satin has few rays for its wide cone and takes more of it.
+    let is_rough = rough_satin(rough);
+    let width = tilt * max(select(0.35, 0.6, is_rough), 1.0 / sqrt(own.frames));
+    let most = select(32.0, 0.09 * size.y, is_rough);
+    let taps = select(TAPS, ROUGH_TAPS, is_rough);
     let up = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(own.normal.y) < 0.99);
     let tangent = normalize(cross(up, own.normal));
-    let across = lean_on_screen(world, toward, own.normal, tangent * width, reach, size);
-    let along = lean_on_screen(world, toward, own.normal, cross(own.normal, tangent) * width, reach, size);
+    let across = lean_on_screen(world, toward, own.normal, tangent * width, reach, size, most);
+    let along = lean_on_screen(world, toward, own.normal, cross(own.normal, tangent) * width, reach, size, most);
 
     let noise = fract(52.9829189 * fract(dot(vec2<f32>(px), vec2<f32>(0.06711056, 0.00583715))));
     let turn = (noise + f32(ssr.frame_debug.x & 63u) * 0.618034) * 6.2831853;
     let last = vec2<i32>(size) - 1;
-    var sum = light;
     var weights = 1.0;
-    for (var i = 0u; i < TAPS; i++) {
+    var sum = light;
+    // How many rays stand behind the sum, and how bright the satin round this
+    // pixel is on whatever faces it lies.
+    var rays = own.frames;
+    var near_light = 0.0;
+    var near_weight = 1e-4;
+    if is_rough {
+        weights = min(own.frames, 16.0);
+        sum = vouched(light, own.frames) * weights;
+    }
+    for (var i = 0u; i < taps; i++) {
         let angle = turn + f32(i) * 2.3999632;
-        let out = sqrt((f32(i) + 0.5) / f32(TAPS));
+        let out = sqrt((f32(i) + 0.5) / f32(taps));
         let tap = px + vec2<i32>(round((across * cos(angle) + along * sin(angle)) * out));
         if any(tap < vec2<i32>(0)) || any(tap > last) {
             continue;
         }
         let s = unpack_surface(textureLoad(surface_tex, tap, 0i).rg);
-        if s.bin <= 0.0 || abs(s.bin - own.bin) > 0.17 {
+        if s.bin <= 0.0 || abs(s.bin - own.bin) > bin_reach() {
             continue;
+        }
+        if is_rough {
+            near_light += luma(vouched(textureLoad(light_tex, tap, 0i), s.frames).rgb) * s.frames;
+            near_weight += s.frames;
         }
         let there = view_ray(view.clip_from_view, (vec2<f32>(tap) + 0.5) / size) * s.distance;
         let off = abs(dot(there - point, flat_normal)) / (0.01 + 0.003 * own.distance);
-        let rougher = (s.bin - own.bin) * 15.0;
-        let w = exp(-off * off - 0.7 * rougher * rougher) * normal_weight(s.normal, own.normal, tilt);
-        sum += textureLoad(light_tex, tap, 0i) * w;
+        let rougher = (s.bin - own.bin) * 15.0 * soft_rough_most() / 0.52;
+        var w = exp(-off * off - 0.7 * rougher * rougher) * normal_weight(s.normal, own.normal, tilt);
+        var there_light = textureLoad(light_tex, tap, 0i);
+        if is_rough {
+            rays += w * s.frames;
+            w *= min(s.frames, 16.0);
+            there_light = vouched(there_light, s.frames);
+        }
+        sum += there_light * w;
         weights += w;
     }
-    return sum / weights;
+    var mean = sum / weights;
+    if is_rough {
+        // A pixel in a groove or on a thin edge has no neighbours of its own
+        // face. Until it has seen enough rays itself, it stays near the light
+        // of the satin round it.
+        let sure = smoothstep(8.0, 48.0, rays);
+        let most = 1.5 * near_light / near_weight;
+        let bright = max(luma(mean.rgb), 1e-4);
+        mean *= mix(min(1.0, most / bright), 1.0, sure);
+    }
+    return mean;
 }
 
 @fragment
@@ -371,7 +474,7 @@ fn resolve(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     if any(vec2<u32>(whole) < ssr.bounds.xy) || any(vec2<u32>(whole) >= ssr.bounds.zw) {
         return vec4<f32>(sanitize(src).rgb, 1.0);
     }
-    if src.a < 2.5 {
+    if src.a < 2.5 && src.a > -3.5 {
         return vec4<f32>(select(sanitize(src).rgb, vec3<f32>(0.0), isolated), 1.0);
     }
     let px = whole - vec2<i32>(ssr.bounds.xy);

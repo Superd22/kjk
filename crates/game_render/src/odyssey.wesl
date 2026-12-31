@@ -26,7 +26,7 @@ import kjk::odyssey_bindings::{
     LINEAR_MAIN_BIT, LUMA, MODERN_WATER_BIT, ON_TOP, OPAQUE_ALPHA, OPAQUE_SURFACE, OPAQUE_TEXTURE,
     OPAQUE_WATER, PBR_BIT, PI, PROBED, PROBE_FLOOR, PROBE_SLOTS, PUNCH_THROUGH, PUNCH_THROUGH_CUT,
     RECOLOUR, ROOM, ROOM_GLOW, ROOM_LIGHTMAP, RT_DIRECT_BIT, RT_GI_BIT, SHADOWED, SHORE_WATER, SPLIT_LIGHT_BIT,
-    SOFT_PARTICLES_BIT, SPHERE_ENVMAP, SSR_BIT, STATIC, TERM_ABOVE, TERM_FITTED, TERM_FLOOR,
+    SATIN_BIT, SOFT_PARTICLES_BIT, SPHERE_ENVMAP, SSR_BIT, STATIC, TERM_ABOVE, TERM_FITTED, TERM_FLOOR,
     TERM_GLOW, TERM_LAMPS, TERM_MASK, TERM_PROBES, TERM_SIDES, TERM_WHOLE, UNLIT, VERTEX_ALPHA,
     VERTEX_LIGHT, VERTEX_LIGHT_ALONE, VIS_ROOMS, WATER, animated, base_sampler, base_texture,
     bump_normal_texture, dir_lightmap_texture, envmap_sampler, envmap_texture, lightmap_sampler,
@@ -133,6 +133,50 @@ import kjk::odyssey_lightmap::{sample_lightmap_bicubic};
 @if(!PARTICLE_SURFACE && WOUND_CAP) import kjk::odyssey_wound::{eval_wound_cap};
 
 @if(RAY_QUERIES) enable wgpu_ray_query;
+
+// How much of a surface's shine from the area's lamps and its baked light the
+// reflections draw instead (`satin_ask`): 0 for none, 1 for all of it.
+var<private> satin_share: f32 = 0.0;
+
+// What satin metal and satin paint under a clear coat ask the reflections
+// for: x how much of their shine, y their roughness, z the reflectance seen
+// from straight above. A surface smoother than 0.34 has the mirror's own code,
+// and past 0.64 the shine is too broad to tell from the baked light.
+fn satin_ask(pbr: PbrProps) -> vec3<f32> {
+    var rough = pbr.roughness;
+    var f0 = dot(pbr.f0, LUMA);
+    var asked = smoothstep(0.2, 0.3, pbr.metalness);
+@if(HAS_PAINT_COAT || WET_SURFACE) {
+    if coat.x > 0.0 {
+        // The coat and the paint under it mirror in cones of their own, but
+        // one ray has one cone. It gets the width at which a small lamp is as
+        // bright in it as in the two together: a lobe's peak goes with its
+        // reflectance over the fourth power of its roughness.
+        let over = 0.04 * coat.x;
+        let under = f0 * (1.0 - over);
+        let coat_4 = max(coat.y * coat.y * coat.y * coat.y, 1e-4);
+        let body_4 = max(rough * rough * rough * rough, 1e-4);
+        rough = sqrt(sqrt((over + under) / (over / coat_4 + under / body_4)));
+        f0 = over + under;
+        asked = max(asked, smoothstep(0.05, 0.4, coat.x));
+    }
+}
+    if rough < 0.34 {
+        return vec3<f32>(0.0);
+    }
+    return vec3<f32>(asked * (1.0 - smoothstep(0.56, 0.64, rough)), rough, f0);
+}
+
+// The reflections' code of a satin surface in the frame's alpha: under -4,
+// 32 steps of its roughness from 0.34 to 0.65 and 32 of its reflectance from
+// 0.02 to 1. A dither between two steps, new each frame, leaves no border
+// where a slow change crosses a step.
+fn satin_code(pixel: vec2<f32>, rough: f32, f0: f32) -> f32 {
+    let at = fract(dot(pixel, vec2<f32>(0.7548777, 0.5698403)) + f32(globals.frame_count % 64u) * 0.618034);
+    let r = clamp(floor((rough - 0.34) * 100.0 + at), 0.0, 31.0);
+    let f = clamp(floor(log(max(f0, 0.02) * 50.0) * (31.0 / 3.912023) + fract(at + 0.5)), 0.0, 31.0);
+    return -4.0 - (r * 32.0 + f);
+}
 
 @if(DETAIL_NORMAL) {
 // The normal the surface is shaded with, for the reflections
@@ -1629,6 +1673,21 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 @if(DETAIL_NORMAL) {
     detail_normal = select(vec3<f32>(0.0), shade_normal, raw_has_normal);
 }
+    var satin = vec3<f32>(0.0);
+@if(!TRANSPARENT_SURFACE && !HIDE_SURFACE) {
+    if enhanced && pbr_on && raw_has_normal && linear_output && (lights.enhanced & SATIN_BIT) != 0u
+        && params.diffuse.w < 2.0 && (params.flags & OPAQUE_SURFACE) != 0u && (params.flags & ON_TOP) == 0u
+    {
+        satin = satin_ask(pbr);
+@if(WET_SURFACE) {
+        // Rain's film and the puddles have reflections of their own.
+        if wet_film.x > 0.0 || puddle_deck > 0.1 {
+            satin = vec3<f32>(0.0);
+        }
+}
+        satin_share = satin.x;
+    }
+}
     var pbr_spec = vec3<f32>(0.0);
 @if(HAS_DIR_LIGHTMAP_TEX) {
     var dir_mod = vec3<f32>(1.0);
@@ -2736,7 +2795,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                         + baked_linear_hdr * (unshadowed * fitted_kept);
                     let room_spec_vis = clamp(dot(baked_ext_lin, LUMA) * 1.6, 0.0, 1.35);
                     if room_spec_vis > 0.01 {
-                        pbr_spec = pbr_spec + given.spec * room_spec_vis;
+                        pbr_spec = pbr_spec + given.spec * (room_spec_vis * (1.0 - satin_share));
                     }
                 }
             }
@@ -2832,7 +2891,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                 let bark_dir_spec = mix(dir_baked, vec3<f32>(dir_luma) * vec3<f32>(0.90, 0.95, 1.04), 0.85);
                 pbr_spec = pbr_spec + ggx_spec(bark_wet_normal, view_dir, dom_dir, max(pbr.roughness, 0.22), pbr.f0) * bark_dir_spec;
 } @else {
-                pbr_spec = pbr_spec + ggx_spec(shade_normal, view_dir, dom_dir, max(pbr.roughness, 0.28), pbr.f0) * dir_baked;
+                pbr_spec = pbr_spec + ggx_spec(shade_normal, view_dir, dom_dir, max(pbr.roughness, 0.28), pbr.f0) * dir_baked * (1.0 - satin_share);
 }
 @if(ROCK_WALL && (HAS_PAINT_COAT || WET_SURFACE)) {
                 rock_film_glint = ROCK_FILM_LAMP_GLINT * rock_film_sky_glint;
@@ -3740,6 +3799,7 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
 @if(HAS_PAINT_COAT || WET_SURFACE) {
         left *= 1.0 - clamp(coat.x, 0.0, 1.0);
 }
+        left *= 1.0 - satin_share;
 @if(WET_SURFACE) {
         // The rain's own code draws what wet ground and wet stone mirror.
         let wet = max(rain_map::wet_now(rain_map_params, weather.wet.x), weather.rain.z);
@@ -4258,6 +4318,8 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                 }
                 let s_bin = u32(clamp(round(ssr_refl * 15.0), 1.0, s_max));
                 alpha = 2.0 + f32(r_bin * 16u + s_bin) + sky;
+            } else if satin.x > 0.004 {
+                alpha = satin_code(in.position.xy, satin.y, satin.x * satin.z);
             } else {
                 alpha = 1.0;
             }
@@ -4286,6 +4348,8 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
                 let r_bin = u32(clamp(round((ssr_rough / 0.52) * 15.0), 0.0, 15.0));
                 let s_bin = u32(clamp(round(ssr_refl * 15.0), 1.0, 15.0));
                 alpha = 2.0 + f32(r_bin * 16u + s_bin) + sky;
+            } else if satin.x > 0.004 {
+                alpha = satin_code(in.position.xy, satin.y, satin.x * satin.z);
             } else {
                 alpha = 1.0;
             }

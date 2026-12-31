@@ -39,7 +39,8 @@ struct SsrParams {
     // x: how much the area's reflections are water's (`surroundings.rs`'s
     // `water_fresnel`). y: how many times their light the probes' pictures
     // hold (`exposure`). z: 1 when the frame before left a history for
-    // `ssr_soft.wesl`. w: unused.
+    // `ssr_soft.wesl`. w: 1 when rough satin asks for reflections too
+    // (`render_options::satin_reflections`).
     area: vec4<f32>,
     // xyz: the sky the area's bake lit it with, the light a level surface
     // under the whole sky takes; w: its brightness at the horizon over
@@ -176,12 +177,38 @@ struct ProbeList {
 // What `ssr_soft.wesl` needs to know of a satin surface's reflection.
 // `soft_bin` is 0 for every other surface, which is drawn as it was traced.
 var<private> soft_bin: u32 = 0u;
+var<private> soft_rough: f32 = 0.0;
 var<private> soft_weight: f32 = 0.0;
 // How far the ray went, or 0 when it found nothing.
 var<private> soft_reach: f32 = 0.0;
 
 // Below this roughness bin the cone is narrower than two degrees.
 const SATIN_BIN: u32 = 3u;
+
+// Whether the surface is rough satin, by its own code (`odyssey.wesl`'s
+// `satin_code`). Its rays carry the light they meet unweighted, and
+// `soft_weight` holds the share of it that the surface mirrors.
+var<private> rough_satin: bool = false;
+// The brightest light one ray of rough satin may bring, in the frame's
+// linear light.
+const SATIN_MOST: f32 = 24.0;
+
+// The normal of one microfacet that `view_dir` sees on a surface with the
+// normal `n` and the GGX width `alpha`, for the random numbers `u` (Dupuy and
+// Benyoub, "Sampling Visible GGX Normals with Spherical Caps").
+fn satin_facet(view_dir: vec3<f32>, n: vec3<f32>, alpha: f32, u: vec2<f32>) -> vec3<f32> {
+    let up = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(n.y) < 0.99);
+    let t = normalize(cross(up, n));
+    let b = cross(n, t);
+    let v = vec3<f32>(dot(view_dir, t), dot(view_dir, b), max(dot(view_dir, n), 0.02));
+    let stretched = normalize(vec3<f32>(v.xy * alpha, v.z));
+    let around = 6.2831853 * u.x;
+    let z = (1.0 - u.y) * (1.0 + stretched.z) - stretched.z;
+    let side = sqrt(clamp(1.0 - z * z, 0.0, 1.0));
+    let half = vec3<f32>(side * cos(around), side * sin(around), z) + stretched;
+    let m = normalize(vec3<f32>(half.xy * alpha, max(half.z, 1e-4)));
+    return t * m.x + b * m.y + n * m.z;
+}
 }
 
 fn decode_detail_normal(e: vec2<f32>) -> vec3<f32> {
@@ -469,7 +496,11 @@ fn rt_reflection_fallback(
     roofed: f32,
 ) -> RtReflection {
     let debug_isolated = ssr.frame_debug.y != 0u || ssr.frame_debug.w != 0u;
-    if !is_water_ssr && roughness > 0.36 {
+    var too_rough = !is_water_ssr && roughness > 0.36;
+    var most = 4.0;
+    @if(SSR_SOFT) { too_rough = too_rough && !rough_satin; }
+    @if(SSR_SOFT) { most = select(most, SATIN_MOST, rough_satin); }
+    if too_rough {
         return RtReflection(false, vec4<f32>(0.0), false);
     }
     var q: ray_query;
@@ -511,7 +542,7 @@ fn rt_reflection_fallback(
         hit_col = lit.rgb;
     } else if lit.w > 0.5 {
         hit_t = hit.t;
-        hit_col = min(lit.rgb * ssr.surroundings.z, vec3<f32>(4.0));
+        hit_col = min(lit.rgb * ssr.surroundings.z, vec3<f32>(most));
     } else {
         hit_t = hit.t;
         let hit_pos = origin + refl_dir * hit.t;
@@ -582,6 +613,9 @@ fn rt_reflection_fallback(
 
 @if(SSR_SOFT) {
     soft_reach = select(hit_t, 600.0, sky_seen);
+    if rough_satin {
+        return RtReflection(true, vec4<f32>(sanitize_hdr(hit_col), 1.0), sky_seen);
+    }
 }
     hit_col = pool_light(hit_col, roofed);
     let hit_luma = dot(hit_col, vec3<f32>(0.299, 0.587, 0.114));
@@ -836,7 +870,7 @@ fn probes_reflection(origin: vec3<f32>, refl_dir: vec3<f32>, roughness: f32) -> 
 }
 }
 
-@if(SSR_SURROUNDINGS || SSR_PROBES) {
+@if(SSR_SURROUNDINGS || SSR_PROBES || SSR_SOFT) {
 // How much of the surroundings a surface reflects, from its Fresnel
 // reflectance `f0`, roughness and view angle (Karis's fit of the split-sum
 // lookup, "Physically Based Shading on Mobile"). A rough surface seen at a
@@ -849,6 +883,9 @@ fn surroundings_brdf(f0: f32, roughness: f32, ndotv: f32) -> f32 {
     let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
     return f0 * ab.x + ab.y;
 }
+}
+
+@if(SSR_SURROUNDINGS || SSR_PROBES) {
 
 // A reflection that found nothing on screen takes the area's surroundings,
 // weighted as a screen hit would be, times their share. The ray from
@@ -909,7 +946,12 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, half_mode: bool, coarse: bo
         }
         return vec4<f32>(sanitize_hdr(src.rgb), 1.0);
     }
-    if src.a < 2.5 {
+    var asks = src.a >= 2.5;
+@if(SSR_SOFT) {
+    rough_satin = src.a < -3.5;
+    asks = asks || rough_satin;
+}
+    if !asks {
         if half_mode {
             return vec4<f32>(0.0);
         }
@@ -927,7 +969,12 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, half_mode: bool, coarse: bo
         }
         return vec4<f32>(sanitize_hdr(src.rgb), 1.0);
     }
-    let packed = u32(max(round(src.a - 2.0), 0.0));
+    var packed = u32(max(round(src.a - 2.0), 0.0));
+@if(SSR_SOFT) {
+    // Rough satin counts as a middling surface where the code below asks
+    // for bins, and takes its own numbers after that.
+    packed = select(packed, 8u * 16u + 10u, rough_satin);
+}
     // In an area with rain, a puddle's roughness bin comes tagged
     // (`odyssey.wesl`'s `PUDDLE_TAG`): bins 11 to 15 are a puddle's 1 to 5.
     @if(RAIN_RINGS) let tagged_r = (packed >> 4u) & 15u;
@@ -946,8 +993,16 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, half_mode: bool, coarse: bo
     if s_bin == 0u {
         return ssr_miss(src, half_mode);
     }
-    let roughness = (f32(r_bin) / 15.0) * 0.52;
+    var roughness = (f32(r_bin) / 15.0) * 0.52;
     let refl_str = f32(s_bin) / 15.0;
+@if(SSR_SOFT) {
+    var satin_f0 = 0.04;
+    if rough_satin {
+        let code = u32(max(round(-src.a - 4.0), 0.0));
+        roughness = 0.345 + f32(code >> 5u) * 0.01;
+        satin_f0 = 0.02 * exp((f32(code & 31u) + 0.5) * (3.912023 / 31.0));
+    }
+}
 
     let vp_origin = vec2<f32>(ssr.bounds.xy);
     let vp_size = max(vec2<f32>(ssr.bounds.zw - ssr.bounds.xy), vec2<f32>(1.0));
@@ -1086,6 +1141,23 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, half_mode: bool, coarse: bo
             refl_dir = tilted;
         }
     }
+@if(SSR_SOFT) {
+    if rough_satin {
+        var g = pixel_u.x * 1973u + pixel_u.y * 9277u;
+        g = (g ^ (g >> 15u)) * 2246822519u;
+        g = (g ^ (g >> 13u)) * 3266489917u;
+        g = g ^ (g >> 16u);
+        let u = (g & 0xffff0000u) + ssr.frame_debug.x * 3242174889u;
+        let v = (g << 16u) + ssr.frame_debug.x * 2447445414u;
+        let facet = satin_facet(view_dir, base_n, roughness * roughness, vec2<f32>(f32(v >> 8u), f32(u >> 8u)) / 16777216.0);
+        refl_dir = reflect(-view_dir, facet);
+        // A ray that goes into the surface comes out of it on the other side.
+        let into = dot(refl_dir, base_n);
+        if into < 0.02 {
+            refl_dir = normalize(refl_dir + base_n * (0.04 - 2.0 * into));
+        }
+    }
+}
     if pool_open >= 0.0 && ssr.pools.x > 0.0 {
         let lift = ssr.pools.x * smoothstep(0.55, 0.95, pool_open);
         refl_dir = normalize(mix(refl_dir, vec3<f32>(0.0, 1.0, 0.0), lift));
@@ -1108,7 +1180,8 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, half_mode: bool, coarse: bo
     let f0 = surface_f0(refl_str, is_water_ssr);
     let fresnel = f0 + (1.0 - f0) * pow(max(1.0 - ndotv, 0.0), select(5.0, 4.0, is_water_ssr));
     let str_scale = clamp(select(ssr.wave_time.y, 1.0, ssr.wave_time.y <= 0.0), 0.0, 2.0);
-    let max_weight = fresnel * refl_str * rough_fade * cam_fade * str_scale;
+    var max_weight = fresnel * refl_str * rough_fade * cam_fade * str_scale;
+    @if(SSR_SOFT) { max_weight = select(max_weight, surroundings_brdf(satin_f0, roughness, ndotv) * str_scale, rough_satin); }
     // Water reflects 2% from straight above, so under `water_fresnel` a
     // faint reflection is still drawn: a puddle's must not be dropped.
     let least_weight = mix(0.010, 0.002, clamp(ssr.area.x, 0.0, 1.0));
@@ -1119,6 +1192,7 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, half_mode: bool, coarse: bo
 @if(SSR_SOFT) {
     if satin {
         soft_bin = r_bin;
+        soft_rough = roughness;
         soft_weight = max_weight;
     }
 }
@@ -1136,6 +1210,16 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, half_mode: bool, coarse: bo
     var rays_for_water = false;
 @if(RAY_QUERIES) {
     rays_for_water = is_water_ssr && ssr.surroundings.y > 0.5 && ssr.frame_debug.z != 0u;
+}
+@if(SSR_SOFT && RAY_QUERIES) {
+    // Where the traced rays see the rooms' own light, rough satin takes them
+    // alone. What it mirrors then does not change as the camera turns.
+    if rough_satin && ssr.frame_debug.z != 0u && ssr.surroundings.z > 0.0 {
+        let traced = rt_reflection_fallback(
+            origin, refl_dir, roughness, refl_str, base_n, view_dir, src.rgb, false, cam_dist, half_mode, 0.0,
+        );
+        return select(vec4<f32>(0.0), traced.colour, traced.found);
+    }
 }
     let max_steps = select(select(64u, 40u, coarse), select(72u, 48u, coarse), is_water_ssr);
     let max_dist = select(select(18.0, 12.0, coarse), 140.0, is_water_ssr);
@@ -1243,6 +1327,11 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, half_mode: bool, coarse: bo
             ) * sky_vis;
 @if(SSR_SOFT) {
             soft_reach = 600.0;
+            // One flat picture of the surroundings can put a lamp in the wrong
+            // place, so rough satin takes nothing from it.
+            if rough_satin {
+                return vec4<f32>(0.0);
+            }
 }
             if ssr.frame_debug.y == 3u {
                 return vec4<f32>(0.0, 0.0, clamp(0.25 + surroundings_weight * 3.0, 0.0, 1.0), 1.0);
@@ -1280,7 +1369,8 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, half_mode: bool, coarse: bo
     // Under `water_fresnel`, wet ground that is not live water mirrors
     // nothing brighter than white: a glossy film's blurred rays that now
     // and then meet a glare orb or a lamp's flare would leave white specks.
-    let any_max = mix(4.0, 1.4, smoothstep(0.05, 0.52, roughness));
+    var any_max = mix(4.0, 1.4, smoothstep(0.05, 0.52, roughness));
+    @if(SSR_SOFT) { any_max = select(any_max, SATIN_MOST, rough_satin); }
     let max_refl = select(any_max, min(any_max, 1.0), !is_water_ssr && ssr.area.x > 0.0);
     let hit_col = pool_light(sanitize_hdr(min(
         textureSampleLevel(scene_tex, linear_sampler, sample_texel / whole_size, 0.0).rgb,
@@ -1300,6 +1390,11 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, half_mode: bool, coarse: bo
     let dist_fade = 1.0 - smoothstep(max_dist * 0.55, max_dist, hi_t);
     let max_w = select(0.78, 0.82, is_water_ssr);
     let confidence = edge_u * edge_v * dist_fade * back_fade;
+@if(SSR_SOFT) {
+    if rough_satin {
+        return vec4<f32>(hit_col, 1.0) * confidence;
+    }
+}
     let cap = max_w * max(str_scale, 1.0);
     var screen_share = confidence;
 @if(SSR_PROBES) {
@@ -1359,6 +1454,11 @@ struct SoftTrace {
     @location(1) facts: vec4<f32>,
 }
 
+// The roughness that `facts.z` holds as 1, as in `ssr_soft.wesl`.
+fn soft_rough_most() -> f32 {
+    return select(0.52, 0.66, ssr.area.w > 0.5);
+}
+
 @fragment
 fn trace_soft(in: FullscreenVertexOutput) -> SoftTrace {
     let pixel_u = ssr.bounds.xy + vec2<u32>(in.position.xy);
@@ -1371,7 +1471,7 @@ fn trace_soft(in: FullscreenVertexOutput) -> SoftTrace {
     let root = max(round(sqrt(clamp(soft_weight * 0.5, 0.0, 1.0)) * 1023.0), 1.0) / 1023.0;
     let weight = 2.0 * root * root;
     let reach = soft_reach / (soft_reach + 4.0);
-    return SoftTrace(light / weight, vec4<f32>(reach, root, f32(soft_bin) / 15.0, 0.0));
+    return SoftTrace(select(light / weight, light, rough_satin), vec4<f32>(reach, root, soft_rough / soft_rough_most(), 0.0));
 }
 } @else {
 @fragment

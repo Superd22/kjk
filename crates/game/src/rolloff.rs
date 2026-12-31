@@ -24,7 +24,7 @@ use bevy::asset::uuid_handle;
 use bevy::camera::Hdr;
 use bevy::core_pipeline::{Core3d, Core3dSystems, FullscreenShader};
 use bevy::prelude::*;
-use bevy::render::camera::ExtractedCamera;
+use bevy::render::camera::{ExtractedCamera, TemporalJitter};
 use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::extract_component::{ExtractComponent, ExtractComponentPlugin};
 use bevy::render::render_asset::RenderAssets;
@@ -52,8 +52,9 @@ use crate::passes::LinearLegacyBlend;
 use crate::pipelines::Compiled;
 use crate::prepasses::{DeclarePrepassNeeds, DepthCoverage, Need, PrepassNeeds};
 use crate::render_options::{
-    CONTACT_SHADOWS_BIT, ENHANCED_BIT, LINEAR_MAIN_BIT, MODERN_WATER_BIT, PBR_BIT, RT_DIRECT_BIT,
-    INDIRECT_BAKE_BIT, RT_GI_BIT, RT_REFLECTIONS_BIT, SOFT_PARTICLES_BIT, SPLIT_LIGHT_BIT, SSR_BIT,
+    CONTACT_SHADOWS_BIT, ENHANCED_BIT, INDIRECT_BAKE_BIT, LINEAR_MAIN_BIT, MODERN_WATER_BIT,
+    PBR_BIT, RT_DIRECT_BIT, RT_GI_BIT, RT_REFLECTIONS_BIT, SATIN_BIT, SOFT_PARTICLES_BIT,
+    SPLIT_LIGHT_BIT, SSR_BIT,
 };
 use crate::scene::AreaFogColor;
 use crate::ui_composite::{
@@ -485,6 +486,7 @@ fn tell_shader(
     queries: Option<Res<crate::render_options::RayQueries>>,
     primary: crate::scene::PrimaryScene,
     cameras: Query<&Msaa, SceneCamera>,
+    blending: Query<(), (SceneCamera, With<TemporalJitter>)>,
     area: Option<ResMut<AreaLights>>,
     mut buffers: ResMut<Assets<ShaderBuffer>>,
 ) {
@@ -515,6 +517,15 @@ fn tell_shader(
         } else {
             0
         };
+        // Only a view that blends its frames has the soft reflections.
+        let satin = if visual.ssr_quality == crate::visual_settings::SsrQuality::Full
+            && crate::render_options::satin_reflections()
+            && !blending.is_empty()
+        {
+            SATIN_BIT
+        } else {
+            0
+        };
         let soft = if visual.soft_particles {
             SOFT_PARTICLES_BIT
         } else {
@@ -541,7 +552,18 @@ fn tell_shader(
         } else {
             0
         };
-        ENHANCED_BIT | linear | pbr | cs | water | ssr | soft | rt_direct | rt_gi | rt_refl | indirect
+        ENHANCED_BIT
+            | linear
+            | pbr
+            | cs
+            | water
+            | ssr
+            | satin
+            | soft
+            | rt_direct
+            | rt_gi
+            | rt_refl
+            | indirect
     } else {
         0
     };

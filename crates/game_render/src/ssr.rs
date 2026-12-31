@@ -78,7 +78,8 @@ struct SsrParams {
     /// x: how much the area's reflections are water's
     /// (`AreaSurroundings::water_fresnel`). y: how many times their light
     /// the probes' pictures hold (`AreaSurroundings::probe_exposure`). z: 1
-    /// when the frame before left a history for `ssr_soft`. w: unused.
+    /// when the frame before left a history for `ssr_soft`. w: 1 when rough
+    /// satin asks for reflections (`render_options::satin_reflections`).
     area: Vec4,
     /// xyz: the sky the area's bake lit it with, w: its horizon gain
     /// (`AreaSurroundings::sky`), or zero.
@@ -891,7 +892,11 @@ fn pass(
                 .as_deref()
                 .map_or(1.0, |area| area.probe_exposure),
             if follows { 1.0 } else { 0.0 },
-            0.0,
+            if kjk_game::render_options::satin_reflections() {
+                1.0
+            } else {
+                0.0
+            },
         ),
         sky: surroundings.as_deref().map_or(Vec4::ZERO, |area| area.sky),
         pools: surroundings

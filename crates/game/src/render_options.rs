@@ -46,6 +46,10 @@ pub const INDIRECT_BAKE_BIT: u32 = 1024;
 /// with stored light add the live suns too. Older bakes without the suns'
 /// direct light keep the look they were approved with.
 pub const SPLIT_LIGHT_BIT: u32 = 2048;
+/// The reflections draw the shine of rough satin paint and metal, and those
+/// surfaces leave out their own highlights of the area's lamps
+/// (`satin_reflections`).
+pub const SATIN_BIT: u32 = 4096;
 
 /// Whether Phase 4 PBR material response, normal mapping, and directional GI
 /// shading are enabled under Enhanced mode (`KJK_PBR=off` disables for A/B).
@@ -96,6 +100,17 @@ pub fn modern_water_enabled() -> bool {
 pub fn ssr_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| phase5_enabled() && env_enabled("KJK_SSR"))
+}
+
+/// Whether the soft reflections go on into rough satin, up to a roughness of
+/// about 0.6 (`KJK_SSR_SATIN=on` turns this on). It is a trial and off by
+/// default. It needs the soft reflections (`KJK_SSR_SOFT`).
+pub fn satin_reflections() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("KJK_SSR_SATIN").is_ok_and(|value| value.trim() == "on")
+            && std::env::var("KJK_SSR_SOFT").map_or(true, |value| value.trim() != "off")
+    })
 }
 
 /// Whether Phase 5 volumetric light shafts and atmosphere scattering are enabled (`KJK_VOLUMETRICS=off` disables).
