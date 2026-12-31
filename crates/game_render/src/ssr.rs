@@ -966,6 +966,9 @@ fn pass(
     }
 
     let post = target.post_process_write();
+    if kjk_game::lost_work::loses(Work::Reflections, frame.0, marks) {
+        return;
+    }
     let view_buf_id = view_buf.id();
     let trace_key = (
         [

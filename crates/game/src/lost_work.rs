@@ -82,6 +82,11 @@ impl DrawnMarks {
         self.recorded.fetch_or(1 << at, Ordering::Relaxed);
     }
 
+    /// Notes `work` as recorded without its mark, as when the card lost it.
+    fn lose(&self, work: Work) {
+        self.recorded.fetch_or(1 << work as u32, Ordering::Relaxed);
+    }
+
     /// The marks recorded since the last call, one bit each.
     pub(crate) fn take_recorded(&self) -> u32 {
         self.recorded.swap(0, Ordering::Relaxed)
@@ -95,6 +100,35 @@ impl DrawnMarks {
     pub(crate) fn wipe(&self, encoder: &mut CommandEncoder) {
         encoder.clear_buffer(&self.marks, 0, None);
     }
+}
+
+/// `KJK_LOSE_WORK` is a debugging switch that leaves out a pass's drawing, as
+/// a graphics card that was restarted does. `scene:50` leaves out the scene of
+/// every 50th frame, and `reflections:50` the reflections. With `:unnoticed`
+/// after it, the tonemap is not told, which shows the picture that kjk drew
+/// before it had the marks.
+pub fn loses(work: Work, frame: u32, marks: Option<&DrawnMarks>) -> bool {
+    static ASKED: std::sync::LazyLock<Option<(Work, u32, bool)>> = std::sync::LazyLock::new(|| {
+        let value = std::env::var("KJK_LOSE_WORK").ok()?;
+        let mut parts = value.trim().split(':');
+        let work = match parts.next()? {
+            "scene" => Work::Scene,
+            "reflections" => Work::Reflections,
+            _ => return None,
+        };
+        let every = parts.next()?.parse().ok().filter(|every| *every > 0)?;
+        Some((work, every, parts.next() == Some("unnoticed")))
+    });
+    let Some((asked, every, unnoticed)) = *ASKED else {
+        return false;
+    };
+    if asked != work || !frame.is_multiple_of(every) {
+        return false;
+    }
+    if let Some(marks) = marks.filter(|_| !unnoticed) {
+        marks.lose(work);
+    }
+    true
 }
 
 /// Every view's marks. They stay the same from frame to frame.

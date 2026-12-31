@@ -249,6 +249,7 @@ fn main_pass(
     opaque_phases: Res<ViewBinnedRenderPhases<Opaque3d>>,
     alpha_mask_phases: Res<ViewBinnedRenderPhases<AlphaMask3d>>,
     pass_times: Option<Res<crate::pass_times::PassTimes>>,
+    frame: Res<bevy::diagnostic::FrameCount>,
     mut ctx: RenderContext,
 ) {
     let view_entity = view.entity();
@@ -313,10 +314,14 @@ fn main_pass(
     } else {
         &color_attachments[..1]
     };
+    let depth_attachment = depth.get_attachment(StoreOp::Store);
+    if crate::lost_work::loses(Work::Scene, frame.0, marks) {
+        return;
+    }
     let mut render_pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
         label: Some("main_opaque_pass_3d"),
         color_attachments: attachments,
-        depth_stencil_attachment: Some(depth.get_attachment(StoreOp::Store)),
+        depth_stencil_attachment: Some(depth_attachment),
         timestamp_writes: pairs.as_ref().map(|pairs| pairs.render(0)),
         occlusion_query_set: None,
         multiview_mask: None,
