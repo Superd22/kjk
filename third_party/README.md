@@ -604,6 +604,8 @@ sections are removed from `Cargo.toml`, because the examples are not copied.
    shows nowhere. A command buffer also keeps the residency sets it was
    submitted with until it is done. Light bakes on a Mac still lose work now
    and then ("Caused GPU Hang Error"), and the cause is not known.
+   `src/metal/lost_passes.rs` (new) names the passes of such a command buffer
+   when `KJK_NAME_LOST_PASSES=1` is set, to find the pass that hangs the card.
 
 5. `src/vulkan/device.rs`: `pipeline_cache_get_data` reads the cache into a
    buffer with room for the header that wgpu-core puts in front of it.

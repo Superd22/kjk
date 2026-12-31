@@ -233,7 +233,11 @@ impl super::CommandEncoder {
             }
 
             autoreleasepool(|_| {
-                self.state.blit = Some(cmd_buf.blitCommandEncoder().unwrap());
+                let encoder = cmd_buf.blitCommandEncoder().unwrap();
+                if super::lost_passes::wanted() {
+                    encoder.setLabel(Some(objc2_foundation::ns_string!("copies")));
+                }
+                self.state.blit = Some(encoder);
             });
 
             #[allow(clippy::panicking_unwrap, reason = "false positive (fixed by 1.93.1)")]
@@ -275,6 +279,11 @@ impl super::CommandEncoder {
             autoreleasepool(|_| {
                 self.state.acceleration_structure_builder =
                     cmd_buf.accelerationStructureCommandEncoder().to_owned();
+                if super::lost_passes::wanted() {
+                    if let Some(encoder) = &self.state.acceleration_structure_builder {
+                        encoder.setLabel(Some(objc2_foundation::ns_string!("ray structures")));
+                    }
+                }
             });
         }
         self.state.acceleration_structure_builder.clone().unwrap()
@@ -501,7 +510,9 @@ impl crate::CommandEncoder for super::CommandEncoder {
         }
 
         let raw = autoreleasepool(move |_| {
-            let cmd_buf_ref = if retain_references {
+            let cmd_buf_ref = if super::lost_passes::wanted() {
+                super::lost_passes::command_buffer(queue, retain_references)
+            } else if retain_references {
                 queue.commandBuffer()
             } else {
                 queue.commandBufferWithUnretainedReferences()

@@ -26,6 +26,7 @@ mod command;
 mod conv;
 mod device;
 mod library_from_metallib;
+mod lost_passes;
 mod surface;
 mod time;
 
@@ -785,6 +786,9 @@ impl crate::Queue for Queue {
             };
 
             for cmd_buffer in command_buffers {
+                if lost_passes::wanted() {
+                    lost_passes::watch(&cmd_buffer.raw);
+                }
                 cmd_buffer.raw.commit();
                 // One command buffer per `end_encoding` call moves from the
                 // "created but not yet submitted" bucket into the submitted

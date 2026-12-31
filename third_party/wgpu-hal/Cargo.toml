@@ -403,6 +403,8 @@ default-features = false
 version = "0.3.2"
 features = [
     "std",
+    "NSArray",
+    "NSDictionary",
     "NSError",
     "NSProcessInfo",
     "NSRange",
