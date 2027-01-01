@@ -469,6 +469,10 @@ fn soften(px: vec2<i32>, size: vec2<f32>, facts: vec4<f32>) -> vec4<f32> {
 // How much of its hue the sheen takes from the light on the surface itself.
 // A lamp's picture is a cold white, whatever light the lamp gives the room.
 const SATIN_TINT: f32 = 0.65;
+// How much of the sheen is left where the surface has no light of its own, such
+// as in the narrow recess beside a lamp. With all of it, such a place was a
+// flat, violet grey strip.
+const SATIN_UNLIT: f32 = 0.25;
 // The sheen's linear light never reaches this.
 const SATIN_TOP: f32 = 0.15;
 
@@ -479,8 +483,9 @@ fn satin_sheen(light: vec3<f32>, under: vec3<f32>) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     let own = luma(under);
-    let hue = mix(light / bright, under / max(own, 1e-5), SATIN_TINT * smoothstep(0.0, 0.002, own));
-    return max(hue, vec3<f32>(0.0)) * (bright * SATIN_TOP / (bright + SATIN_TOP));
+    let hue = mix(light / bright, under / max(own, 1e-5), SATIN_TINT * smoothstep(0.0, 0.0004, own));
+    let share = mix(SATIN_UNLIT, 1.0, own / (own + 0.0015));
+    return max(hue, vec3<f32>(0.0)) * (share * bright * SATIN_TOP / (bright + SATIN_TOP));
 }
 
 @fragment
