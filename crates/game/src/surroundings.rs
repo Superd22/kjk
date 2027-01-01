@@ -150,6 +150,9 @@ pub struct AreaSurroundings {
     pub pools: Pools,
     /// `Surroundings::sky`.
     pub sky: Vec4,
+    /// Whether a built material of the area asks for a soft sheen
+    /// (`satin_asked`).
+    pub satin: bool,
 }
 
 pub struct SurroundingsPlugin;
@@ -158,7 +161,30 @@ impl Plugin for SurroundingsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<AreaSurroundings>()
             .add_plugins(ExtractResourcePlugin::<AreaSurroundings>::default())
-            .add_systems(Update, show_on_scene.before(crate::pipelines::WarmupStart));
+            .add_systems(
+                Update,
+                (show_on_scene, follow_satin)
+                    .chain()
+                    .before(crate::pipelines::WarmupStart),
+            );
+    }
+}
+
+/// Whether the reflections draw the shine of one of the loaded area's built
+/// materials (`satin` in `surface_built`).
+pub(crate) fn satin_asked(primary: &PrimaryScene) -> bool {
+    crate::render_options::satin_reflections()
+        && (primary.get())
+            .and_then(|scene| scene.builds.get::<crate::surface_built::AreaBuilt>())
+            .is_some_and(|built| built.has_satin())
+}
+
+/// Tells the reflections about the area's satin, which a changed surface file
+/// may turn on or off while the area stays loaded.
+fn follow_satin(primary: PrimaryScene, mut area: ResMut<AreaSurroundings>) {
+    let satin = satin_asked(&primary);
+    if area.satin != satin {
+        area.satin = satin;
     }
 }
 
@@ -206,6 +232,7 @@ fn show_on_scene(
             probe_exposure: surroundings.probe_exposure,
             pools: surroundings.pools,
             sky: surroundings.sky,
+            satin: false,
         },
         None => AreaSurroundings::default(),
     };

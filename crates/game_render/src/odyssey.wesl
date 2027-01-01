@@ -59,7 +59,7 @@ import kjk::odyssey_helpers::{lamp_strength, max3, safe_normalize, sanitize_hdr,
     bark_foot_share, bark_frame, bark_moss_sheen, bark_px_moss, bark_shadow, bark_sky_exp,
     bark_sky_sheen, bark_ssr_strength, bark_wet, bark_wet_film, bark_wet_normal, bark_wet_roughness
 };
-@if(BUILT_SURFACE) import kjk::odyssey_built::{built_bounce, built_mirror, built_normal, built_pbr, built_surface, built_through};
+@if(BUILT_SURFACE) import kjk::odyssey_built::{built_bounce, built_mirror, built_normal, built_pbr, built_satin, built_surface, built_through};
 @if(MOVING_BUILT) import kjk::odyssey_built::{MovedPlace, built_place, built_surface_moved};
 import kjk::odyssey_micro_shadow::{surface_open};
 import kjk::odyssey_remaster_helpers::{tex_glow_share, with_ground_map};
@@ -169,12 +169,12 @@ fn satin_ask(pbr: PbrProps) -> vec3<f32> {
 
 // The reflections' code of a satin surface in the frame's alpha: under -4,
 // 32 steps of its roughness from 0.34 to 0.65 and 32 of its reflectance from
-// 0.02 to 1. A dither between two steps, new each frame, leaves no border
+// 0.004 to 1. A dither between two steps, new each frame, leaves no border
 // where a slow change crosses a step.
 fn satin_code(pixel: vec2<f32>, rough: f32, f0: f32) -> f32 {
     let at = fract(dot(pixel, vec2<f32>(0.7548777, 0.5698403)) + f32(globals.frame_count % 64u) * 0.618034);
     let r = clamp(floor((rough - 0.34) * 100.0 + at), 0.0, 31.0);
-    let f = clamp(floor(log(max(f0, 0.02) * 50.0) * (31.0 / 3.912023) + fract(at + 0.5)), 0.0, 31.0);
+    let f = clamp(floor(log(max(f0, 0.004) * 250.0) * (31.0 / 5.521461) + fract(at + 0.5)), 0.0, 31.0);
     return -4.0 - (r * 32.0 + f);
 }
 
@@ -1674,11 +1674,11 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     detail_normal = select(vec3<f32>(0.0), shade_normal, raw_has_normal);
 }
     var satin = vec3<f32>(0.0);
-@if(!TRANSPARENT_SURFACE && !HIDE_SURFACE) {
-    if enhanced && pbr_on && raw_has_normal && linear_output && (lights.enhanced & SATIN_BIT) != 0u
+@if(BUILT_SURFACE && !TRANSPARENT_SURFACE && !HIDE_SURFACE) {
+    if enhanced && pbr_on && raw_has_normal && linear_output && (lights.enhanced & SATIN_BIT) != 0u && built_satin() > 0.0
         && params.diffuse.w < 2.0 && (params.flags & OPAQUE_SURFACE) != 0u && (params.flags & ON_TOP) == 0u
     {
-        satin = satin_ask(pbr);
+        satin = satin_ask(pbr) * vec3<f32>(built_satin(), 1.0, 1.0);
 @if(WET_SURFACE) {
         // Rain's film and the puddles have reflections of their own.
         if wet_film.x > 0.0 || puddle_deck > 0.1 {

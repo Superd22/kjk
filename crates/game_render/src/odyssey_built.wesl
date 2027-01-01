@@ -30,7 +30,7 @@ struct BuiltClose {
 }
 
 struct BuiltParams {
-    // x: unused, y and z: the fade's distances, w: reflect.
+    // x: satin, y and z: the fade's distances, w: reflect.
     info: vec4<f32>,
     // xyz: the bounced light, w: the projections' sharpness.
     bounce: vec4<f32>,
@@ -326,6 +326,11 @@ fn built_pbr(pbr: PbrProps, base_rgb: vec3<f32>, normal: vec3<f32>) -> PbrProps 
 // instead (`built_mirror`).
 fn built_bounce(normal: vec3<f32>, metalness: f32) -> vec3<f32> {
     return built.bounce.rgb * (clamp(0.74 - 0.26 * normal.y, 0.48, 1.0) * (1.0 - metalness));
+}
+
+// How much of the material's shine the reflections draw (`satin`).
+fn built_satin() -> f32 {
+    return built.info.x;
 }
 
 // What bare metal mirrors of the sky and the ground, linear. `light` is the

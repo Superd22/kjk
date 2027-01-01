@@ -102,13 +102,13 @@ pub fn ssr_enabled() -> bool {
     *ENABLED.get_or_init(|| phase5_enabled() && env_enabled("KJK_SSR"))
 }
 
-/// Whether the soft reflections go on into rough satin, up to a roughness of
-/// about 0.6 (`KJK_SSR_SATIN=on` turns this on). It is a trial and off by
-/// default. It needs the soft reflections (`KJK_SSR_SOFT`).
+/// Whether the soft reflections draw the shine of the built materials that ask
+/// for it (`satin` in `surface_built`), up to a roughness of about 0.6.
+/// `KJK_SSR_SATIN=off` turns this off, and so does `KJK_SSR_SOFT=off`.
 pub fn satin_reflections() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
-        std::env::var("KJK_SSR_SATIN").is_ok_and(|value| value.trim() == "on")
+        std::env::var("KJK_SSR_SATIN").map_or(true, |value| value.trim() != "off")
             && std::env::var("KJK_SSR_SOFT").map_or(true, |value| value.trim() != "off")
     })
 }

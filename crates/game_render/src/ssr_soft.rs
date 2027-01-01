@@ -8,7 +8,8 @@
 //! blurs them over their neighbours and lays all reflections over the frame.
 //! Water, puddles and sharp mirrors go through as they were traced.
 //!
-//! Under `KJK_SSR_SATIN=on` rough satin takes part too, up to a roughness of
+//! In an area with a built material that asks for it (`satin` in
+//! `surface_built`), rough satin takes part too, up to a roughness of
 //! about 0.6. Its cone is so wide that one ray tells little, so it blends more
 //! frames and more neighbours, and a pixel with a short history borrows light
 //! from its surface near by.

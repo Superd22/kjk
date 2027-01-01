@@ -466,6 +466,23 @@ fn soften(px: vec2<i32>, size: vec2<f32>, facts: vec4<f32>) -> vec4<f32> {
     return mean;
 }
 
+// How much of its hue the sheen takes from the light on the surface itself.
+// A lamp's picture is a cold white, whatever light the lamp gives the room.
+const SATIN_TINT: f32 = 0.65;
+// The sheen's linear light never reaches this.
+const SATIN_TOP: f32 = 0.15;
+
+// The sheen of rough satin over its surface's own light `under`, both linear.
+fn satin_sheen(light: vec3<f32>, under: vec3<f32>) -> vec3<f32> {
+    let bright = luma(light);
+    if bright <= 1e-6 {
+        return vec3<f32>(0.0);
+    }
+    let own = luma(under);
+    let hue = mix(light / bright, under / max(own, 1e-5), SATIN_TINT * smoothstep(0.0, 0.002, own));
+    return max(hue, vec3<f32>(0.0)) * (bright * SATIN_TOP / (bright + SATIN_TOP));
+}
+
 @fragment
 fn resolve(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     let whole = vec2<i32>(in.position.xy);
@@ -483,6 +500,9 @@ fn resolve(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     if facts.z > 0.0 {
         let size = vec2<f32>(ssr.bounds.zw - ssr.bounds.xy);
         light = soften(px, size, facts) * (2.0 * facts.y * facts.y);
+        if src.a < -3.5 {
+            light = vec4<f32>(satin_sheen(light.rgb, sanitize(src).rgb), light.a);
+        }
     }
     if isolated {
         return vec4<f32>(sanitize(light).rgb, 1.0);

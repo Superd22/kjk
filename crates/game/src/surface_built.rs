@@ -57,6 +57,12 @@
 //! # How strongly bare metal mirrors the sky and the ground around it where
 //! # it has no env map (default 1).
 //! reflect = 1.0
+//! # How much of its shine comes from the reflections, as a broad, soft sheen
+//! # of the lamps and the room around it, from 0 (default) to 1. It is for
+//! # satin paint and metal with a roughness of 0.34 to 0.6, under Enhanced
+//! # lighting with full reflections. The material's own highlights of the
+//! # area's lamps give way to it by the same share.
+//! satin = 0.0
 //! # Optional: the light bounced from the ground onto faces with no baked
 //! # light, linear. Without it, an area with loose sand gives the light its
 //! # rock takes, and any other area gives none.
@@ -182,6 +188,8 @@ pub(crate) struct BuiltToml {
     #[serde(default = "one")]
     reflect: f32,
     #[serde(default)]
+    satin: f32,
+    #[serde(default)]
     bounce: Option<[f32; 3]>,
     #[serde(default)]
     wind: Option<WindToml>,
@@ -289,6 +297,8 @@ pub struct Built {
     pub fade_m: [f32; 2],
     pub sharpness: f32,
     pub reflect: f32,
+    /// How much of its shine the reflections draw as a soft sheen, from 0 to 1.
+    pub satin: f32,
     pub bounce: Option<[f32; 3]>,
     /// How strongly the wind moves its cloth (`cloth_wind`). 0 without a
     /// `[built.wind]` table.
@@ -377,6 +387,7 @@ impl BuiltToml {
             fade_m: self.fade_m,
             sharpness: self.sharpness.clamp(1.0, 32.0),
             reflect: self.reflect.clamp(0.0, 4.0),
+            satin: self.satin.clamp(0.0, 1.0),
             bounce: self.bounce,
             wind,
             through,
@@ -423,7 +434,7 @@ pub struct CloseParams {
 /// A material's numbers as the shader reads them (`odyssey_built.wesl`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
 pub struct BuiltParams {
-    /// x: unused. y, z: `fade_m`. w: `reflect`.
+    /// x: `satin`. y, z: `fade_m`. w: `reflect`.
     pub info: Vec4,
     /// xyz: the bounced light, linear. w: `sharpness`.
     pub bounce: Vec4,
@@ -749,7 +760,7 @@ impl AreaBuilt {
         } = &self.materials[at];
         let bounce = (built.bounce).unwrap_or(if sand { SAND_BOUNCE } else { [0.0; 3] });
         let mut params = BuiltParams {
-            info: Vec4::new(0.0, built.fade_m[0], built.fade_m[1], built.reflect),
+            info: Vec4::new(built.satin, built.fade_m[0], built.fade_m[1], built.reflect),
             bounce: Vec3::from_array(bounce).extend(built.sharpness),
             through: Vec3::from_array(built.through)
                 .extend(f32::from(u8::from(built.through.iter().any(|v| *v > 0.0)))),
@@ -796,6 +807,11 @@ impl AreaBuilt {
             .map(|m| Vec4::from_array(m.built.below));
         let (sum, n) = skins.fold((Vec4::ZERO, 0.0), |(sum, n), below| (sum + below, n + 1.0));
         (n > 0.0).then(|| sum / n)
+    }
+
+    /// Whether the reflections draw the shine of any of its materials (`satin`).
+    pub fn has_satin(&self) -> bool {
+        self.materials.iter().any(|m| m.built.satin > 0.0)
     }
 
     /// The material that takes over `texture`: the last that names it.

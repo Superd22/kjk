@@ -40,7 +40,7 @@ struct SsrParams {
     // `water_fresnel`). y: how many times their light the probes' pictures
     // hold (`exposure`). z: 1 when the frame before left a history for
     // `ssr_soft.wesl`. w: 1 when rough satin asks for reflections too
-    // (`render_options::satin_reflections`).
+    // (`AreaSurroundings::satin`).
     area: vec4<f32>,
     // xyz: the sky the area's bake lit it with, the light a level surface
     // under the whole sky takes; w: its brightness at the horizon over
@@ -885,6 +885,17 @@ fn surroundings_brdf(f0: f32, roughness: f32, ndotv: f32) -> f32 {
 }
 }
 
+@if(SSR_SOFT) {
+// The same for rough satin. Its `f0` holds the share of the shine that the
+// material asked for too, so the rise toward a grazing view shrinks with it.
+// Without that, a surface that asked for a tenth of its shine still mirrored a
+// lamp beside it in full when seen from the side.
+fn satin_brdf(f0: f32, roughness: f32, ndotv: f32) -> f32 {
+    let whole = surroundings_brdf(0.0, roughness, ndotv);
+    return surroundings_brdf(f0, roughness, ndotv) - whole * (1.0 - min(f0 * 20.0, 1.0));
+}
+}
+
 @if(SSR_SURROUNDINGS || SSR_PROBES) {
 
 // A reflection that found nothing on screen takes the area's surroundings,
@@ -1000,7 +1011,7 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, half_mode: bool, coarse: bo
     if rough_satin {
         let code = u32(max(round(-src.a - 4.0), 0.0));
         roughness = 0.345 + f32(code >> 5u) * 0.01;
-        satin_f0 = 0.02 * exp((f32(code & 31u) + 0.5) * (3.912023 / 31.0));
+        satin_f0 = 0.004 * exp((f32(code & 31u) + 0.5) * (5.521461 / 31.0));
     }
 }
 
@@ -1181,7 +1192,7 @@ fn trace_ssr(pixel_u: vec2<u32>, pixel_f: vec2<f32>, half_mode: bool, coarse: bo
     let fresnel = f0 + (1.0 - f0) * pow(max(1.0 - ndotv, 0.0), select(5.0, 4.0, is_water_ssr));
     let str_scale = clamp(select(ssr.wave_time.y, 1.0, ssr.wave_time.y <= 0.0), 0.0, 2.0);
     var max_weight = fresnel * refl_str * rough_fade * cam_fade * str_scale;
-    @if(SSR_SOFT) { max_weight = select(max_weight, surroundings_brdf(satin_f0, roughness, ndotv) * str_scale, rough_satin); }
+    @if(SSR_SOFT) { max_weight = select(max_weight, satin_brdf(satin_f0, roughness, ndotv) * str_scale, rough_satin); }
     // Water reflects 2% from straight above, so under `water_fresnel` a
     // faint reflection is still drawn: a puddle's must not be dropped.
     let least_weight = mix(0.010, 0.002, clamp(ssr.area.x, 0.0, 1.0));

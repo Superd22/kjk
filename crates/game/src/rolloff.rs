@@ -520,8 +520,8 @@ fn tell_shader(
         };
         // Only a view that blends its frames has the soft reflections.
         let satin = if visual.ssr_quality == crate::visual_settings::SsrQuality::Full
-            && crate::render_options::satin_reflections()
             && !blending.is_empty()
+            && crate::surroundings::satin_asked(&primary)
         {
             SATIN_BIT
         } else {
