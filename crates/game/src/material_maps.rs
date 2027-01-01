@@ -41,7 +41,8 @@ pub struct MapParams {
     pub paint: Vec4,
     /// What `prepare_height_aux` found: x the least depth in the height map,
     /// y the most (both as shares of `parallax.x`), z how many mips smaller
-    /// the prepared map is than the height map. w is unused. The shader knows
+    /// the prepared map is than the height map. w is how much of a door's or a
+    /// prop's shine the reflections draw (`AreaBuilt::satin_of`). The shader knows
     /// a prepared map is bound from `HAS_PACKED_HEIGHT`.
     pub height_bounds: Vec4,
 }

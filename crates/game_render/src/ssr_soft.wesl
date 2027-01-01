@@ -401,10 +401,10 @@ fn soften(px: vec2<i32>, size: vec2<f32>, facts: vec4<f32>) -> vec4<f32> {
     let reach = select(3.0, 4.0 * facts.x / max(1.0 - facts.x, 1e-3), facts.x > 0.0);
     // A settled average needs a third of the cone's width. A new one takes
     // the whole cone.
-    // Rough satin has few rays for its wide cone and takes more of it.
+    // Rough satin has few rays for its wide cone and always takes the whole.
     let is_rough = rough_satin(rough);
-    let width = tilt * max(select(0.35, 0.6, is_rough), 1.0 / sqrt(own.frames));
-    let most = select(32.0, 0.09 * size.y, is_rough);
+    let width = tilt * max(select(0.35, 1.0, is_rough), 1.0 / sqrt(own.frames));
+    let most = select(32.0, 0.13 * size.y, is_rough);
     let taps = select(TAPS, ROUGH_TAPS, is_rough);
     let up = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(own.normal.y) < 0.99);
     let tangent = normalize(cross(up, own.normal));

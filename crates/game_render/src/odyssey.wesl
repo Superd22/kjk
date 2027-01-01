@@ -135,8 +135,13 @@ import kjk::odyssey_lightmap::{sample_lightmap_bicubic};
 @if(RAY_QUERIES) enable wgpu_ray_query;
 
 // How much of a surface's shine from the area's lamps and its baked light the
-// reflections draw instead (`satin_ask`): 0 for none, 1 for all of it.
+// reflections draw instead (`satin_ask`): 0 for none, `SATIN_OWN` at most.
 var<private> satin_share: f32 = 0.0;
+
+// How much of a surface's own highlights give way to the sheen it asked for.
+// A lamp makes its highlight even where something stands before it, and a ray
+// does not. So with all of them gone, a wall beside a lamp looked flat.
+const SATIN_OWN: f32 = 0.4;
 
 // What satin metal and satin paint under a clear coat ask the reflections
 // for: x how much of their shine, y their roughness, z the reflectance seen
@@ -1674,18 +1679,24 @@ fn shade(in: VertexOutput, is_front: bool) -> vec4<f32> {
     detail_normal = select(vec3<f32>(0.0), shade_normal, raw_has_normal);
 }
     var satin = vec3<f32>(0.0);
-@if(BUILT_SURFACE && !TRANSPARENT_SURFACE && !HIDE_SURFACE) {
-    if enhanced && pbr_on && raw_has_normal && linear_output && (lights.enhanced & SATIN_BIT) != 0u && built_satin() > 0.0
+@if((BUILT_SURFACE || HAS_PAINT_COAT) && !TRANSPARENT_SURFACE && !HIDE_SURFACE) {
+    var wanted = 0.0;
+@if(BUILT_SURFACE) {
+    wanted = built_satin();
+} @else {
+    wanted = maps.height_bounds.w;
+}
+    if enhanced && pbr_on && raw_has_normal && linear_output && (lights.enhanced & SATIN_BIT) != 0u && wanted > 0.0
         && params.diffuse.w < 2.0 && (params.flags & OPAQUE_SURFACE) != 0u && (params.flags & ON_TOP) == 0u
     {
-        satin = satin_ask(pbr) * vec3<f32>(built_satin(), 1.0, 1.0);
+        satin = satin_ask(pbr) * vec3<f32>(wanted, 1.0, 1.0);
 @if(WET_SURFACE) {
         // Rain's film and the puddles have reflections of their own.
         if wet_film.x > 0.0 || puddle_deck > 0.1 {
             satin = vec3<f32>(0.0);
         }
 }
-        satin_share = satin.x;
+        satin_share = satin.x * SATIN_OWN;
     }
 }
     var pbr_spec = vec3<f32>(0.0);

@@ -3296,6 +3296,14 @@ impl<'t> Spawner<'t> {
                             self.irs,
                         )
                     });
+                    // A door or a prop draws no close-ups, but it takes the
+                    // soft sheen of the material that names its texture.
+                    let maps = maps.map(|mut maps| {
+                        if !is_room && let Some(built) = self.built.as_deref() {
+                            maps.params.height_bounds.w = built.satin_of(texture);
+                        }
+                        maps
+                    });
                     let diffuse_handle = if enhanced && surface == Surface::Cutout {
                         cutout_diffuse.clone().or_else(|| handle(texture))
                     } else {

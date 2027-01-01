@@ -61,7 +61,8 @@
 //! # of the lamps and the room around it, from 0 (default) to 1. It is for
 //! # satin paint and metal with a roughness of 0.34 to 0.6, under Enhanced
 //! # lighting with full reflections. The material's own highlights of the
-//! # area's lamps give way to it by the same share.
+//! # area's lamps give way to it by a part of that share. A door or a prop
+//! # with one of the textures and a clear coat takes the sheen too.
 //! satin = 0.0
 //! # Optional: the light bounced from the ground onto faces with no baked
 //! # light, linear. Without it, an area with loose sand gives the light its
@@ -807,6 +808,13 @@ impl AreaBuilt {
             .map(|m| Vec4::from_array(m.built.below));
         let (sum, n) = skins.fold((Vec4::ZERO, 0.0), |(sum, n), below| (sum + below, n + 1.0));
         (n > 0.0).then(|| sum / n)
+    }
+
+    /// How much of the shine of `texture` the reflections draw, 0 for a
+    /// texture that no entry names.
+    pub fn satin_of(&self, texture: Option<&str>) -> f32 {
+        self.material_of(texture)
+            .map_or(0.0, |at| self.materials[at].built.satin)
     }
 
     /// Whether the reflections draw the shine of any of its materials (`satin`).

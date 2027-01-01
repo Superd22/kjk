@@ -455,7 +455,8 @@ struct WaterSdfParams {
 // clear coat's strength, y its roughness, z what is added to the roughness
 // under it, w how bright the lights' highlights on it are. height_bounds x
 // and y the least and the most depth of the height map, z the prepared
-// map's mip shift, w unused (`HAS_PACKED_HEIGHT` says it is bound).
+// map's mip shift (`HAS_PACKED_HEIGHT` says it is bound), w how much of the
+// shine of a door or a prop the reflections draw.
 struct MapParams {
     glow: vec4<f32>,
     parallax: vec4<f32>,
