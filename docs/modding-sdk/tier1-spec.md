@@ -21,6 +21,7 @@ my_mod/
 ├── maps/<module>.toml      # Optional new maps built from existing rooms (engine_api 0.4)
 ├── lighting/kinds.toml     # Optional light kinds (engine_api 0.4)
 ├── bakes/<module>/...      # Optional baked lighting of a level (engine_api 0.4)
+├── same_as.toml            # Optional: modules that use another module's light and look (docs/MODS.md)
 └── ja/cuts/<level>.toml    # Optional Jedi Academy rooms cut from a level (engine_api 0.4)
 ```
 
@@ -558,7 +559,7 @@ When a level loads:
 - Collision boxes and solid props and panels from `areas/<module>.toml` are added to area collision and navigation. Solid Jedi Academy props take their collision mesh from the player's Jedi Academy install.
 - Props, panels, lamps, lights, sun and ambient effects are placed from the profile's merged level data.
 - Mod `[[light]]` and `[[lamp]]` entries add to built-in lights from `data/lights/fittings.toml`; `own_lights = true` turns off the built-in lights for that module first. Under Enhanced lighting, a level renders live when no mod has a bake for it and a mod adds lights or lamps or sets `own_lights = true`. Under Classic lighting, mod lights and lamps stay off.
-- Baked lighting is selected in order: `--bake <folder>`, then the latest mod in load order with `bakes/<module>/`, then the official lighting download.
+- Baked lighting is selected in order: `--bake <folder>`, then the latest mod in load order with `bakes/<module>/`, then the bake of the module that `same_as.toml` names, then the official lighting download.
 - `cargo xtask publish-lights <mod folder>` copies a mod's `lighting/kinds.toml`, `areas/*.toml` lights/lamps, and `.kjk-studio/` room brightness targets into the files of `data/lights/` in kjk's source code.
 
 | File | What it holds | Capability it needs |

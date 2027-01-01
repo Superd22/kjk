@@ -258,12 +258,11 @@ fn sky_of(look: Option<&toml_edit::Table>) -> Vec4 {
 pub fn read_area(
     file: Option<&crate::level_data::ModFileRef>,
     probes: Option<&crate::level_data::ModFileRef>,
-    module: &str,
     look: Option<&toml_edit::Table>,
 ) -> Option<Surroundings> {
     let one = file.and_then(|file| read_file(file, look));
     let (probes, keys) = probes
-        .and_then(|file| read_probes(file, module))
+        .and_then(read_probes)
         .unwrap_or((None, FileKeys::default()));
     match (one, probes) {
         (None, None) if keys.lit_hits <= 0.0 => None,
@@ -420,10 +419,7 @@ impl Default for Pools {
 /// mod, and its other keys. A probe whose picture does not read is reported
 /// and left out. All the pictures are made the same size, the smallest of
 /// them.
-fn read_probes(
-    file: &crate::level_data::ModFileRef,
-    module: &str,
-) -> Option<(Option<Probes>, FileKeys)> {
+fn read_probes(file: &crate::level_data::ModFileRef) -> Option<(Option<Probes>, FileKeys)> {
     let place = file.label();
     let text = file
         .read()
@@ -436,12 +432,13 @@ fn read_probes(
             return None;
         }
     };
-    let module = module.trim().to_ascii_lowercase();
+    // `env/<module>/`, beside the file. Another module may use it (`same_as`).
+    let folder = file.path.rsplit_once('.').map_or("env", |(stem, _)| stem);
     let mut pictures = Vec::new();
     for entry in parsed.probe.iter().take(MOST_PROBES) {
         let picture = crate::level_data::ModFileRef {
             source: file.source.clone(),
-            path: format!("env/{module}/{}.png", entry.picture.to_ascii_lowercase()),
+            path: format!("{folder}/{}.png", entry.picture.to_ascii_lowercase()),
         };
         let decoded = picture
             .read()

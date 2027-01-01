@@ -20,6 +20,8 @@ use record::{ModSource, ModSources, SolvedMod};
 use vfs::kjkm::{KjkmArchive, MAX_ENTRY_UNCOMPRESSED};
 use vfs::{DirIndex, Game};
 
+use crate::same_as::SameAs;
+
 /// Where a level's baked lightmaps and bake metadata live: either a folder on
 /// disk (a mod folder's `bakes/<module>/`, a `--bake <folder>` override, or
 /// the official lighting download) or a path prefix inside an opened `.kjkmod`
@@ -303,6 +305,11 @@ pub struct LevelData {
     /// Latest mod's kept bake for each module (`bakes/<module>/`), keyed by
     /// lowercase module name.
     pub bakes: BTreeMap<String, BakeSource>,
+    /// The modules that use another module's files (`same_as.toml`).
+    pub same_as: SameAs,
+    /// The modules of `bakes` that have no bake of their own and take
+    /// another module's.
+    shared_bakes: BTreeSet<String>,
     /// Entries, maps, cuts or bakes replaced or removed across mods during
     /// merging.
     pub changes: Vec<Change>,
@@ -318,7 +325,8 @@ pub struct LevelData {
     /// Lazy resource provider serving `maps` and `cuts` for this install,
     /// attached by `game::installs` when `maps` is non-empty.
     map_provider: Option<Arc<map_build::MapProvider>>,
-    /// Diagnostics noted while reading solid Jedi Academy prop meshes.
+    /// What is wrong in the mods' `same_as.toml`, and diagnostics noted while
+    /// reading solid Jedi Academy prop meshes.
     pub notes: Vec<String>,
     /// The profile's mods, in load order, which the remaster systems read
     /// their files from (`area_data`).
@@ -538,18 +546,31 @@ impl LevelData {
             }
         }
 
+        let (same_as, notes) = SameAs::read(&mods);
+        let mut shared_bakes = BTreeSet::new();
+        for (module, other) in same_as.iter() {
+            if !bakes.contains_key(module)
+                && let Some(bake) = bakes.get(other).cloned()
+            {
+                bakes.insert(module.to_string(), bake);
+                shared_bakes.insert(module.to_string());
+            }
+        }
+
         let mut data = LevelData {
             areas,
             maps,
             cuts,
             kinds,
             bakes,
+            same_as,
+            shared_bakes,
             changes,
             ja_prop_triangles: BTreeMap::new(),
             ja_prop_mesh_digests: BTreeMap::new(),
             ja_level_digests: BTreeMap::new(),
             map_provider: None,
-            notes: Vec::new(),
+            notes,
             mods,
             ja_install: ja.cloned(),
             ja_stack: Arc::new(OnceLock::new()),
@@ -694,9 +715,15 @@ impl LevelData {
         self.cuts.get(&stem.to_ascii_lowercase())
     }
 
-    /// Latest mod's kept bake for `module` (looked up by lowercase module name).
+    /// Latest mod's kept bake for `module` (looked up by lowercase module name),
+    /// or else the one of the module whose files it uses (`same_as`).
     pub fn bake(&self, module: &str) -> Option<&BakeSource> {
         self.bakes.get(&module.to_ascii_lowercase())
+    }
+
+    /// Whether `bake` gives `module` another module's bake.
+    pub fn shares_bake(&self, module: &str) -> bool {
+        self.shared_bakes.contains(&module.to_ascii_lowercase())
     }
 
     /// World-space collision triangles of solid Jedi Academy props for `module`.

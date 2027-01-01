@@ -333,6 +333,7 @@ pub use room_queries::probes as room_query_probes;
 pub mod run_files;
 mod saber_flight;
 pub mod save_shot;
+pub mod same_as;
 pub mod sand_gust;
 pub mod sand_relief;
 pub mod sand_rise;

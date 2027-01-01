@@ -13,7 +13,8 @@
 //! model and texture files of the mods' `override/` folders, which a
 //! character's remaster replaces (`model_files`). For each file the latest
 //! mod in the load order that has one wins. An area without any of them is
-//! drawn as kjk main draws it.
+//! drawn as kjk main draws it. A module may use the look, the light file, the
+//! surroundings and the surface file of another module (`same_as`).
 //!
 //! Callers use two calls. `AreaData::load` reads every system's files for
 //! the area when the area loads. `AreaData::reload` reads them again while
@@ -130,6 +131,9 @@ impl Changed {
 pub struct AreaData {
     /// The area's name in lower case.
     area: String,
+    /// The module whose files the area uses where it has none of its own
+    /// (`same_as`).
+    same_as: Option<String>,
     /// The profile's mods, in load order.
     mods: Arc<[ModSource]>,
     flora: FloraPart,
@@ -162,17 +166,28 @@ impl AreaData {
             };
         }
         let mods: Arc<[ModSource]> = level_data.mods.clone().into();
+        let same_as = level_data.same_as.of(&area).map(str::to_string);
+        if let Some(other) = &same_as {
+            bevy::log::info!(
+                "area data: {area} uses the files of {other} where it has none of its own"
+            );
+        }
+        let names = Names {
+            area: &area,
+            same_as: same_as.as_deref(),
+        };
         let mut data = AreaData {
-            flora: FloraPart::read(&mods, &area),
-            look: LookPart::read(&mods, &area),
-            sky: SkyPart::read(&mods, &area),
-            lights: LightsPart::read(&mods, &area),
-            replacements: ReplacementsPart::read(&mods, &area),
-            ground: GroundPart::read(&mods, &area),
-            walls: WallsPart::read(&mods, &area),
-            water: WaterPart::read(&mods, &area),
-            model_files: ModelFilesPart::read(&mods, &area),
+            flora: FloraPart::read(&mods, names),
+            look: LookPart::read(&mods, names),
+            sky: SkyPart::read(&mods, names),
+            lights: LightsPart::read(&mods, names),
+            replacements: ReplacementsPart::read(&mods, names),
+            ground: GroundPart::read(&mods, names),
+            walls: WallsPart::read(&mods, names),
+            water: WaterPart::read(&mods, names),
+            model_files: ModelFilesPart::read(&mods, names),
             area,
+            same_as,
             mods,
             sky_conflict: None,
             refused: BTreeMap::new(),
@@ -214,17 +229,23 @@ impl AreaData {
     /// that version of its files says why (`Changed::refused`).
     pub fn reload(&mut self) -> Changed {
         let mut changed = Changed::default();
-        let (mods, area) = (&self.mods, self.area.as_str());
+        let (mods, names) = (
+            &self.mods,
+            Names {
+                area: &self.area,
+                same_as: self.same_as.as_deref(),
+            },
+        );
         let refused = &mut self.refused;
-        renew(&mut self.flora, (mods, area), refused, &mut changed);
-        renew(&mut self.look, (mods, area), refused, &mut changed);
-        renew(&mut self.sky, (mods, area), refused, &mut changed);
-        renew(&mut self.lights, (mods, area), refused, &mut changed);
-        renew(&mut self.replacements, (mods, area), refused, &mut changed);
-        renew(&mut self.ground, (mods, area), refused, &mut changed);
-        renew(&mut self.walls, (mods, area), refused, &mut changed);
-        renew(&mut self.water, (mods, area), refused, &mut changed);
-        renew(&mut self.model_files, (mods, area), refused, &mut changed);
+        renew(&mut self.flora, (mods, names), refused, &mut changed);
+        renew(&mut self.look, (mods, names), refused, &mut changed);
+        renew(&mut self.sky, (mods, names), refused, &mut changed);
+        renew(&mut self.lights, (mods, names), refused, &mut changed);
+        renew(&mut self.replacements, (mods, names), refused, &mut changed);
+        renew(&mut self.ground, (mods, names), refused, &mut changed);
+        renew(&mut self.walls, (mods, names), refused, &mut changed);
+        renew(&mut self.water, (mods, names), refused, &mut changed);
+        renew(&mut self.model_files, (mods, names), refused, &mut changed);
         changed.systems.sort();
         if changed.has(System::Sky) || changed.has(System::Lights) {
             self.sky_conflict = self.find_sky_conflict();
@@ -414,8 +435,8 @@ impl AreaData {
         let file = self.sky.file.as_ref().filter(|_| self.sky.sky.is_some())?;
         crate::sky_file::light_file_names_suns(self.light_file()?).then(|| {
             format!(
-                "the light file lights/{}.toml still names suns in [bake.sun], and the sky file {} owns them. The sky file's suns are used. Remove `toward`, `colour`, `sky`, `toward2`, `colour2` and `width` from [bake.sun]",
-                self.area,
+                "the light file {} still names suns in [bake.sun], and the sky file {} owns them. The sky file's suns are used. Remove `toward`, `colour`, `sky`, `toward2`, `colour2` and `width` from [bake.sun]",
+                self.lights.path.as_deref().unwrap_or("of the area"),
                 file.label()
             )
         })
@@ -647,7 +668,13 @@ impl AreaData {
     /// on disk now.
     pub(crate) fn with_files_now(&self) -> AreaData {
         AreaData {
-            model_files: ModelFilesPart::read(&self.mods, &self.area),
+            model_files: ModelFilesPart::read(
+                &self.mods,
+                Names {
+                    area: &self.area,
+                    same_as: None,
+                },
+            ),
             ..self.clone()
         }
     }
@@ -719,11 +746,19 @@ impl AreaData {
     }
 }
 
+/// The names that an area's files have: the area's own, and the one of the
+/// module whose files it uses where it has none (`same_as`).
+#[derive(Clone, Copy)]
+struct Names<'a> {
+    area: &'a str,
+    same_as: Option<&'a str>,
+}
+
 /// One system's files for an area: read from the mods, with a print of
 /// what was read.
 trait Part: Sized {
     const SYSTEM: System;
-    fn read(mods: &[ModSource], area: &str) -> Self;
+    fn read(mods: &[ModSource], names: Names) -> Self;
     fn print(&self) -> u64;
     /// Why the files read cannot be used, when a file does not read or
     /// parse.
@@ -738,11 +773,11 @@ trait Part: Sized {
 /// of them is read.
 fn renew<P: Part>(
     part: &mut P,
-    (mods, area): (&[ModSource], &str),
+    (mods, names): (&[ModSource], Names),
     refused: &mut BTreeMap<System, (u64, String)>,
     changed: &mut Changed,
 ) {
-    let fresh = P::read(mods, area);
+    let fresh = P::read(mods, names);
     if fresh.print() == part.print() {
         refused.remove(&P::SYSTEM);
         return;
@@ -776,6 +811,18 @@ fn latest_file(mods: &[ModSource], folder: &str, area: &str, ext: &str) -> Optio
             path,
         })
     })
+}
+
+/// `latest_file` for the area, or else for the module whose files it uses.
+fn latest_shared_file(
+    mods: &[ModSource],
+    folder: &str,
+    names: Names,
+    ext: &str,
+) -> Option<ModFileRef> {
+    std::iter::once(names.area)
+        .chain(names.same_as)
+        .find_map(|name| latest_file(mods, folder, name, ext))
 }
 
 /// The text of `file`, or why it does not read.
@@ -821,7 +868,7 @@ struct FloraPart {
 impl Part for FloraPart {
     const SYSTEM: System = System::Flora;
 
-    fn read(mods: &[ModSource], area: &str) -> FloraPart {
+    fn read(mods: &[ModSource], Names { area, .. }: Names) -> FloraPart {
         // Through `live_env`, so the perf server can switch it.
         let variant = crate::live_env::var("KJK_FLORA_VARIANT").filter(|v| !v.is_empty());
         let file = mods.iter().rev().find_map(|source| {
@@ -926,7 +973,7 @@ struct GroundPart {
 impl Part for GroundPart {
     const SYSTEM: System = System::Ground;
 
-    fn read(mods: &[ModSource], area: &str) -> GroundPart {
+    fn read(mods: &[ModSource], Names { area, .. }: Names) -> GroundPart {
         let file = mods.iter().rev().find_map(|source| {
             let ModSource::Dir(root) = source else {
                 return None;
@@ -1009,7 +1056,17 @@ struct WallsPart {
 impl Part for WallsPart {
     const SYSTEM: System = System::Walls;
 
-    fn read(mods: &[ModSource], area: &str) -> WallsPart {
+    fn read(mods: &[ModSource], names: Names) -> WallsPart {
+        let area = names.area;
+        let listed = |name: &str| format!("{name}.materials.toml");
+        let has_list = |name: &&str| {
+            (mods.iter()).any(|source| {
+                matches!(source, ModSource::Dir(root) if root.join("surface").join(listed(name)).is_file())
+            })
+        };
+        let list = (std::iter::once(area).chain(names.same_as))
+            .find(has_list)
+            .unwrap_or(area);
         let files: Vec<(PathBuf, String)> = mods
             .iter()
             .filter_map(|source| {
@@ -1017,7 +1074,7 @@ impl Part for WallsPart {
                     return None;
                 };
                 // An authored rock atlas can be local to one area's replacement meshes.
-                let local = root.join("surface").join(format!("{area}.materials.toml"));
+                let local = root.join("surface").join(listed(list));
                 let file = if local.is_file() {
                     local
                 } else {
@@ -1133,10 +1190,10 @@ struct LookPart {
 impl Part for LookPart {
     const SYSTEM: System = System::Look;
 
-    fn read(mods: &[ModSource], area: &str) -> LookPart {
+    fn read(mods: &[ModSource], names: Names) -> LookPart {
         let mut hasher = DefaultHasher::new();
         let mut problem = None;
-        let look = latest_file(mods, "looks", area, "toml").and_then(|file| {
+        let look = latest_shared_file(mods, "looks", names, "toml").and_then(|file| {
             let parsed = text_of(&file).and_then(|text| {
                 text.hash(&mut hasher);
                 Look::parse(&text)
@@ -1146,15 +1203,15 @@ impl Part for LookPart {
                 .ok()
                 .map(Arc::new)
         });
-        let surroundings = latest_file(mods, "env", area, "png");
+        let surroundings = latest_shared_file(mods, "env", names, "png");
         if let Some(file) = &surroundings {
             stamp(file, &mut hasher);
         }
-        let probes = latest_file(mods, "env", area, "toml");
+        let probes = latest_shared_file(mods, "env", names, "toml");
         if let Some(file) = &probes {
             file.read().ok().hash(&mut hasher);
-            let folder = format!("env/{area}");
-            for name in file.source.list_subdir(&folder, "png").unwrap_or(Vec::new()) {
+            let folder = file.path.rsplit_once('.').map_or("env", |(stem, _)| stem);
+            for name in file.source.list_subdir(folder, "png").unwrap_or(Vec::new()) {
                 stamp(
                     &ModFileRef {
                         source: file.source.clone(),
@@ -1196,7 +1253,7 @@ struct SkyPart {
 impl Part for SkyPart {
     const SYSTEM: System = System::Sky;
 
-    fn read(mods: &[ModSource], area: &str) -> SkyPart {
+    fn read(mods: &[ModSource], Names { area, .. }: Names) -> SkyPart {
         let mut hasher = DefaultHasher::new();
         let Some(file) = latest_file(mods, "sky", area, "toml") else {
             return SkyPart {
@@ -1259,6 +1316,8 @@ impl Part for SkyPart {
 /// The light file (`lights/<area>.toml`, `fitted_lights`).
 #[derive(Clone, Default)]
 struct LightsPart {
+    /// The file's path in its mod.
+    path: Option<String>,
     text: Option<String>,
     print: u64,
     problem: Option<String>,
@@ -1267,9 +1326,11 @@ struct LightsPart {
 impl Part for LightsPart {
     const SYSTEM: System = System::Lights;
 
-    fn read(mods: &[ModSource], area: &str) -> LightsPart {
+    fn read(mods: &[ModSource], names: Names) -> LightsPart {
         let mut problem = None;
-        let text = latest_file(mods, "lights", area, "toml").and_then(|file| {
+        let file = latest_shared_file(mods, "lights", names, "toml");
+        let path = file.as_ref().map(|file| file.path.clone());
+        let text = file.and_then(|file| {
             let text = text_of(&file)
                 .inspect_err(|why| problem = Some(format!("light file {}: {why}", file.label())))
                 .ok()?;
@@ -1283,6 +1344,7 @@ impl Part for LightsPart {
         let mut hasher = DefaultHasher::new();
         text.hash(&mut hasher);
         LightsPart {
+            path,
             text,
             print: hasher.finish(),
             problem,
@@ -1316,7 +1378,7 @@ struct ReplacementsPart {
 impl Part for ReplacementsPart {
     const SYSTEM: System = System::Replacements;
 
-    fn read(mods: &[ModSource], _area: &str) -> ReplacementsPart {
+    fn read(mods: &[ModSource], _names: Names) -> ReplacementsPart {
         let mut files: BTreeMap<String, ModFileRef> = BTreeMap::new();
         let mut lights = Vec::new();
         let mut hasher = DefaultHasher::new();
@@ -1421,7 +1483,7 @@ struct ModelFilesPart {
 impl Part for ModelFilesPart {
     const SYSTEM: System = System::ModelFiles;
 
-    fn read(mods: &[ModSource], _area: &str) -> ModelFilesPart {
+    fn read(mods: &[ModSource], _names: Names) -> ModelFilesPart {
         let mut files = BTreeMap::new();
         for source in mods {
             let ModSource::Dir(root) = source else {
@@ -1481,7 +1543,7 @@ struct WaterPart {
 impl Part for WaterPart {
     const SYSTEM: System = System::Water;
 
-    fn read(mods: &[ModSource], area: &str) -> WaterPart {
+    fn read(mods: &[ModSource], Names { area, .. }: Names) -> WaterPart {
         let mut hasher = DefaultHasher::new();
         let mut problem = None;
         let mut text = |file: Option<ModFileRef>| -> Option<String> {
