@@ -20,6 +20,7 @@ mod replacement_models;
 mod return_to_menu;
 mod room_parts;
 mod rock_materials;
+mod same_as;
 mod sand_relief;
 mod shared_models;
 mod sky_files;

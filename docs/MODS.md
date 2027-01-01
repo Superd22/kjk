@@ -610,6 +610,20 @@ files in its mod folder or packed `.kjkmod` archive:
   `stored.txt`, `placeables.txt`, `props.txt`, `probes-hybrid.txt`, `probes-hybrid.bin`, `fingerprint.txt`).
   Packed bakes are read directly from `.kjkmod` archives without unpacking to
   disk.
+- **`same_as.toml`**, directly in the mod's folder: lets modules that show the
+  same rooms share one set of files. Each line names a module and the module
+  whose files it uses, such as `ebo_m40aa = "ebo_m12aa"`. The first module then
+  takes the second one's baked light (`bakes/`), light file (`lights/`), look
+  file (`looks/`), surroundings (`env/`) and list of materials
+  (`surface/<module>.materials.toml`), from whichever mod has them. A file that
+  any mod has for the first module itself is taken before the shared one. The
+  game still compares each baked lightmap with the module's own rooms. A
+  placeable takes its baked light only when the same model stands in the same
+  place, and a shared bake needs a `fingerprint.txt`. The second module has to
+  have files of its own. The game leaves out a line that names a module without
+  files, and a line that names a module with a line of its own, and says so in
+  the log. kjk reads the list of materials only from a mod folder, and not from
+  a packed mod yet.
 - **Co-op lobby sync and copied-room checks:** A packed Studio `.kjkmod`
   archive that changes the simulation and sets `redistributable = true` can be
   sent to joining players in the co-op lobby up to the 64 MiB per-archive sync
@@ -631,7 +645,8 @@ files in its mod folder or packed `.kjkmod` archive:
   mod adds lights or lamps or sets `own_lights = true`. Under Classic lighting,
   mod lights and lamps stay off. A level chooses its bake in this order:
   `--bake <folder>`, then the latest mod in load order that has
-  `bakes/<module>/`, then the official lighting download.
+  `bakes/<module>/`, then the bake of the module that `same_as.toml` names,
+  then the official lighting download.
 - **Jedi Academy assets:** Any mod that declares `capabilities.ja_assets = true`
   requires Jedi Academy in every walking mode. When Jedi Academy is not
   installed, or when the profile turns it off, the game pauses such a mod and

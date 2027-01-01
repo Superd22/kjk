@@ -58,6 +58,21 @@ pub fn fit_probes() -> Checks {
     ]
 }
 
+/// The checks of a set that another area with the same rooms uses
+/// (`same_as`), for `same_as` in the approved tests.
+pub fn shared_probes() -> Checks {
+    vec![
+        (
+            "a_shared_set_gives_its_light_to_the_other_area",
+            a_shared_set_gives_its_light_to_the_other_area(),
+        ),
+        (
+            "a_set_that_cannot_be_checked_is_not_shared",
+            a_set_that_cannot_be_checked_is_not_shared(),
+        ),
+    ]
+}
+
 /// No set is chosen when every set is refused. A set the game may take
 /// whole wins over one whose placeables differ, and of two alike the later
 /// one wins.
@@ -206,6 +221,7 @@ fn folder_of(pngs: &[&str], stored: &[&str]) -> BakeFolder {
         indirect: false,
         stored: stored.iter().map(|name| (*name).to_string()).collect(),
         stamp: None,
+        baked_for: None,
         split: None,
         source: crate::level_data::BakeSource::Dir(path),
     }
@@ -473,4 +489,85 @@ fn a_placeable_keeps_its_light_by_its_place() -> Result<String, String> {
         .map(|(what, found, want)| format!("{what}: {found:?}, not {want:?}"))
         .collect();
     check(wrong.is_empty(), wrong.join("; "))
+}
+
+/// A set baked for area 101per with a crate and a table, used by area 102per.
+/// There the crate stands in the same place under another number, and the
+/// table stands 1 m away. The crate takes its baked light, and the table does
+/// not. Of the two lightmaps, 102per has one with other triangles, and only
+/// the other one is shown.
+fn a_shared_set_gives_its_light_to_the_other_area() -> Result<String, String> {
+    let baked = files(
+        &[("lm0", "a"), ("lm1", "b")],
+        vec![
+            placed(0, "crate01", 1.0, 0.5),
+            placed(1, "table01", 2.0, 0.5),
+        ],
+    );
+    let (stamped, _) = stamp_of(&baked, &["lm0", "lm1"].map(String::from).into());
+    let dir = std::env::temp_dir().join(format!("kjk-shared-set-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).map_err(|why| why.to_string())?;
+    let light = format!(
+        "area 101per\nformat {}\nmesh 0 crate01 0 1 0.25 0.5 0.75\nmesh 1 table01 0 1 1 1 1\n",
+        crate::bake_fingerprint::FORMAT
+    );
+    std::fs::write(dir.join(crate::placeable_light::FILE), light).map_err(|why| why.to_string())?;
+    let folder = BakeFolder {
+        stamp: Some(Ok(stamped)),
+        source: crate::level_data::BakeSource::Dir(dir.clone()),
+        ..folder_of(&["lm0", "lm1"], &[])
+    };
+    let shared = folder
+        .shared_with("102PER")
+        .ok_or("the set is not shared")?;
+    let Some(Ok(stamp)) = &shared.stamp else {
+        return Err("the shared set has no fingerprint".into());
+    };
+    let mut current = files(
+        &[("lm0", "a"), ("lm1", "moved")],
+        vec![
+            placed(4, "table01", 3.0, 0.5),
+            placed(5, "crate01", 1.0, 0.5),
+        ],
+    );
+    current.print.area = "102per".into();
+    let fit = judge(stamp, &current).fit.ok_or("the set is refused")?;
+    let names = [(0, "crate01"), (1, "table01")].into();
+    let read = shared.placeables("102per", &names, &mut |_, _, light| light);
+    let unshared = folder.placeables("102per", &names, &mut |_, _, light| light);
+    let _ = std::fs::remove_dir_all(&dir);
+    let wrong: Vec<&str> = [
+        (stamp.area == "102per", "the set does not count for 102per"),
+        (
+            fit.matching == ["lm0".to_string()].into(),
+            "another lightmap than lm0 is shown",
+        ),
+        (
+            fit.placeables == [(5, 0)].into(),
+            "another placeable than the crate takes its light",
+        ),
+        (read.len() == 2, "the placeables' light does not read"),
+        (
+            unshared.is_empty(),
+            "a set that is not shared gives light to another area",
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(right, why)| (!right).then_some(why))
+    .collect();
+    check(wrong.is_empty(), wrong.join("; "))
+}
+
+/// A set without a fingerprint, and one whose fingerprint does not read, are
+/// not shared, because the game cannot compare them with the other area.
+fn a_set_that_cannot_be_checked_is_not_shared() -> Result<String, String> {
+    let plain = folder_of(&["lm0"], &[]);
+    let broken = BakeFolder {
+        stamp: Some(Err("broken".into())),
+        ..plain.clone()
+    };
+    check(
+        plain.shared_with("102per").is_none() && broken.shared_with("102per").is_none(),
+        "a set that cannot be checked is shared".into(),
+    )
 }

@@ -2101,6 +2101,9 @@ struct BakeFolder {
     /// before the baker wrote one, which the game shows as it is. The reason
     /// for a file that does not read, and the game then shows none of it.
     stamp: Option<Result<crate::bake_fingerprint::Fingerprint, String>>,
+    /// The area the set was baked for, when another area uses it (`same_as`).
+    /// `stamp` then names the area that uses it.
+    baked_for: Option<String>,
     /// The parts of its light, for a bake that holds them apart
     /// (`split_light`). Its lightmaps are then the sums of its sets'.
     split: Option<Split>,
@@ -2156,6 +2159,28 @@ impl BakeFolder {
         })
     }
 
+    /// This folder for area `area`, which uses the light of another area with
+    /// the same rooms (`same_as`). The game can only check a set with a
+    /// fingerprint against the area's rooms and placeables, so a set without
+    /// one is not shared.
+    fn shared_with(&self, area: &str) -> Option<Arc<BakeFolder>> {
+        let Some(Ok(stamp)) = &self.stamp else {
+            warn!(
+                "{area}: the bake in {} is another area's and has no {} that reads, so the game cannot check it and does not use it",
+                self.source.label(),
+                crate::bake_fingerprint::FILE
+            );
+            return None;
+        };
+        let mut folder = self.clone();
+        folder.baked_for = Some(stamp.area.clone());
+        folder.stamp = Some(Ok(crate::bake_fingerprint::Fingerprint {
+            area: area.to_ascii_lowercase(),
+            ..stamp.clone()
+        }));
+        Some(Arc::new(folder))
+    }
+
     /// The linear lightmap `file` and its direction map.
     fn klm(&self, file: &str) -> Option<(TextureIr, Option<TextureIr>)> {
         let Some(split) = &self.split else {
@@ -2204,6 +2229,7 @@ impl BakeFolder {
         fill: &mut crate::placeable_light::AddFill<'_>,
     ) -> BTreeMap<u32, crate::placeable_light::BakedPlaceable> {
         let file = crate::placeable_light::FILE;
+        let area = self.baked_for.as_deref().unwrap_or(area);
         let mut read = |source: &crate::level_data::BakeSource| {
             let text = source.read_text(file)?;
             let label = format!("{}/{file}", source.label());
@@ -2343,6 +2369,7 @@ fn read_bake_source(source: crate::level_data::BakeSource) -> Option<Arc<BakeFol
         indirect: split.is_some() || source.has("indirect.txt"),
         stored,
         stamp,
+        baked_for: None,
         split,
         source,
     }))
@@ -2407,7 +2434,10 @@ fn candidate_bakes_for(
         && let Some(mod_bake) = level_data.bake(module)
         && let Some(folder) = load_bake_source(mod_bake.clone())
     {
-        out.push(folder);
+        match level_data.shares_bake(module) {
+            true => out.extend(folder.shared_with(area)),
+            false => out.push(folder),
+        }
     }
     for var_path in VARIABLE_PATHS.iter() {
         if let Some(folder) = load_bake_source(crate::level_data::BakeSource::Dir(var_path.clone()))
@@ -7332,7 +7362,6 @@ pub fn module_scene_with(
     scene.surroundings = crate::surroundings::read_area(
         area_data.surroundings_file(),
         area_data.probes_file(),
-        module,
         scene.look.as_deref().map(|look| &look.table),
     );
     laps.lap("surroundings");
